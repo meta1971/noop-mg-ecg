@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.98.0 (28 Nov 2026): launch extra tri_tap (the 12-lead session opens the ECG page and starts a lead run). Earlier notes follow.
 // FILE VERSION 0.71.3 (20 Nov 2026): the posture tag is remembered for 45 minutes only (reading_tag_ms); an older tag is cleared at Start and the 0.39.0 auto-apply of the last tag no longer applies it (324.3); 0.42.0 (5 Nov 2026): Home shows this week and the streak, a Reminders button (own times for work days and days off), app shortcuts (Take an ECG, Pull now), the widget refresh. 0.41.0 (5 Nov 2026): the reading page is built by EcgPage (dropdown setup, pinned START / STOP, live noise, averaged beat, guided runs, result card); the posChips line that crashed the restyle since 0.39.0 is fixed; Pull now on Home. 0.39.0 (3 Nov): posture tag remembered (a reading is never saved untagged once a tag was used), position chip "H10 in hands". 0.2.1 (3 Oct): restyled ECG screen
 
 import android.app.Activity;
@@ -226,6 +227,19 @@ public class NewLookActivity extends Activity {
         if (in.getBooleanExtra("pull_now", false)) {      // 0.42.0: the "Pull now" app shortcut
             in.removeExtra("pull_now");
             ui.postDelayed(() -> PullNow.request(this), 1500);
+        }
+        final String tapRun = in.getStringExtra("tri_tap");      // 0.98.0: the 12-lead session asks this copy to open the ECG page and start a lead run (TRI-GO with a tag)
+        if (tapRun != null) {
+            in.removeExtra("tri_tap");
+            if (TriGo.isRun(tapRun) && !TriGo.site(tapRun).isEmpty() || "L4".equals(tapRun) || "L5".equals(tapRun)) {
+                ui.postDelayed(() -> {
+                    try {
+                        if (!isConnected()) { toast("Connect this strap first."); return; }
+                        if (state != ST_ECG) openEcgScreen();
+                        ui.postDelayed(() -> triGo(tapRun), 1500L);
+                    } catch (Throwable e) { toast("Could not start the lead run: " + e); }
+                }, 900L);
+            }
         }
         final String rp = in.getStringExtra("open_report");
         if (rp != null || in.getBooleanExtra("start_ecg", false)) { pendingReport = null; pendingEcg = false; }   // one path handles it, not two

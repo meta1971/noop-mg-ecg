@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// 0.98.0 (28 Nov 2026): a cuff reading typed on the live ECG screen also goes into the cuff log (BpCapture.saveQuick).
 // 0.71.3 (20 Nov 2026): stored-result line and history say "rhythm not judged (signal not clean enough)" when the shape gate (ShapeGate) withheld the rhythm word.
 // 0.51.0 (10 Nov 2026): requestStrapConfigScan() (read-only 115-118 / 121 / 128) and the reply hook for it.
 
@@ -11398,6 +11399,7 @@ public class MainActivity extends NewLookActivity {
                         double pu = ps.isEmpty() ? -1 : Double.parseDouble(ps);
                         long now = System.currentTimeMillis();
                         synchronized (ecgCuffs) { ecgCuffs.add(new double[]{now, sy, di, pu}); }
+                        try { BpCapture.saveQuick(getExternalFilesDir(null), now, sy, di, pu, ecgSessionRunning ? "live ECG screen, reading running" : "live ECG screen"); } catch (Throwable ignored) { }      // 0.98.0: also into the cuff log that the Today card reads
                         logRaw(String.format(Locale.US, "ECG_CUFF sys=%.0f dia=%.0f pulse=%.0f unixMs=%d running=%b",
                                 sy, di, pu, now, ecgSessionRunning));
                         line(String.format(Locale.UK, "CUFF %.0f/%.0f%s", sy, di, pu >= 0 ? String.format(Locale.UK, " pulse %.0f", pu) : ""));

@@ -6,6 +6,7 @@ package com.noop.mgecg;
 // 0.61.0 (15 Nov 2026): BEFORE YOU START card in the ready state (strap link and whether calls can ring; the arm is a reminder, not a measurement; nothing blocks the start), a one-line verdict after a reading from the end rule (ReadingEnd: 60 s of best-quality seconds, 64 clean beats) with buzz and movement counts, a Take another reading pill, and phone-buzz / arm-movement bands on the replay (reading notes ring_episodes and motion_moving_times_s). Acquisition code is unchanged.
 // 0.51.0 (10 Nov 2026): silent research notes after each reading (console catalogue, spectrum block, R17 / R16 and event 118 cross-checks, strap settings scan stats) and the Lab S scale lab (SimLabSheet), behind You > Settings > Research.
 
+// FILE VERSION 0.98.0 (28 Nov 2026): the Lab's lead rows L4, L5 and L6 (chest site V1 to V6) and a cuff-reading check before every lead run (decode log 508). Earlier notes follow.
 // FILE VERSION 0.43.4 (6 Nov 2026): the reading page rebuilt from the screenshot of the "Hi, Ame" page (HealthActivity): greeting + big title + LIVE chip, ONE status card like "Synced 17 min ago / Sync now" with a green pill, the same three rings
 // (DailyViews.RingsView) with thin figures and caps labels, one plain sentence, caps-titled cards, a blue "More about this" link, the glow behind, the floating bottom bar. The rings are real measures, no countdown:
 //   AT REST   the last reading: heart rate, HRV, grade.   RUNNING   live heart rate, noise in the QRS band, the strap's own check (its 0 to 100 %).   DONE   heart rate, strap HRV, noise.
@@ -796,7 +797,7 @@ final class EcgPage {
                 TextView pl = t(TriGo.runHow(lrun) + " Starts all copies together 30 s after the tap. Afterwards: Full pull in each copy that was used.", 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView go = pill("Start", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
-                go.setOnClickListener(v -> { if (dd[0] != null) dd[0].dismiss(); a.triGo(lrun); });
+                go.setOnClickListener(v -> { if (dd[0] != null) dd[0].dismiss(); leadStart(lrun); });
                 LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, dp(42)); gp.leftMargin = dp(10); row.addView(go, gp);
                 box.addView(row, lp(-1, -2, 8));
             }
@@ -815,6 +816,31 @@ final class EcgPage {
             box.addView(cue, lp(-1, -2, 14));
             dd[0] = sheet("Lab", box); dd[0].show();
         } catch (Throwable e) { fail("lab sheet", e); }
+    }
+
+    /** 0.98.0: a lead run from the Lab. L6 asks for the chest site first (V1 to V6); every run asks for a cuff reading first when there is none from the last 20 minutes. */
+    void leadStart(final String lrun) {
+        if ("L6".equals(lrun)) {
+            final String[] items = new String[6];
+            for (int i = 0; i < 6; i++) items[i] = TriGo.siteWhere("V" + (i + 1));
+            new android.app.AlertDialog.Builder(a).setTitle("Where is the chest strap?").setItems(items, (dlg, which) -> cuffThen(() -> a.triGo("L6V" + (which + 1)))).setNegativeButton("Cancel", null).show();
+            return;
+        }
+        cuffThen(() -> a.triGo(lrun));
+    }
+
+    /** 0.98.0: runs go() at once when a cuff reading was typed in the last 20 minutes; otherwise offers to type one first. */
+    private void cuffThen(final Runnable go) {
+        try {
+            java.util.List<BpCapture.Cap> caps = BpCapture.load(a.getExternalFilesDir(null));
+            long now = System.currentTimeMillis();
+            if (!caps.isEmpty() && now - caps.get(caps.size() - 1).ms < BpLog.SITTING_MS) { go.run(); return; }
+            new android.app.AlertDialog.Builder(a).setTitle("Cuff reading first?")
+                    .setMessage("No cuff reading in the last 20 minutes. Sit for 5 minutes, take one, type it in, then start the run.")
+                    .setPositiveButton("Add cuff reading", (x, y) -> BpCapture.show(a, null, "before a lead run"))
+                    .setNeutralButton("Start run", (x, y) -> go.run())
+                    .setNegativeButton("Cancel", null).show();
+        } catch (Throwable e) { go.run(); }
     }
 
     /** ONE tap: arms the test (posture Table, strap position Wrist, the place stays as it was), cancels the 5 s auto-start and runs its own 5 s get-ready pill, then presses START. */
@@ -916,7 +942,7 @@ final class EcgPage {
                 } catch (Throwable ignored) { }
                 try { String lr = a.takeLeadRun(); if (!lr.isEmpty()) {                          // 0.88.0: lead runs L1 / L2 / L3 (TRI-GO with a tag)
                     String letter = TriGo.suffix(a.getPackageName());
-                    ReadingNotes.put(dir(), startMs / 1000L, "lead_run", lr); ReadingNotes.put(dir(), startMs / 1000L, "lead_copy", letter); ReadingNotes.put(dir(), startMs / 1000L, "lead_role", TriGo.role(lr, letter)); } } catch (Throwable ignored) { }
+                    ReadingNotes.put(dir(), startMs / 1000L, "lead_run", lr); ReadingNotes.put(dir(), startMs / 1000L, "lead_copy", letter); ReadingNotes.put(dir(), startMs / 1000L, "lead_role", TriGo.role(lr, letter)); if (!TriGo.site(lr).isEmpty()) ReadingNotes.put(dir(), startMs / 1000L, "lead_site", TriGo.site(lr)); } } catch (Throwable ignored) { }
                 ReadingNotes.put(dir(), startMs / 1000L, "strap_hp_fc_hz", EcgScenario.note());      // 0.79.0: the strap model the headline QT of this reading uses
                 ReadingNotes.put(dir(), startMs / 1000L, "uv_per_count", String.format(Locale.US, "%.5f", ScaleSetting.uv()));      // 0.53.0: the scale every microvolt note of this reading uses (earlier readings: 0.0621)
                 try { ConsoleCatalog.begin(dir(), startMs / 1000L); } catch (Throwable ignored) { }      // 0.51.0: new console templates are counted per reading

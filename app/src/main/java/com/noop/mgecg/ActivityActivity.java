@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // 0.55.0 (14 Nov 2026): YOUR DAY card gets an Expand the day graph button (ActivityDayFullActivity: landscape, pinch to zoom, drag to scroll, tap a minute).
+// FILE VERSION 0.96.0 (28 Nov 2026): the dial at the top is the Active dot ring at full width (DotRing.BigRingView), as on the Active ring page.
 // FILE VERSION 0.39.0 (3 Nov 2026): STEPS card (raw, corrected, sustained walking flagged); periods show flagged minutes. 0.2.0 (23 Oct 2026): the Activity screen, day by day. Research only.
 
 import android.app.Activity;
@@ -263,11 +264,11 @@ public class ActivityActivity extends Activity {
         subtitle.setText(String.format(Locale.UK, "resting %.0f bpm%s  \u00b7  max %.0f bpm (from age %d)", r.restHr,
                 r.restEstimated ? " (estimated)" : "", r.hrMax, settings.age));
 
-        // ---- the dial: active time today, in the same glowing style as BPM NOW
+        // ---- the dial: active time today (0.96.0: the Active dot ring)
         double avgLoad = averageLoad();
         float frac = (float) Math.min(1.0, r.activeMin / (double) Math.max(30, settings.activeGoalMin));
         int ow = Math.min(getResources().getDisplayMetrics().widthPixels - dp(80), dp(300));
-        View orb = new HealthViews.OrbView(this, hm(r.activeMin), "ACTIVE", frac, HealthViews.BLUE, 0xFF8FD8FF, 0xFF1FA0EE, 0xFF0B6FD0);
+        View orb = new DotRing.BigRingView(this, hm(r.activeMin), "ACTIVE", "", frac, DailyViews.RING_ACTIVE, 0x5EED02L);      // 0.96.0: the Active dot ring (was the blue glowing orb)
         LinearLayout.LayoutParams op = lp(ow, ow, 8);
         op.gravity = Gravity.CENTER_HORIZONTAL;
         content.addView(orb, op);

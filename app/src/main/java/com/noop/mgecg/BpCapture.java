@@ -1,6 +1,6 @@
 package com.noop.mgecg;
 
-// FILE VERSION 0.26.0 (31 Oct 2026): blood pressure RESEARCH capture. You enter a cuff reading; the app stores it with the time, and the
+// FILE VERSION 0.98.0 (28 Nov 2026): show() takes a callback and a preset note (the Today / ECG-tab card and the 12-lead session use it); saveQuick() puts a cuff reading typed on the live ECG screen into this log too. 0.26.0 (31 Oct 2026): blood pressure RESEARCH capture. You enter a cuff reading; the app stores it with the time, and the
 // export pairs each one with what the strap recorded around it (per-second heart rate, optical beat intervals, skin temperature, motion)
 // and, when an ECG reading covers that moment, the ECG figures and the pulse arrival time. Kept apart from every health figure in the app.
 // Research only: no blood pressure is estimated or shown from the strap.
@@ -73,11 +73,20 @@ final class BpCapture {
         return sb.toString();
     }
 
-    static void show(final Activity a) {
+    static void show(final Activity a) { show(a, null, ""); }
+
+    /** 0.98.0: a cuff reading typed on the live ECG screen goes into this log as well (same ranges as the capture screen); false when the numbers look mistyped. */
+    static boolean saveQuick(File dir, long ms, double sys, double dia, double pulse, String note) {
+        if (dir == null || sys < 60 || sys > 260 || dia < 30 || dia > 160 || dia >= sys) return false;
+        Cap k = new Cap(); k.ms = ms; k.sys = (int) Math.round(sys); k.dia = (int) Math.round(dia); k.pulse = pulse > 0 ? (int) Math.round(pulse) : 0; k.note = note == null ? "" : note;
+        return save(dir, k);
+    }
+
+    static void show(final Activity a, final Runnable after, final String presetNote) {
         final File dir = a.getExternalFilesDir(null);
         LinearLayout col = new LinearLayout(a); col.setOrientation(LinearLayout.VERTICAL); int pad = (int) (16 * a.getResources().getDisplayMetrics().density); col.setPadding(pad, pad / 2, pad, 0);
         TextView how = new TextView(a); how.setTextSize(12); how.setText("Research capture, kept apart from every health figure. For the most useful pairing take the cuff reading while an ECG reading runs (fingers on the clasp, 2 minutes or more), cuff on the other arm, seated, after 5 minutes of rest, then type it in here within a minute. The export adds what the strap recorded 2 minutes either side and the ECG figures, including the pulse arrival time.");
-        final EditText sys = num(a, "Systolic (mmHg)"), dia = num(a, "Diastolic (mmHg)"), pul = num(a, "Cuff pulse (bpm), optional"); final EditText note = new EditText(a); note.setHint("Note: arm, posture, anything unusual");
+        final EditText sys = num(a, "Systolic (mmHg)"), dia = num(a, "Diastolic (mmHg)"), pul = num(a, "Cuff pulse (bpm), optional"); final EditText note = new EditText(a); note.setHint("Note: arm, posture, anything unusual"); if (presetNote != null && !presetNote.isEmpty()) note.setText(presetNote);
         final TextView list = new TextView(a); list.setTextSize(12); list.setPadding(0, pad / 2, 0, pad / 2);
         col.addView(how); col.addView(sys); col.addView(dia); col.addView(pul); col.addView(note); col.addView(list);
         final Runnable refresh = new Runnable() { @Override public void run() { List<Cap> c = load(dir); StringBuilder sb = new StringBuilder(c.size() + " captures saved"); SimpleDateFormat df = new SimpleDateFormat("d MMM HH:mm", Locale.UK); for (int i = Math.max(0, c.size() - 5); i < c.size(); i++) sb.append("\n").append(df.format(new Date(c.get(i).ms))).append("  ").append(c.get(i).sys).append("/").append(c.get(i).dia).append(c.get(i).pulse > 0 ? "  pulse " + c.get(i).pulse : ""); list.setText(sb.toString()); } };
@@ -85,12 +94,13 @@ final class BpCapture {
         ScrollView sv = new ScrollView(a); sv.addView(col);
         final AlertDialog dlg = new AlertDialog.Builder(a).setTitle("Blood pressure research capture").setView(sv).setPositiveButton("Save", null).setNeutralButton("Export", null).setNegativeButton("Close", null).create();
         dlg.show();
+        dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { @Override public void onDismiss(android.content.DialogInterface x) { if (after != null) { try { after.run(); } catch (Throwable ignored) { } } } });
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             int s, d, p = 0; try { s = Integer.parseInt(sys.getText().toString().trim()); d = Integer.parseInt(dia.getText().toString().trim()); } catch (Exception e) { Toast.makeText(a, "Type the systolic and diastolic numbers.", Toast.LENGTH_SHORT).show(); return; }
             try { p = Integer.parseInt(pul.getText().toString().trim()); } catch (Exception ignored) { }
             if (s < 60 || s > 260 || d < 30 || d > 160 || d >= s) { Toast.makeText(a, "Those numbers look mistyped (systolic 60 to 260, diastolic 30 to 160, below systolic).", Toast.LENGTH_LONG).show(); return; }
             Cap k = new Cap(); k.ms = System.currentTimeMillis(); k.sys = s; k.dia = d; k.pulse = p; k.note = note.getText().toString().trim();
-            Toast.makeText(a, save(dir, k) ? "Saved." : "Could not save.", Toast.LENGTH_SHORT).show(); sys.setText(""); dia.setText(""); pul.setText(""); note.setText(""); refresh.run(); } });
+            Toast.makeText(a, save(dir, k) ? "Saved." : "Could not save.", Toast.LENGTH_SHORT).show(); sys.setText(""); dia.setText(""); pul.setText(""); note.setText(presetNote == null ? "" : presetNote); refresh.run(); if (after != null) { try { after.run(); } catch (Throwable ignored) { } } } });
         dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { export(a, dir); } });
     }
 

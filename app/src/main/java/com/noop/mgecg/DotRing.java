@@ -289,4 +289,37 @@ final class DotRing {
             cv.drawText(sub, cx, cy + dp(c, 38), sb);
         }
     }
+
+    // ------------------------------------------------------------------ 0.96.0: the big score ring that opens a ring's own page and the Activity screen
+    /** A score ring at full width (a dot field, scoreBitmap) with the number in the middle, a caps label above it and one line below. Square. */
+    static final class BigRingView extends View {
+        private final String big, label, sub; private final float frac; private final int color; private final long seed;
+        private Bitmap bm; private int bmPx;
+        BigRingView(Context c, String big, String label, String sub, float frac, int color, long seed) {
+            super(c);
+            this.big = big == null ? "\u2014" : big; this.label = label == null ? "" : label; this.sub = sub == null ? "" : sub;
+            this.frac = clamp01(frac); this.color = color; this.seed = seed;
+        }
+        @Override protected void onMeasure(int w, int h) { int s = MeasureSpec.getSize(w); setMeasuredDimension(s, s); }
+        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); bm = null; bmPx = 0; }
+        private static void fit(Paint p, String s, float maxW, float size) {
+            p.setTextSize(size);
+            float w = p.measureText(s);
+            if (w > maxW && w > 0f) p.setTextSize(size * maxW / w);
+        }
+        @Override protected void onDraw(Canvas cv) {
+            Context c = getContext();
+            int px = getWidth(); if (px <= 0) return;
+            if (bm == null || bmPx != px) { bm = scoreBitmap(px, frac > 0.004f ? frac : 0f, color, seed, -90f, 360f); bmPx = px; }
+            cv.drawBitmap(bm, 0, 0, null);
+            float cx = px / 2f, cy = px / 2f, maxW = px * 0.60f;
+            Paint t = paint(INK); t.setTextAlign(Paint.Align.CENTER); t.setTypeface(font(c, 200)); fit(t, big, maxW, dp(c, 56));
+            float bs = t.getTextSize();
+            cv.drawText(big, cx, cy + bs * 0.34f, t);
+            Paint cap = paint(MUT); cap.setTextAlign(Paint.Align.CENTER); cap.setTypeface(font(c, 600)); cap.setLetterSpacing(0.18f); fit(cap, label, maxW, dp(c, 11));
+            cv.drawText(label, cx, cy - bs * 0.62f, cap);
+            Paint sb = paint(MUT); sb.setTextAlign(Paint.Align.CENTER); sb.setTypeface(font(c, 400)); fit(sb, sub, maxW, dp(c, 13));
+            cv.drawText(sub, cx, cy + bs * 0.62f + sb.getTextSize() * 0.9f, sb);
+        }
+    }
 }
