@@ -6,6 +6,7 @@ package com.noop.mgecg;
 // 0.61.0 (15 Nov 2026): BEFORE YOU START card in the ready state (strap link and whether calls can ring; the arm is a reminder, not a measurement; nothing blocks the start), a one-line verdict after a reading from the end rule (ReadingEnd: 60 s of best-quality seconds, 64 clean beats) with buzz and movement counts, a Take another reading pill, and phone-buzz / arm-movement bands on the replay (reading notes ring_episodes and motion_moving_times_s). Acquisition code is unchanged.
 // 0.51.0 (10 Nov 2026): silent research notes after each reading (console catalogue, spectrum block, R17 / R16 and event 118 cross-checks, strap settings scan stats) and the Lab S scale lab (SimLabSheet), behind You > Settings > Research.
 
+// FILE VERSION 0.99.0 (28 Nov 2026): a free reading runs a minute longer while a cuff reading is owed for it (a cuff reading takes about a minute); the live title says so for the first 2.5 minutes. cuff_extra = false in labrador_ecg_control switches it off.
 // FILE VERSION 0.98.0 (28 Nov 2026): the Lab's lead rows L4, L5 and L6 (chest site V1 to V6) and a cuff-reading check before every lead run (decode log 508). Earlier notes follow.
 // FILE VERSION 0.43.4 (6 Nov 2026): the reading page rebuilt from the screenshot of the "Hi, Ame" page (HealthActivity): greeting + big title + LIVE chip, ONE status card like "Synced 17 min ago / Sync now" with a green pill, the same three rings
 // (DailyViews.RingsView) with thin figures and caps labels, one plain sentence, caps-titled cards, a blue "More about this" link, the glow behind, the floating bottom bar. The rings are real measures, no countdown:
@@ -962,6 +963,16 @@ final class EcgPage {
     }
 
     // ------------------------------------------------------------------ per-second update (from NewLookActivity.contactTick)
+    // 0.99.0: the extra minute for a cuff reading. The cuff log is read at most every 10 s (not every tick); cuff_extra in labrador_ecg_control (default on) switches it off.
+    private long cuffCapsAt; private java.util.List<BpCapture.Cap> cuffCaps;
+    private long cuffExtra(long now) {
+        try {
+            if (!pr.getBoolean("cuff_extra", true) || guide.active() || Live500.startMs <= 0L) return 0L;
+            if (cuffCaps == null || now - cuffCapsAt > 10000L) { cuffCaps = BpCapture.load(a.getExternalFilesDir(null)); cuffCapsAt = now; }
+            return BpLog.extraMs(true, Live500.startMs, now, cuffCaps);
+        } catch (Throwable e) { return 0L; }
+    }
+
     void update(boolean isRunning, boolean live) {
         try {
             if (isRunning != running) onRunning(isRunning);
@@ -1010,7 +1021,7 @@ final class EcgPage {
             setRing(1, Double.isNaN(nv) ? 0f : clamp01(1.0 - nv / 60.0), ncol, Double.isNaN(nv) ? "--" : String.format(Locale.UK, "%.0f", nv), "NOISE", Double.isNaN(nv) || nv <= 27 ? "uV, usual 15-27" : nv <= 40 ? "uV, a little high" : "uV: relax the hand");      // 0.81.0 (decode log 418.6)
             setRing(2, clamp01(Math.min(100, pg) / 100.0), VIOLET, Math.min(100, pg) + "%", "STRAP CHECK", cd != 0 && pg == 100 ? "result " + cd : "its own analysis");
             drawRings();
-            greetView.setText(String.format(Locale.UK, "ECG  \u00b7  %d:%02d", el / 60000, (el / 1000) % 60));
+            greetView.setText(String.format(Locale.UK, "ECG  \u00b7  %d:%02d", el / 60000, (el / 1000) % 60) + (cuffExtra(now) > 0L && el < 150000L ? "  \u00b7  cuff reading now? it takes a minute" : ""));      // 0.99.0
             try { live2Update(el, live, n825, nz, rrS); } catch (Throwable e) { fail("live screen", e); }      // 0.93.0
             // averaged beat
             LiveMeasure.request();
@@ -1021,10 +1032,12 @@ final class EcgPage {
             boolean auto = pr.getBoolean("auto_stop", true) && !guide.active();
             int clean = Live500.cleanBeats();
             boolean enough = "enough".equals(pref("end_rule", "quality"));      // 0.54.0 idea 1: end when the data is banked
-            int endDec = enough ? ReadingEnd.decide(el, Live500.q3Sec(), clean, Live500.verdictMs, Live500.hrvMs, now) : 0;
+            long cuffX = cuffExtra(now);      // 0.99.0: a cuff reading takes about a minute: while one is owed the clock below runs a minute behind, so the reading runs a minute longer
+            long elA = Math.max(0L, el - cuffX);
+            int endDec = enough ? ReadingEnd.decide(elA, Live500.q3Sec(), clean, Live500.verdictMs, Live500.hrvMs, now) : 0;
             boolean quality = enough ? endDec == 1 : (!Double.isNaN(est) && est <= a.autoTargetValue() && clean >= CLEAN_MIN);
-            boolean timeUp = enough ? endDec == 2 : el > NewLookActivity.AUTO_MAX_MS;
-            if (auto && !autoStopped && (enough ? (quality || timeUp) : el > NewLookActivity.AUTO_MIN_MS && (quality || timeUp))) {
+            boolean timeUp = enough ? endDec == 2 : elA > NewLookActivity.AUTO_MAX_MS;
+            if (auto && !autoStopped && (enough ? (quality || timeUp) : elA > NewLookActivity.AUTO_MIN_MS && (quality || timeUp))) {
                 autoStopped = true; stopReason = 1; endRuleUsed = enough ? (quality ? "enough" : "cap") : "quality";
                 a.toast(enough ? (quality ? String.format(Locale.UK, "Stopped: enough data (%d s good signal, %d clean beats)", Live500.q3Sec(), clean) : "Stopped at 5 minutes (" + ReadingEnd.waiting(Live500.q3Sec(), clean, Live500.verdictMs, Live500.hrvMs, now) + ")") : quality ? String.format(Locale.UK, "Stopped: report quality %.1f uV, %d clean beats", est, clean) : "Stopped at 5 minutes (report quality " + (Double.isNaN(est) ? "-" : String.format(Locale.UK, "%.1f", est)) + " uV, " + clean + " clean beats)");
                 if (start != null && start.getText().toString().startsWith("STOP")) start.performClick();

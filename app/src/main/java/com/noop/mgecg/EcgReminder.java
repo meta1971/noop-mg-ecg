@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.99.0 (28 Nov 2026): the ECG reminder also asks for a cuff reading (it takes about a minute, so the reading runs a minute longer); scheduleCuffNudge(): three minutes after a reading ends a notification asks "cuff reading for this ECG?" (BpLog.nudgeDue).
 // FILE VERSION 0.88.0 (24 Nov 2026): EXPERIMENTAL strap-held alarm (strap_alarm, off by default): the next alarm time is also sent to the strap (SET_ALARM_TIME gen5, slot 1) so it buzzes with no phone near; re-sent after each connection and each alarm (decode log 436). 0.43.9 (7 Nov 2026): the alarm ALWAYS fires at its time (the 3-hour skip after a reading is removed; it silenced the 13:01 test on 7 Nov). 0.43.8 (7 Nov 2026): the buzz is the byte-verified MG command (MainActivity.buzzStrap: opcode 19, payload 01 47 152 0 x 8 loop), one short buzz every 4 s until the double-tap; the guessed methods are gone. 0.43.7 (7 Nov 2026): the MG buzz repeats every 6 s until a live DOUBLE_TAP event (id 14) from the strap, "Stop buzz" or Snooze in the note, or the cap (1, 3, 5 or 10 min, default 5); the strap link is reopened and the buzz resent when it drops. 0.43.6 (6 Nov 2026): the alarm buzzes the MG, not the phone (MainActivity.buzzStrap; opens the strap link first when it is down, retries for about 30 s; the phone buzz is a separate option, off), Monday to Friday and Saturday-Sunday have their own times (setSlot), buzz length 1 / 3 / 5. 0.43.5: the reminder BUZZES the phone (own vibrator on the alarm stream, six pulses) and its note is high priority and silent; the Today page sets a morning and an evening time (setSimple). 0.42.0 (5 Nov 2026): reading reminders with their own times for work days and days off (and a one-tap "today is a work day / day off" override). Decode log 50.6 items 1 and 2:
 // morning 08:00-10:00 and evening 19:00-21:00 on the same day were the planned Run E; shifts differ, so every time can be changed or switched off.
 // The alarm goes to DayLogReceiver (no manifest change). Since 0.43.9 an alarm is never skipped because of an earlier reading.
@@ -36,9 +37,11 @@ final class EcgReminder {
 
     static final String A_FIRE = "com.noop.mgecg.ECG_REMIND", A_SNOOZE = "com.noop.mgecg.ECG_SNOOZE", CH = "ecg_reminder", CH2 = "ecg_alarm_buzz", A_STOP = "com.noop.mgecg.ECG_STOP_BUZZ";
     static final int ID = 4108, REQ = 7102, REQ_SNOOZE = 7103;
+    static final String A_CUFF = "com.noop.mgecg.CUFF_NUDGE", CH_CUFF = "cuff_nudge";      // 0.99.0: "cuff reading for this ECG?" a few minutes after a reading ends
+    static final int ID_CUFF = 4109, REQ_CUFF = 7108;
     static final String[] SLOT = { "Work day, morning", "Work day, evening", "Day off, morning", "Day off, evening" };
 
-    static boolean isAction(String a) { return A_FIRE.equals(a) || A_SNOOZE.equals(a) || A_STOP.equals(a); }
+    static boolean isAction(String a) { return A_FIRE.equals(a) || A_SNOOZE.equals(a) || A_STOP.equals(a) || A_CUFF.equals(a); }
 
     // ------------------------------------------------------------------ settings
     static Cfg load(Context c) {
@@ -164,10 +167,44 @@ final class EcgReminder {
         } catch (Throwable ignored) { }
     }
 
+    // ------------------------------------------------------------------ 0.99.0: a nudge for the cuff reading
+    /** Called when a reading ends (SendFlow.begin): three minutes later a notification asks for a cuff reading, unless one is logged, the person said "Not now", it was a lead run, or one was sent in the last 3 hours. */
+    static void scheduleCuffNudge(Context c0, long startMs, long stopMs) {
+        try {
+            Context c = c0.getApplicationContext();
+            AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE); if (am == null) return;
+            sp(c).edit().putLong("cuff_start_ms", startMs).apply();
+            PendingIntent pi = PendingIntent.getBroadcast(c, REQ_CUFF, new Intent(c, DayLogReceiver.class).setAction(A_CUFF), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            long at = Math.max(System.currentTimeMillis(), stopMs) + BpLog.NUDGE_AFTER_MS;
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } catch (Throwable ignored) { }
+    }
+
+    private static void cuffNudge(Context c) {
+        long start = sp(c).getLong("cuff_start_ms", 0L), now = System.currentTimeMillis();
+        if (start <= 0L) return;
+        File dir = c.getExternalFilesDir(null);
+        boolean lead = false;
+        try { java.util.Map<String, String> n = ReadingNotes.forReading(dir, start / 1000L); lead = n != null && n.containsKey("lead_run"); } catch (Throwable ignored) { }
+        long skip = c.getSharedPreferences("today", Context.MODE_PRIVATE).getLong("bp_skip_ms", 0L);
+        if (!BpLog.nudgeDue(start, now, skip, sp(c).getLong("cuff_nudge_ms", 0L), lead, BpCapture.load(dir))) return;
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); if (nm == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_CUFF) == null) nm.createNotificationChannel(new NotificationChannel(CH_CUFF, "Cuff reading reminder", NotificationManager.IMPORTANCE_DEFAULT));
+        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("stay", true);
+        PendingIntent pi = PendingIntent.getActivity(c, REQ_CUFF, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String at = new java.text.SimpleDateFormat("HH:mm", Locale.UK).format(new java.util.Date(start));
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CH_CUFF) : new Notification.Builder(c);
+        b.setSmallIcon(android.R.drawable.ic_menu_recent_history).setContentTitle("Cuff reading for the " + at + " ECG?")
+            .setContentText("Seated, 5 minutes' rest, then the cuff. It takes about a minute. Type it into the blood pressure card.").setAutoCancel(true).setContentIntent(pi);
+        nm.notify(ID_CUFF, b.build());
+        sp(c).edit().putLong("cuff_nudge_ms", now).apply();
+    }
+
     /** Called by DayLogReceiver. */
     static void onAction(Context c0, String action) {
         Context c = c0.getApplicationContext();
         try {
+            if (A_CUFF.equals(action)) { cuffNudge(c); return; }
             if (A_STOP.equals(action)) { stopBuzz(c, false); NotificationManager nm0 = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); if (nm0 != null) nm0.cancel(ID); return; }
             if (A_SNOOZE.equals(action)) {
                 stopBuzz(c, false);
@@ -200,7 +237,7 @@ final class EcgReminder {
         PendingIntent standPi = PendingIntent.getActivity(c, 7107, so, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CH2) : new Notification.Builder(c);
         b.setSmallIcon(android.R.drawable.ic_menu_recent_history).setContentTitle(test ? "Test: time for an ECG reading" : stand ? "Time for your morning stand test" : "Time for your " + part + " ECG reading")
-            .setContentText(stand ? "Stay lying flat. Tap Stand test: lie still 90 s, stand up at the cue, stand still 90 s." : buzzMgOn(c) ? "Your MG buzzes until you double-tap it. Then sit at the table, forearm supported, two fingertips on the clasp." : "Sit at the table, forearm supported, two fingertips on the clasp. 45 s is enough.").setAutoCancel(true).setContentIntent(take)
+            .setContentText(stand ? "Stay lying flat. Tap Stand test: lie still 90 s, stand up at the cue, stand still 90 s." : buzzMgOn(c) ? "Your MG buzzes until you double-tap it. Then sit at the table, forearm supported, two fingertips on the clasp." : "Sit at the table, forearm supported, two fingertips on the clasp. 45 s is enough.").setAutoCancel(true).setContentIntent(take).setStyle(new Notification.BigTextStyle().bigText((stand ? "Stay lying flat. Tap Stand test: lie still 90 s, stand up at the cue, stand still 90 s." : "Sit at the table, forearm supported, two fingertips on the clasp.") + (stand ? "" : " Cuff reading too: start it once the ECG runs. It takes about a minute, so the reading runs a minute longer.")))
             .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, android.R.drawable.ic_menu_edit), stand ? "Stand test (3 min)" : "Take ECG", stand ? standPi : take).build())
             .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, android.R.drawable.ic_menu_recent_history), "Snooze 30 min", snooze).build())
             .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c, android.R.drawable.ic_menu_close_clear_cancel), "Stop buzz", stop).build());

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.99.0 (28 Nov 2026): Result also keeps the clean and irregular 5-minute windows of the last 24 h by hour (hrUse, hrIrr, winNow) for the Heart Watch dot ring. Nothing else changes.
 // FILE VERSION 0.56.0 (14 Nov 2026): NEW. The HEART WATCH ring of the Today page, version 1. Pure Java, no Android (checked off the phone against MG_alert_drift.py, decode log 202).
 // It looks at three things, each with its own three levels, and shows the highest: 0 usual, 1 WATCH, 2 CHECK. It never says what is wrong. It says what is unusual for THIS person and, for the pulse, which test can tell (the strap's ECG).
 //   1 NIGHT SIGNS (drift)  the newest night against the earlier nights (up to 14, at least 7 per signal, nights of 3 h or more): resting heart rate (lowest 5 min), overnight HRV (log RMSSD), skin temperature,
@@ -48,6 +49,7 @@ final class AlertEngine {
         final Stage drift = new Stage("Night signs"), rhythm = new Stage("Pulse rhythm"), rest = new Stage("Heart rate at rest");
         final Sig[] sig = new Sig[5];
         long nightBed; double nightTst; int devNow = -1, devPrev = -1, bigNow = -1, bigPrev = -1, signals;
+        final int[] hrUse = new int[24], hrIrr = new int[24]; long winNow;      // 0.99.0: the rest windows of the last 24 h by hour (index 23 = the newest hour): clean windows, irregular windows; winNow = the time they were counted at (0 = none)
         int usable, irregular, ecto, longestRun;
         double restHr = Double.NaN;
         int tier = NONE; double score = Double.NaN; String cause = "";
@@ -197,6 +199,13 @@ final class AlertEngine {
             prev = r[0];
         }
         R.usable = usable; R.irregular = irr; R.ecto = ecto; R.longestRun = best;
+        R.winNow = nowTs;
+        for (long[] r : w) {
+            long ago = nowTs - r[0]; if (ago < 0 || ago >= 86400L) continue;
+            int k = 23 - (int) (ago / 3600L), f = (int) r[4];
+            if ((f & 4) != 0) R.hrUse[k]++;
+            if ((f & 2) != 0) R.hrIrr[k]++;
+        }
         if (usable < MIN_USABLE) { S.line = "Not enough clean rest time in the last 48 hours to look at the rhythm (" + usable + " of " + MIN_USABLE + " five-minute windows)."; return; }
         S.raw = irr / (double) CHECK_IRR;
         if (best >= CHECK_RUN || irr >= CHECK_IRR) S.tier = CHECK;

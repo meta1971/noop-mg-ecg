@@ -2,6 +2,7 @@ package com.noop.mgecg;
 
 // FILE VERSION 0.98.0 (28 Nov 2026): a BLOOD PRESSURE card (last cuff reading, median of one sitting, last seven) on Today and the ECG tab with a 'cuff reading for this ECG?' prompt after a saved reading; a 12-lead session link (TwelveLeadActivity). Cuff log only: nothing is estimated from the strap.
 // FILE VERSION 0.97.0 (28 Nov 2026): Today opens with the ECG card (beat disc, numbers, a 10 s stretch of the strip) and has a LAST NIGHT card (dot ring by stage); the ECG tab is rebuilt on board 17 (strip with gaps and quality ribbon, six tiles, two opinions, average beat, 24 h heart rate with the readings, saved readings); tapping a strip opens the wide view (StripLandActivity). EcgBoard has the views.
+// FILE VERSION 0.99.0 (28 Nov 2026): Today in the order rings, Sync now + Full pull, You slept, then the rest (board 20); every ring page opens with UnitRingView (thin score arc, every dot one real unit, RingUnits); the Active ring page has no second day dial.
 // FILE VERSION 0.96.0 (28 Nov 2026): every ring page opens with the ring at full width as a dot field (DotRing.BigRingView), the number and caption inside it; Today's small rings are plain arcs again (DailyViews).
 // FILE VERSION 0.95.0 (28 Nov 2026): the avatar ring is a dot field; the Active ring page opens with the day as 1,440 dots (DotRing.DotDayView).
 // FILE VERSION 0.94.0 (26 Nov 2026): the latest-ECG card on Today and Heart also shows QT (from the stored ECG history), R wave and noise (from the readings behind the Trends screen, filled in a moment after the card is drawn) against your usual, the unit under each bar says readings, and a Rhythm button opens the Rhythm screen.
@@ -980,12 +981,7 @@ public class HealthActivity extends Activity {
         c.addView(caps("ACTIVE: HOW IT IS WORKED OUT"));
         ActivityPlus.DayStats s = actToday;
         if (actMin < 0 || s == null) { note(c, "Not shown yet. It needs today's per-second records from the day logger."); return; }
-        try {                                                      // 0.95.0: the day as 1,440 dots, one per minute (DotRing), from the day start at the top
-            int nowMin = (int) Math.max(0L, Math.min(1439L, (System.currentTimeMillis() / 1000L - s.dayStart) / 60L));
-            java.util.Calendar cal = java.util.Calendar.getInstance(); cal.setTimeInMillis(s.dayStart * 1000L);
-            c.addView(new DotRing.DotDayView(this, s.minState, nowMin, cal.get(java.util.Calendar.HOUR_OF_DAY), HealthModel.hmShort(actMin * 60L), "MOVING TODAY", "goal " + HealthModel.hmShort(Math.max(30, actGoal) * 60L)), lp(-1, -2, 6));
-            note(c, "One dot is one minute. Teal: on the move. Slate: still. Violet: asleep. Outlines: still to come. The day starts at the top and runs clockwise.");
-        } catch (Throwable ignored) { }
+        // 0.99.0: the day as 1,440 minute dots is the ring at the top of this page (RingUnits.active), no second copy here
         kv(c, "Moving today", ActivityPlus.hm(actMin));
         kv(c, "Goal (set on the Activity screen)", ActivityPlus.hm(Math.max(30, actGoal)));
         kv(c, "Still while awake", ActivityPlus.hm(s.stillMin) + (Double.isNaN(s.stillShare()) ? "" : String.format(Locale.UK, " (%.0f %%)", 100.0 * s.stillShare())));
@@ -1147,23 +1143,46 @@ public class HealthActivity extends Activity {
     }
 
     private View syncStrip(final TodayModel.Day day) {
-        LinearLayout c = card(12);
-        LinearLayout r = hrow();
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout c = card(14);
         syncTitleTv = tv(syncTitleText(day), 14, INK, 600);
         syncSubTv = tv(syncSub.isEmpty() ? (MainActivity.linkRunning() ? "Strap link is on" : "Strap link is off: Sync now turns it on") : syncSub, 11, MUT, 400);
-        left.addView(syncTitleTv);
-        left.addView(syncSubTv, lp(-2, -2, 2));
-        r.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
+        c.addView(syncTitleTv);
+        c.addView(syncSubTv, lp(-2, -2, 2));
+        LinearLayout btns = hrow();      // 0.99.0: Sync now and Full pull side by side (board 20)
         TextView btn = HeartGraph.pill(this, "Sync now", 0x1A2EE6A8, 0xFF2EE6A8);
         btn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             PullNow.request(HealthActivity.this);      // 0.42.2: opens the link first if needed and says what happened
             if (syncTitleTv != null) syncTitleTv.setText("Syncing\u2026");
         } });
-        r.addView(btn);
-        c.addView(r);
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, -2, 1f); p1.rightMargin = dpi(5);
+        btns.addView(btn, p1);
+        TextView full = HeartGraph.pill(this, "Full pull", 0x14FFFFFF, INK);
+        HealthModel.Reading fr = null;
+        try { if (data != null) for (HealthModel.Reading q : data.readings) if (q.file != null) { fr = q; break; } } catch (Throwable ignored) { }
+        if (fr != null) SendFlow.attach(this, full, ProReportMaker.unixOf(fr.file), fr.file, "Full pull", "Pull again");      // the newest reading's MG_full_pull zip, the same flow as Send on the ECG page
+        else full.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { android.widget.Toast.makeText(HealthActivity.this, "No reading to pull yet: take an ECG first.", android.widget.Toast.LENGTH_SHORT).show(); } });
+        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, -2, 1f); p2.leftMargin = dpi(5);
+        btns.addView(full, p2);
+        c.addView(btns, lp(-1, -2, 10));
         expandable("t_sync", c, new Filler() { @Override public void fill(LinearLayout p) { fillSyncPanel(p); } });
+        return c;
+    }
+
+    /** 0.99.0: how long you slept, in its own card under the sync row: the number, the goal, bed and wake times, the night as one stage line. Tap for the Rest page. */
+    private View sleepCard(HealthModel.Data d, SleepNight.Night n, TodayModel.Day day) {
+        if (n == null) return null;
+        LinearLayout c = card(14);
+        c.addView(caps("YOU SLEPT"));
+        LinearLayout r = hrow();
+        r.setGravity(Gravity.BOTTOM);
+        TextView big = tv(HealthModel.hmShort((long) ((n.tstH + day.napH) * 3600)), 34, INK, 200);
+        r.addView(big);
+        TextView sub = tv("of " + String.format(Locale.UK, "%.1f", day.sleepGoalH) + " h goal  \u00b7  " + hhmm(n.bedTs > 0 ? n.bedTs : n.firstSleepTs) + " to " + hhmm(n.endTs), 12, MUT, 400);
+        sub.setPadding(dpi(10), 0, 0, dpi(6));
+        r.addView(sub);
+        c.addView(r, lp(-1, -2, 2));
+        if (d != null && d.binStage != null && d.binStage.length > 0) c.addView(new DailyViews.StageStrip(this, d.binStage, d.binSure), lp(-1, dpi(24), 8));
+        c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { go(3); } });
         return c;
     }
 
@@ -1208,11 +1227,14 @@ public class HealthActivity extends Activity {
         col.addView(head("How it is worked out", RING_NAMES[i], null));
         final HealthModel.Data d = data;
         if (d == null || d.day == null) { col.addView(tv("Reading your records\u2026", 14, MUT, 400), lp(-2, -2, 16)); return wrap(col); }
-        LinearLayout top = card(18);      // 0.96.0: the page opens with the ring at full width, so the dots can be read; the number, label and caption sit inside it
-        int ow = Math.min(getResources().getDisplayMetrics().widthPixels - dpi(72), dpi(320));
-        DotRing.BigRingView bigRing = new DotRing.BigRingView(this, ringBig[i] == null ? "\u2014" : ringBig[i], ringLab[i] == null ? RING_NAMES[i].toUpperCase(Locale.UK) : ringLab[i], ringCapT[i] == null ? "" : ringCapT[i], ringFrac[i], ringCol[i] == 0 ? 0xFF8A93A0 : ringCol[i], 0x5EED00L + i);
+        LinearLayout top = card(18);      // 0.96.0: the page opens with the ring at full width; 0.99.0: the score is the thin arc, every dot inside is one real unit of your own data (RingUnits)
+        int ow = Math.min(getResources().getDisplayMetrics().widthPixels - dpi(72), dpi(340));
+        RingUnits.Units un = null;
+        try { un = ringUnits(i, d); } catch (Throwable ignored) { }
+        DotRing.UnitRingView bigRing = new DotRing.UnitRingView(this, ringBig[i] == null ? "\u2014" : ringBig[i], ringLab[i] == null ? RING_NAMES[i].toUpperCase(Locale.UK) : ringLab[i], ringCapT[i] == null ? "" : ringCapT[i], ringFrac[i], ringCol[i] == 0 ? 0xFF8A93A0 : ringCol[i], un);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ow, ow); bp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
         top.addView(bigRing, bp);
+        if (un != null && un.legend.length() > 0) { TextView lg = tv(un.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
         col.addView(top, lp(-1, -2, 14));
         LinearLayout c = card(16);
         try {
@@ -1223,6 +1245,27 @@ public class HealthActivity extends Activity {
         if (i == 6) col.addView(pillButton("Open the Heart page", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { go(1); } }), lp(-1, dpi(46), 14));
         col.addView(pillButton("Back to Today", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { closeRingPage(); } }), lp(-1, dpi(46), i == 3 || i == 6 ? 10 : 14));
         return wrap(col);
+    }
+
+    /** 0.99.0: the dots of ring i (0 recovery, 1 effort, 2 active, 3 sleep, 4 stress, 5 fatigue, 6 heart watch), each one real unit of the person's own data. Never null for a valid i. */
+    private RingUnits.Units ringUnits(int i, HealthModel.Data d) {
+        long nowSec = System.currentTimeMillis() / 1000L;
+        TodayModel.Day day = d.day;
+        switch (i) {
+            case 0: return RingUnits.recovery(d.nights, 30);
+            case 1: return RingUnits.effort(day.hrT, day.hrV, day.trimp, day.dayStart, day.newestTs, day.maxHr);
+            case 2: {
+                ActivityPlus.DayStats s = actToday;
+                if (actMin < 0 || s == null) return RingUnits.none("Not shown yet. It needs today's per-second records from the day logger.");
+                int nowMin = (int) Math.max(0L, Math.min(1439L, (nowSec - s.dayStart) / 60L));
+                java.util.Calendar cal = java.util.Calendar.getInstance(); cal.setTimeInMillis(s.dayStart * 1000L);
+                return RingUnits.active(s.minState, nowMin, cal.get(java.util.Calendar.HOUR_OF_DAY));
+            }
+            case 3: return RingUnits.sleep(d.binStage, d.binSure);
+            case 4: return RingUnits.stress(d.stress, nowSec);
+            case 5: return RingUnits.fatigue(d.nights, day.sleepGoalH, day.newestTs, 14);
+            default: return RingUnits.heartWatch(d.alert);
+        }
     }
 
     private void kv(LinearLayout c, String k, String v) {
@@ -1581,14 +1624,8 @@ public class HealthActivity extends Activity {
         TodayModel.Day day = d.day;
         SleepNight.Night n = day.night;
         long age = System.currentTimeMillis() / 1000L - day.newestTs;
-        col.addView(head("Hi, " + name(), n != null ? "You slept " + HealthModel.hmShort((long) ((n.tstH + day.napH) * 3600)) : "Good morning", null));
-        try { col.addView(ecgHeroCard(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.97.0: the ECG first (boards 16 and 19)
-        try { col.addView(bpCard(), lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.98.0: blood pressure, a cuff log (boards 16 and 19)
         final int slot = UxLogic.slot(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));      // 0.61.0: morning, daytime, evening
-        if (slot != 1) col.addView(wellbeingCard(slot), lp(-1, -2, 12));                // 0.58.0: the Morning brief card (0.61.0: "This evening" after 18:00, below the rings in the daytime), opens the wellbeing page
-        View banner = loggerBanner(age);                       // 0.13.2: say so when the all-day log is not running
-        if (banner != null) col.addView(banner, lp(-1, -2, 12));
-        col.addView(syncStrip(day), lp(-1, -2, 10));              // 0.20.0: when it last synced, how far behind the strap is, and a Sync now button
+        col.addView(head("Hi, " + name(), slot == 0 ? "Good morning" : slot == 2 ? "Good evening" : "Today", null));      // 0.99.0: the rings come first (board 20); how long you slept is its own card below the sync row
         // ---- the three rings and the day's plan (0.12.0)
         double rec = day.recovery;
         float[] rf = {Double.isNaN(rec) ? 0f : (float) (rec / 100.0), (float) (day.effort / 21.0), Double.isNaN(day.sleepPct) ? 0f : (float) Math.min(1.0, day.sleepPct / 100.0)};
@@ -1639,9 +1676,20 @@ public class HealthActivity extends Activity {
             }
         });
         col.addView(rings, lp(-1, -2, 6));      // 0.54.4: the height follows the rows
-        TextView ringHint = tv("Tap a ring to open its page. Active is your moving time all day, not workouts. Fatigue is an estimate of what has built up over days. Heart Watch flags anything unusual for you.", 11, MUT, 400);
+        TextView ringHint = tv("Tap a ring to open its page.", 11, MUT, 400);
         ringHint.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(ringHint, lp(-1, -2, 0));
+        col.addView(syncStrip(day), lp(-1, -2, 10));              // 0.20.0: when it last synced and a Sync now button; 0.99.0: directly under the rings, with Full pull beside it
+        try { View sl = sleepCard(d, n, day); if (sl != null) col.addView(sl, lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.99.0: how long you slept, under the sync row
+        // ---- everything else, as it was
+        View banner = loggerBanner(age);                       // 0.13.2: say so when the all-day log is not running
+        if (banner != null) col.addView(banner, lp(-1, -2, 12));
+        try { col.addView(ecgHeroCard(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.97.0: the ECG (boards 16 and 19)
+        try { col.addView(bpCard(), lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.98.0: blood pressure, a cuff log
+        if (slot != 1) col.addView(wellbeingCard(slot), lp(-1, -2, 12));                // 0.58.0: the Morning brief card (0.61.0: "This evening" after 18:00, below the rings in the daytime), opens the wellbeing page
+        TextView ringHint2 = tv("Active is your moving time all day, not workouts. Fatigue is an estimate of what has built up over days. Heart Watch flags anything unusual for you.", 11, MUT, 400);      // 0.99.0: the longer explanation moved down from under the rings
+        ringHint2.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.addView(ringHint2, lp(-1, -2, 4));
         TextView guideLink = tv("Quick guide: what the colours and tabs mean \u203a", 12, BLUE, 400);      // 0.55.0
         guideLink.setGravity(Gravity.CENTER_HORIZONTAL);
         guideLink.setPadding(0, dpi(8), 0, dpi(8));
@@ -2300,6 +2348,7 @@ public class HealthActivity extends Activity {
             c.addView(tv(BpLog.when(last.ms, now, hhmm, dayDiff, dm) + (last.pulse > 0 ? "  \u00b7  pulse " + last.pulse : ""), 13, MUT, 400), lp(-2, -2, 2));
             BpLog.Sitting st = BpLog.sitting(bp);
             if (st.n >= 2) c.addView(tv("Median of " + st.n + " readings in one sitting: " + BpLog.pair(st.sys, st.dia), 13.5f, INK, 600), lp(-2, -2, 8));
+            if (BpLog.noneSince(bp, midnightOf(now))) c.addView(tv("No cuff reading yet today. Seated after 5 minutes\u2019 rest; it takes about a minute.", 12.5f, GOLD, 400), lp(-2, -2, 8));      // 0.99.0
             if (bp.size() >= 2) {
                 c.addView(new BpLog.SparkView(this, BpLog.lastSys(bp, 7), BpLog.lastDia(bp, 7)), lp(-1, dpi(72), 10));
                 c.addView(tv("Last " + Math.min(7, bp.size()) + " cuff readings, top and bottom number", 11.5f, MUT, 400), lp(-2, -2, 2));

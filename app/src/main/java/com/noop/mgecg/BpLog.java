@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.99.0 (28 Nov 2026): owed(), extraMs() (a free reading runs a minute longer while a cuff reading is owed), noneSince() (Today says so), nudgeDue() (the notification after a reading).
 // FILE VERSION 0.98.0 (28 Nov 2026): NEW. The blood pressure CARD of Today and the ECG tab (boards 16 and 19): the last cuff reading, the median of the readings of one sitting, and the last seven as two thin lines,
 // plus the "cuff reading for this ECG?" prompt after a saved reading. A cuff LOG only (BpCapture holds the numbers): nothing is estimated from the strap, no colour or word judges a value. Pure helpers, no Android
 // classes (tested off the phone); SparkView is the only view.
@@ -19,6 +20,32 @@ final class BpLog {
     static final long SITTING_MS = 20L * 60000L;        // readings this close (before the newest one) count as one sitting
     static final long PROMPT_AGE_MS = 45L * 60000L;     // a reading older than this no longer asks for a cuff reading
     static final long PROMPT_BEFORE_MS = 10L * 60000L;  // a cuff reading from this long before the ECG start counts as its cuff reading
+    static final long CUFF_EXTRA_MS = 60000L;           // 0.99.0: a cuff reading takes about a minute (inflate, measure, read, type), so a reading that is still owed one runs this much longer
+    static final long NUDGE_GAP_MS = 3L * 3600000L;     // 0.99.0: at most one "cuff reading?" notification in this time
+    static final long NUDGE_AFTER_MS = 3L * 60000L;     // 0.99.0: the notification comes this long after a reading ends
+
+    /** 0.99.0: true when no cuff reading was logged from PROMPT_BEFORE_MS before the reading's start until now. */
+    static boolean owed(long startMs, long nowMs, List<BpCapture.Cap> caps) {
+        if (startMs <= 0L) return false;
+        if (caps != null) for (BpCapture.Cap c : caps) if (c.ms >= startMs - PROMPT_BEFORE_MS && c.ms <= nowMs) return false;
+        return true;
+    }
+
+    /** 0.99.0: the extra running time of a free reading: CUFF_EXTRA_MS while a cuff reading is owed and the person has this switched on, else 0. */
+    static long extraMs(boolean on, long startMs, long nowMs, List<BpCapture.Cap> caps) { return on && owed(startMs, nowMs, caps) ? CUFF_EXTRA_MS : 0L; }
+
+    /** 0.99.0: true when no cuff reading has been logged since midnightMs. */
+    static boolean noneSince(List<BpCapture.Cap> caps, long midnightMs) {
+        if (caps != null) for (BpCapture.Cap c : caps) if (c.ms >= midnightMs) return false;
+        return true;
+    }
+
+    /** 0.99.0: whether the "cuff reading for this ECG?" notification should be posted now: the usual prompt rule, not a lead run (the 12-lead session asks by itself), and not within NUDGE_GAP_MS of the last one. */
+    static boolean nudgeDue(long startMs, long nowMs, long skippedStartMs, long lastNudgeMs, boolean leadRun, List<BpCapture.Cap> caps) {
+        if (leadRun) return false;
+        if (lastNudgeMs > 0L && nowMs - lastNudgeMs < NUDGE_GAP_MS) return false;
+        return wantsPrompt(startMs, nowMs, skippedStartMs, caps);
+    }
 
     /** One sitting: the newest reading and the ones up to SITTING_MS before it; the medians of those. */
     static final class Sitting { int n; double sys, dia, pulse; long firstMs, lastMs; }

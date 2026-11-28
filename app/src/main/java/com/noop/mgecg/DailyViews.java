@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.99.0 (28 Nov 2026): StageStrip, the night as one bar per 5 minutes in its stage colours (the "You slept" card on Today).
 // FILE VERSION 0.96.0 (28 Nov 2026): RingsView (Today's seven rings, the ECG page's three) is back to the plain arcs of 0.94.0: at about 100 dp the dots were too small to read; the dot rings now open each ring's own page at full width (DotRing.BigRingView). Heart Watch usual is orange.
 // FILE VERSION 0.95.0 (28 Nov 2026): the seven rings are dot fields (DotRing); Active is teal (was orange), Heart Watch usual is ice white (was mint).
 // FILE VERSION 0.63.0 (16 Nov 2026): Metric.deltaText() (the distance from your usual on the Today key statistics). The seven equal rings of RingsView are back (0.62.0's TodayRingsView hero row removed).
@@ -218,6 +219,25 @@ final class DailyViews {
                 cv.drawCircle(x, y, dp(c, 4.5f), paint(m.color()));
             } else {
                 cv.drawCircle(w / 2f, y, dp(c, 4.5f), paint(GREY));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 0.99.0: the night in one line
+    /** One thin bar per 5-minute bin of the night, in the stage colours; paler where the two staging estimates disagree; a gap where nothing is known. */
+    static final class StageStrip extends View {
+        private final int[] stage; private final boolean[] sure;
+        StageStrip(Context c, int[] stage, boolean[] sure) { super(c); this.stage = stage == null ? new int[0] : stage; this.sure = sure; setContentDescription("The night in five-minute stages"); }
+        @Override protected void onDraw(Canvas cv) {
+            int n = stage.length; float w = getWidth(), h = getHeight(); if (n == 0 || w <= 0) return;
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setStyle(Paint.Style.FILL);
+            float bw = w / n, gap = bw > 3f ? 0.6f : 0f;
+            for (int i = 0; i < n; i++) {
+                int st = stage[i]; if (st < 0 || st > 3) continue;
+                boolean sr = sure != null && i < sure.length && sure[i];
+                p.setColor(DotRing.withA(RingUnits.STAGE_COL[st], sr ? 1f : 0.62f));
+                float top = st == 0 ? 0f : st == 3 ? h * 0.12f : st == 1 ? h * 0.30f : h * 0.50f;      // awake highest, then REM, light, deep: a hypnogram in one line
+                cv.drawRect(i * bw, top, (i + 1) * bw - gap, h, p);
             }
         }
     }

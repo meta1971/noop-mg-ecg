@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.99.0 (28 Nov 2026): begin() also schedules the cuff-reading nudge (EcgReminder); attach() takes its own idle and "again" labels (Today's Full pull button); the Send button everywhere else is unchanged.
 // FILE VERSION 0.43.3 (6 Nov 2026): "ready" now needs a real report: on 6 Nov 22:43 the app analysed only 3 stored seconds right after Stop, wrote a 3-second fragment report (hidden from the list) and refresh said "ok" at 6 s, so Send went out without a report; now the report is rebuilt from the strap's history files (rebuildReport) when only a fragment exists. 0.43.0 (6 Nov 2026): ONE "Send" per reading (decode log 50.6 item 1a).
 // After Stop the app prepares the complete pull by itself: a strap pull at 12 s (and at 70 s), then every 2 s it checks that the strap's end events (118 and 119) of THIS reading are
 // stored, rewrites the report with them (EcgReport.refreshLastWhy, every try noted as refresh_try<n>) and marks the reading ready. The button reads "Preparing... N s", then "Send";
@@ -118,6 +119,7 @@ final class SendFlow {
     static void begin(final android.content.Context app, final File dir, final long startSec, final long stopMs, final long durS, final Runnable pull, final Runnable onRefreshed) {
         put(dir, startSec, "prep", "");
         ReadingNotes.put(dir, startSec, "prepare", "start");
+        try { EcgReminder.scheduleCuffNudge(app, startSec * 1000L, stopMs); } catch (Throwable ignored) { }      // 0.99.0: three minutes after a reading ends, ask for a cuff reading if none is logged
         new Thread(new Runnable() { @Override public void run() {
             try { prepare(app, dir, startSec, stopMs, durS, pull, onRefreshed); }
             catch (Throwable t) { ReadingNotes.put(dir, startSec, "prepare", "error_" + t.getClass().getSimpleName()); put(dir, startSec, "ready", "noev"); }
@@ -167,7 +169,7 @@ final class SendFlow {
 
     // ------------------------------------------------------------------ the Send button (any screen)
     private static final class Binding {
-        Activity a; TextView b; long startSec; File html; boolean looping, waiting; long tapMs;
+        Activity a; TextView b; long startSec; File html; boolean looping, waiting; long tapMs; String idle = "Send", again = "Send again";      // 0.99.0: the labels can differ (Today's Full pull)
         final Runnable loop = new Runnable() { @Override public void run() {
             looping = false;
             try { if (b == null || !b.isAttachedToWindow() || a == null || a.isFinishing()) return; refresh(); } catch (Throwable ignored) { }
@@ -179,14 +181,17 @@ final class SendFlow {
                 if (s.kind != 1) { waiting = false; go(); }
                 else b.setText("Sending when ready\u2026");
             } else if (s.kind == 1) b.setText("Preparing\u2026 " + Math.max(0, (System.currentTimeMillis() - s.stopMs) / 1000L) + " s");
-            else b.setText(s.kind == 3 ? "Send again" : "Send");
+            else b.setText(s.kind == 3 ? again : idle);
             if (waiting || s.kind == 1) { if (!looping) { looping = true; b.postDelayed(loop, 1000L); } }
         }
         void go() { doSend(a, startSec, html); refresh(); }
     }
 
     /** Makes b the Send button of the reading that started at startSec (html = its report file when known). Safe to call again to point it at another reading. */
-    static void attach(final Activity a, final TextView b, long startSec, File html) {
+    static void attach(final Activity a, final TextView b, long startSec, File html) { attach(a, b, startSec, html, "Send", "Send again"); }
+
+    /** 0.99.0: the same button with its own idle and "sent already" labels (Today's "Full pull" / "Pull again"). */
+    static void attach(final Activity a, final TextView b, long startSec, File html, String idleLabel, String againLabel) {
         Binding bd = b.getTag() instanceof Binding ? (Binding) b.getTag() : null;
         if (bd == null) {
             final Binding nb = new Binding(); nb.a = a; nb.b = b; b.setTag(nb); bd = nb;
@@ -196,7 +201,7 @@ final class SendFlow {
             } });
             b.setOnLongClickListener(new android.view.View.OnLongClickListener() { @Override public boolean onLongClick(android.view.View v) { share(a, nb.startSec, nb.html); return true; } });
         }
-        bd.a = a; bd.startSec = startSec; bd.html = html; bd.waiting = false;
+        bd.a = a; bd.startSec = startSec; bd.html = html; bd.waiting = false; bd.idle = idleLabel; bd.again = againLabel;
         try { bd.refresh(); } catch (Throwable ignored) { }
     }
 

@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // 0.55.0 (14 Nov 2026): YOUR DAY card gets an Expand the day graph button (ActivityDayFullActivity: landscape, pinch to zoom, drag to scroll, tap a minute).
+// FILE VERSION 0.99.0 (28 Nov 2026): the dial at the top is the thin goal arc around the day as 1,440 minute dots (DotRing.UnitRingView, RingUnits.active); the lit share no longer repeats the arc.
 // FILE VERSION 0.96.0 (28 Nov 2026): the dial at the top is the Active dot ring at full width (DotRing.BigRingView), as on the Active ring page.
 // FILE VERSION 0.39.0 (3 Nov 2026): STEPS card (raw, corrected, sustained walking flagged); periods show flagged minutes. 0.2.0 (23 Oct 2026): the Activity screen, day by day. Research only.
 
@@ -268,7 +269,15 @@ public class ActivityActivity extends Activity {
         double avgLoad = averageLoad();
         float frac = (float) Math.min(1.0, r.activeMin / (double) Math.max(30, settings.activeGoalMin));
         int ow = Math.min(getResources().getDisplayMetrics().widthPixels - dp(80), dp(300));
-        View orb = new DotRing.BigRingView(this, hm(r.activeMin), "ACTIVE", "", frac, DailyViews.RING_ACTIVE, 0x5EED02L);      // 0.96.0: the Active dot ring (was the blue glowing orb)
+        RingUnits.Units au = null;      // 0.99.0: the day as 1,440 minute dots inside the thin goal arc (one dot = one minute), as on the Active ring page
+        try {
+            if (dayStats != null) {
+                java.util.Calendar cal = java.util.Calendar.getInstance(); cal.setTimeInMillis(dayStats.dayStart * 1000L);
+                int nowMin = (int) Math.max(0L, Math.min(1440L, (System.currentTimeMillis() / 1000L - dayStats.dayStart) / 60L));
+                au = RingUnits.active(dayStats.minState, nowMin, cal.get(java.util.Calendar.HOUR_OF_DAY));
+            }
+        } catch (Throwable ignored) { }
+        View orb = new DotRing.UnitRingView(this, hm(r.activeMin), "ACTIVE", "", frac, DailyViews.RING_ACTIVE, au);
         LinearLayout.LayoutParams op = lp(ow, ow, 8);
         op.gravity = Gravity.CENTER_HORIZONTAL;
         content.addView(orb, op);

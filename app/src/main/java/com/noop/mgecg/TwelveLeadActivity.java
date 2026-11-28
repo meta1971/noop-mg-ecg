@@ -1,7 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.99.0 (28 Nov 2026): the finish card names the real button: open each reading and tap Send (it said Full pull, which is the Today button for the newest reading).
 // FILE VERSION 0.98.0 (28 Nov 2026): NEW. The 12-lead session: seven runs (L4 six leads, then L6 with the chest strap at V1 to V6) with the wearing text of each, the state of each run read from this copy's reading notes (lead_run),
-// a Start button per run (opens the ECG page here and starts the shared TRI-GO start with the run tag, launch extra tri_tap), the cuff readings before and after, and what to do afterwards (Full pull in each copy, then the
+// a Start button per run (opens the ECG page here and starts the shared TRI-GO start with the run tag, launch extra tri_tap), the cuff readings before and after, and what to do afterwards (Send each reading in each copy, then the
 // Termux script that assembles the leads). It changes nothing on its own: the straps, the readings and the notes are the ones the Lab rows already write. Decode log 508.
 
 import android.app.Activity;
@@ -85,7 +86,7 @@ public class TwelveLeadActivity extends Activity {
 
         LinearLayout fin = card();
         fin.addView(text("AFTER THE RUNS", 10.5f, MUT, true));
-        fin.addView(text("1. In every copy that took part, open each reading and tap Full pull.\n2. Put the MG_twelve_65.py card from the chat into Downloads.\n3. In Termux:\ntermux-wake-lock; python3 -I ~/storage/downloads/MG_twelve_65.py\nIt writes one page with the twelve leads and sends nothing anywhere.", 12.5f, INK, false), lp(6));
+        fin.addView(text("1. In every copy that took part, open each reading and tap Send (Today\u2019s Full pull sends the newest one).\n2. Put the MG_twelve_65.py card from the chat into Downloads.\n3. In Termux:\ntermux-wake-lock; python3 -I ~/storage/downloads/MG_twelve_65.py\nIt writes one page with the twelve leads and sends nothing anywhere.", 12.5f, INK, false), lp(6));
         col.addView(fin, lp(14));
         col.addView(text("Not run on a device in this build: the Start buttons, the other two copies starting from this one, and a chest strap staying on the skin are untested.", 11.5f, MUT, false), lp(12));
     }
