@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.100.0 (29 Nov 2026): the Poincare plot also shows SD1 (gap-to-gap change) and SD2 (slower swing) with the one-SD ellipse and its two axes (sdOverlay), and a caption that says what they are. No other report figure changed.
 // FILE VERSION 0.94.0 (26 Nov 2026): the report writes the meta tags ecg-noise (uV, 8 to 25 Hz), ecg-r (R wave height, uV) and ecg-early (the report's early-beat count, for the Rhythm screen) and the usual-range card gets a noise bar and an R wave bar (OwnRange, from 8 earlier readings that carry the tags).
 // FILE VERSION 0.91.0 (25 Nov 2026): report overhaul: one-sentence answer, Everyday/Research toggle (CSS only), averaged beat on top, own-range bars (OwnRange), rhythm card, QT ladder, recovery windows (RecoveryWindows), hidden Doctor page (DoctorPage). 0.89.0 (25 Nov 2026): slow-tone scale check card (SlowTone); scale wording follows the first direct check (decode log 438). 0.87.0 (24 Nov 2026): corner wording follows the phone-free step decays of 24 Nov (decode log 434: 0.38-0.42 Hz); the scenario card says the microvolt scale is not yet confirmed; 0.85.0 (24 Nov 2026): start-up corner card no longer says the corner depends on the skin contact (decode log 429: 0.399-0.406 Hz on three tone runs); 0.84.0 (24 Nov 2026): rhythm tile and summary say "Inconclusive" when a shape-blocked reading also has uneven beat gaps (decode log 426); 0.71.3 (20 Nov 2026): QT card says "This reading" (beat sampling only), adds the fewer-than-60-beats note and the person's own between-reading spread (ReadingRules, 318.5); 0.71.3 (20 Nov 2026): rhythm tile and summary say "signal not clean enough" when the shape gate withheld the rhythm word; 0.43.0 (6 Nov 2026): the report is a one-screen summary (grade, heart rate, HRV, QT, rhythm) with everything else in closed folds; the strap card, "All readings together" and the parameter table sit under ONE "Research" fold. No number or wording of a measurement changed. 0.42.0 (5 Nov 2026): the widget is refreshed after every saved report. 0.41.1 (5 Nov 2026): noise in the QRS band next to the grade, the HRV note in the strap card, and refreshLast() (the report is written again when the strap's end events arrive). 0.39.0 (3 Nov): "The strap's own beat analysis" card (events 118 / 119, R16 bytes 23 and 29-30) with the verdict check, and the settling note. 0.2.9 (4 Oct): contains saveReportFile and reportDir; research-only reading, explanations, QT per heart-rate band, fine-detail QRS view, flipped traces
 
@@ -400,7 +401,7 @@ public final class EcgReport {
         b.append("<h3>Time between beats</h3><p class=\"hint\">Each dot is the gap before one heartbeat.</p>").append(tachChart(r, ax)).append("<p class=\"cap\">").append(tachCaption(r)).append("</p>");
         String po = poincare(r, ax);
         if (po != null) b.append("<h3>Steadiness plot</h3><p class=\"hint\">Each dot compares one gap with the next.</p>").append(po)
-                .append("<p class=\"cap\">A tight cluster on the dashed line means a steady rhythm. A wide scatter means uneven timing.</p>");
+                .append("<p class=\"cap\">A tight cluster on the dashed line means a steady rhythm. A wide scatter means uneven timing. The amber ring is one standard deviation. SD1 (green) is how much a gap differs from the one before: short-term, mostly breathing. SD2 (blue) is the slower swing along the line.</p>");
         return b.append("</section>").toString();
     }
 
@@ -1206,12 +1207,14 @@ public final class EcgReport {
         final int S = 250, pad = 34;
         StringBuilder pts = new StringBuilder();
         int n = 0;
+        java.util.ArrayList<double[]> prs = new java.util.ArrayList<>();      // 0.100.0: the pairs behind the dots, for SD1 / SD2 and the ellipse
         for (int i = 0; i + 1 < r.rrMs.length; i++) {
             if (r.rrBad[i] || r.rrBad[i + 1]) continue;
             if (Math.abs((r.rrTimeS[i + 1] - r.rrTimeS[i]) * 1000.0 - r.rrMs[i + 1]) > 8) continue;   // not consecutive
             double a = r.rrMs[i], c = r.rrMs[i + 1];
             if (a < lo || a > hi || c < lo || c > hi) continue;
             pts.append(dot(pad + (a - lo) / (hi - lo) * (S - pad - 10), S - 26 - (c - lo) / (hi - lo) * (S - 26 - 8), 2.8, "dot"));
+            prs.add(new double[] { a, c });
             n++;
         }
         if (n < 8) return null;
@@ -1224,7 +1227,31 @@ public final class EcgReport {
             b.append(text(30, S - 26 - (v - lo) / (hi - lo) * (S - 34) + 3, String.valueOf((long) v), "axis", "end"));
         }
         b.append(pts).append(text(S / 2.0 + 10, S, "this gap (ms)", "axis", "middle"));
+        b.append(sdOverlay(prs, lo, hi, S, pad));
         return b.append("</svg>").toString();
+    }
+
+    /** 0.100.0: SD1 (change from one gap to the next) and SD2 (slower swings) of the plotted pairs, with the one-SD ellipse and its two axes (SVG, drawn over the dots). */
+    static String sdOverlay(java.util.List<double[]> prs, double lo, double hi, int S, int pad) {
+        int n = prs.size(); if (n < 8) return "";
+        double ma = 0, mc = 0; for (double[] q : prs) { ma += q[0]; mc += q[1]; } ma /= n; mc /= n;
+        double s1 = 0, s2 = 0, r2 = Math.sqrt(2.0);
+        for (double[] q : prs) { double d1 = ((q[1] - mc) - (q[0] - ma)) / r2, d2 = ((q[0] - ma) + (q[1] - mc)) / r2; s1 += d1 * d1; s2 += d2 * d2; }
+        s1 = Math.sqrt(s1 / (n - 1)); s2 = Math.sqrt(s2 / (n - 1));
+        double sx = (S - pad - 10) / (hi - lo), sy = (S - 26 - 8) / (hi - lo);
+        StringBuilder b = new StringBuilder();
+        StringBuilder d = new StringBuilder();
+        for (int k = 0; k <= 48; k++) {
+            double t = 2 * Math.PI * k / 48.0, ux = s2 * Math.cos(t), uy = s1 * Math.sin(t), a = ma + (ux - uy) / r2, c = mc + (ux + uy) / r2;
+            d.append(k == 0 ? "M" : "L").append(String.format(Locale.US, "%.1f %.1f ", pad + (a - lo) * sx, S - 26 - (c - lo) * sy));
+        }
+        b.append("<path d=\"").append(d).append("Z\" fill=\"none\" stroke=\"#E8A838\" stroke-width=\"1.6\"></path>");
+        b.append(String.format(Locale.US, "<line x1=\"%.1f\" y1=\"%.1f\" x2=\"%.1f\" y2=\"%.1f\" stroke=\"#35B4E0\" stroke-width=\"1.5\"></line>",
+                pad + (ma - s2 / r2 - lo) * sx, S - 26 - (mc - s2 / r2 - lo) * sy, pad + (ma + s2 / r2 - lo) * sx, S - 26 - (mc + s2 / r2 - lo) * sy));
+        b.append(String.format(Locale.US, "<line x1=\"%.1f\" y1=\"%.1f\" x2=\"%.1f\" y2=\"%.1f\" stroke=\"#3ACB6E\" stroke-width=\"1.5\"></line>",
+                pad + (ma + s1 / r2 - lo) * sx, S - 26 - (mc - s1 / r2 - lo) * sy, pad + (ma - s1 / r2 - lo) * sx, S - 26 - (mc + s1 / r2 - lo) * sy));
+        b.append(text(pad + 6, 22, String.format(Locale.US, "SD1 %.0f ms  SD2 %.0f ms", s1, s2), "axis", "start"));
+        return b.toString();
     }
 
     static String hrChart(EcgR16Analyzer.Result r) {

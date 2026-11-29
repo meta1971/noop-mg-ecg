@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// 0.100.0 (29 Nov 2026): GraphSettings.load at start (the live graph's gain, low-pass and baseline stabiliser).
 // 0.98.0 (28 Nov 2026): a cuff reading typed on the live ECG screen also goes into the cuff log (BpCapture.saveQuick).
 // 0.71.3 (20 Nov 2026): stored-result line and history say "rhythm not judged (signal not clean enough)" when the shape gate (ShapeGate) withheld the rhythm word.
 // 0.51.0 (10 Nov 2026): requestStrapConfigScan() (read-only 115-118 / 121 / 128) and the reply hook for it.
@@ -10401,6 +10402,7 @@ public class MainActivity extends NewLookActivity {
         CrashLog.install(this);                       // 0.19.0
         ScaleSetting.load(this);                      // 0.54.0: the ECG scale (one versioned setting)
         EcgScenario.load(this);                       // 0.79.0: the strap model of the headline QT
+        GraphSettings.load(this);                     // 0.100.0: live graph gain, low-pass, stabiliser
 
         super.onCreate(b);
         try { if (headless == null || !headless.ecgSessionRunning) QuietPhone.end(this); } catch (Throwable ignored) { }      // 0.57.0: if the app was killed in the middle of a quiet-phone reading, put the notification filter back

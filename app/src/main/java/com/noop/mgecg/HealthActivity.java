@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.100.0 (29 Nov 2026): Health > Data and tools has three rows for the live graph: gain (Auto, 5, 10, 20, 40 mm/mV), low-pass (off, 40, 30, 20 Hz) and baseline stabiliser (off, 0.5 Hz), with a note that they change the picture only.
 // FILE VERSION 0.98.0 (28 Nov 2026): a BLOOD PRESSURE card (last cuff reading, median of one sitting, last seven) on Today and the ECG tab with a 'cuff reading for this ECG?' prompt after a saved reading; a 12-lead session link (TwelveLeadActivity). Cuff log only: nothing is estimated from the strap.
 // FILE VERSION 0.97.0 (28 Nov 2026): Today opens with the ECG card (beat disc, numbers, a 10 s stretch of the strip) and has a LAST NIGHT card (dot ring by stage); the ECG tab is rebuilt on board 17 (strip with gaps and quality ribbon, six tiles, two opinions, average beat, 24 h heart rate with the readings, saved readings); tapping a strip opens the wide view (StripLandActivity). EcgBoard has the views.
 // FILE VERSION 0.99.0 (28 Nov 2026): Today in the order rings, Sync now + Full pull, You slept, then the rest (board 20); every ring page opens with UnitRingView (thin score arc, every dot one real unit, RingUnits); the Active ring page has no second day dial.
@@ -3311,6 +3312,14 @@ public class HealthActivity extends Activity {
         gN.body.addView(valueRow("Detail beat: undo roll-off above 40 Hz", strapHfV, new View.OnClickListener() {
             @Override public void onClick(View v) { EcgScenario.toggleHf(HealthActivity.this); strapHfV.setText(EcgScenario.hf() ? "On" : "Off"); }
         }), lp(-1, dpi(52), 0));
+        // 0.100.0: live graph display settings (gain, low-pass, baseline stabiliser); display only
+        final TextView gGainV = tv(GraphSettings.gainLabel(), 14, BLUE, 600), gLpV = tv(GraphSettings.lpLabel(), 14, BLUE, 600), gStabV = tv(GraphSettings.stabLabel(), 14, BLUE, 600);
+        final TextView gNote = tv(GraphSettings.note(), 11.5f, MUT, 400);
+        gNote.setLineSpacing(0, 1.2f); gNote.setPadding(0, 0, 0, dpi(6));
+        gN.body.addView(valueRow("Live graph: gain", gGainV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.nextGain(HealthActivity.this); gGainV.setText(GraphSettings.gainLabel()); gNote.setText(GraphSettings.note()); } }), lp(-1, dpi(52), 0));
+        gN.body.addView(valueRow("Live graph: low-pass filter", gLpV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.nextLp(HealthActivity.this); gLpV.setText(GraphSettings.lpLabel()); } }), lp(-1, dpi(52), 0));
+        gN.body.addView(valueRow("Live graph: baseline stabiliser", gStabV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.toggleStab(HealthActivity.this); gStabV.setText(GraphSettings.stabLabel()); } }), lp(-1, dpi(52), 0));
+        gN.body.addView(gNote);
         col.addView(sectionHead("DATA AND TOOLS", "data"), lp(-1, -2, 22));
         final NavG gD = navGroup("data", "data", "Your data", "Import, export and send, daily backup, storage");
         final NavG gT = navGroup("data", "tools", "Tools and research screens", "Sleep research, day logger, ECG export, live frames, older screens");

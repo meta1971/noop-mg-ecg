@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.100.0 (29 Nov 2026): two response runs (blocks are whole cycles; SimDirect.MAX_FS_RESP lets them play the LabQ_FRQ.wav amplitudes), FRQ2 (frequency response 0.2 to 5 Hz, eleven blocks, the 5 Hz half-against-full ladder) and AMP (fifteen blocks: does the +3 % at 4 to 5 Hz follow amplitude, frequency or both; decode log 527). Scored on the phone against reference blocks of the same run (analyseResp), no meter number, no box ticked, saved as LabQ_FRQ2.wav and LabQ_AMP.wav.
 // FILE VERSION 0.69.1 (17 Nov 2026): the gate looks at 13-42 s only (the stop tail broke the contact test on the first real reading) and the contact-value limit is 200. FILE VERSION 0.69.0 (17 Nov 2026): QUICK TICKS for the scale lab: the rig GATE and the micro-tests G1-G3 (gain), C1-C3 (corner), L1-L2 (ladder) of decode log addendum 258.4, with the checks of 263. Pure Java (no Android): generator plan, analysis and tick rules, tested off the phone.
 //   GATE k  silent reading in the exact rig wiring (cable plugged into the old phone, no sound): must show an ordinary ECG before any tone test counts (260.5).
 //   ISO p   isolation 1: cable on the strap and the foil, NOT plugged into the old phone.   ISO q   isolation 3: plugged in with a 10 Hz lead-in tone (the tone is subtracted before the ECG check).
@@ -24,22 +25,22 @@ final class LabQuick {
 
     static final int FS = SimDirect.FS;
     static final double LEAD_S = LabParts.LEAD_S, TAIL_S = LabParts.TAIL_S, SETTLE_S = 13.0;
-    static final char G1 = 'a', G2 = 'b', G3 = 'c', C1 = 'd', C2 = 'e', L1 = 'f', L2 = 'g', C3 = 'h', GATE = 'k', ISO1 = 'p', ISO3 = 'q';
-    static final char[] TESTS = { G1, G2, G3, C1, C2, L1, L2, C3 };
+    static final char G1 = 'a', G2 = 'b', G3 = 'c', C1 = 'd', C2 = 'e', L1 = 'f', L2 = 'g', C3 = 'h', GATE = 'k', ISO1 = 'p', ISO3 = 'q', FRQ2 = 'm', AMP = 'n';      // 0.100.0: FRQ2 = frequency response 0.2-5 Hz, AMP = amplitude x frequency map
+    static final char[] TESTS = { G1, G2, G3, C1, C2, L1, L2, C3, FRQ2, AMP };
     static final double MAINS_MAX_UV = 7.0, CONTACT_MIN = 0.95, I_MAX = 200, REL_MAX = 0.02, SAT_COUNTS = 120000, END_S = 42.0;      // 0.69.1: I_MAX 200 (an accepted reading of 17 Nov shows 92-127, an open electrode about 350); the gate looks at 13-42 s only (END_S)
 
-    static boolean is(char m) { return (m >= 'a' && m <= 'h') || m == GATE || m == ISO1 || m == ISO3; }
-    static boolean audio(char m) { return (m >= 'a' && m <= 'g') || m == ISO3; }
+    static boolean is(char m) { return (m >= 'a' && m <= 'h') || m == GATE || m == ISO1 || m == ISO3 || m == FRQ2 || m == AMP; }
+    static boolean audio(char m) { return (m >= 'a' && m <= 'g') || m == ISO3 || m == FRQ2 || m == AMP; }
     static boolean silent(char m) { return m == GATE || m == ISO1 || m == C3; }
     static boolean isGate(char m) { return m == GATE || m == ISO1 || m == ISO3; }
     static String id(char m) {
-        switch (m) { case 'a': return "G1"; case 'b': return "G2"; case 'c': return "G3"; case 'd': return "C1"; case 'e': return "C2"; case 'f': return "L1"; case 'g': return "L2"; case 'h': return "C3"; case 'k': return "GATE"; case 'p': return "ISO1"; case 'q': return "ISO3"; default: return "?"; }
+        switch (m) { case 'a': return "G1"; case 'b': return "G2"; case 'c': return "G3"; case 'd': return "C1"; case 'e': return "C2"; case 'f': return "L1"; case 'g': return "L2"; case 'h': return "C3"; case 'k': return "GATE"; case 'p': return "ISO1"; case 'q': return "ISO3"; case 'm': return "FRQ2"; case 'n': return "AMP"; default: return "?"; }
     }
     static String title(char m) {
         switch (m) {
             case 'a': return "G1 gain A (10 Hz)"; case 'b': return "G2 gain B (20 Hz)"; case 'c': return "G3 gain C (10 Hz, higher level)";
             case 'd': return "C1 corner A (5 and 2 Hz)"; case 'e': return "C2 corner B (1 and 0.5 Hz)"; case 'f': return "L1 ladder A (-66, -54)"; case 'g': return "L2 ladder B (-60, -48)";
-            case 'h': return "C3 lift test (no sound)"; case 'k': return "Rig gate (plugged in, silent)"; case 'p': return "Isolation 1 (not plugged in)"; case 'q': return "Isolation 3 (plugged in, lead-in tone)"; default: return "?";
+            case 'h': return "C3 lift test (no sound)"; case 'k': return "Rig gate (plugged in, silent)"; case 'p': return "Isolation 1 (not plugged in)"; case 'q': return "Isolation 3 (plugged in, lead-in tone)"; case 'm': return "FRQ2 response 0.2-5 Hz"; case 'n': return "AMP amplitude x frequency"; default: return "?";
         }
     }
     static String file(char m) { return m == ISO3 ? "LabQ_GATE_tone.wav" : "LabQ_" + id(m) + ".wav"; }
@@ -53,6 +54,15 @@ final class LabQuick {
         List<LabParts.Part> l = new ArrayList<>(); double t = LEAD_S;
         if (silent(m)) return l;
         if (m == ISO3) { l.add(new LabParts.Part("lead", 10, -54, t, 40)); return l; }
+        if (m == FRQ2 || m == AMP) {                                  // 0.100.0: blocks of one frequency and one source amplitude (mV at the phone's output), 2 s apart
+            l.add(new LabParts.Part("lead", 10, -54, t, 6)); t += 8;
+            double[][] bl = m == FRQ2 ? FRQ2_BLOCKS : AMP_BLOCKS;
+            for (int i = 0; i < bl.length; i++) {      // every block is a whole number of cycles, so it starts and ends at the sine zero (no step edge at the block end: decode log 524, the 0.2 Hz block once made an edge of 121,000 counts against the rail 126,976)
+                double len = Math.max(1L, Math.round(bl[i][2] * bl[i][0])) / bl[i][0];
+                l.add(new LabParts.Part((m == FRQ2 ? "q" : "a") + i, bl[i][0], 20.0 * Math.log10(bl[i][1] / VFS_MV), t, len)); t += len + 2;
+            }
+            return l;
+        }
         double ld = (m == C1 || m == C2) ? -51 : -54;
         l.add(new LabParts.Part("lead", 10, ld, t, 6)); t += 8;
         if (m == G1) l.add(new LabParts.Part("K54", 10, -54, t, 15));
@@ -151,6 +161,68 @@ final class LabQuick {
         return g;
     }
 
+    // ------------------------------------------------------------------ 0.100.0: FRQ2 and AMP (frequency response, amplitude x frequency map)
+    /** The phone's full-scale peak into the rig, 814 mV (addendum 433.2): only used to turn a source amplitude into dBFS; every comparison below is a ratio, so it cancels. */
+    static final double VFS_MV = 814.0;
+    /** f Hz, source mV, seconds. 0.5 Hz x1 and 1 to 2.5 Hz are the reference blocks (the same table as LabQ_FRQ.wav, 526). */
+    static final double[][] FRQ2_BLOCKS = { { 0.2, 30.30, 22 }, { 0.3, 16.66, 16 }, { 0.4, 11.87, 14 }, { 0.5, 9.65, 12 }, { 0.7, 7.72, 10 }, { 1.0, 6.68, 8 }, { 1.6, 6.08, 7 }, { 2.5, 5.85, 7 }, { 4.0, 5.75, 7 }, { 5.0, 2.86, 7 }, { 5.0, 5.73, 7 } };
+    static final int[] FRQ2_REF = { 3, 4, 5, 6, 7 };
+    /** Blocks 0, 1 and 14 are references; 2 to 13 are the twelve test blocks in the order of the 527 simulation. */
+    static final double[][] AMP_BLOCKS = { { 1.0, 6.68, 7 }, { 2.5, 5.85, 7 },
+        { 2.5, 8.2, 7 }, { 1.6, 8.5, 7 }, { 4.0, 2.9, 7 }, { 4.0, 4.3, 7 }, { 4.0, 7.2, 7 }, { 5.0, 4.3, 7 }, { 5.0, 7.2, 7 }, { 6.3, 5.7, 7 }, { 6.3, 2.9, 7 }, { 8.0, 5.7, 7 }, { 8.0, 8.5, 7 }, { 3.2, 7.8, 7 },
+        { 2.5, 5.85, 7 } };
+    static final int[] AMP_REF = { 0, 1, 14 };
+    static final String[] AMP_PAT = { "110010110111", "100010110111", "100011110111", "100011111111", "000011111111", "000011111110" };
+    static final String[] AMP_BAND = { "0.05-0.55", "0.60-0.65", "0.70-1.00", "1.05-1.20", "1.25-1.95", "2.00-3.10" };
+    static final String[] AMP_WORD = { "driven mostly by the source amplitude, little by frequency", "driven mostly by amplitude, a little by frequency", "driven by amplitude times frequency (a = 1 is the slew rate of the signal)", "driven by amplitude times a higher power of frequency", "driven mostly by frequency", "driven by frequency alone" };
+    /** The strap record's nominal gain at f Hz: the two-pole high-pass of the A control (S 0.7586, P 0.13549, 527) and the strap's own roll-off exp(-(f/213)^2). */
+    static double hnom(double f) {
+        double S = 0.7586, P = 0.13549, w = 2 * Math.PI * f, dr = 1 - P * w * w, di = S * w;
+        return P * w * w / Math.hypot(dr, di) * Math.exp(-(f / 213.0) * (f / 213.0));
+    }
+    private static String sp(double v) { return Double.isNaN(v) ? "n/a" : (v >= 0 ? "+" : "") + f(v, 1) + " %"; }
+
+    /** FRQ2 and AMP: the gain of every block per source volt, against the reference blocks of the same run (percent). */
+    static SimDirect.Result analyseResp(char m, Rec R, double s0, List<LabParts.Part> ps, Seg lead, double appUv) {
+        SimDirect.Result Z = new SimDirect.Result(); Z.notes.put("labq_mode", id(m));
+        double[][] bl = m == FRQ2 ? FRQ2_BLOCKS : AMP_BLOCKS; int[] ref = m == FRQ2 ? FRQ2_REF : AMP_REF; int nb = bl.length;
+        Z.notes.put("labq_onset_s", f(s0, 2)); Z.notes.put("labq_lead_counts", f(lead.amp, 0)); Z.notes.put("labq_s0", segNote(lead));
+        double[] cc = new double[nb]; boolean[] ok = new boolean[nb]; Seg[] sg = new Seg[nb]; int valid = 0;
+        for (int j = 0; j < nb; j++) {
+            Seg s = tone(R, s0, ps.get(j + 1), Double.NaN, appUv); sg[j] = s; Z.notes.put("labq_s" + (j + 1), segNote(s));
+            ok[j] = s.ok; cc[j] = s.ok ? s.amp / (hnom(bl[j][0]) * db(s.dbfs)) : Double.NaN; if (s.ok) valid++;
+        }
+        List<Double> rv = new ArrayList<>(); for (int j : ref) if (ok[j]) rv.add(cc[j]);
+        if (rv.size() < 2) { Z.card.add("Fewer than two reference blocks are usable: no comparison. " + valid + " of " + nb + " blocks usable. Repeat the run (still hands, volume at maximum)."); Z.notes.put("labq_valid", String.valueOf(valid)); return Z; }
+        java.util.Collections.sort(rv); double refv = rv.get(rv.size() / 2);
+        double spread = 100.0 * (rv.get(rv.size() - 1) / rv.get(0) - 1.0);
+        double[] ex = new double[nb]; StringBuilder exs = new StringBuilder();
+        Z.card.add("Reference blocks (" + rv.size() + "): " + f(refv, 0) + " counts per unit of the nominal curve, spread " + f(spread, 1) + " %" + (spread > 1.5 ? " (over 1.5 %: the references disagree, read the rest with care)" : "") + ".");
+        for (int j = 0; j < nb; j++) {
+            ex[j] = ok[j] ? 100.0 * (cc[j] / refv - 1.0) : Double.NaN; if (j > 0) exs.append(' '); exs.append(f(ex[j], 2));
+            double mv = bl[j][1];
+            String lab = f(bl[j][0], 1) + " Hz, " + f(mv, 1) + " mV";
+            Z.card.add(lab + ": " + (ok[j] ? sp(ex[j]) + (Math.abs(ex[j]) >= 1.5 && !isRef(ref, j) ? "  <-- off the reference" : "") : "NOT USABLE, " + sg[j].why));
+        }
+        Z.notes.put("resp_excess_pct", exs.toString()); Z.notes.put("resp_ref", f(refv, 1));
+        if (m == FRQ2) {
+            double h = cc[9], fu = cc[10];
+            if (ok[9] && ok[10]) { double r = h / fu; Z.card.add("5 Hz ladder, half amplitude against full, per volt: " + f(r, 4) + ". " + (r <= 0.985 ? "At or under 0.985: the gain is higher at the larger amplitude (A and C gave 0.966, 527)." : r >= 0.995 ? "At or over 0.995: no amplitude effect at 5 Hz in this run." : "Between 0.985 and 0.995: no reading.")); Z.notes.put("resp_ladder5", f(r, 4)); }
+            if (ok[8]) Z.card.add("4 Hz at full amplitude: " + sp(ex[8]) + " (A +2.9 %, C +2.7 %).");
+        } else {
+            StringBuilder pat = new StringBuilder(); boolean full = true;
+            for (int j = 2; j <= 13; j++) { if (!ok[j]) { full = false; pat.append('?'); } else pat.append(ex[j] >= 1.5 ? '1' : '0'); }
+            Z.notes.put("resp_pattern", pat.toString());
+            int hit = -1; for (int i = 0; i < AMP_PAT.length; i++) if (AMP_PAT[i].contentEquals(pat)) hit = i;
+            if (!full) Z.card.add("Pattern " + pat + " (1 = at least +1.5 % off the reference, ? = block not usable): incomplete, no reading. Repeat the run.");
+            else if (hit >= 0) Z.card.add("Pattern " + pat + ": the excess follows A x f^a with a between " + AMP_BAND[hit] + ", " + AMP_WORD[hit] + ". It cannot say whether the phone or the strap does it (same on A and C).");
+            else { boolean any = pat.indexOf("1") >= 0; Z.card.add("Pattern " + pat + (any ? ": not one of the six patterns a threshold on A x f^a gives; read the block lines." : ": nothing is off the reference by 1.5 % or more: the +3 % of 526 and 527 did not reproduce in this run.")); }
+        }
+        Z.notes.put("labq_valid", String.valueOf(valid)); Z.ok = valid > 0;
+        return Z;
+    }
+    private static boolean isRef(int[] ref, int j) { for (int r : ref) if (r == j) return true; return false; }
+
     // ------------------------------------------------------------------ the audio tests
     /** Analysis of G1-G3, C1, C2, L1, L2. vfsPkMv = the phone's full-scale peak voltage in mV (NaN: counts only, no K). */
     static SimDirect.Result analyseTest(char m, List<byte[]> fr, double vfsPkMv, double appUv) {
@@ -163,6 +235,7 @@ final class LabQuick {
         Z.notes.put("labq_onset_s", f(s0, 2)); if (cal) Z.notes.put("labq_vfs_mV", f(vfsPkMv, 1));
         Seg lead = tone(R, s0, ps.get(0), vfsPkMv, appUv); Z.notes.put("labq_lead_counts", f(lead.amp, 0)); Z.notes.put("labq_lead_db", f(lead.dbfs, 0));
         Z.notes.put("labq_s0", segNote(lead));
+        if (m == FRQ2 || m == AMP) return analyseResp(m, R, s0, ps, lead, appUv);      // 0.100.0
         if (!lead.ok) Z.card.add("The 10 Hz lead-in is not usable (" + lead.why + "): the volume reference of this file is missing, so the results below are relative only and nothing ticks from them.");
         int valid = 0; boolean gainTest = false;
         for (int j = 1; j < ps.size(); j++) {
@@ -336,6 +409,7 @@ final class LabQuick {
         List<double[]> gk = new ArrayList<>(); List<double[]> lv = new ArrayList<>(); double g2 = Double.NaN, g5 = Double.NaN, g1 = Double.NaN, g05 = Double.NaN; int ungated = 0, nGainRuns = 0;
         for (Map.Entry<String, Map<String, String>> e : store.entrySet()) {
             Map<String, String> m = e.getValue(); if (m == null || m.isEmpty()) continue; String id = e.getKey();
+            if (id.equals("FRQ2") || id.equals("AMP")) continue;      // 0.100.0: own scoring in the card, no box
             if (!gatedOk(m)) { ungated++; continue; }
             if (id.equals("C3")) continue;
             double[] lead = seg(m, 0); boolean leadOk = lead != null && lead[6] == 1;

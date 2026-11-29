@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.100.0 (29 Nov 2026): the live graph reads GraphSettings (gain, low-pass, baseline stabiliser): samples pass GraphFilter before they are drawn and the scale takes the fixed gain; defaults leave the graph exactly as before. Display only: nothing recorded, exported or analysed passes through the filter.
 // FILE VERSION 0.7.0 (20 Oct): start-up guard (no off-screen spike at the start of a reading); 0.2.4 (3 Oct): smooth playout, curve through every sample, scroll or sweep (tap = scale, hold = style)
 
 import android.animation.ValueAnimator;
@@ -193,6 +194,7 @@ public class EcgWaveformView extends View {
     private void refreshScale() {
         int n = Math.min(shown, BUFFER_SIZE);
         System.arraycopy(samples, 0, scaleBuf, 0, n);        // order does not matter for the window
+        scale.gainMm = GraphSettings.gainMm;                 // 0.100.0: fixed gain from Settings, 0 = automatic
         scale.update(scaleBuf, n);
         displayMin = scale.min;
         displayMax = scale.max;
@@ -212,7 +214,10 @@ public class EcgWaveformView extends View {
     }
 
     /** One released sample goes into the display ring and, every 0.25 s, the auto-scale looks at the window. */
+    private final GraphFilter graphFilter = new GraphFilter(SAMPLE_RATE_HZ);      // 0.100.0: display-only low-pass and stabiliser (GraphSettings)
     private void showSample(float v) {
+        graphFilter.configure(GraphSettings.lpHz, GraphSettings.stab);
+        v = graphFilter.process(v);
         samples[writeHead] = v;
         writeHead = (writeHead + 1) % BUFFER_SIZE;
         if (shown < BUFFER_SIZE) shown++;
@@ -231,6 +236,7 @@ public class EcgWaveformView extends View {
         writeHead = 0;
         shown = 0;
         totalSamplesReceived = 0;
+        graphFilter.restart();
         playout.reset();
         lastFrameNanos = 0;
         scale.reset();

@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// 0.100.0 (29 Nov 2026): MAX_FS_RESP: the response runs FRQ2 and AMP (LabQuick) have their own output cap, 0.0375 FS, just above the largest block (the amplitudes of LabQ_FRQ.wav); every other mode keeps MAX_STRAP_FS 0.0041.
 // 0.90.0 (25 Nov 2026): RHYTHM REPLAY (LabRhythm): modes r s t u v are short known-rhythm and overdrive tracks; E, F, G can be played by the OLD phone (WAV export in SimLabSheet); load, place, toArr, regular are package-private for it; fill() lets mode v go to 0.06 of full scale.
 // 0.64.0 (16 Nov 2026): modes N, S, L, H, U are the short Lab S parts (LabParts); isDirect, title, track, fill and peakFs hand them over.
 
@@ -25,6 +26,8 @@ final class SimDirect {
 
     static final int SR = 48000, FS = 500;
     static final double FS_PER_MV = 0.001, MAX_STRAP_FS = 0.0041, AUDIO_AT_S = 10.0, TAIL_S = 6.0;
+    /** 0.100.0: the response runs FRQ2 and AMP play the amplitudes of LabQ_FRQ.wav (largest 30.3 mV = 0.0372 FS at 0.2 Hz, played on this rig in decode log 524 to 527); their cap is just above that. */
+    static final double MAX_FS_RESP = 0.0375;
     static final double[] LEVEL_DB = { -66, -60, -54, -48 }, FREQ = { 0.5, 1, 2, 5, 10, 20, 40, 60, 100, 150, 200 };      // 0.53.0: 60-200 Hz added for the raw stream's upper response
     static final double TONE_DB = -54, EDGE_S = 0.002;
     static final String[] FREQ_KEY = { "0p5", "1", "2", "5", "10", "20", "40", "60", "100", "150", "200" };
@@ -121,7 +124,7 @@ final class SimDirect {
             else if (tr.mode == 'D') v = toneValue(t);
             else if (tr.mode == 'N' || LabParts.is(tr.mode)) v = LabParts.value(tr.mode, t);
             else { double p = t * FS; int j = (int) p; double f = p - j; float[] e = tr.ecg; int L = e.length; if (j + 2 >= L) v = 0; else { double p0 = e[Math.max(0, j - 1)], p1 = e[j], p2 = e[j + 1], p3 = e[j + 2]; v = 0.5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f) * FS_PER_MV; } }
-            if (tr.mode != 'M' && tr.mode != 'N') { double cap = tr.mode == LabRhythm.OVERDRIVE ? LabRhythm.MAX_FS_OVERDRIVE : MAX_STRAP_FS; if (v > cap) v = cap; else if (v < -cap) v = -cap; v += (rng.nextDouble() - rng.nextDouble()) / 32768.0; }
+            if (tr.mode != 'M' && tr.mode != 'N') { double cap = tr.mode == LabRhythm.OVERDRIVE ? LabRhythm.MAX_FS_OVERDRIVE : (tr.mode == LabQuick.FRQ2 || tr.mode == LabQuick.AMP) ? MAX_FS_RESP : MAX_STRAP_FS; if (v > cap) v = cap; else if (v < -cap) v = -cap; v += (rng.nextDouble() - rng.nextDouble()) / 32768.0; }
             out[i] = (float) v;
         }
     }

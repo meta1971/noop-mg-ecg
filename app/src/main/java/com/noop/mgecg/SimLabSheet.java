@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// 0.100.0 (29 Nov 2026): Response runs row (LabQuick.FRQ2 and AMP) under THE BOXES; the sound export saves ten WAV files (LabQ_FRQ2.wav and LabQ_AMP.wav are new); the quick tick box text is not written for the two response runs.
 // 0.71.2 (19 Nov 2026): QUICK TICKS cut to ONE ROUTE of four short runs that need no meter number: 1 rig gate, 2 L1, 3 G3, 4 C2 (about 3 minutes of reading in all). The route shows the next run, every run opens a numbered list of what to do before Start, and each result has a Next run button. GAIN is parked (it needs an AC millivolt meter; the DT832 has none, as far as known) and the old text that sent the owner to V~ 200 mV is corrected everywhere. The old tests stay under ALL TESTS.
 // 0.69.0 (17 Nov 2026): QUICK TICKS at the top of the chooser (LabQuick): the rig gate, then the micro-tests G1-G3 gain, C1-C3 corner, L1-L2 ladder, each alone, each ticking a box (decode log 258.4, 263).
 // 0.64.0 (16 Nov 2026): the Scale lab chooser starts with STEP BY STEP (seven short steps, LabParts): save the sounds, meter number, wire check, scale, level ladder, low tones (high-pass corner bound), high tones; the old phone plays, this phone records.
@@ -505,7 +506,7 @@ final class SimLabSheet {
         String gated = LabQuick.isGate(m) ? "GATE" : gateAtStart; R.notes.put("labq_gated", gated);
         String first = R.card.isEmpty() ? "" : R.card.get(0); if (first.length() > 120) first = first.substring(0, 120); R.notes.put("labq_line", first.replace(';', ',').replace('=', ' '));
         ctl().edit().putString("labq_" + LabQuick.id(m), LabQuick.encode(R.notes, System.currentTimeMillis(), gated)).apply();
-        if (!LabQuick.isGate(m)) { LabQuick.Tick[] tk = LabQuick.ticks(quickStore(), ProAnalysis.uv()); R.card.add(tickText(tk)); }
+        if (!LabQuick.isGate(m) && m != LabQuick.FRQ2 && m != LabQuick.AMP) { LabQuick.Tick[] tk = LabQuick.ticks(quickStore(), ProAnalysis.uv()); R.card.add(tickText(tk)); }
     }
     private static String tickText(LabQuick.Tick[] tk) {
         StringBuilder sb = new StringBuilder("THE BOXES NOW:");
@@ -574,7 +575,7 @@ final class SimLabSheet {
         TextView qh = p.t("QUICK TICKS: 4 SHORT RUNS, NO METER", 11, 0xFF6EC3FF, 600); qh.setLetterSpacing(0.12f); box.addView(qh, p.lp(-1, -2, 14));
         TextView qi = p.t("Do the four runs in order, " + mmss(tot) + " of reading in all; you can split them over days (the gate must have passed in the last 4 hours before a tone run). Before each run the app lists exactly what to do. After the last run the LADDER box and, if the gain at 0.5 Hz is 0.95 or more, the CORNER box tick. GAIN is parked: it needs an AC millivolt meter and the DT832 has none (as far as known). Nothing is applied to the app.", 12, HealthViews.MUT, 400);
         qi.setLineSpacing(0, 1.2f); box.addView(qi, p.lp(-1, -2, 4));
-        guideRow(box, "0   Save the quick sounds", "Once: eight short WAV files (LabQ_*, about 25 MB) go to Download/sim. Copy them to the old phone.", doneText("Q"), "Save", () -> { d[0].dismiss(); exportQuick(); });
+        guideRow(box, "0   Save the quick sounds", "Once: ten WAV files (LabQ_*, about 55 MB) go to Download/sim. Copy them to the old phone. LabQ_FRQ2 and LabQ_AMP are new in 0.100.0.", doneText("Q"), "Save", () -> { d[0].dismiss(); exportQuick(); });
         TextView nl = p.t(routeNextLine(routeNext()), 12, 0xFFF2B84B, 600); nl.setLineSpacing(0, 1.2f); box.addView(nl, p.lp(-1, -2, 10));
         for (int i = 0; i < ROUTE.length; i++) {
             final char m = ROUTE[i]; boolean dn = routeDone(m);
@@ -587,6 +588,7 @@ final class SimLabSheet {
         tickRow(box, tk[1], "CORNER: high-pass", new char[] { LabQuick.C1, LabQuick.C2, LabQuick.C3 }, d);
         tickRow(box, tk[0], "GAIN: uV per count (parked)", new char[] { LabQuick.G1, LabQuick.G2, LabQuick.G3, LabQuick.L1, LabQuick.L2 }, d);
         String iso = LabQuick.isolationText(gateStored(LabQuick.GATE).get("state"), gateStored(LabQuick.ISO1).get("state"), gateStored(LabQuick.ISO3).get("state"));
+        guideRow(box, "Response runs (new in 0.100.0)", "FRQ2: gain of eleven blocks, 0.2 to 5 Hz. AMP: does the +3 % at 4-5 Hz follow amplitude or frequency. Each about 2.5 minutes, scored on the phone; they tick no box.", "", "Open", () -> { d[0].dismiss(); testsSheet("Response runs", new char[] { LabQuick.FRQ2, LabQuick.AMP }); });
         guideRow(box, "Gate options", "Only if the gate fails: isolation 1 (cable not plugged in) and isolation 3 (with the lead-in tone).", iso, "Open", () -> { d[0].dismiss(); gateSheet(); });
     }
 
@@ -599,7 +601,7 @@ final class SimLabSheet {
         box.addView(p.t("Each test is a short reading of its own. Wiring as in the rig gate. Tests with a sound: old phone volume at maximum, effects off, the LabQ file ready at 0:00; tap Start, then PLAY on the old phone within the first 8 seconds.", 12, HealthViews.MUT, 400));
         final Dialog[] d2 = new Dialog[1];
         for (final char m : ids) {
-            String what = m == LabQuick.G1 ? "10 Hz at -54 dBFS, 15 s. K in uV per count." : m == LabQuick.G2 ? "20 Hz at -54 dBFS, 15 s. K at a second frequency." : m == LabQuick.G3 ? "10 Hz at -48 dBFS, 15 s. K at a second level, and a third ladder level." : m == LabQuick.C1 ? "5 Hz then 2 Hz. Gain against the 10 Hz lead-in: a bound on the corner." : m == LabQuick.C2 ? "1 Hz then 0.5 Hz. Gain 0.95 or more at 0.5 Hz ticks the box." : m == LabQuick.L1 ? "-66 and -54 dBFS, 6 s each." : m == LabQuick.L2 ? "-60 and -48 dBFS, 6 s each." : "No sound. Lift the finger off the foil three times as the cue says; the recovery after each is fitted.";
+            String what = m == LabQuick.G1 ? "10 Hz at -54 dBFS, 15 s. K in uV per count." : m == LabQuick.G2 ? "20 Hz at -54 dBFS, 15 s. K at a second frequency." : m == LabQuick.G3 ? "10 Hz at -48 dBFS, 15 s. K at a second level, and a third ladder level." : m == LabQuick.C1 ? "5 Hz then 2 Hz. Gain against the 10 Hz lead-in: a bound on the corner." : m == LabQuick.C2 ? "1 Hz then 0.5 Hz. Gain 0.95 or more at 0.5 Hz ticks the box." : m == LabQuick.L1 ? "-66 and -54 dBFS, 6 s each." : m == LabQuick.L2 ? "-60 and -48 dBFS, 6 s each." : m == LabQuick.FRQ2 ? "Eleven blocks, 0.2 to 5 Hz, about 2.5 minutes. Gain of every block against the reference blocks, and the 5 Hz half-against-full ladder. Louder than the other runs (up to 30 mV at 0.2 Hz, as LabQ_FRQ.wav): only in the rig wiring, volume at maximum. Keep the arm on the table, still." : m == LabQuick.AMP ? "Fifteen blocks, 1 to 8 Hz at several amplitudes, about 2.5 minutes. Shows whether the +3 % at 4-5 Hz follows amplitude, frequency or both. Up to 8.5 mV, louder than the other runs: only in the rig wiring, volume at maximum. Keep the arm on the table, still." : "No sound. Lift the finger off the foil three times as the cue says; the recovery after each is fitted.";
             guideRow(box, LabQuick.title(m) + "  \u00b7  " + mmss(LabQuick.planMs(m)), what + (LabQuick.audio(m) ? " File " + LabQuick.file(m) + "." : ""), quickLast(m), "Start", () -> { d2[0].dismiss(); startQuick(m); });
         }
         d2[0] = p.sheet(title, box); d2[0].show();
@@ -652,7 +654,7 @@ final class SimLabSheet {
     void exportQuick() {
         a.toast("Saving the quick sounds (about 20 s)...");
         new Thread(new Runnable() { @Override public void run() {
-            String msg; int ok = 0; char[] modes = { LabQuick.G1, LabQuick.G2, LabQuick.G3, LabQuick.C1, LabQuick.C2, LabQuick.L1, LabQuick.L2, LabQuick.ISO3 };
+            String msg; int ok = 0; char[] modes = { LabQuick.G1, LabQuick.G2, LabQuick.G3, LabQuick.C1, LabQuick.C2, LabQuick.L1, LabQuick.L2, LabQuick.ISO3, LabQuick.FRQ2, LabQuick.AMP };      // 0.100.0: FRQ2 and AMP
             try {
                 for (char m : modes) {
                     String name = LabQuick.file(m); long n = (long) Math.round(LabParts.seconds(m) * SR);
@@ -665,8 +667,8 @@ final class SimLabSheet {
                     ContentValues done = new ContentValues(); done.put(MediaStore.MediaColumns.IS_PENDING, 0); a.getContentResolver().update(u, done, null, null); ok++;
                 }
                 rememberStep("Q", ok + " files in Download/sim");
-                msg = "Saved " + ok + " files in Download/sim (LabQ_G1 to LabQ_L2 and LabQ_GATE_tone). Copy them to the old phone.";
-            } catch (Throwable e) { msg = "The sounds could not be saved (" + ok + " of 8 done): " + e.getClass().getSimpleName(); }
+                msg = "Saved " + ok + " files in Download/sim (LabQ_G1 to LabQ_L2, LabQ_GATE_tone, LabQ_FRQ2 and LabQ_AMP). Copy them to the old phone.";
+            } catch (Throwable e) { msg = "The sounds could not be saved (" + ok + " of 10 done): " + e.getClass().getSimpleName(); }
             final String fm = msg; a.runOnUiThread(() -> a.toast(fm));
         } }, "sim-quick-wav").start();
     }
