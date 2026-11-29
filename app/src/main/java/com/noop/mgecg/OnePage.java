@@ -1,0 +1,220 @@
+package com.noop.mgecg;
+
+// FILE VERSION 0.101.0 (29 Nov 2026): NEW. The one-page reading report (A4 landscape, clinical-printout style): a 10 s strip on 25 mm/s paper, the averaged beat over your own usual beat, a measurement table whose last column says how far each
+// number can be trusted, the quality statement, the beat-timing screen, the comparison with your own history and the H10, a limits box and the version line. Drawn on ProPdf.Pen, so the phone (ProPdfAndroid) and the off-phone test (an SVG pen) run the same code.
+// Pure Java: no Android types. The strap serial is never printed.
+
+import java.io.File;
+import java.util.List;
+import java.util.Locale;
+
+final class OnePage {
+    private OnePage() {}
+    private static final int INK = ProPdf.INK, BLUE = ProPdf.BLUE, RED = ProPdf.RED, GREEN = ProPdf.GREEN, GREY = ProPdf.GREY, LIGHT = ProPdf.LIGHT, ORANGE = ProPdf.ORANGE, TEAL = 0x1F9D8F, W = ProPdf.W;
+    private static final double MM = ProPdf.MM, M = 32;
+
+    static final class Data {
+        String when = "", device = "WHOOP MG, wrist to finger (one lead)", build = EcgReport.BUILD, scale = "";
+        boolean scaleVerified;
+        int seconds, usableSeconds, early, beatsUsed;
+        char grade = 'D'; String gradeWord = "", reliability = "", noiseLine = "", rhythmWord = "", rhythmCaption = "";
+        double hr = Double.NaN, rmssd = Double.NaN;
+        double[] mv = new double[0]; byte[] quality = new byte[0]; int[] beats = new int[0]; double winStartS;       // strip window actually drawn
+        EcgIntervals.Result q; EcgSegments.Result seg;
+        double[] todayGrid; OwnBeat.Hist hist; String usualSay = "", qtSay = "";
+        H10Validation.Row h10;
+    }
+
+    // ------------------------------------------------------------------ building the data
+    static String plain(String s) { return s == null ? "" : s.replace("&ndash;", "-").replace("&micro;", "µ").replace("&plusmn;", "±").replaceAll("<[^>]+>", "").replace("&middot;", "|").replace("&times;", "x").replace("&amp;", "&"); }
+
+    static Data from(EcgR16Analyzer.Result res, EcgR16Analyzer.Strip strip, File dir, double nowScale) {
+        Data d = new Data();
+        EcgReport.Grade g = EcgReport.grade(res); d.grade = g.letter; d.gradeWord = g.word; d.reliability = plain(EcgReport.reliabilityLine(g, res));
+        d.seconds = res.secondStates.length > 0 ? res.secondStates.length : res.recordsIn; d.usableSeconds = res.usableSeconds; d.early = res.early; d.hr = EcgReport.reportHr(res); d.rmssd = res.inconclusive ? Double.NaN : res.rmssd;
+        String[] rt = EcgReport.rhythmTile(res); d.rhythmWord = plain(rt[0]); d.rhythmCaption = plain(rt[1]);
+        double nz = EcgReport.noiseQrsBandUv(strip); if (!Double.isNaN(nz)) d.noiseLine = String.format(Locale.UK, "Noise in the QRS band (8 to 25 Hz) between beats: %.0f µV, %s (usual 14 to 20 µV).", nz, nz <= 20 ? "low" : nz <= 28 ? "moderate" : "high");
+        d.q = res.qt; d.seg = res.qt != null ? res.qt.seg : null; d.beatsUsed = res.qt != null ? res.qt.beatsUsed : 0;
+        d.scale = String.format(Locale.UK, "%.5f", nowScale); d.scaleVerified = ScaleSetting.verified();
+        if (strip != null) { d.mv = strip.mv; d.quality = strip.quality; d.beats = strip.beats; d.winStartS = bestWindow(strip.quality, strip.mv, strip.beats, 500, 10); if (strip.startUnix > 0) d.when = ProPdf.whenText(strip.startUnix); }
+        boolean usable = g.letter != 'D';
+        String[] own = EcgReport.ownTags(res, usable); OwnBeat.Beat tb = OwnBeat.parse(own[2]); d.todayGrid = tb == null ? null : OwnBeat.toGrid(tb, 1.0);
+        long unix = strip != null && strip.startUnix > 0 ? strip.startUnix : Long.MAX_VALUE;
+        d.hist = OwnBeat.history(dir, unix, nowScale);
+        if (d.hist.usual != null && d.todayGrid != null) d.usualSay = OwnBeat.say(OwnBeat.compare(d.todayGrid, d.hist.usual, d.hist.n));
+        else d.usualSay = "Your usual beat needs " + OwnBeat.MIN_BASE + " earlier good readings that carry the beat tag, and fewer were found. Health > Your data > Add beat data to earlier readings fills them in from the raw files.";
+        try {
+            double qt = Double.parseDouble(own[0]), rr = Double.parseDouble(own[1]); PersonalQt.Fit f = PersonalQt.fit(d.hist.qt, d.hist.rr);
+            if (f.enough) { double pred = PersonalQt.qtAt(f, rr); d.qtSay = String.format(Locale.UK, "Your own QT-RR line (%d readings) gives %.0f ms at today's R-R of %.0f ms; today %.0f ms (%+.0f).", f.n, pred, rr, qt, qt - pred); }
+            else d.qtSay = PersonalQt.say(f);
+        } catch (Exception e) { d.qtSay = ""; }
+        if (dir != null && strip != null && strip.startUnix > 0) { for (H10Validation.Row r : H10Validation.readCache(dir)) if (Math.abs(r.unix - strip.startUnix) <= 30 && r.nPaired >= 20) d.h10 = r; }
+        return d;
+    }
+
+    /** Start (s) of the 10 s stretch with the most quality-3 samples and no gaps; ties go to the earliest. */
+    static double bestWindow(byte[] q, double[] mv, int[] beats, int fs, int winS) {
+        int n = mv == null ? 0 : mv.length, win = winS * fs; if (n <= win) return 0;
+        double best = -1; int bi = 0;
+        for (int s0 = 0; s0 + win <= n; s0 += fs) {
+            int good = 0, nan = 0; for (int i = s0; i < s0 + win; i += 5) { if (Double.isNaN(mv[i])) nan++; else if (q != null && i < q.length && q[i] == 3) good++; }
+            int nb = 0; if (beats != null) for (int b : beats) if (b >= s0 && b < s0 + win) nb++;
+            double score = good * 1.0 - nan * 4.0 + Math.min(nb, 14) * 0.5;
+            if (score > best + 1e-9) { best = score; bi = s0; }
+        }
+        return bi / (double) fs;
+    }
+
+    // ------------------------------------------------------------------ drawing
+    static void render(ProPdf.Pen p, Data d) {
+        p.newPage();
+        int gc = d.grade == 'A' ? GREEN : d.grade == 'B' ? 0x5B9A3C : d.grade == 'C' ? ORANGE : RED;
+        p.rect(0, 0, W, 5, BLUE, -1, 0);
+        p.text("ECG reading report", M, 38, 20, INK, true, 0);
+        p.text((d.when.length() > 0 ? d.when + "  |  " : "") + d.seconds + " s recorded  |  " + d.device + "  |  500 Hz", M, 54, 8.5, GREY, false, 0);
+        p.rect(W - M - 150, 20, 150, 36, gc, -1, 0); p.text("Grade " + d.grade, W - M - 75, 41, 15, 0xFFFFFF, true, 1); p.text(d.gradeWord, W - M - 75, 52, 7.5, 0xFFFFFF, false, 1);
+        strip(p, d); beatPanel(p, d); table(p, d); boxes(p, d); limits(p, d); footer(p, d);
+    }
+
+    private static void strip(ProPdf.Pen p, Data d) {
+        double y = 84, secs = 10, mvTall = 3.0, baseMv = 1.9;
+        p.text("ECG STRIP  |  10 s at 25 mm/s and 10 mm/mV  |  0.67 to 40 Hz and a 50 Hz notch", M, 78, 7.5, GREY, true, 0);
+        ProPdf.paper(p, M, y, secs, mvTall);
+        int a = (int) Math.round(d.winStartS * 500), b = Math.min(d.mv.length, a + 5000);
+        if (b - a < 100) { p.text("Not enough clean signal for a strip.", M + 10, y + 40, 10, GREY, false, 0); return; }
+        double sx = 25 * MM / 500.0, sy = 10 * MM, base = y + baseMv * 10 * MM, top = y + 1, bot = y + mvTall * 10 * MM - 1;
+        double[] xs = new double[b - a], ys = new double[b - a]; int n = 0;
+        for (int i = a; i < b; i++) {
+            if (Double.isNaN(d.mv[i])) { if (n > 1) p.poly(xs, ys, n, 0.8, 0x111111); n = 0; continue; }
+            xs[n] = M + (i - a) * sx; ys[n] = Math.max(top, Math.min(bot, base - d.mv[i] * sy)); n++;
+        }
+        if (n > 1) p.poly(xs, ys, n, 0.8, 0x111111);
+        p.poly(new double[] { M + 2, M + 2, M + 2 + 5 * MM, M + 2 + 5 * MM }, new double[] { base, base - 10 * MM, base - 10 * MM, base }, 4, 0.9, 0x111111);
+        int last = -1;
+        for (int pk : d.beats) {
+            if (pk < a || pk >= b || Double.isNaN(d.mv[pk])) continue;
+            double px = M + (pk - a) * sx; p.dot(px, Math.max(top + 2, base - d.mv[pk] * sy - 5), 1.5, RED, -1);
+            if (last >= 0) p.text(String.valueOf(Math.round((pk - last) * 2.0)), (px + (M + (last - a) * sx)) / 2, y + 8, 6.3, BLUE, false, 1);
+            last = pk;
+        }
+        double bx = M + secs * 25 * MM + 6; double cx = (bx + W - M) / 2;
+        p.text(Double.isNaN(d.hr) ? "-" : String.valueOf(Math.round(d.hr)), cx, y + 34, 24, INK, true, 1); p.text("bpm", cx, y + 46, 8, GREY, false, 1);
+        p.text(Double.isNaN(d.rmssd) ? "-" : String.valueOf(Math.round(d.rmssd)), cx, y + 68, 14, INK, true, 1); p.text("ms RMSSD", cx, y + 79, 6.8, GREY, false, 1);
+        p.text(String.format(Locale.UK, "%.0f-%.0f s of the recording; numbers over the trace are the gaps between beats in ms.", d.winStartS, d.winStartS + 10), M, y + mvTall * 10 * MM + 9, 6.5, GREY, false, 0);
+    }
+
+    private static int peakAt(double[] a, int from, int to, boolean max) { int k = Math.max(0, from); for (int i = Math.max(0, from); i <= to && i < a.length; i++) if (max ? a[i] > a[k] : a[i] < a[k]) k = i; return k; }
+
+    private static void beatPanel(ProPdf.Pen p, Data d) {
+        double x = M, y = 194, w = 372, h = 196;
+        p.text("YOUR AVERAGED BEAT  (millivolts against milliseconds from the R peak)", x, y, 7.5, GREY, true, 0);
+        if (d.q == null || d.q.avg == null) { p.text("No averaged beat on this reading.", x + 6, y + 30, 9, GREY, false, 0); return; }
+        double[] avg = d.q.avg; int PRE = EcgIntervals.PRE; double step = 1000.0 / EcgIntervals.FS;
+        double lo = 1e18, hi = -1e18; for (double v : avg) if (!Double.isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+        if (d.hist != null && d.hist.usual != null) for (double v : d.hist.usual) if (!Double.isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+        double ylo = Math.floor((lo / 1000.0 - 0.35) / 0.25) * 0.25, yhi = Math.ceil((hi / 1000.0 + 0.15) / 0.25) * 0.25;
+        ProPdf.Ax ax = new ProPdf.Ax(x + 30, y + 8, w - 36, h - 36, -280, 600, ylo, yhi);
+        p.rect(ax.x0, ax.y0, ax.w, ax.h, 0xFFFCFC, -1, 0);
+        for (double t = -280; t <= 600 + 1e-6; t += 40) { boolean big = Math.abs(t / 200 - Math.rint(t / 200)) < 1e-9; p.line(ax.X(t), ax.y0, ax.X(t), ax.y0 + ax.h, big ? 0.6 : 0.25, big ? ProPdf.PINK2 : ProPdf.PINK1); }
+        for (double v = Math.ceil(ylo / 0.1) * 0.1; v <= yhi + 1e-9; v += 0.1) { boolean big = Math.abs(v / 0.5 - Math.rint(v / 0.5)) < 1e-6; p.line(ax.x0, ax.Y(v), ax.x0 + ax.w, ax.Y(v), big ? 0.6 : 0.25, big ? ProPdf.PINK2 : ProPdf.PINK1); }
+        p.line(ax.x0, ax.Y(0), ax.x0 + ax.w, ax.Y(0), 0.5, 0xA0AAB5);
+        for (double t = -200; t <= 600; t += 200) p.text(String.format(Locale.UK, "%.0f", t), ax.X(t), ax.y0 + ax.h + 9, 6.5, GREY, false, 1);
+        for (double v = Math.ceil(ylo / 0.5) * 0.5; v <= yhi + 1e-9; v += 0.5) p.text(String.format(Locale.UK, "%.1f", v), ax.x0 - 3, ax.Y(v) + 2.3, 6.5, GREY, false, 2);
+        p.text("ms from the R peak", ax.x0 + ax.w / 2, ax.y0 + ax.h + 19, 6.8, INK, false, 1);
+        // your usual beat: middle half as a band, median as a line
+        double[] gt = new double[OwnBeat.GN]; for (int i = 0; i < gt.length; i++) gt[i] = OwnBeat.G0 + i * OwnBeat.GSTEP;
+        boolean haveUsual = d.hist != null && d.hist.usual != null;
+        if (haveUsual && d.hist.q1 != null) {
+            double[] bx = new double[2 * gt.length], by = new double[2 * gt.length]; int m = 0; boolean ok = true;
+            for (int i = 0; i < gt.length; i++) { if (gt[i] < -280 || Double.isNaN(d.hist.q3[i])) { continue; } bx[m] = ax.X(gt[i]); by[m] = ax.Y(d.hist.q3[i] / 1000.0); m++; }
+            int up = m; for (int i = gt.length - 1; i >= 0; i--) { if (gt[i] < -280 || Double.isNaN(d.hist.q1[i])) continue; bx[m] = ax.X(gt[i]); by[m] = ax.Y(d.hist.q1[i] / 1000.0); m++; }
+            if (up > 2 && m - up > 2) p.fill(bx, by, m, TEAL, 70);
+            double[] lx = new double[gt.length], ly = new double[gt.length]; int k = 0; for (int i = 0; i < gt.length; i++) { if (gt[i] < -280 || Double.isNaN(d.hist.usual[i])) continue; lx[k] = ax.X(gt[i]); ly[k] = ax.Y(d.hist.usual[i] / 1000.0); k++; }
+            if (k > 2) p.poly(lx, ly, k, 1.6, TEAL);
+        }
+        double[] tx = new double[avg.length], ty = new double[avg.length]; int k = 0;
+        for (int i = 0; i < avg.length; i++) { double ms = (i - PRE) * step; if (ms < -280 || ms > 600 || Double.isNaN(avg[i])) continue; tx[k] = ax.X(ms); ty[k] = Math.max(ax.y0, Math.min(ax.y0 + ax.h, ax.Y(avg[i] / 1000.0))); k++; }
+        if (k > 2) p.poly(tx, ty, k, 1.3, INK);
+        // wave letters
+        String[] L = { "P", "Q", "R", "S", "T" }; int[][] win = { { PRE - 85, PRE - 40 }, { PRE - 45, PRE - 6 }, { PRE - 10, PRE + 10 }, { PRE + 4, PRE + 30 }, { PRE + 75, PRE + 225 } }; boolean[] mx = { true, false, true, false, true }; double[] dy = { -4, 9, -4, 9, -4 };
+        for (int j = 0; j < 5; j++) { int i = peakAt(avg, win[j][0], win[j][1], mx[j]); if (i >= avg.length || Double.isNaN(avg[i])) continue; p.text(L[j], ax.X((i - PRE) * step), ax.Y(avg[i] / 1000.0) + dy[j], 8.5, j == 2 ? RED : j == 4 ? BLUE : j == 0 ? GREEN : INK, true, 1); }
+        // QT and PR bars
+        double yb = ylo + 0.08 * (yhi - ylo);
+        if (d.q.status == EcgIntervals.Status.OK && !Double.isNaN(d.q.qtMs)) bar(p, ax, d.q.qrsOnsetMs, d.q.tEndMs, yb, "QT " + Math.round(d.q.qtMs) + " ms", BLUE);
+        if (d.seg != null && d.seg.valid && d.seg.prOk) bar(p, ax, d.seg.pOnMs, d.seg.qrsOnMs, ylo + 0.17 * (yhi - ylo), "PR " + Math.round(d.seg.prMs) + " ms", GREEN);
+        p.text("black: this reading (" + d.beatsUsed + " beats)" + (haveUsual ? "  |  teal: your usual, median of " + d.hist.n + ", middle half shaded" : "") + "  |  squares: 40 ms and 0.1 mV (enlarged)", x, y + h - 1, 6.3, GREY, false, 0);
+    }
+
+    private static void bar(ProPdf.Pen p, ProPdf.Ax ax, double t0, double t1, double yv, String txt, int rgb) {
+        if (Double.isNaN(t0) || Double.isNaN(t1) || t1 <= t0) return; double a = ax.X(t0), b = ax.X(t1), yy = ax.Y(yv);
+        p.line(a, yy, b, yy, 1, rgb); p.line(a, yy - 3, a, yy + 3, 1, rgb); p.line(b, yy - 3, b, yy + 3, 1, rgb); p.text(txt, (a + b) / 2, yy - 4, 7.5, rgb, true, 1);
+    }
+
+    private static String f0(double v) { return Double.isNaN(v) ? "-" : String.format(Locale.UK, "%.0f", v); }
+    private static String sg(double v) { return Double.isNaN(v) ? "-" : String.format(Locale.UK, "%+.0f", v); }
+
+    /** The rows of the measurement table: {measure, value, how far to trust it}. Public for the test. */
+    static String[][] rows(Data d) {
+        java.util.ArrayList<String[]> r = new java.util.ArrayList<String[]>(); EcgIntervals.Result q = d.q; EcgSegments.Result s = d.seg; boolean sv = s != null && s.valid;
+        String h10 = d.h10 == null ? "no H10 on this reading; in one earlier 79 s check every beat matched a chest-strap beat within 6 ms (79 of 79)"
+                : String.format(Locale.UK, "this reading vs the H10: %d of %d beats found, extra %d, gap error %.1f ms (SD)", d.h10.nPaired, d.h10.nH10Clean, d.h10.extra(), d.h10.rrSdMs);
+        r.add(new String[] { "Heart rate", Double.isNaN(d.hr) ? "-" : f0(d.hr) + " bpm", h10 });
+        r.add(new String[] { "RMSSD (beat-to-beat)", Double.isNaN(d.rmssd) ? "-" : f0(d.rmssd) + " ms", "varies with rest, breathing and time of day; use your own range" });
+        r.add(new String[] { "Early beats", String.valueOf(d.early), "counted by the timing and shape screen; not checked" });
+        r.add(new String[] { "PR interval", sv && s.prOk ? f0(s.prMs) + " ±" + f0(s.prHwMs) + " ms" : "not reliable", "typical error 10 ms vs annotated ECGs; about 1 in 4 is off by over 20 ms" });
+        r.add(new String[] { "QRS duration", sv && s.qrsOk ? f0(s.qrsMs) + " ±" + f0(s.qrsHwMs) + " ms" : "not reliable", "checked vs 104 annotated ECGs: typical error 8 ms" });
+        boolean qok = q != null && q.status == EcgIntervals.Status.OK && !Double.isNaN(q.qtMs);
+        r.add(new String[] { "QT interval", qok ? f0(q.qtMs) + " ±" + f0(q.halfWidthMs()) + " ms" : "not reliable", "checked vs 104 annotated ECGs: typical error 12 ms; ± is the spread of 300 resamples" });
+        r.add(new String[] { "QTc Fridericia", qok ? f0(q.qtcFMs) + " ms" : "-", "best across heart rates (22,000 healthy people); 51 healthy adults here: median 400, middle half 390 to 412" });
+        r.add(new String[] { "R wave height", sv ? String.format(Locale.UK, "%.2f mV", s.rUv / 1000.0) : "-", d.scaleVerified ? "not checked; depends on the lead and on contact" : "not checked; also rests on the strap's own scale (" + d.scale + " µV/count), not verified with a calibrator" });
+        r.add(new String[] { "T wave", sv && !Double.isNaN(s.tAmpUv) ? sg(s.tAmpUv) + " µV" : "-", "height not checked; peak time: typical error 8 ms" });
+        r.add(new String[] { "ST at J + 60 ms", sv ? sg(s.st60Uv) + " µV" : "-", "measurement only; in one person it varied with an SD of about 16 µV" });
+        return r.toArray(new String[0][]);
+    }
+
+    private static void table(ProPdf.Pen p, Data d) {
+        double x = 416, w = 394, c1 = x + 98, c2 = x + 174, y = 194;
+        p.text("MEASUREMENTS AND HOW FAR TO TRUST EACH", x, y, 7.5, GREY, true, 0);
+        y += 5; p.rect(x, y, w, 13, LIGHT, -1, 0); p.text("Measure", x + 3, y + 9.5, 7.2, INK, true, 0); p.text("This reading", c1 + 3, y + 9.5, 7.2, INK, true, 0); p.text("Check", c2 + 3, y + 9.5, 7.2, INK, true, 0); y += 13;
+        for (String[] r : rows(d)) {
+            double y2 = ProPdf.para(p, r[2], c2 + 3, y + 8.5, x + w - c2 - 6, 6.3, 7.4, GREY, false);
+            double rowH = Math.max(13.5, y2 - y - 1.9);
+            p.text(r[0], x + 3, y + 9.5, 7.6, INK, false, 0); p.text(r[1], c1 + 3, y + 9.5, 8.2, INK, true, 0);
+            y += rowH; p.line(x, y, x + w, y, 0.3, 0xD5DCE4);
+        }
+    }
+
+    private static void boxes(ProPdf.Pen p, Data d) {
+        double y = 398, h = 98, gap = 9, bw = (W - 2 * M - 2 * gap) / 3.0;
+        box(p, M, y, bw, h, "READING QUALITY");
+        double yy = ProPdf.para(p, d.reliability, M + 6, y + 22, bw - 12, 7.2, 8.6, INK, false);
+        yy = ProPdf.para(p, d.usableSeconds + " of " + d.seconds + " seconds were clean enough to measure.", M + 6, yy + 1, bw - 12, 7.2, 8.6, INK, false);
+        if (d.noiseLine.length() > 0) ProPdf.para(p, d.noiseLine, M + 6, yy + 1, bw - 12, 7.2, 8.6, GREY, false);
+        double x2 = M + bw + gap; box(p, x2, y, bw, h, "BEAT-TIMING SCREEN (timing only)");
+        p.text(d.rhythmWord, x2 + 6, y + 24, 11, d.rhythmWord.startsWith("AF") ? RED : d.rhythmWord.equals("Regular") ? GREEN : d.rhythmWord.equals("Inconclusive") ? ORANGE : INK, true, 0);
+        ProPdf.para(p, d.rhythmCaption, x2 + 6, y + 36, bw - 12, 6.8, 8.1, INK, false);
+        double x3 = x2 + bw + gap; box(p, x3, y, bw, h, d.h10 != null ? "AGAINST YOUR HISTORY AND THE H10" : "AGAINST YOUR OWN HISTORY");
+        String us = d.usualSay; int cut = us.indexOf(" A different electrode"); if (cut > 0) us = us.substring(0, cut);
+        double y3 = ProPdf.para(p, us, x3 + 6, y + 22, bw - 12, 6.8, 8.1, INK, false);
+        if (d.qtSay.length() > 0) y3 = ProPdf.para(p, d.qtSay, x3 + 6, y3 + 1.5, bw - 12, 6.8, 8.1, INK, false);
+        if (d.h10 != null) ProPdf.para(p, String.format(Locale.UK, "H10 worn at the same time: %d of %d beats found, %d extra; clock offset %.1f s.", d.h10.nPaired, d.h10.nH10Clean, d.h10.extra(), d.h10.offsetS), x3 + 6, y3 + 1.5, bw - 12, 6.8, 8.1, INK, false);
+    }
+
+    private static void box(ProPdf.Pen p, double x, double y, double w, double h, String title) {
+        p.rect(x, y, w, h, 0xFFFFFF, 0xC9D2DC, 0.7); p.rect(x, y, w, 13, LIGHT, -1, 0); p.text(title, x + 6, y + 9.3, 7, GREY, true, 0);
+    }
+
+    private static void limits(ProPdf.Pen p, Data d) {
+        double y = 504, h = 54;
+        p.rect(M, y, W - 2 * M, h, 0xFFF8EC, 0xE0B070, 0.8); p.text("LIMITS OF THIS PAGE", M + 7, y + 10, 7.2, 0x9A5B00, true, 0);
+        String t = "One lead from the wrist or finger is not a 12-lead ECG. It can show beat timing and the shape of one averaged beat, but it cannot show a heart attack, most rhythm problems that keep a steady beat (such as atrial flutter), or conduction and "
+                + "axis findings. Intervals are measured by software and were checked against annotated databases, not read by a clinician. Absolute voltages rest on the strap's own scale"
+                + (d.scaleVerified ? "." : ", which has not yet been verified with a calibrator.") + " The averaged beat is the middle of many beats; one odd beat does not show in it. "
+                + "Research use only: this is not a diagnosis and not a medical device. If you have chest pain, fainting, a racing or irregular heartbeat or breathlessness, get medical help; a normal page does not rule anything out.";
+        ProPdf.para(p, t, M + 7, y + 20, W - 2 * M - 14, 6.8, 8.1, INK, false);
+    }
+
+    private static void footer(ProPdf.Pen p, Data d) {
+        p.text("MG Heart " + d.build + "  |  analyser " + d.build + "  |  scale " + d.scale + " µV per count" + (d.scaleVerified ? " (verified)" : " (strap's own, not yet verified)") + "  |  one page, made on the phone from the raw record  |  strap serial not printed", M, 582, 6.5, GREY, false, 0);
+    }
+}

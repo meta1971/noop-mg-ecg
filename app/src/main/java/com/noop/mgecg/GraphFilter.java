@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.101.0 (29 Nov 2026): zeroPhase(x, fs, lpHz): the same Butterworth low-pass run forward and backward over a saved trace (the saved strips); NaN stretches stay NaN.
 // FILE VERSION 0.100.0 (29 Nov 2026): NEW. Display-only filters of the live ECG graph: a second-order Butterworth low-pass (40, 30 or 20 Hz at the graph's 100 Hz) and an optional first-order
 // baseline stabiliser (0.5 Hz high-pass, started on the first sample so it does not ring). Pure Java, no Android. Nothing recorded, exported or analysed ever passes through here.
 
@@ -52,5 +53,23 @@ final class GraphFilter {
         double w = 2 * Math.PI * f / fs, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
         double nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2), dr = 1 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
         return Math.hypot(nr, ni) / Math.hypot(dr, di);
+    }
+
+    /** 0.101.0: the low-pass run forward and then backward over a saved trace (no delay, so an R wave stays under its beat mark); NaN stretches stay NaN and each finite stretch is filtered on its own. The forward-backward pass doubles the order, so the stated corner is about 6 dB down, not 3. lpHz 0 returns the same array. */
+    static double[] zeroPhase(double[] x, double fs, int lpHz) {
+        if (x == null || lpHz <= 0) return x;
+        double[] y = new double[x.length]; java.util.Arrays.fill(y, Double.NaN);
+        GraphFilter f = new GraphFilter(fs); f.configure(lpHz, false);
+        int n = x.length, i = 0;
+        while (i < n) {
+            if (Double.isNaN(x[i])) { i++; continue; }
+            int j = i; while (j < n && !Double.isNaN(x[j])) j++;
+            f.restart(); float[] t = new float[j - i];
+            for (int k = i; k < j; k++) t[k - i] = f.process((float) x[k]);
+            f.restart();
+            for (int k = t.length - 1; k >= 0; k--) y[i + k] = f.process(t[k]);
+            i = j;
+        }
+        return y;
     }
 }

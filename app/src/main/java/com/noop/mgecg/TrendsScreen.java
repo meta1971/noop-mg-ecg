@@ -1,4 +1,6 @@
 package com.noop.mgecg;
+// FILE VERSION 0.101.0 (29 Nov 2026, later): under the ECG trends three cards (EcgCards): YOUR USUAL BEAT, YOUR QT-RR LINE and CHECKED AGAINST THE H10.
+// FILE VERSION 0.101.0 (29 Nov 2026): the detail chart draws the daily values as a thin line with dots and the 7-day average as the bold line, labels the dashed line 'Your usual: value', puts three more date ticks on the axis and has a one-line legend (daily value, 7-day average, your usual). Same numbers and the same judgement as before.
 // FILE VERSION 0.94.0 (26 Nov 2026): a WHAT CHANGED THIS WEEK sentence on top (TrendText.week, the changed figures coloured), and on the ECG graphs the strap position of each reading (wrist = gold circle, ankle = violet diamond, today ringed) with a legend. 0.72.0 below.
 
 // FILE VERSION 0.72.0 (20 Nov 2026): ECG DAY BY DAY card (EcgSeg grid, EcgDayGrid) above the ECG cards. 0.49.0 (9 Nov 2026): the Trends screen, rebuilt. Personal first: every card compares the newest value with YOUR usual (the robust median and spread of your own earlier values), says in words whether it is in your usual range, higher or lower, and
@@ -135,11 +137,13 @@ final class TrendsScreen {
         dlg.setContentView(sv);
         dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         dlg.show(); render[0].run();
+        final List<TrendSeries.EcgPoint>[] lastPts = new List[1];      // 0.101.0: the readings the three own-data cards (EcgCards) are drawn from
         new Thread(new Runnable() { @Override public void run() {
             List<TrendSeries.Series> e = null; EcgSeg.Grid gr = null;
-            try { List<TrendSeries.EcgPoint> pts = TrendSeries.loadEcg(a, d, 400); e = TrendSeries.ecg(pts); List<EcgSeg.Pt> sp = new ArrayList<>(); for (TrendSeries.EcgPoint p : pts) sp.add(p.s); gr = EcgSeg.grid(sp, 21, System.currentTimeMillis() / 1000L, java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }
+            try { List<TrendSeries.EcgPoint> pts = TrendSeries.loadEcg(a, d, 400); lastPts[0] = pts; e = TrendSeries.ecg(pts); List<EcgSeg.Pt> sp = new ArrayList<>(); for (TrendSeries.EcgPoint p : pts) sp.add(p.s); gr = EcgSeg.grid(sp, 21, System.currentTimeMillis() / 1000L, java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }
             final List<TrendSeries.Series> ee = e == null ? new ArrayList<TrendSeries.Series>() : e; final EcgSeg.Grid gg = gr;
-            a.runOnUiThread(new Runnable() { @Override public void run() { try { ecgHolder[0] = ee; if (gg != null) dayCard(a, dayBox, gg); if (dlg.isShowing()) render[0].run(); } catch (Throwable ignored) { } } });
+            final List<TrendSeries.EcgPoint> fpts = lastPts[0];
+            a.runOnUiThread(new Runnable() { @Override public void run() { try { ecgHolder[0] = ee; if (gg != null) dayCard(a, dayBox, gg); if (fpts != null && !fpts.isEmpty()) EcgCards.add(a, dayBox, fpts); if (dlg.isShowing()) render[0].run(); } catch (Throwable ignored) { } } });
         } }, "trends-ecg").start();
     }
 
@@ -222,6 +226,12 @@ final class TrendsScreen {
         final TextView headline = HeartGraph.label(a, "", 14, INK, 400); headline.setLineSpacing(0, 1.3f); col.addView(headline, HeartGraph.lp(a, -1, -2, 12));
         final TextView read = HeartGraph.label(a, "Touch the graph to read a point.", 13, MUT, 400); col.addView(read, HeartGraph.lp(a, -1, -2, 8));
         final DetailChart chart = new DetailChart(a); col.addView(chart, HeartGraph.lp(a, -1, Math.round(dp(a, 250)), 4));
+        {   // 0.101.0: legend of the three line styles
+            android.text.SpannableStringBuilder l0 = new android.text.SpannableStringBuilder();
+            String[] w0 = { "\u25CF", " daily value     ", "\u25AC", " 7-day average     ", "- -", " your usual" }; int[] c0 = { alpha(s0.color, 0.8f), MUT, s0.color, MUT, alpha(s0.color, 0.8f), MUT };
+            for (int q = 0; q < w0.length; q++) { int st = l0.length(); l0.append(w0[q]); l0.setSpan(new android.text.style.ForegroundColorSpan(c0[q]), st, l0.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
+            TextView lt0 = HeartGraph.label(a, "", 12, MUT, 400); lt0.setText(l0); col.addView(lt0, HeartGraph.lp(a, -1, -2, 6));
+        }
         if (s0.ecg) {
             android.text.SpannableStringBuilder lg = new android.text.SpannableStringBuilder();
             String[] w = { "\u25CF", " wrist     ", "\u25C6", " ankle     ", "\u25CB", " today     ", "\u25AC", " your usual" };
@@ -289,7 +299,8 @@ final class TrendsScreen {
             Paint g = paint(0x14FFFFFF); g.setStrokeWidth(dp(c, 1)); Paint tx = paint(MUT); tx.setTextSize(dp(c, 10)); tx.setTypeface(font(c, 400)); tx.setTextAlign(Paint.Align.RIGHT);
             for (int k = 0; k < 5; k++) { float y = top + (ch - top) * k / 4f; cv.drawLine(0, y, w, y, g); cv.drawText(String.format(Locale.UK, "%." + Math.max(0, s.dec) + "f", lo + sp * (4 - k) / 4.0), w - dp(c, 2), y - dp(c, 3), tx); }
             if (r.enough) { float y1 = (float) (top + (ch - top) * (1 - (r.hi - flo) / fsp)), y2 = (float) (top + (ch - top) * (1 - (r.lo - flo) / fsp)); cv.drawRoundRect(new RectF(0, y1, w, y2), dp(c, 8), dp(c, 8), paint(alpha(s.color, 0.14f)));
-                Paint mid = paint(alpha(s.color, 0.4f)); mid.setStrokeWidth(dp(c, 1)); mid.setPathEffect(new android.graphics.DashPathEffect(new float[] { dp(c, 4), dp(c, 5) }, 0)); float ym = (float) (top + (ch - top) * (1 - (r.base - flo) / fsp)); cv.drawLine(0, ym, w, ym, mid); }
+                Paint mid = paint(alpha(s.color, 0.4f)); mid.setStrokeWidth(dp(c, 1)); mid.setPathEffect(new android.graphics.DashPathEffect(new float[] { dp(c, 4), dp(c, 5) }, 0)); float ym = (float) (top + (ch - top) * (1 - (r.base - flo) / fsp)); cv.drawLine(0, ym, w, ym, mid);
+                Paint cmp = paint(MUT); cmp.setTextSize(dp(c, 10)); cmp.setTypeface(font(c, 400)); cmp.setTextAlign(Paint.Align.LEFT); cv.drawText("Your usual: " + fmtU(s, r.base), dp(c, 6), ym - dp(c, 4), cmp); }      // 0.101.0: the value on the dashed line
             int n = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) n++;
             float[] xs = new float[n], ys = new float[n]; int k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) { xs[k2] = xOf(s.day[i], t0, w); ys[k2] = (float) (top + (ch - top) * (1 - (s.v[i] - flo) / fsp)); k2++; }
             if (n >= 6 && !Double.isNaN(r.slopePerWeek)) {          // the Theil-Sen line through the window
@@ -297,7 +308,17 @@ final class TrendsScreen {
                 double b0 = TrendStats.median(ic, n); float ya = (float) (top + (ch - top) * (1 - (b0 - flo) / fsp)), yb = (float) (top + (ch - top) * (1 - (b0 + sl * win - flo) / fsp));
                 Paint tl = paint(alpha(INK, 0.5f)); tl.setStrokeWidth(dp(c, 1.4f)); tl.setPathEffect(new android.graphics.DashPathEffect(new float[] { dp(c, 7), dp(c, 5) }, 0)); cv.drawLine(xOf(t0, t0, w), ya, xOf(t0 + win, t0, w), yb, tl);
             }
-            Path path = new Path(); Trends.smoothPath(path, xs, ys, n); Paint ln = new Paint(Paint.ANTI_ALIAS_FLAG); ln.setStyle(Paint.Style.STROKE); ln.setStrokeCap(Paint.Cap.ROUND); ln.setStrokeJoin(Paint.Join.ROUND); ln.setStrokeWidth(dp(c, 2.2f)); ln.setColor(alpha(s.color, 0.9f)); cv.drawPath(path, ln);
+            // 0.101.0: a thin straight line through the daily values, and the 7-day average as the bold line (trailing mean, one point per day)
+            Path dl = new Path(); for (int q = 0; q < n; q++) { if (q == 0) dl.moveTo(xs[q], ys[q]); else dl.lineTo(xs[q], ys[q]); }
+            Paint dly = new Paint(Paint.ANTI_ALIAS_FLAG); dly.setStyle(Paint.Style.STROKE); dly.setStrokeWidth(dp(c, 1f)); dly.setColor(alpha(s.color, 0.38f)); cv.drawPath(dl, dly);
+            double[] dA = new double[n], vA = new double[n]; k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) { dA[k2] = s.day[i]; vA[k2] = s.v[i]; k2++; }
+            double[][] av = TrendStats.trailing(dA, vA, n, 7.0); int na = av[0].length;
+            if (na >= 2) {
+                float[] ax = new float[na], ay = new float[na]; for (int q = 0; q < na; q++) { ax[q] = xOf(av[0][q], t0, w); ay[q] = (float) (top + (ch - top) * (1 - (av[1][q] - flo) / fsp)); }
+                Path ap = new Path(); Trends.smoothPath(ap, ax, ay, na);
+                Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG); glow.setStyle(Paint.Style.STROKE); glow.setStrokeCap(Paint.Cap.ROUND); glow.setStrokeJoin(Paint.Join.ROUND); glow.setStrokeWidth(dp(c, 8f)); glow.setColor(alpha(s.color, 0.16f)); cv.drawPath(ap, glow);
+                Paint bold = new Paint(Paint.ANTI_ALIAS_FLAG); bold.setStyle(Paint.Style.STROKE); bold.setStrokeCap(Paint.Cap.ROUND); bold.setStrokeJoin(Paint.Join.ROUND); bold.setStrokeWidth(dp(c, 3.2f)); bold.setColor(s.color); cv.drawPath(ap, bold);
+            }
             java.util.Calendar cal = java.util.Calendar.getInstance(); cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0); cal.set(java.util.Calendar.SECOND, 0); long today0 = cal.getTimeInMillis() / 1000L;
             k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) {
                 boolean out = r.enough && (s.v[i] < r.lo || s.v[i] > r.hi); int dc = !out ? s.color : (s.good == 0 ? GOLD : ((s.good * (s.v[i] - r.base) > 0) ? GREEN : ROSE));
@@ -309,6 +330,7 @@ final class TrendsScreen {
                 k2++; }
             if (n > 0) { cv.drawCircle(xs[n - 1], ys[n - 1], dp(c, 8), paint(alpha(s.color, 0.2f))); }
             tx.setTextAlign(Paint.Align.LEFT); SimpleDateFormat f = new SimpleDateFormat("d MMM", Locale.UK); cv.drawText(f.format(new Date((long) (t0 * 86400000.0))), 0, h - dp(c, 5), tx); tx.setTextAlign(Paint.Align.RIGHT); cv.drawText(f.format(new Date((long) (r.lastDay * 86400000.0))), w, h - dp(c, 5), tx);
+            tx.setTextAlign(Paint.Align.CENTER); for (int q = 1; q <= 3; q++) { double dq = t0 + win * q / 4.0; cv.drawText(f.format(new Date((long) (dq * 86400000.0))), xOf(dq, t0, w), h - dp(c, 5), tx); }      // 0.101.0: date ticks along the axis
             if (touchX >= 0f) { Paint cur = paint(0x99FFFFFF); cur.setStrokeWidth(dp(c, 1)); cv.drawLine(touchX, top, touchX, ch, cur); }
         }
     }

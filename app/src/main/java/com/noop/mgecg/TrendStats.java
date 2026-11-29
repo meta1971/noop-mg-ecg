@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.101.0 (29 Nov 2026): trailing(day, v, n, span): the mean over the last span calendar days, one point per day with readings (the 7-day average line of the detail chart). Pure Java.
 // FILE VERSION 0.49.0 (9 Nov 2026): the engine of the Trends screen. Every number is judged against THIS person's own usual (robust median and spread of their own earlier values), never against a population or another device:
 // different devices give different absolute results for the same night or reading, but each follows a trend that can be analysed. Pure Java (no Android classes), so it can be tested off the phone.
 
@@ -93,5 +94,18 @@ final class TrendStats {
             }
         }
         return r;
+    }
+
+    /** 0.101.0: trailing mean over the last span days, one point per calendar day that holds at least one of the first n values (day = unix days, ascending). Returns {x[], y[]}; x is the mean day of that calendar day's values, y the mean of every value on that calendar day and the span-1 calendar days before it. */
+    static double[][] trailing(double[] day, double[] v, int n, double span) {
+        double[] gx = new double[n], gy = new double[n]; int g = 0;
+        for (int i = 0; i < n; ) {
+            long fd = (long) Math.floor(day[i]); double sx = 0; int c = 0; int j = i;
+            while (j < n && (long) Math.floor(day[j]) == fd) { sx += day[j]; c++; j++; }
+            double x = sx / c, sum = 0; int m = 0;
+            for (int q = 0; q < n; q++) if (day[q] >= fd - span + 1 && day[q] < fd + 1) { sum += v[q]; m++; }      // whole calendar days: this day and the span-1 before it
+            gx[g] = x; gy[g] = m == 0 ? Double.NaN : sum / m; g++; i = j;
+        }
+        return new double[][] { java.util.Arrays.copyOf(gx, g), java.util.Arrays.copyOf(gy, g) };
     }
 }

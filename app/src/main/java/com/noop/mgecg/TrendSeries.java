@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.101.0 (29 Nov 2026): EcgPoint also carries QT (ms), RR (ms), the scale the reading was measured at and its averaged-beat tag, read from the new report meta tags (ecg-qt, ecg-rr, ecg-uv, ecg-beat); NaN / null for older reports.
 // FILE VERSION 0.72.0 (20 Nov 2026): five more ECG series (P wave, PR interval, T wave, ST level at 60 ms, Tp-Te) read from the report's parameter table (EcgSeg), microvolt figures re-based to the scale in use now (as the readings table does), negative values allowed for P, T and ST. 0.49.0 (9 Nov 2026): the data of the Trends screen: one series per metric, the nights (from the strap's sleep records) and the ECG readings (from the saved reports, with the live notes for noise).
 // Every series carries what the screen needs to judge it against the person's own usual: which direction is better (or neutral), the smallest spread worth believing, the smallest slope worth calling a trend.
 
@@ -34,7 +35,8 @@ final class TrendSeries {
         }
     }
 
-    static final class EcgPoint { final EcgSeg.Pt s = new EcgSeg.Pt(); long ts; String grade = "-"; double hr = Double.NaN, rmssd = Double.NaN, R = Double.NaN, QRS = Double.NaN, QTcF = Double.NaN, noise = Double.NaN; int bucket, pos = -1; boolean good() { return grade.startsWith("A") || grade.startsWith("B"); } }
+    static final class EcgPoint { final EcgSeg.Pt s = new EcgSeg.Pt(); double qtMs = Double.NaN, rrMs = Double.NaN, uvThen = Double.NaN; String beatTag;      // 0.101.0: from the report's meta tags (readings made with 0.101.0 or later)
+         long ts; String grade = "-"; double hr = Double.NaN, rmssd = Double.NaN, R = Double.NaN, QRS = Double.NaN, QTcF = Double.NaN, noise = Double.NaN; int bucket, pos = -1; boolean good() { return grade.startsWith("A") || grade.startsWith("B"); } }
 
     static int bucketOf(long tsSec) {
         Calendar c = Calendar.getInstance(); c.setTimeInMillis(tsSec * 1000L); int h = c.get(Calendar.HOUR_OF_DAY); return h < 12 ? MORNING : h < 18 ? AFTERNOON : EVENING;
@@ -91,7 +93,9 @@ final class TrendSeries {
             if (r.grade.equals("-")) r.grade = rd.grade == null ? "-" : rd.grade;
             Map<String, String> nt = null; long bd = 31; for (Long k : keys) { long dd = Math.abs(k - ts); if (dd < bd) { bd = dd; nt = notes.get(k); } }
             double fct = ScaleSetting.factorFrom(nt == null ? null : nt.get("uv_per_count")); if (Math.abs(fct - 1.0) > 1e-9 && !Double.isNaN(r.R)) r.R *= fct;      // 0.72.0: the same re-base as the readings table, so a change of scale is not read as a change of heart
-            EcgPoint p = new EcgPoint(); p.ts = ts; p.grade = r.grade; p.hr = r.hr; p.rmssd = r.rmssd; p.R = r.R; p.QRS = r.QRS; p.QTcF = r.QTcF; p.bucket = bucketOf(ts);
+            EcgPoint p = new EcgPoint();
+            try { String head = OwnBeat.readHead(rd.file, 9000); p.qtMs = OwnBeat.num(OwnRange.meta(head, "ecg-qt")); p.rrMs = OwnBeat.num(OwnRange.meta(head, "ecg-rr")); p.uvThen = OwnBeat.num(OwnRange.meta(head, "ecg-uv")); p.beatTag = OwnRange.meta(head, "ecg-beat"); } catch (Throwable ignored) { }
+            p.ts = ts; p.grade = r.grade; p.hr = r.hr; p.rmssd = r.rmssd; p.R = r.R; p.QRS = r.QRS; p.QTcF = r.QTcF; p.bucket = bucketOf(ts);
             EcgSeg.fromText(p.s, txt); EcgSeg.rebase(p.s, fct);
             if (nt != null) {
                 String ps = nt.get("pos"); if (ps != null) { String pu = ps.trim().toLowerCase(java.util.Locale.UK); p.pos = pu.startsWith("wrist") ? 0 : pu.startsWith("ankle") ? 1 : -1; }      // 0.94.0

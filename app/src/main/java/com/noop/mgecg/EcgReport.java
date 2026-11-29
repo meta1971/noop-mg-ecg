@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.101.0 (29 Nov 2026, later): BUILD constant and ownTags(): five meta tags in the head of every new report (ecg-ver, ecg-uv, ecg-qt, ecg-rr, ecg-beat) so the usual-beat card, the QT-RR line, the PDF page and the H10 check can use the whole history; nothing already in a report changed.
+// FILE VERSION 0.101.0 (29 Nov 2026): the 'Heart beat, segment by segment' card in the research part is now a clinical beat panel (beatPanel, beatPanelChart): the averaged beat on 1 mm / 5 mm paper at 25 mm/s with P, Q, R, S, J and T marks and the onset and end of QRS and T, then three tables (heights in microvolts, times in milliseconds, whole reading) each with its own check column. Same measurements as before, nothing re-measured; readings saved earlier keep their old layout.
 // FILE VERSION 0.100.0 (29 Nov 2026): the Poincare plot also shows SD1 (gap-to-gap change) and SD2 (slower swing) with the one-SD ellipse and its two axes (sdOverlay), and a caption that says what they are. No other report figure changed.
 // FILE VERSION 0.94.0 (26 Nov 2026): the report writes the meta tags ecg-noise (uV, 8 to 25 Hz), ecg-r (R wave height, uV) and ecg-early (the report's early-beat count, for the Rhythm screen) and the usual-range card gets a noise bar and an R wave bar (OwnRange, from 8 earlier readings that carry the tags).
 // FILE VERSION 0.91.0 (25 Nov 2026): report overhaul: one-sentence answer, Everyday/Research toggle (CSS only), averaged beat on top, own-range bars (OwnRange), rhythm card, QT ladder, recovery windows (RecoveryWindows), hidden Doctor page (DoctorPage). 0.89.0 (25 Nov 2026): slow-tone scale check card (SlowTone); scale wording follows the first direct check (decode log 438). 0.87.0 (24 Nov 2026): corner wording follows the phone-free step decays of 24 Nov (decode log 434: 0.38-0.42 Hz); the scenario card says the microvolt scale is not yet confirmed; 0.85.0 (24 Nov 2026): start-up corner card no longer says the corner depends on the skin contact (decode log 429: 0.399-0.406 Hz on three tone runs); 0.84.0 (24 Nov 2026): rhythm tile and summary say "Inconclusive" when a shape-blocked reading also has uneven beat gaps (decode log 426); 0.71.3 (20 Nov 2026): QT card says "This reading" (beat sampling only), adds the fewer-than-60-beats note and the person's own between-reading spread (ReadingRules, 318.5); 0.71.3 (20 Nov 2026): rhythm tile and summary say "signal not clean enough" when the shape gate withheld the rhythm word; 0.43.0 (6 Nov 2026): the report is a one-screen summary (grade, heart rate, HRV, QT, rhythm) with everything else in closed folds; the strap card, "All readings together" and the parameter table sit under ONE "Research" fold. No number or wording of a measurement changed. 0.42.0 (5 Nov 2026): the widget is refreshed after every saved report. 0.41.1 (5 Nov 2026): noise in the QRS band next to the grade, the HRV note in the strap card, and refreshLast() (the report is written again when the strap's end events arrive). 0.39.0 (3 Nov): "The strap's own beat analysis" card (events 118 / 119, R16 bytes 23 and 29-30) with the verdict check, and the settling note. 0.2.9 (4 Oct): contains saveReportFile and reportDir; research-only reading, explanations, QT per heart-rate band, fine-detail QRS view, flipped traces
@@ -24,6 +26,8 @@ public final class EcgReport {
 
     /** Where saved reports go (set by the app at start-up). Null = do not save. */
     public static volatile java.io.File reportDir;
+    /** 0.101.0: the build that wrote the report (meta ecg-ver); kept with the FILE VERSION lines. */
+    static final String BUILD = "0.101.0";
     /** 0.39.0: application context, for the strap events and the settling switch. Null = the strap card says it cannot read the events. */
     public static volatile android.content.Context appCtx;
 
@@ -209,6 +213,8 @@ public final class EcgReport {
         final double rUv = (usableReading && r.qt != null && r.qt.avg != null && !Double.isNaN(r.qt.rAmpUv)) ? Math.abs(r.qt.rAmpUv) : Double.NaN;
         String nzMeta = (!Double.isNaN(nzUv) && nzUv > 0) ? String.format(Locale.US, "%.1f", nzUv) : "-";
         String rMeta = (!Double.isNaN(rUv) && rUv > 0) ? String.valueOf(Math.round(rUv)) : "-";
+        // 0.101.0: the averaged beat, QT and RR of this reading, the scale it was measured at and the build, as meta tags (OwnBeat, PersonalQt, Trends cards, PDF)
+        String[] own = ownTags(r, usableReading); String qtMeta = own[0], rrMeta = own[1], beatMeta = own[2];
         b.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
                 .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
                 .append("<meta name=\"ecg-grade\" content=\"").append(g.letter).append("\">")
@@ -218,6 +224,11 @@ public final class EcgReport {
                 .append("<meta name=\"ecg-r\" content=\"").append(rMeta).append("\">")
                 .append("<meta name=\"ecg-early\" content=\"").append(usableReading ? String.valueOf(r.early) : "-").append("\">")
                 .append("<meta name=\"ecg-rhythm\" content=\"").append(esc(rtMeta[0].replace("&ndash;", "-"))).append("\">")
+                .append("<meta name=\"ecg-ver\" content=\"").append(BUILD).append("\">")
+                .append("<meta name=\"ecg-uv\" content=\"").append(String.format(Locale.US, "%.5f", ScaleSetting.uv())).append("\">")
+                .append("<meta name=\"ecg-qt\" content=\"").append(qtMeta).append("\">")
+                .append("<meta name=\"ecg-rr\" content=\"").append(rrMeta).append("\">")
+                .append("<meta name=\"ecg-beat\" content=\"").append(beatMeta).append("\">")
                 .append("<title>ECG report</title><style>").append(CSS).append("</style></head><body><input type=\"radio\" name=\"v\" id=\"vE\" class=\"vr\" checked><input type=\"radio\" name=\"v\" id=\"vR\" class=\"vr\"><main>");
 
         long start = meta.startUnix != 0 ? meta.startUnix : (strip != null ? strip.startUnix : 0);
@@ -286,7 +297,7 @@ public final class EcgReport {
             }
             if (r.qt != null && r.qt.avg != null) {
                 fRes.append(detailCard(r.qt));
-                fRes.append(segmentsCard(r.qt));
+                fRes.append(segmentsCard(r.qt, r));
                 fRes.append(parameterTable(r));
             }
             if (r.rrMs.length >= 8) {
@@ -370,6 +381,17 @@ public final class EcgReport {
         b.append(DoctorPage.section(r, strip, g, usableReading, start));
         b.append("</main></body></html>");
         return b.toString();
+    }
+
+    /** 0.101.0: {QT ms, RR ms, averaged-beat tag} of a reading, each "-" when the reading is not usable or the number is not trustworthy. One place, so a new report and a back-filled one carry the same tags. */
+    static String[] ownTags(EcgR16Analyzer.Result r, boolean usableReading) {
+        String beatMeta = "-", qtMeta = "-", rrMeta = "-";
+        try {
+            EcgIntervals.Result q9 = r == null ? null : r.qt;
+            if (usableReading && q9 != null && q9.status == EcgIntervals.Status.OK && q9.rrS > 0.3 && q9.rrS < 2.0) { qtMeta = String.valueOf(Math.round(q9.qtMs)); rrMeta = String.valueOf(Math.round(q9.rrS * 1000.0)); }
+            if (usableReading && q9 != null && q9.avg != null) beatMeta = OwnBeat.tag(q9.avg, EcgIntervals.PRE, 1000.0 / EcgIntervals.FS);
+        } catch (Throwable ignored) { }
+        return new String[] { qtMeta, rrMeta, beatMeta };
     }
 
     /** 0.91.0: set by saveReportFile to this reading's own file name, so the range cards leave it out when a report is written again. */
@@ -1072,24 +1094,13 @@ public final class EcgReport {
 
     // ------------------------------------------------------------------ segments (0.6.0)
 
-    static String segmentsCard(EcgIntervals.Result q) {
+    static String segmentsCard(EcgIntervals.Result q, EcgR16Analyzer.Result res) {
         if (q == null || q.seg == null || !q.seg.valid || q.beatsUsed < 25) return "";
         EcgSegments.Result s = q.seg;
         String no = "not reliable on this recording";
         StringBuilder b = new StringBuilder("<section class=\"card\"><h2>Every part of the heartbeat</h2><p class=\"hint\">");
         b.append(s.beats).append(" clean beats averaged. A number is shown only when its 95% range is within &plusmn;10 ms.</p>");
-        b.append(segmentChart(s));
-        b.append(row("Heart rate", String.format(Locale.US, "%.0f per minute (%.0f ms between beats)", s.hrBpm, s.rrMs)));
-        b.append(row("QRS duration", s.qrsOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qrsMs, s.qrsHwMs) : no));
-        b.append(row("P wave", s.pPresent ? String.format(Locale.US, "seen, %.0f &micro;V high", Math.abs(s.pAmpUv)) : "not clearly seen on this recording"));
-        b.append(row("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) : no));
-        b.append(row("PR segment", s.prOk ? String.format(Locale.US, "%.0f ms", s.prSegMs) : no));
-        b.append(row("ST level, 60 ms after J", Double.isNaN(s.st60Uv) ? no : String.format(Locale.US, "%+.0f &micro;V (spread &plusmn;%.0f), measurement only", s.st60Uv, Double.isNaN(s.st60SdUv) ? 0.0 : s.st60SdUv)));
-        b.append(row("T wave", Double.isNaN(s.tAmpUv) ? no : String.format(Locale.US, "%.0f &micro;V, %.0f%% of the R wave", Math.abs(s.tAmpUv), 100.0 * Math.abs(s.tOverR))));
-        b.append(row("U wave", s.uPresent ? String.format(Locale.US, "seen, %.0f &micro;V, %.0f ms after the T wave ends", s.uAmpUv, s.uAfterTEndMs)
-                : "not seen on this recording (picked up in about half of the cases where a cardiologist marks one, less often above 70 bpm)"));
-        b.append(row("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no));
-        b.append(row("QT corrected", s.qtOk ? String.format(Locale.US, "Fridericia %.0f ms (&plusmn;%.0f), Bazett %.0f ms", s.qtcFMs, s.qtcFHwMs, s.qtcBMs) : no));
+        b.append(beatPanel(s, res));      // 0.101.0: the clinical panel (mm grid, markers, amplitude / interval / mean-value tables) replaces the chart and the ten rows that followed
         // 0.7.0: every measured value, for anyone who wants the detail (times are in ms from the R peak; heights in microvolts above the PR-segment baseline)
         b.append("<details><summary>All measurements</summary>");
         b.append(row("R wave height", String.format(Locale.US, "%.0f &micro;V", s.rUv)));
@@ -1116,6 +1127,102 @@ public final class EcgReport {
                 .append("Tested against 104 ECG records annotated by a cardiologist, the typical error was 8 ms for QRS, 10 ms for PR and 12 ms for QT, ")
                 .append("but about one PR or QT value in four can be off by more than 20 ms. This test does not cover this strap's own lead. ")
                 .append("ST is a measurement only: a wrist-to-finger lead is not a standard lead, so it is not interpreted.</p></section>");
+        return b.toString();
+    }
+
+    // ------------------------------------------------------------------ 0.101.0: the beat panel
+    private static final String[][] MARK = { { "Pb", "#5CE5A0" }, { "Pe", "#E56BD2" }, { "QRSb", "#4EE3CB" }, { "QRSe", "#FF8A1F" }, { "Te", "#8E93E8" } };
+
+    /** Averaged beat on standard paper (25 mm/s; 10 mm/mV, or 5 / 20 when the beat is very tall / small), the program's wave marks, and three tables: amplitudes, intervals, mean values. Single lead; the cells say what was checked against annotated records. */
+    static String beatPanel(EcgSegments.Result s, EcgR16Analyzer.Result res) {
+        StringBuilder b = new StringBuilder();
+        double[] a = s.avg;
+        if (a != null && a.length > 100) b.append(beatPanelChart(s));
+        String no = "not reliable";
+        // ---- amplitudes
+        b.append("<table class=\"bt\"><tr><th>Heights, microvolts</th><th></th><th></th></tr>");
+        b.append(bt("P", s.pPresent ? sgn(s.pAmpUv) : "not clear", "not checked"));
+        b.append(bt("Q", Double.isNaN(s.qUv) ? "n/a" : "-" + f0(Math.abs(s.qUv)), "not checked"));
+        b.append(bt("R", f0(s.rUv), "not checked"));
+        b.append(bt("S", Double.isNaN(s.sUv) ? "n/a" : "-" + f0(Math.abs(s.sUv)), "not checked"));
+        b.append(bt("T", Double.isNaN(s.tAmpUv) ? no : sgn(s.tAmpUv) + " (" + f0(100.0 * Math.abs(s.tOverR)) + "% of R)", "peak time checked, 8 ms"));
+        if (s.uPresent) b.append(bt("U", sgn(s.uAmpUv), "found in about half of marked cases"));
+        b.append(bt("ST at J / 60 / 80 ms", sgn(s.stJUv) + " / " + sgn(s.st60Uv) + " / " + sgn(s.st80Uv), "measurement only"));
+        b.append("</table>");
+        // ---- intervals
+        b.append("<table class=\"bt\"><tr><th>Times, milliseconds</th><th></th><th></th></tr>");
+        b.append(bt("RR", f0(s.rrMs), "79 of 79 within 6 ms of a chest strap"));
+        b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms"));
+        b.append(bt("QRS", s.qrsOk ? f0(s.qrsMs) + " &plusmn;" + f0(s.qrsHwMs) : no, "typical error 8 ms"));
+        b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "typical error 12 ms"));
+        b.append(bt("QTc Fridericia", s.qtOk ? f0(s.qtcFMs) + " &plusmn;" + f0(s.qtcFHwMs) : no, "from QT and RR"));
+        b.append(bt("QTc Bazett", s.qtOk ? f0(s.qtcBMs) : no, "over-corrects at fast rates"));
+        if (s.qtOk) b.append(bt("T peak to T end", f0(s.tpeMs), "typical error 11 ms"));
+        b.append("</table>");
+        // ---- mean values
+        double[] rr = res == null ? null : rrStats(res);
+        b.append("<table class=\"bt\"><tr><th>Whole reading</th><th></th><th></th></tr>");
+        double hr = res == null || Double.isNaN(res.hr) ? s.hrBpm : res.hr;
+        b.append(bt("Heart rate per minute: mean / lowest / highest", f0(hr) + (rr == null ? "" : " / " + f0(rr[3]) + " / " + f0(rr[4])), rr == null ? "" : (int) rr[5] + " beats"));
+        if (res != null && !Double.isNaN(res.rmssd)) b.append(bt("HRV RMSSD, ms", f0(res.rmssd), "matched the strap's own value, 13 of 13"));
+        if (rr != null) b.append(bt("HRV SDNN, ms / pNN50, %", f0(rr[1]) + " / " + (Double.isNaN(rr[2]) ? "n/a" : String.format(Locale.US, "%.1f", rr[2])), ""));
+        b.append(bt("Beats in the average", String.valueOf(s.beats), "noise of the average " + String.format(Locale.US, "%.1f", s.noiseUv) + " &micro;V"));
+        b.append("</table>");
+        b.append("<p class=\"cap\">Axis (QRS, P, T) and the chest-lead voltage indexes are not measured: one lead. The marks are the program's, not a cardiologist's.</p>");
+        return b.toString();
+    }
+
+    private static String bt(String name, String value, String check) {
+        return "<tr><td>" + name + "</td><td class=\"v\">" + value + "</td><td class=\"c\">" + check + "</td></tr>";
+    }
+
+    static String beatPanelChart(EcgSegments.Result s) {
+        double[] a = s.avg; int n = a.length;
+        double t0 = -EcgIntervals.PRE * 1000.0 / EcgIntervals.FS, t1 = EcgIntervals.POST * 1000.0 / EcgIntervals.FS;
+        double ppm = W / ((t1 - t0) / 40.0);      // SVG units per millimetre at 25 mm/s (1 mm = 40 ms)
+        // baseline = the PR-segment level the table heights refer to
+        double base = Double.NaN; int ji = s.rIdx + (int) Math.round(s.qrsOffMs / EcgSegments.DT);
+        if (!Double.isNaN(s.stJUv) && ji > 0 && ji < n) base = a[ji] - s.stJUv;
+        if (Double.isNaN(base)) base = ProDsp.median(a, Math.max(0, s.rIdx - 100), Math.max(1, s.rIdx - 60));
+        double mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+        for (double v : a) { mn = Math.min(mn, v - base); mx = Math.max(mx, v - base); }
+        double uvPerMm = 100.0, mm = (mx - mn + 200) / uvPerMm;
+        if (mm > 24) { uvPerMm = 200.0; } else if (mm < 8) { uvPerMm = 50.0; }
+        double lo = Math.floor((mn - 60) / (5 * uvPerMm)) * 5 * uvPerMm, hi = Math.ceil((mx + 60) / (5 * uvPerMm)) * 5 * uvPerMm;
+        final double top = 36, left = 0;
+        double plotH = (hi - lo) / uvPerMm * ppm, H = top + plotH + 36;
+        StringBuilder b = new StringBuilder(svgOpen((int) Math.ceil(H), "The average heartbeat on standard ECG paper with the P wave, QRS and T wave marked"));
+        // grid: small box every 40 ms / uvPerMm, large box every five
+        for (int k = (int) Math.ceil(t0 / 40.0); k * 40.0 <= t1; k++) {
+            double x = (k * 40.0 - t0) / (t1 - t0) * W; boolean big = k % 5 == 0;
+            b.append("<line x1=\"").append(f(x)).append("\" y1=\"").append(f(top)).append("\" x2=\"").append(f(x)).append("\" y2=\"").append(f(top + plotH)).append("\" style=\"stroke:var(--line);stroke-width:").append(big ? "1.1" : "0.5").append(";opacity:").append(big ? "1" : "0.55").append("\"></line>");
+            if (big) b.append(text(Math.min(Math.max(x, 10), W - 10), top + plotH + 14, String.valueOf(k * 40), "axis", "middle"));
+        }
+        for (int k = (int) Math.ceil(lo / uvPerMm); k * uvPerMm <= hi + 1e-6; k++) {
+            double y = top + (hi - k * uvPerMm) / (hi - lo) * plotH; boolean big = k % 5 == 0;
+            b.append("<line x1=\"0\" y1=\"").append(f(y)).append("\" x2=\"").append(W).append("\" y2=\"").append(f(y)).append("\" style=\"stroke:var(--line);stroke-width:").append(big ? "1.1" : "0.5").append(";opacity:").append(big ? "1" : "0.55").append("\"></line>");
+            if (big && k != 0) b.append(text(3, y - 2, String.format(Locale.US, "%.1f mV", k * uvPerMm / 1000.0), "axis", "start"));
+        }
+        double y0 = top + (hi - 0) / (hi - lo) * plotH;
+        b.append("<line x1=\"0\" y1=\"").append(f(y0)).append("\" x2=\"").append(W).append("\" y2=\"").append(f(y0)).append("\" style=\"stroke:var(--grey);stroke-width:1;stroke-dasharray:3 3\"></line>");
+        // wave marks
+        double[] mt = { s.pPresent ? s.pOnMs : Double.NaN, s.pPresent ? s.pOffMs : Double.NaN, s.qrsOnMs, s.qrsOffMs, s.tEndMs };
+        for (int i = 0; i < MARK.length; i++) {
+            if (Double.isNaN(mt[i])) continue;
+            double x = (mt[i] - t0) / (t1 - t0) * W, ly = (i % 2 == 0) ? top - 20 : top - 6;
+            b.append("<line x1=\"").append(f(x)).append("\" y1=\"").append(f(top - 2)).append("\" x2=\"").append(f(x)).append("\" y2=\"").append(f(top + plotH)).append("\" style=\"stroke:").append(MARK[i][1]).append(";stroke-width:1.3;stroke-dasharray:4 3\"></line>");
+            b.append("<text x=\"").append(f(x)).append("\" y=\"").append(f(ly)).append("\" text-anchor=\"middle\" style=\"fill:").append(MARK[i][1]).append(";font-size:11px;font-weight:700\">").append(MARK[i][0]).append("</text>");
+        }
+        StringBuilder pts = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            double ms = (i - EcgIntervals.PRE) * 1000.0 / EcgIntervals.FS, x = (ms - t0) / (t1 - t0) * W;
+            double y = top + (hi - (a[i] - base)) / (hi - lo) * plotH;
+            pts.append(f(x)).append(',').append(f(y)).append(' ');
+        }
+        b.append("<polyline points=\"").append(pts).append("\" class=\"trace thick\"></polyline>");
+        b.append(text(W / 2.0, top + plotH + 30, "milliseconds from the R peak", "axis", "middle"));
+        b.append("</svg>");
+        b.append("<p class=\"cap\">Standard paper: 25 mm/s and ").append(f(1000.0 / uvPerMm)).append(" mm/mV. One small box is 40 ms and ").append(f(uvPerMm / 1000.0)).append(" mV; one large box is 200 ms and ").append(f(5 * uvPerMm / 1000.0)).append(" mV. Heights are above the PR-segment level (dashed).</p>");
         return b.toString();
     }
 
@@ -1363,6 +1470,7 @@ public final class EcgReport {
             + ".dot{width:10px;height:10px;border-radius:5px;margin-top:6px;flex:none}.dot.l0{background:var(--green)}.dot.l1{background:var(--amber)}.dot.l2{background:var(--grey)}h3{font-size:14px;margin:14px 0 2px}"
             + "details.why{border-top:1px solid var(--line);padding:2px 0}details.why summary{cursor:pointer;font-weight:600;font-size:15px;padding:10px 0;list-style:none}"
             + "details.why summary::-webkit-details-marker{display:none}details.why summary::after{content:\" \\25be\";color:var(--muted)}details.why[open] summary::after{content:\" \\25b4\"}"
+            + ".bt{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0 6px}.bt th{color:var(--muted);font-weight:500;text-align:left;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:4px 6px;border-bottom:1px solid var(--line)}.bt td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}.bt td.v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.bt td.c{color:var(--muted);font-size:11px;text-align:right}"
             + ".legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:2px 0 8px}.sw{display:inline-block;width:18px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}.sw.g{background:var(--green)}.sw.w{background:#cfd8e3}.trace.thin2{stroke:#cfd8e3;stroke-width:1.2;fill:none}.wb p{font-size:14px;line-height:1.5;color:var(--muted);margin:0 0 10px}ol.src{margin:8px 0 0;padding-left:18px;font-size:12px;line-height:1.5;color:var(--muted)}"
             + ".ct{min-height:0;padding:14px 16px;border-radius:22px}.ct .val{font-size:34px;margin-top:6px}"
             + "details.fold{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);border-radius:22px}details.fold>summary{cursor:pointer;list-style:none;padding:16px 20px;font-size:16px;font-weight:600;display:flex;justify-content:space-between;align-items:center}"

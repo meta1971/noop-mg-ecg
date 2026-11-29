@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.101.0 (29 Nov 2026): the gain row of the graph settings reads 'Graph gain (live and strips)' because the saved strips now follow it. New button Your data > 'Add beat data to earlier readings' (rebuildReadings: ReportRebuild adds the new meta tags to old reports from their raw files, with a Start / Stop dialog). Nothing else changed.
 // FILE VERSION 0.100.0 (29 Nov 2026): Health > Data and tools has three rows for the live graph: gain (Auto, 5, 10, 20, 40 mm/mV), low-pass (off, 40, 30, 20 Hz) and baseline stabiliser (off, 0.5 Hz), with a note that they change the picture only.
 // FILE VERSION 0.98.0 (28 Nov 2026): a BLOOD PRESSURE card (last cuff reading, median of one sitting, last seven) on Today and the ECG tab with a 'cuff reading for this ECG?' prompt after a saved reading; a 12-lead session link (TwelveLeadActivity). Cuff log only: nothing is estimated from the strap.
 // FILE VERSION 0.97.0 (28 Nov 2026): Today opens with the ECG card (beat disc, numbers, a 10 s stretch of the strip) and has a LAST NIGHT card (dot ring by stage); the ECG tab is rebuilt on board 17 (strip with gaps and quality ribbon, six tiles, two opinions, average beat, 24 h heart rate with the readings, saved readings); tapping a strip opens the wide view (StripLandActivity). EcgBoard has the views.
@@ -822,6 +823,34 @@ public class HealthActivity extends Activity {
         LinkState.Info li = MainActivity.linkState(this);
         t.setText("\u25CF  " + li.chip);
         t.setTextColor(li.level == LinkState.GOOD ? GREEN : li.level == LinkState.WARN ? GOLD : ROSE);
+    }
+
+    /** 0.101.0: adds the beat, QT and gap tags to reports saved by earlier builds, from the raw file beside each one (ReportRebuild). Nothing already in a report changes. */
+    private void rebuildReadings() {
+        final java.io.File dir = getExternalFilesDir(null);
+        final java.util.List<java.io.File> todo = ReportRebuild.pending(dir);
+        final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+        final android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        b.setTitle("Add beat data to earlier readings");
+        if (todo.isEmpty()) { b.setMessage(ReportRebuild.say(new ReportRebuild.Outcome())).setNegativeButton("Close", null).show(); return; }
+        final java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean(false);
+        b.setMessage(todo.size() + " saved readings were made before the usual-beat, QT and gap cards existed. This reads each one's raw file again and adds three small tags to the top of its report. Nothing already in a report is changed, and the raw files are not touched. About a second per reading; the app must stay open.");
+        b.setPositiveButton("Start", null).setNegativeButton("Close", new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) { stop.set(true); } });
+        final android.app.AlertDialog dlg = b.create(); dlg.setCancelable(false); dlg.show();
+        dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            v.setEnabled(false); dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setText("Stop");
+            new Thread(new Runnable() { @Override public void run() {
+                ReportRebuild.Outcome o;
+                try {
+                    o = ReportRebuild.run(dir, new ReportRebuild.Progress() {
+                        @Override public void step(final int done, final int total, String what) { ui.post(new Runnable() { @Override public void run() { dlg.setMessage("Reading " + done + " of " + total + "..."); } }); }
+                        @Override public boolean cancelled() { return stop.get(); }
+                    });
+                } catch (Throwable t) { o = new ReportRebuild.Outcome(); o.failed = 1; o.total = 1; }
+                final ReportRebuild.Outcome fo = o;
+                ui.post(new Runnable() { @Override public void run() { dlg.setMessage(ReportRebuild.say(fo)); dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setText("Close"); } });
+            } }, "report-rebuild").start();
+        } });
     }
 
     private void showLinkDialog() {
@@ -3316,7 +3345,7 @@ public class HealthActivity extends Activity {
         final TextView gGainV = tv(GraphSettings.gainLabel(), 14, BLUE, 600), gLpV = tv(GraphSettings.lpLabel(), 14, BLUE, 600), gStabV = tv(GraphSettings.stabLabel(), 14, BLUE, 600);
         final TextView gNote = tv(GraphSettings.note(), 11.5f, MUT, 400);
         gNote.setLineSpacing(0, 1.2f); gNote.setPadding(0, 0, 0, dpi(6));
-        gN.body.addView(valueRow("Live graph: gain", gGainV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.nextGain(HealthActivity.this); gGainV.setText(GraphSettings.gainLabel()); gNote.setText(GraphSettings.note()); } }), lp(-1, dpi(52), 0));
+        gN.body.addView(valueRow("Graph gain (live and strips)", gGainV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.nextGain(HealthActivity.this); gGainV.setText(GraphSettings.gainLabel()); gNote.setText(GraphSettings.note()); } }), lp(-1, dpi(52), 0));
         gN.body.addView(valueRow("Live graph: low-pass filter", gLpV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.nextLp(HealthActivity.this); gLpV.setText(GraphSettings.lpLabel()); } }), lp(-1, dpi(52), 0));
         gN.body.addView(valueRow("Live graph: baseline stabiliser", gStabV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.toggleStab(HealthActivity.this); gStabV.setText(GraphSettings.stabLabel()); } }), lp(-1, dpi(52), 0));
         gN.body.addView(gNote);
@@ -3341,6 +3370,7 @@ public class HealthActivity extends Activity {
         TextView bkNote = tv("Copies all the app's data every day at a time you choose into Download/" + Backup.ROOT + ".  Backup: " + Backup.shortStatus(this), 11.5f, MUT, 400);
         bkNote.setPadding(0, dpi(6), 0, 0);
         dt.addView(bkNote);
+        dt.addView(pillButton("Add beat data to earlier readings", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { rebuildReadings(); } }), lp(-1, dpi(44), 12));      // 0.101.0
         dt2.addView(pillButton("Sleep research: regularity, body clock, sources", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { SleepResearch.show(HealthActivity.this); } }), lp(-1, dpi(44), 12));      // 0.54.0
         dt2.addView(pillButton("Day logger and export", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, DayLogActivity.class)); } }), lp(-1, dpi(44), 12));
         dt2.addView(pillButton("Export ECG data for analysis", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { EcgExport.ask(HealthActivity.this); } }), lp(-1, dpi(44), 8));

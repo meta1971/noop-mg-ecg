@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.101.0 (29 Nov 2026): compare(mg, h, cleanRuns) also counts the H10 beats that fall inside the strap's clean runs (Result.nH10Clean), so missed beats can be told from beats the strap rightly ignored (H10Validation). compare(mg, h) is unchanged.
 // FILE VERSION 0.23.0 (28 Oct 2026): compares a reading with a simultaneous Polar H10 recording (h10_ecg_<unix>.csv: phone_ms,sample_time_ns,uV; 130 Hz). Pure Java, tested against the Python reference.
 
 import java.io.BufferedReader;
@@ -12,7 +13,7 @@ import java.util.List;
 final class H10Compare {
     private H10Compare() {}
     static final class Result {
-        int nMg, nH10, nPaired; double offsetS, timingSdMs, rrDiffSdMs, rrDiffMedianMs; double hrMg, hrH10, rmssdMg, rmssdH10; boolean piecewise;
+        int nMg, nH10, nPaired, nH10Clean = -1; double offsetS, timingSdMs, rrDiffSdMs, rrDiffMedianMs; double hrMg, hrH10, rmssdMg, rmssdH10; boolean piecewise;
         double[] h10Mean, mgMean; double h10R, mgR;           // mean beats on a 2 ms grid from -300 ms, microvolts; their R heights
     }
 
@@ -28,7 +29,10 @@ final class H10Compare {
         return new double[][] {t, v};
     }
 
-    static Result compare(ProAnalysis.Result mg, double[][] h) {
+    static Result compare(ProAnalysis.Result mg, double[][] h) { return compare(mg, h, null); }
+
+    /** 0.101.0: cleanRuns = {start s, end s} stretches of the strap's time axis in which the strap's beats are looked for; the H10 beats inside them are counted in nH10Clean (the beats the strap should have found). */
+    static Result compare(ProAnalysis.Result mg, double[][] h, double[][] cleanRuns) {
         if (mg == null || h == null || mg.beatTimes == null || mg.beatTimes.length < 30) return null;
         double[] t = h[0], v = h[1]; double fs = (t.length - 1) / (t[t.length - 1] - t[0]);
         double[][] bp = ProDsp.bandPass(5, 20, fs); double[] z = ProDsp.filtfilt(v, bp); for (int i = 0; i < z.length; i++) z[i] = Math.abs(z[i]);
@@ -51,6 +55,7 @@ final class H10Compare {
         }
         int[] ia = new int[tm.length], ja = new int[tm.length]; double[] dt = new double[tm.length]; int np = 0;
         for (int i = 0; i < tm.length; i++) { int j = nearest(th, tm[i] + offAt[i]); if (j >= 0 && Math.abs(th[j] - (tm[i] + offAt[i])) < 0.04) { ia[np] = i; ja[np] = j; dt[np] = (tm[i] + offAt[i] - th[j]) * 1000; np++; } }
+        if (cleanRuns != null) { int c = 0; for (double x : th) { double tm0 = x - fo; for (double[] run : cleanRuns) if (tm0 >= run[0] - 0.05 && tm0 <= run[1] + 0.05) { c++; break; } } R.nH10Clean = c; }
         R.nPaired = np; if (np < 20) return R;
         double[] d2 = Arrays.copyOf(dt, np); double mean = ProDsp.mean(d2); double[] d0 = new double[np]; for (int i = 0; i < np; i++) d0[i] = d2[i] - mean; R.timingSdMs = ProDsp.std(d0, 1);
         List<Double> rrd = new ArrayList<>(), rm = new ArrayList<>(), rh = new ArrayList<>();

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.101.0 (29 Nov 2026): the gain is also used by the saved strips (StripActivity); the note says so. Nothing else changed.
 // FILE VERSION 0.100.0 (29 Nov 2026): NEW. The live graph's display settings (gain in mm per mV, low-pass, baseline stabiliser), one stored setting, same pattern as EcgScenario.
 // Defaults leave the graph exactly as before (automatic window, no filter). Display only: the saved ECG, the exports and every analysis are unchanged.
 
@@ -35,6 +36,6 @@ final class GraphSettings {
     static String lpLabel() { return lpHz == 0 ? "Off" : lpHz + " Hz"; }
     static String stabLabel() { return stab ? "On (0.5 Hz)" : "Off"; }
     static String note() {
-        return "Live graph only; the saved ECG and every analysis stay as recorded. Gain: Auto keeps the peaks in the box; a fixed gain shows " + (gainMm == 0 ? "5, 10, 20 or 40 mm per mV (10 = a 3 mV window)" : "a window of " + String.format(java.util.Locale.US, "%.1f", 30.0 / gainMm) + " mV") + ". A low-pass calms muscle noise but rounds the R wave; the stabiliser holds the baseline still but bends the ST segment, so leave both off to judge shapes.";
+        return "Live graph and saved strips (the gain only; the strips have their own low-pass and speed buttons). The saved ECG and every analysis stay as recorded. Gain: Auto keeps the peaks in the box; a fixed gain shows " + (gainMm == 0 ? "5, 10, 20 or 40 mm per mV (10 = a 3 mV window)" : "a window of " + String.format(java.util.Locale.US, "%.1f", 30.0 / gainMm) + " mV") + ". A low-pass calms muscle noise but rounds the R wave; the stabiliser holds the baseline still but bends the ST segment, so leave both off to judge shapes.";
     }
 }
