@@ -105,26 +105,26 @@ public final class AfScreen {
 
     /** Outcome states of {@link #screen}. */
     public static final int AF_LIKE = 1, IRREGULAR = 2, NOT_AF_LIKE = 3, INCONCLUSIVE = 4;
-    /** Smallest window the screen will run on, and the share of intervals above which it gives up. */
-    public static final int MIN_WINDOW = 64;
+    /** Smallest window the screen will run on, and the share of intervals above which it gives up. 0.103.0: 40 clean beats (was 64). With 128 or more cleaned beats the two halves of the strict test are MIN_WINDOW beats each, so they are 40-beat halves now (as tested, decode log 497.3 / 497.4); a version with the halves kept at 64 was not tested. */
+    public static final int MIN_WINDOW = 40;
     public static final double MAX_CORRECTED_SHARE = 0.25;
 
     /**
      * What the screen decided, and how it got there.
      *
-     * AF_LIKE        the cleaned series is AF-like (and, with 128+ beats, both 64-beat halves agree)
+     * AF_LIKE        the cleaned series is AF-like (and, with 128+ beats, both MIN_WINDOW-beat (40) halves agree)
      * IRREGULAR      not AF-like after cleaning, but more than 15% of intervals differ by over 20% from
      *                their neighbours, or the raw series is AF-like: never reassuring, cause unclear
      * NOT_AF_LIKE    clean, regular enough, and not AF-like on either the cleaned or the raw series
-     * INCONCLUSIVE   fewer than 64 clean beats, or more than 25% had to be corrected or removed
+     * INCONCLUSIVE   fewer than MIN_WINDOW (40) clean beats, or more than 25% had to be corrected or removed
      */
     public static final class Outcome {
         public int state = INCONCLUSIVE;
-        /** Beats the verdict used: 128, 64, or 0 when it did not run. */
+        /** Beats the verdict used: 128, MIN_WINDOW (40), or 0 when it did not run. */
         public int window;
-        /** Dash features of the verdict window (the last 128 or last 64), or null. */
+        /** Dash features of the verdict window (the last 128 or last MIN_WINDOW), or null. */
         public double[] dash;
-        /** With a 128-beat window: whether both 64-beat halves were also AF-like. */
+        /** With a 128-beat window: whether both MIN_WINDOW-beat (40) halves were also AF-like. */
         public boolean halvesAgree;
         public int input, merged, split, premature, cleaned;
         public double correctedShare, rhythmOutShare;
@@ -235,8 +235,8 @@ public final class AfScreen {
     /**
      * The 0.1.7 AF screen. Takes beat intervals in ms, one array per contiguous run (a run never spans a
      * contact loss), repairs detector errors, removes premature beats with their pauses, then applies the
-     * Dash screen on the last 128 cleaned beats (and requires both 64-beat halves to agree) or, with 64 to
-     * 127 cleaned beats, on the last 64.
+     * Dash screen on the last 128 cleaned beats (and requires both MIN_WINDOW-beat halves to agree) or, with MIN_WINDOW (40, was 64 before 0.103.0) to
+     * 127 cleaned beats, on the last MIN_WINDOW.
      *
      * Checked on synthetic series only (400 per case, 2026-10-01): 78% of synthetic AF flagged, 1% shown as
      * not AF-like, 0.4% of normal-rhythm series flagged, and frequent premature beats or detector errors
@@ -278,10 +278,10 @@ public final class AfScreen {
             o.window = WINDOW;
             o.dash = d128;
         } else {
-            double[] d64 = dash(lastN(cleaned, MIN_WINDOW, 0));
-            flagged = afLike(d64);
+            double[] dMin = dash(lastN(cleaned, MIN_WINDOW, 0));
+            flagged = afLike(dMin);
             o.window = MIN_WINDOW;
-            o.dash = d64;
+            o.dash = dMin;
         }
         int rn = raw.size();
         int rw = rn >= WINDOW ? WINDOW : (rn >= MIN_WINDOW ? MIN_WINDOW : 0);

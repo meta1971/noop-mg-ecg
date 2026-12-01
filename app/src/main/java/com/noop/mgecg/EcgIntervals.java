@@ -1,6 +1,6 @@
 package com.noop.mgecg;
 
-// FILE VERSION 0.7.0 (23 Nov): (1) SCENARIOS: every reading measures the same averaged beat under each candidate strap high-pass model (Result.scen); the headline model is a setting
+// FILE VERSION 0.102.0 (1 Dec 2026): the waves-and-segments table (Result.seg) undoes the same strap high-pass corner as the headline (STRAP_HP_FC_HZ; 0 = as recorded, then nothing changes). 0.7.0 (23 Nov): (1) SCENARIOS: every reading measures the same averaged beat under each candidate strap high-pass model (Result.scen); the headline model is a setting
 //   (EcgScenario, default as recorded); (2) the 0.5-150 Hz detail beat is corrected for the strap's measured roll-off above 40 Hz (addenda 413, 414)
 // FILE VERSION 0.6.0 (20 Oct): segments (EcgSegments) computed on the same kept beats; step-test claim about the strap high-pass withdrawn
 // (0.2.8, 3 Oct: slope-based QRS onset, shape gate 0.60, QT per heart-rate band, wide-band detail beat)
@@ -375,7 +375,12 @@ public final class EcgIntervals {
         double[] diff = new double[len];
         for (int j = 0; j < len; j++) diff[j] = a1[j] / n1 - a2[j] / n2;
         r.noiseUv = sd(diff) / 2.0;
-        try { r.seg = EcgSegments.measure(kept, rrMedianS, r.noiseUv, PRE); } catch (Throwable t) { r.seg = null; }
+        // 0.102.0: the segment table undoes the same strap high-pass as the headline (STRAP_HP_FC_HZ; 0 = as recorded), so QT, PR, ST and the T amplitude are not biased by it (decode log 497, 555.5)
+        try {
+            List<double[]> segBeats = kept;
+            if (STRAP_HP_FC_HZ > 0) { segBeats = new ArrayList<>(kept.size()); for (double[] w : kept) segBeats.add(undoHighPass(w, STRAP_HP_FC_HZ)); }
+            r.seg = EcgSegments.measure(segBeats, rrMedianS, r.noiseUv, PRE);
+        } catch (Throwable t) { r.seg = null; }
 
         double[] m = measure(avg, rrMedianS);
         if (m == null) {

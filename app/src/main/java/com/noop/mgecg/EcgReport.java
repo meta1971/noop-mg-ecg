@@ -1,6 +1,6 @@
 package com.noop.mgecg;
 
-// FILE VERSION 0.101.0 (29 Nov 2026, later): BUILD constant and ownTags(): five meta tags in the head of every new report (ecg-ver, ecg-uv, ecg-qt, ecg-rr, ecg-beat) so the usual-beat card, the QT-RR line, the PDF page and the H10 check can use the whole history; nothing already in a report changed.
+// FILE VERSION 0.103.0 (1 Dec 2026): BUILD 0.103.0 only (the AF screen change is in AfScreen). 0.102.0 (1 Dec 2026): BUILD 0.102.0; the strap-model caption says the segment table undoes the same corner as the headline. 0.101.0 (29 Nov 2026, later): BUILD constant and ownTags(): five meta tags in the head of every new report (ecg-ver, ecg-uv, ecg-qt, ecg-rr, ecg-beat) so the usual-beat card, the QT-RR line, the PDF page and the H10 check can use the whole history; nothing already in a report changed.
 // FILE VERSION 0.101.0 (29 Nov 2026): the 'Heart beat, segment by segment' card in the research part is now a clinical beat panel (beatPanel, beatPanelChart): the averaged beat on 1 mm / 5 mm paper at 25 mm/s with P, Q, R, S, J and T marks and the onset and end of QRS and T, then three tables (heights in microvolts, times in milliseconds, whole reading) each with its own check column. Same measurements as before, nothing re-measured; readings saved earlier keep their old layout.
 // FILE VERSION 0.100.0 (29 Nov 2026): the Poincare plot also shows SD1 (gap-to-gap change) and SD2 (slower swing) with the one-SD ellipse and its two axes (sdOverlay), and a caption that says what they are. No other report figure changed.
 // FILE VERSION 0.94.0 (26 Nov 2026): the report writes the meta tags ecg-noise (uV, 8 to 25 Hz), ecg-r (R wave height, uV) and ecg-early (the report's early-beat count, for the Rhythm screen) and the usual-range card gets a noise bar and an R wave bar (OwnRange, from 8 earlier readings that carry the tags).
@@ -27,7 +27,7 @@ public final class EcgReport {
     /** Where saved reports go (set by the app at start-up). Null = do not save. */
     public static volatile java.io.File reportDir;
     /** 0.101.0: the build that wrote the report (meta ecg-ver); kept with the FILE VERSION lines. */
-    static final String BUILD = "0.101.0";
+    static final String BUILD = "0.103.0";
     /** 0.39.0: application context, for the strap events and the settling switch. Null = the strap card says it cannot read the events. */
     public static volatile android.content.Context appCtx;
 
@@ -836,7 +836,7 @@ public final class EcgReport {
         }
         b.append("</div><p class=\"cap\">Evidence for 0.40 Hz: the strap's own start-ups on skin decay as one exponential of 0.39 to 0.41 s (282 start-ups), the tone rig's start-up decay (0.44 to 0.45 s), and the tone curve (one pole near 0.40 Hz that moved with a series resistor exactly as the amplitude did). "
                 + "Against: the Polar H10 comparison (strap QT already longer as recorded; the leads differ) and slower decays of 2 to 9 s after overload. The sister chips' own high-pass would be 0.27 to 0.50 Hz with a 1 &micro;F capacitor. "
-                + "Step decays with no phone in the path (24 Nov 2026) gave 0.38 to 0.42 Hz for the strap's own corner. A first direct check of the amplitude scale (24 Nov 2026: a DC meter and the strap on the same slow voltage) gave 0.055 &micro;V per count (0.048 to 0.063). This app uses the strap firmware's own 0.06358, at the top of that range, so microvolt figures may read up to a third too large until a repeat at a higher level narrows it; times and shapes are not affected. Change the headline under Settings &rsaquo; Your numbers &rsaquo; ECG strap model. The other cards of this report (waves and segments, rhythm) are always as recorded. Not a diagnosis.</p></section>");
+                + "Step decays with no phone in the path (24 Nov 2026) gave 0.38 to 0.42 Hz for the strap's own corner. A first direct check of the amplitude scale (24 Nov 2026: a DC meter and the strap on the same slow voltage) gave 0.055 &micro;V per count (0.048 to 0.063). This app uses the strap firmware's own 0.06358, at the top of that range, so microvolt figures may read up to a third too large until a repeat at a higher level narrows it; times and shapes are not affected. Change the headline under Settings &rsaquo; Your numbers &rsaquo; ECG strap model. From 0.102.0 the waves-and-segments table undoes the same corner (QT, ST and the T amplitude move with it most; R height, P amplitude and PR move less; the rhythm cards are as recorded; a report saved by an earlier build keeps its own table). Not a diagnosis.</p></section>");
         return b.toString();
     }
 

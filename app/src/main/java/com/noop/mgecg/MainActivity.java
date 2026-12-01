@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// 0.103.0 (1 Dec 2026): the AF-screen card names the half size from AfScreen.MIN_WINDOW (40, was 64) and the 'not run' hint says about 30 to 60 s of steady hold.
 // 0.100.0 (29 Nov 2026): GraphSettings.load at start (the live graph's gain, low-pass and baseline stabiliser).
 // 0.98.0 (28 Nov 2026): a cuff reading typed on the live ECG screen also goes into the cuff log (BpCapture.saveQuick).
 // 0.71.3 (20 Nov 2026): stored-result line and history say "rhythm not judged (signal not clean enough)" when the shape gate (ShapeGate) withheld the rhythm word.
@@ -11853,7 +11854,7 @@ public class MainActivity extends NewLookActivity {
                             "&nbsp;nRMSSD %.3f (AF-like above 0.100) %s<br>" +
                             "&nbsp;Shannon entropy %.2f (AF-like above 0.70) %s<br>" +
                             "&nbsp;turning points %d (random-like %.0f &plusmn; %.0f) %s</small>",
-                    head, oc.window, oc.window == AfScreen.WINDOW ? ", both 64-beat halves checked" : "",
+                    head, oc.window, oc.window == AfScreen.WINDOW ? ", both " + AfScreen.MIN_WINDOW + "-beat halves checked" : "",
                     oc.merged, oc.split, oc.premature,
                     d[0], d[0] > 0.1 ? "&#10003;" : "&#10007;",
                     d[1], d[1] > 0.7 ? "&#10003;" : "&#10007;",
@@ -11863,8 +11864,8 @@ public class MainActivity extends NewLookActivity {
                     d[0], d[1], (int) d[2], d[5] > 0.5, oc.state == AfScreen.AF_LIKE) + oc.toLog();
         } else {
             dashHtml = String.format(Locale.US,
-                    "<b>AF screen (research): not run</b><br><small>%s. It needs %d clean beats (about a " +
-                            "minute of steady hold at your heart rate); this session had %d.</small>",
+                    "<b>AF screen (research): not run</b><br><small>%s. It needs %d clean beats (about 30 to 60 s " +
+                            "of steady hold, depending on your heart rate); this session had %d.</small>",
                     oc.why.isEmpty() ? "not enough clean beats" : oc.why, AfScreen.MIN_WINDOW, oc.cleaned);
             dashLog = " dash=not_run beats=" + n + " " + oc.toLog();
         }

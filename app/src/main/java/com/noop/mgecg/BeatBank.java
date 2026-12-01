@@ -1,6 +1,6 @@
 package com.noop.mgecg;
 
-// FILE VERSION 0.45.0 (8 Nov 2026): the personal beat bank (decode log 50.6 item 3 (d)). From every reading the 40 cleanest beats (ProAnalysis.Result.bankBeats: matched the reading's own template over 0.95, R height 60 to 140 %,
+// FILE VERSION 0.102.0 (1 Dec 2026): template() centres every pooled beat on its own QRS apex and turns it R up (apexAndSign) before the median. The live veto compares candidates centred on the apex and turned R up; a bank of an inverted lead (strap B, strap C on the left ankle) gave a template cut on the positive sample, 18-26 ms off the apex, and R down, so the veto rejected every real beat (beats_live 2, clean 0 against 142 beats, pull 1795921609). 0.45.0 (8 Nov 2026): the personal beat bank (decode log 50.6 item 3 (d)). From every reading the 40 cleanest beats (ProAnalysis.Result.bankBeats: matched the reading's own template over 0.95, R height 60 to 140 %,
 // outside the step windows, lowest local noise) are kept in a small file beatbank_<start>.bin beside the reading (int16, quarter microvolts, about 52 KB). The files are pooled on the phone and never leave it unless
 // the person sends them. With 1,000 or more pooled beats the detail view unlocks, provided the app's own split-half test passes (ProAnalysis splitQrs / splitCtl: the 40-150 Hz trace of two random halves must
 // agree in the QRS window and not in the quiet T-P window). Nothing above 100 Hz is claimed (decode log 134.1: that detail failed its control). Pure Java apart from File.
@@ -96,13 +96,24 @@ final class BeatBank {
     }
 
     /** 0.46.0: the median beat of the whole bank (121 samples, 60 before to 60 after the R apex, uV), for the live detector's template veto; null with fewer than 100 beats. n[0] = beats used. Cheap: no alignment, the beats of a reading are already apex-aligned. */
+    /** 0.102.0: {index, sign} of the QRS apex of a bank beat: the sample of largest deviation from the PR level (median of 15 samples ending 35 before it) within 20 samples either side of PRE, sign +1 above that level, -1 below. The live detector's candidate rule (Live500.proUpdate / tplRho). The bank beats are cut on the largest POSITIVE sample (ProAnalysis.detectR), which on an inverted lead lies 18-26 ms away from the deep negative R wave. */
+    static double[] apexAndSign(double[] b) {
+        int best = PRE; double bv = -1, sg = 1;
+        for (int i = PRE - 20; i <= PRE + 20; i++) {
+            double[] s = Arrays.copyOfRange(b, i - 50, i - 35); Arrays.sort(s); double d = b[i] - s[s.length / 2];
+            if (Math.abs(d) > bv) { bv = Math.abs(d); best = i; sg = d < 0 ? -1.0 : 1.0; }
+        }
+        return new double[] { best, sg };
+    }
+
     static double[] template(File dir, int[] n) {
         List<double[]> all = new ArrayList<>();
         List<File> fs = files(dir);
         for (int i = fs.size() - 1; i >= 0 && all.size() < MAX_POOL; i--) { Rd r = read(fs.get(i), true); if (r == null) continue; Collections.addAll(all, r.beats); }
         if (all.size() < 100) return null;
         double[] t = new double[121], col = new double[all.size()];
-        for (int j = 0; j < 121; j++) { for (int k = 0; k < col.length; k++) col[k] = all.get(k)[PRE - 60 + j]; t[j] = ProDsp.median(col); }
+        int[] ap = new int[all.size()]; double[] sg = new double[all.size()]; for (int k = 0; k < ap.length; k++) { double[] q = apexAndSign(all.get(k)); ap[k] = (int) q[0]; sg[k] = q[1]; }      // 0.102.0: every beat centred on its own QRS apex and turned R up before the median
+        for (int j = 0; j < 121; j++) { for (int k = 0; k < col.length; k++) col[k] = sg[k] * all.get(k)[ap[k] - 60 + j]; t[j] = ProDsp.median(col); }
         if (n != null && n.length > 0) n[0] = all.size();
         return t;
     }

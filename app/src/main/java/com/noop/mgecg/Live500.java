@@ -1,6 +1,6 @@
 package com.noop.mgecg;
 
-// FILE VERSION 0.71.3 (20 Nov 2026): per-beat QRS correlation of the accepted beats is kept for the BREATH shape gate (acceptedCq); 0.52.0 (10 Nov 2026): smoothing AUTO in mode 2 (NoiseTier), busy flag for the graph. FILE VERSION 0.44.0 (7 Nov 2026): strap quality byte kept per sample (snapshotQ, quality colouring of the live trace), clean view (slow Gaussian 20 ms), newestBeatDue (heart-rate pulse); 0.41.0 (5 Nov 2026): pro display (PR-point spline baseline, beat windows, averaged beat, live noise by band, verdict timing, contact value); 0.18.0 (27 Oct): the 500 Hz live graph data, with QRS-aware smoothing. Pure Java (no Android), tested off the phone against a scipy reference.
+// FILE VERSION 0.102.0 (1 Dec 2026): setTemplate() turns the personal template R up (the veto turns every candidate R up). 0.71.3 (20 Nov 2026): per-beat QRS correlation of the accepted beats is kept for the BREATH shape gate (acceptedCq); 0.52.0 (10 Nov 2026): smoothing AUTO in mode 2 (NoiseTier), busy flag for the graph. FILE VERSION 0.44.0 (7 Nov 2026): strap quality byte kept per sample (snapshotQ, quality colouring of the live trace), clean view (slow Gaussian 20 ms), newestBeatDue (heart-rate pulse); 0.41.0 (5 Nov 2026): pro display (PR-point spline baseline, beat windows, averaged beat, live noise by band, verdict timing, contact value); 0.18.0 (27 Oct): the 500 Hz live graph data, with QRS-aware smoothing. Pure Java (no Android), tested off the phone against a scipy reference.
 
 /**
  * Turns the live raw ECG frames (type 43, layout 16, command 126) into a display trace.
@@ -392,6 +392,9 @@ final class Live500 {
         if (t == null || t.length != 121) { tpl = null; tplBeats = 0; return; }
         double[] k = kFast; int h = k.length / 2; double[] sm = new double[121];
         for (int i = 0; i < 121; i++) { double num = 0, den = 0; for (int j = -h; j <= h; j++) { int q = i + j; if (q < 0 || q >= 121) continue; num += k[j + h] * t[q]; den += k[j + h]; } sm[i] = num / den; }
+        { double[] pr = java.util.Arrays.copyOfRange(sm, 10, 25); java.util.Arrays.sort(pr); double b0 = pr[pr.length / 2], ex = 0;      // 0.102.0: R up, as tplRho turns every candidate R up (apex against the PR level, the candidate rule)
+          for (int i = 54; i <= 66; i++) { double d = sm[i] - b0; if (Math.abs(d) > Math.abs(ex)) ex = d; }
+          if (ex < 0) for (int i = 0; i < 121; i++) sm[i] = -sm[i]; }
         double m = 0; for (double v : sm) m += v; m /= 121; double nn = 0; for (int i = 0; i < 121; i++) { sm[i] -= m; nn += sm[i] * sm[i]; } nn = Math.sqrt(nn);
         if (!(nn > 0)) { tpl = null; tplBeats = 0; return; }
         for (int i = 0; i < 121; i++) sm[i] /= nn; tpl = sm; tplBeats = n;

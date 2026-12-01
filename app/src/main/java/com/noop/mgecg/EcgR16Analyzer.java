@@ -2,7 +2,7 @@ package com.noop.mgecg;
 
 // FILE VERSION 0.89.0 (25 Nov 2026): Result.slowTone (SlowTone.find on the whole reading; decode log 438).
 // FILE VERSION 0.76.0 (21 Nov 2026, addenda 365-366): peaks() aligns the beats TWICE (the template of the second pass is built from beats already aligned). Cause: the first template is built from unaligned detector peaks, and a biphasic QRS (lead III on the ankle: about -411 / +126 uV, lobes about 16 ms apart) smears it, so the alignment locked onto either lobe: 7 ms timing jitter against the H10 and 32-36 % of beats cut by the shape gate on the ankle readings; with the second pass 1.4-3.2 ms and 0-1 % (copy A unchanged: 1.1-1.4 ms, 0 %). New diagnostics only (nothing is excluded for them): ALIGN2 (what the old one-pass alignment would have cut, how far the second pass moved the peaks) and LATE_ART (beat windows disturbed 350-650 ms after R) in the R16_ANALYSIS line.
-// FILE VERSION 0.84.0 (24 Nov 2026): a shape-blocked reading whose beat gaps the 128-beat screen finds uneven is marked blockedUneven (decode log 426); 0.71.3 (20 Nov 2026): beat-shape gate (ShapeGate: 3 odd beats in a row or 5 % odd among the last 129 withhold the AF screen and the rhythm word; nothing is repaired); 0.39.0 (3 Nov): settling switch (first 12.8 s left out, rounded up to 13 stored seconds), strip keeps the raw uV trace, the strap RMSSD (bytes 29-30) and result code (byte 23) for the report. 0.5.10 (11 Oct): own-validity gate v2 (a short noisy reading is no longer erased by the second pass); contains lastResult and the report hook in strip(); QT per heart-rate band, wide-band detail beat
+// FILE VERSION 0.103.0 (1 Dec 2026): the AF screen's shortest window is 40 clean beats (AfScreen.MIN_WINDOW, was 64); the 'AF screen not run' hint says about 30 to 60 s of steady hold; 0.84.0 (24 Nov 2026): a shape-blocked reading whose beat gaps the 128-beat screen finds uneven is marked blockedUneven (decode log 426); 0.71.3 (20 Nov 2026): beat-shape gate (ShapeGate: 3 odd beats in a row or 5 % odd among the last 129 withhold the AF screen and the rhythm word; nothing is repaired); 0.39.0 (3 Nov): settling switch (first 12.8 s left out, rounded up to 13 stored seconds), strip keeps the raw uV trace, the strap RMSSD (bytes 29-30) and result code (byte 23) for the report. 0.5.10 (11 Oct): own-validity gate v2 (a short noisy reading is no longer erased by the second pass); contains lastResult and the report hook in strip(); QT per heart-rate band, wide-band detail beat
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -249,7 +249,7 @@ public final class EcgR16Analyzer {
                 b.append("<small>AF screen not run: ").append(why).append(" (this session had ")
                         .append(af == null ? intervals - excluded : af.cleaned)
                         .append(" clean intervals; it needs ").append(AfScreen.MIN_WINDOW)
-                        .append(", about a minute of steady hold).</small>");
+                        .append(", about 30 to 60 s of steady hold, depending on your heart rate).</small>");
             }
             b.append(rhythmHtml()).append(qtHtml());
             return b.toString();
@@ -832,7 +832,7 @@ public final class EcgR16Analyzer {
         if (nDiff > 0) r.rmssd = Math.sqrt(sumSq / nDiff);
         if (r.noiseFraction <= 0.10) {
             // 0.1.7: repair detector errors, remove premature beats with their pauses, then the Dash
-            // screen on 128 (or 64) cleaned beats. A beat that failed the shape check is a rejected
+            // screen on 128 (or AfScreen.MIN_WINDOW = 40, was 64 before 0.103.0) cleaned beats. A beat that failed the shape check is a rejected
             // interval: runs are cut there, so no interval is ever joined across it.
             List<double[]> segs = new ArrayList<>();
             for (int ri = 0; ri < rrRuns.size(); ri++) {
