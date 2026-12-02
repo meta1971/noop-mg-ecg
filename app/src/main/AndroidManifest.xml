@@ -40,6 +40,13 @@
         <package android:name="com.noop.mgecg.c" />
     </queries>
 
+    <!-- 0.104.0 lead link: the three copies of this app (A com.noop.mgecg, B .b, C .c) pass each other the result of a lead run. The name is written out in full so it is THE SAME in every copy
+         (it must not follow the applicationId); signature level: only an app signed with this app's own key can hold it. Nothing the user grants, no network. -->
+    <permission
+        android:name="com.noop.mgecg.permission.LEAD_LINK"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.noop.mgecg.permission.LEAD_LINK" />
+
     <!-- All-day logger: keep running in the background and show its status -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
@@ -200,6 +207,12 @@
         <receiver
             android:name=".AladinResultReceiver"
             android:exported="true" />
+
+        <!-- 0.104.0 lead link: takes the lead packet another copy sends at the end of a lead run (explicit broadcast). Exported because the sender is another package; guarded by the signature permission above. -->
+        <receiver
+            android:name=".LeadLinkReceiver"
+            android:exported="true"
+            android:permission="com.noop.mgecg.permission.LEAD_LINK" />
 
         <service
             android:name=".DayLogService"
