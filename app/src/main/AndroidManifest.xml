@@ -214,6 +214,16 @@
             android:exported="true"
             android:permission="com.noop.mgecg.permission.LEAD_LINK" />
 
+        <!-- 0.108.0 lead pulls (LeadPull): the home copy of a lead run reads, read-only, the Full pull zip another copy made at the end of the run, to put the run's zips into one Download zip.
+             Exported because the reader is another package; guarded by the same signature permission as the lead link; it serves only the pull zips this copy registered in the last hour, only to the
+             three copies. The authority follows the applicationId (com.noop.mgecg.leadpull, .b.leadpull, .c.leadpull), so the copies never clash. No URI grants, no new permission. -->
+        <provider
+            android:name=".LeadPull"
+            android:authorities="${applicationId}.leadpull"
+            android:exported="true"
+            android:grantUriPermissions="false"
+            android:permission="com.noop.mgecg.permission.LEAD_LINK" />
+
         <service
             android:name=".DayLogService"
             android:exported="false"
