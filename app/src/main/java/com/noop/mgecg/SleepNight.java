@@ -15,6 +15,7 @@ import java.util.List;
  * lying down (heart rate and posture stay as in sleep), not standing, and no staging method has been validated
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.105.1 (2 Dec 2026): the "up bridge": clusters(sleepTs, gaps), GapStates, gapsOf, upBridge. A later sleep block within 3 hours stays in the night when the strap kept its sleep session through the gap (state 3 or 2 in 80 % of the gap's records, state 0 in at most 10 %, records for half of the gap). analyse() is unchanged.
 final class SleepNight {
     private SleepNight() {}
 
@@ -48,6 +49,7 @@ final class SleepNight {
      * that starts more than 30 minutes after the night's end, has itself ended (its last SLEEP second is more than 10 minutes before the newest record: a sleep that is
      * still going on is not counted yet) and is not itself the size of a night (3 h span and 2 h asleep: that is the next night). Naps never enter the night's own numbers.
      * Input: timestamps of every record whose band state is SLEEP, sorted.
+     * 0.105.1: nightEndTs must be the end of the night as clusters(sleepTs, gaps) joined it (a sleep block joined over an 'up' gap lies before that end, so it is never listed here).
      */
     static List<long[]> naps(long[] sleepTs, long nightEndTs, long newestTs) {
         List<long[]> out = new ArrayList<>();
@@ -72,8 +74,60 @@ final class SleepNight {
     /** The size of a night: 3 h span and 2 h asleep. {startTs, endTs, sleepSeconds}. */
     static boolean nightSized(long[] c) { return c[1] - c[0] >= 3 * 3600 && c[2] >= 2 * 3600; }
 
-    /** Clusters of sleep: {startTs, endTs, sleepSeconds}. Input: timestamps of every record whose band state is SLEEP, sorted. */
-    static List<long[]> clusters(long[] sleepTs) {
+    // ------------------------------------------------------------------ 0.105.1 (2 Dec 2026): the "up bridge"
+    // The night of 1-2 Dec 2026: asleep 22:55-01:26, up 15 min, asleep 01:41-03:42, UP (state 3) 03:42-04:15 (a walk to the toilet, 44 steps), asleep 04:15-05:40. The gap of 33 minutes is over
+    // the 30 minute guard and the last block (1 h 25) is not night-sized, so the night ended at 03:41 and the rest was shown as "Nap 1:25". The strap itself never left its sleep session: the
+    // whole gap is state 3 (up), and over that 24 h log state 3 occurs only inside the night; awake outside the night is state 0. So the records INSIDE the gap decide: a later sleep block
+    // joins the cluster before it when the gap is at most NIGHT_JOIN_S (3 h), the gap has records for at least half of its seconds, at least 80 % of them are in state 3 (up) or 2 (sleep), and
+    // state 0 (awake) is at most 10 % of them. The older joins are unchanged, and a gap in state 0 (or one with no / too few records) is judged by them alone (123.3 test 7: 35 minutes
+    // awake, then 1 hour of sleep = a nap). The three shares are GUESSES from this one night. The time awake is not credited as sleep: analyse() has its own rule for that (0.32.0).
+    /** The band states of the records strictly between two times. */
+    interface GapStates {
+        /** {awake (0), still (1), sleep (2), up (3)}: the number of records with afterTs < ts < beforeTs in each band state; null when that is not known. */
+        long[] counts(long afterTs, long beforeTs);
+    }
+
+    /** GapStates over records held in memory: ts sorted ascending, state[i] the band state (0-3) of the record at ts[i]. */
+    static GapStates gapsOf(final long[] ts, final byte[] state) {
+        final int n = Math.min(ts.length, state.length);
+        final int[][] cum = new int[4][n + 1];
+        for (int i = 0; i < n; i++) { for (int s = 0; s < 4; s++) cum[s][i + 1] = cum[s][i]; cum[state[i] & 3][i + 1]++; }
+        return new GapStates() {
+            private int firstAfter(long t) { int lo = 0, hi = n; while (lo < hi) { int m = (lo + hi) >>> 1; if (ts[m] <= t) lo = m + 1; else hi = m; } return lo; }      // first index with ts > t
+            @Override public long[] counts(long afterTs, long beforeTs) {
+                if (beforeTs <= afterTs) return new long[4];
+                int a = firstAfter(afterTs), b = firstAfter(beforeTs - 1);
+                if (b < a) b = a;
+                return new long[] {cum[0][b] - cum[0][a], cum[1][b] - cum[1][a], cum[2][b] - cum[2][a], cum[3][b] - cum[3][a]};
+            }
+        };
+    }
+
+    /** GapStates of a list of R18 records sorted by time (one per second at most). */
+    static GapStates gapsOf(List<byte[]> recs) {
+        long[] ts = new long[recs.size()]; byte[] st = new byte[ts.length];
+        for (int i = 0; i < ts.length; i++) { ts[i] = R18Codec.ts(recs.get(i)); st[i] = (byte) R18Codec.state(recs.get(i)); }
+        return gapsOf(ts, st);
+    }
+
+    /** 0.105.1: true when the records between the last SLEEP second of one block (endTs) and the first of the next (startTs) show the strap still in its sleep session. Never throws. */
+    static boolean upBridge(long endTs, long startTs, GapStates g) {
+        if (g == null) return false;
+        long gap = startTs - endTs - 1;                                    // the seconds strictly between the two
+        if (gap <= 0 || startTs - endTs > NIGHT_JOIN_S) return false;
+        long[] c;
+        try { c = g.counts(endTs, startTs); } catch (Throwable t) { return false; }
+        if (c == null || c.length < 4) return false;
+        long n = c[0] + c[1] + c[2] + c[3];
+        if (n <= 0 || 2 * n < gap) return false;                           // records for under half of the gap: not enough to say, the older rule stands
+        return 5 * (c[2] + c[3]) >= 4 * n && 10 * c[0] <= n;               // 80 % or more up or sleep, 10 % or less awake
+    }
+
+    /** Clusters of sleep: {startTs, endTs, sleepSeconds}. Input: timestamps of every record whose band state is SLEEP, sorted. No knowledge of the gaps: the rules before 0.105.1 alone. */
+    static List<long[]> clusters(long[] sleepTs) { return clusters(sleepTs, null); }
+
+    /** 0.105.1: the same, with the band states inside the gaps (null = not known), so that getting up during the night does not end it (upBridge). */
+    static List<long[]> clusters(long[] sleepTs, GapStates gaps) {
         List<long[]> blocks = new ArrayList<>();
         int i = 0;
         while (i < sleepTs.length) {
@@ -88,7 +142,8 @@ final class SleepNight {
             // 0.44.0: a later block joins the night when it is within 30 minutes of it, or within 3 hours and itself the size of a night (a second sleep after a long wake).
             // A shorter block more than 30 minutes after the night is a nap (SleepNight.naps), not part of the night: before 0.44.0 it was merged and inflated the time in bed.
             boolean bigBlock = nightSized(b);
-            if (cur != null && b[0] - cur[1] <= (bigBlock ? NIGHT_JOIN_S : NAP_GUARD_S)) { cur[1] = b[1]; cur[2] += b[2]; }
+            // 0.105.1: or within 3 hours when the strap stayed in its sleep session through the gap (upBridge).
+            if (cur != null && (b[0] - cur[1] <= (bigBlock ? NIGHT_JOIN_S : NAP_GUARD_S) || upBridge(cur[1], b[0], gaps))) { cur[1] = b[1]; cur[2] += b[2]; }
             else { if (cur != null) out.add(cur); cur = new long[] {b[0], b[1], b[2]}; }
         }
         if (cur != null) out.add(cur);

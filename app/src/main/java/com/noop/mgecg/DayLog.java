@@ -227,19 +227,38 @@ final class DayLog {
     }
 
     // ------------------------------------------------------------------ nights and today
+    /**
+     * 0.105.1: the band states inside a gap of the night, straight from the r18 table (its state column), for SleepNight.clusters(sleepTs, gaps): the number of records with
+     * afterTs < ts < beforeTs in state 0 (awake), 1 (still), 2 (sleep) and 3 (up). One small query per gap that the older rules would not join; null when the query fails.
+     */
+    static SleepNight.GapStates gapStates(final SQLiteDatabase d) {
+        return new SleepNight.GapStates() {
+            @Override public long[] counts(long afterTs, long beforeTs) {
+                Cursor g = null;
+                try {
+                    long[] n = new long[4];
+                    g = d.rawQuery("SELECT state, COUNT(*) FROM r18 WHERE ts > ? AND ts < ? GROUP BY state", new String[] {String.valueOf(afterTs), String.valueOf(beforeTs)});
+                    while (g.moveToNext()) { int st = g.getInt(0); if (st >= 0 && st < 4) n[st] += g.getLong(1); }
+                    return n;
+                } catch (Throwable t) { return null; }
+                finally { try { if (g != null) g.close(); } catch (Throwable ignored) { } }
+            }
+        };
+    }
+
     /** Stats of earlier complete nights (cached), for the recovery baseline. Skips the newest night. Slow the first time. */
     static List<TodayModel.NightStat> nightStats(Context c) {
         List<TodayModel.NightStat> out = new ArrayList<>();
         try {
             SQLiteDatabase d = db(c);
-            try { android.content.SharedPreferences mp = c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE); if (mp.getInt("night_rule", 0) < 6) { d.execSQL("DELETE FROM night_stats"); mp.edit().putInt("night_rule", 6).apply(); } } catch (Throwable ignored) { }     // 0.33.0: cached nights are rebuilt once with the new sleep-time rule; 0.44.0 (rule 3): naps no longer merge into the night; 0.54.1 (rule 4): the nightly RMSSD skips seconds the strap marks as degraded (SleepNight.rrGateOk); 0.54.2 (rule 5): a night broken by a 30-60 minute wake is one night (SleepNight.clusters); 0.54.3 (rule 6): the RMSSD keep share is 0.05 instead of 0.12 (SleepNight.RMSSD_KEEP_SHARE)
+            try { android.content.SharedPreferences mp = c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE); if (mp.getInt("night_rule", 0) < 7) { d.execSQL("DELETE FROM night_stats"); mp.edit().putInt("night_rule", 7).apply(); } } catch (Throwable ignored) { }     // 0.105.1 (rule 7): getting up during the night does not end it (SleepNight.upBridge), so a night's sleep time can change     // 0.33.0: cached nights are rebuilt once with the new sleep-time rule; 0.44.0 (rule 3): naps no longer merge into the night; 0.54.1 (rule 4): the nightly RMSSD skips seconds the strap marks as degraded (SleepNight.rrGateOk); 0.54.2 (rule 5): a night broken by a 30-60 minute wake is one night (SleepNight.clusters); 0.54.3 (rule 6): the RMSSD keep share is 0.05 instead of 0.12 (SleepNight.RMSSD_KEEP_SHARE)
             Cursor q = d.rawQuery("SELECT ts FROM r18 WHERE state = 2 ORDER BY ts", null);
             List<Long> tl = new ArrayList<>();
             while (q.moveToNext()) tl.add(q.getLong(0));
             q.close();
             long[] st = new long[tl.size()];
             for (int i = 0; i < st.length; i++) st[i] = tl.get(i);
-            List<long[]> cl = SleepNight.clusters(st);
+            List<long[]> cl = SleepNight.clusters(st, gapStates(d));      // 0.105.1: with the band states inside the gaps
             for (int k = 0; k < cl.size() - 1; k++) {            // the newest cluster is the night being scored
                 long[] cc = cl.get(k);
                 Cursor cs = d.rawQuery("SELECT tst_h, hr_low5, rmssd, skin, br, spo2 FROM night_stats WHERE bed = ?", new String[] {String.valueOf(cc[0])});
@@ -296,7 +315,7 @@ final class DayLog {
             q.close();
             long[] st = new long[tl.size()];
             for (int i = 0; i < st.length; i++) st[i] = tl.get(i);
-            List<long[]> cl = SleepNight.clusters(st);
+            List<long[]> cl = SleepNight.clusters(st, gapStates(d));      // 0.105.1: with the band states inside the gaps
             long from = newest - 86400L;
             if (!cl.isEmpty()) from = Math.min(from, cl.get(cl.size() - 1)[0] - 7200L);
             q = d.rawQuery("SELECT rec FROM r18 WHERE ts >= ? ORDER BY ts", new String[] {String.valueOf(from)});
@@ -451,7 +470,7 @@ final class DayLog {
             Cursor lq = d.rawQuery("SELECT MIN(ts), MAX(ts) FROM r18", null);
             if (lq.moveToFirst()) { logFirst = lq.getLong(0); logLast = lq.getLong(1); }
             lq.close();
-            List<long[]> cl = SleepNight.clusters(st);
+            List<long[]> cl = SleepNight.clusters(st, gapStates(d));      // 0.105.1: with the band states inside the gaps
             if (cl.isEmpty()) return "No complete night in the log yet (it needs about 3 hours of SLEEP state). Pull the strap's history in the morning.\n";
             SimpleDateFormat day = new SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault());
             SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.getDefault());
@@ -485,7 +504,7 @@ final class DayLog {
             Cursor lq = d.rawQuery("SELECT MIN(ts), MAX(ts) FROM r18", null);
             if (lq.moveToFirst()) { logFirst = lq.getLong(0); logLast = lq.getLong(1); }
             lq.close();
-            List<long[]> cl = SleepNight.clusters(st);
+            List<long[]> cl = SleepNight.clusters(st, gapStates(d));      // 0.105.1: with the band states inside the gaps
             int k = cl.size() - 1 - back;
             if (k < 0) return null;
             long[] cc = cl.get(k);

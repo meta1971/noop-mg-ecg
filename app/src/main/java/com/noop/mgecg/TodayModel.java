@@ -195,14 +195,14 @@ final class TodayModel {
         int ns = 0;
         long[] st = new long[u.size()];
         for (byte[] f : u) if (R18Codec.state(f) == 2) st[ns++] = R18Codec.ts(f);
-        List<long[]> cl = SleepNight.clusters(Arrays.copyOf(st, ns));
+        List<long[]> cl = SleepNight.clusters(Arrays.copyOf(st, ns), SleepNight.gapsOf(u));      // 0.105.1: with the band states inside the gaps (u: sorted, one record per second)
         if (!cl.isEmpty()) {
             long[] cc = cl.get(cl.size() - 1);
             List<byte[]> nr = new ArrayList<>();
             for (byte[] f : u) { long t = R18Codec.ts(f); if (t >= cc[0] - 7200L && t <= cc[1] + 600L) nr.add(f); }
             d.night = SleepNight.analyse(nr, d.oldestTs, d.newestTs);
             if (d.night != null) {
-                d.naps = SleepNight.naps(Arrays.copyOf(st, ns), d.night.endTs, d.newestTs);
+                d.naps = SleepNight.naps(Arrays.copyOf(st, ns), Math.max(d.night.endTs, cc[1]), d.newestTs);      // 0.105.1: the end of the JOINED night (a block joined over an up gap is never a nap)
                 double napSec = 0; for (long[] nb : d.naps) napSec += nb[2];
                 d.napH = napSec / 3600.0;
                 d.spo2 = Spo2.summarize(Spo2.windows(nr));

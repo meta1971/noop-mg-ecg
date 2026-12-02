@@ -539,7 +539,7 @@ final class SummaryExport {
         try { while (q.moveToNext()) tl.add(q.getLong(0)); } finally { q.close(); }
         long[] st = new long[tl.size()];
         for (int i = 0; i < st.length; i++) st[i] = tl.get(i);
-        List<long[]> cl = SleepNight.clusters(st);
+        List<long[]> cl = SleepNight.clusters(st, DayLog.gapStates(db));      // 0.105.1
         StringBuilder b = new StringBuilder(Rows.NIGHTS_HEADER).append('\n');
         SimpleDateFormat day = new SimpleDateFormat("yyyy-MM-dd", Locale.US), mm = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US);
         int rows = 0;

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.105.1 (2 Dec 2026): the nap note says that getting up during the night does not end it (SleepNight.upBridge). Text only.
 // FILE VERSION 0.104.0 (1 Dec 2026): Settings > ECG readings: 'Offer a cuff reading before and after an ECG' (cuff_offer, default on).
 // FILE VERSION 0.101.0 (29 Nov 2026): the gain row of the graph settings reads 'Graph gain (live and strips)' because the saved strips now follow it. New button Your data > 'Add beat data to earlier readings' (rebuildReadings: ReportRebuild adds the new meta tags to old reports from their raw files, with a Start / Stop dialog). Nothing else changed.
 // FILE VERSION 0.100.0 (29 Nov 2026): Health > Data and tools has three rows for the live graph: gain (Auto, 5, 10, 20, 40 mm/mV), low-pass (off, 40, 30, 20 Hz) and baseline stabiliser (off, 0.5 Hz), with a note that they change the picture only.
@@ -1606,7 +1607,7 @@ public class HealthActivity extends Activity {
         if (day.napH > 0) {                                                                   // 0.44.0: naps since waking; the night's efficiency, HRV and recovery stay night-only
             for (long[] nb : day.naps) kv(c, "Nap " + hhmm(nb[0]) + " to " + hhmm(nb[1]), HealthModel.hmShort(nb[2]));
             kv(c, "Night plus naps (the sleep ring)", HealthModel.hm(n.tstH + day.napH) + (Double.isNaN(day.sleepPct) ? "" : "  (" + Math.round(day.sleepPct) + " %)"));
-            note(c, "A nap is a stretch of the band's SLEEP state of at least 20 minutes (gaps up to 10 minutes merged) that starts more than 30 minutes after the night ended. Efficiency, heart rate, HRV and recovery use the night only. The 20 minute limit is a first guess.");
+            note(c, "A nap is a stretch of the band's SLEEP state of at least 20 minutes (gaps up to 10 minutes merged) that starts more than 30 minutes after the night ended. Getting up during the night does not end it: while the strap still shows its sleep session (its 'up' state), a later sleep within 3 hours stays part of the same night. Efficiency, heart rate, HRV and recovery use the night only. The 20 minute limit is a first guess.");
         }
         kv(c, "Efficiency", Math.round(n.effPct) + " %");
         kv(c, "Awake in bed (not counted as sleep)", HealthModel.hm(Math.max(0.0, n.tibH - n.tstH)) + "  (settling " + Math.round(n.settleMin) + " min, " + n.restless.size() + " restless spells)");        // 0.33.0

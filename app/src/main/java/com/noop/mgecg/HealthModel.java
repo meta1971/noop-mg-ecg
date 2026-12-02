@@ -212,7 +212,7 @@ final class HealthModel {
             Cursor q = db.rawQuery("SELECT ts FROM r18 WHERE state = 2 AND ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(bed - 3600L), String.valueOf(bed + 24 * 3600L)});
             List<Long> tl = new ArrayList<>(); while (q.moveToNext()) tl.add(q.getLong(0)); q.close();
             long[] st = new long[tl.size()]; for (int i = 0; i < st.length; i++) st[i] = tl.get(i);
-            long[] cc = null; for (long[] x : SleepNight.clusters(st)) if (Math.abs(x[0] - bed) <= 3600L) { cc = x; break; }
+            long[] cc = null; for (long[] x : SleepNight.clusters(st, DayLog.gapStates(db))) if (Math.abs(x[0] - bed) <= 3600L) { cc = x; break; }
             if (cc == null) return null;
             q = db.rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(cc[0] - 7200L), String.valueOf(cc[1] + 600L)});
             List<byte[]> recs = new ArrayList<>(); while (q.moveToNext()) recs.add(q.getBlob(0)); q.close();

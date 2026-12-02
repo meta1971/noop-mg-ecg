@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.105.1 (2 Dec 2026): restNights passes the band states inside the gaps (DayLog.gapStates) to SleepNight.clusters, as every screen does; REST_RULE 2.
 // FILE VERSION 0.71.3 (20 Nov 2026): Bundle.nights = the nights of sri.nights with the bed, wake and minutes asleep of the SleepNight night they overlap (restNights / reconcile): the wellbeing brief now shows the
 // figure of the Today header and the Rest page. b.sri (the index, the research page) is unchanged. Finished nights are cached in the "rest_nights" preferences, keyed by REST_RULE and the cluster's first and last second.
 // FILE VERSION 0.54.0 (13 Nov 2026): NEW. Reads the day log into per-minute series on the LOCAL clock (minute 0 = local midnight of the first day) and runs the sleep-regularity
@@ -102,7 +103,7 @@ final class RhythmData {
 
     // ------------------------------------------------------------------ 0.71.3: one source for the night
     /** Bump together with DayLog's night_rule whenever SleepNight's night rules change: it keys the stored nights. */
-    static final int REST_RULE = 1;
+    static final int REST_RULE = 2;      // 0.105.1: 2 (the up bridge, SleepNight.upBridge)
 
     interface RecLoader { List<byte[]> load(long fromTs, long toTs); }
     interface NightCache { String get(String key); void put(String key, String value); }
@@ -111,9 +112,12 @@ final class RhythmData {
      * The nights SleepNight finds, as the Today header reads them: for each cluster of SLEEP seconds the analysed night {bedTs, endTs, seconds asleep} (the records from 2 h before to 10 min after the cluster,
      * as TodayModel does). sleepTs: sorted timestamps of every SLEEP second; clusters ending before fromTs are skipped. A night that ended more than 2 h before `newest` is read from / stored in the cache.
      */
-    static List<long[]> restNightList(long[] sleepTs, long fromTs, long newest, RecLoader rl, NightCache cache) {
+    static List<long[]> restNightList(long[] sleepTs, long fromTs, long newest, RecLoader rl, NightCache cache) { return restNightList(sleepTs, null, fromTs, newest, rl, cache); }
+
+    /** 0.105.1: the same with the band states inside the gaps (SleepNight.GapStates; null = not known), as every other screen now passes them. */
+    static List<long[]> restNightList(long[] sleepTs, SleepNight.GapStates gaps, long fromTs, long newest, RecLoader rl, NightCache cache) {
         List<long[]> out = new ArrayList<long[]>();
-        for (long[] cc : SleepNight.clusters(sleepTs)) {
+        for (long[] cc : SleepNight.clusters(sleepTs, gaps)) {
             if (cc[1] < fromTs) continue;
             boolean fin = cache != null && cc[1] < newest - 7200L;
             String key = REST_RULE + "_" + cc[0] + "_" + cc[1];
@@ -144,7 +148,7 @@ final class RhythmData {
         q.close();
         if (k < st.length) st = Arrays.copyOf(st, k);
         final SharedPreferences sp = c.getApplicationContext().getSharedPreferences("rest_nights", Context.MODE_PRIVATE);
-        return restNightList(st, m0, s.newest, new RecLoader() {
+        return restNightList(st, DayLog.gapStates(d), m0, s.newest, new RecLoader() {
             @Override public List<byte[]> load(long fromTs, long toTs) {
                 List<byte[]> recs = new ArrayList<byte[]>();
                 Cursor r = d.rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(fromTs), String.valueOf(toTs)});

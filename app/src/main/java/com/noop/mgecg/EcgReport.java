@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.105.1 (2 Dec 2026): BUILD 0.105.1 only (the sleep-night change is in SleepNight).
 // FILE VERSION 0.105.0 (1 Dec 2026): BUILD 0.105.0 only (the meter run is in LabOne, LabOneSheet, LabLink).
 // FILE VERSION 0.104.0 (1 Dec 2026, review fixes): refreshCuff() and saveReportFile() write under one lock (EcgReport.class); refreshCuff writes a temporary file and renames it, and is called off the main thread; the writer reads the cuff line again under the lock (withCuff).
 // FILE VERSION 0.104.0 (1 Dec 2026): BUILD 0.104.0; one line under the heading with the cuff readings typed before and after the ECG (notes bp_before / bp_after, BpLog.cuffLine; nothing when there is none); refreshCuff() puts it into a report that was written before the cuff reading was typed.
@@ -30,7 +31,7 @@ public final class EcgReport {
     /** Where saved reports go (set by the app at start-up). Null = do not save. */
     public static volatile java.io.File reportDir;
     /** 0.101.0: the build that wrote the report (meta ecg-ver); kept with the FILE VERSION lines. */
-    static final String BUILD = "0.105.0";
+    static final String BUILD = "0.105.1";
     /** 0.104.0: the cuff line of the heading sits between these two marks, so it can be filled in later (refreshCuff). */
     static final String CUFF_A = "<!--cuff-->", CUFF_B = "<!--/cuff-->";
 
