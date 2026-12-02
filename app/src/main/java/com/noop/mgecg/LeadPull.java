@@ -1,0 +1,280 @@
+package com.noop.mgecg;
+
+import android.content.ContentProvider;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Binder;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
+
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.ref.WeakReference;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.zip.Deflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+// FILE VERSION 0.108.0 (2 Dec 2026): NEW. One tap for the Full pulls of a lead run.
+//  after()    every copy of a run (LeadRun.end) makes its OWN Full pull of the run's reading by itself, through the same path as the Send / Full pull button (SendFlow.findReport / pseudoReport, ReadingPull.make,
+//             send_state "sent"; same zip, same name, same Download folder). It waits, as SendFlow.autoSend does, until the reading's preparation is over (at most 7 minutes), and never starts while a reading runs
+//             in this copy, a shared start is armed here or the 5 s countdown runs (NewLookActivity.leadPullHold), or another send runs (ReadingPull.busy). Note lead_pull_zip (the zip's name, or failed_<why>).
+//             A copy that is not the home copy then tells the home copy "pulled" with the zip's file name (LeadLink.sendPulled).
+//  collect()  the home copy (or the coordinator that does not record) shows "Full pulls: A ✓ C …" on the ECG page's pill (and as a toast when it is in front) until every copy of the run has pulled, failed,
+//             or 25 minutes have passed; then, when every pull is in and BUNDLE is on, it copies the pull zips UNCHANGED into one Download zip MG_run_<run>_<yyyyMMdd_HHmm>.zip (A/<zip>, C/<zip>, run_bundle.txt).
+//  the provider (this class, authority <applicationId>.leadpull, manifest <provider>): how the home copy reads another copy's zip. The copies hold no storage permission and the zip lives in the other copy's own
+//             MediaStore Downloads entry, so the home copy cannot open it. This provider serves, read-only, ONLY a pull zip this copy registered in the last 60 minutes (name pattern MG_full_pull_<digits>.zip),
+//             ONLY to one of the three copies (calling package checked), and it is guarded by the SAME signature permission as the lead link (com.noop.mgecg.permission.LEAD_LINK), so only an app signed with
+//             this app's key gets in at all. No URI grant is needed (the reader holds the permission); a grant flag on a broadcast is not reliably honoured by Android, so none is used.
+// Switches: AUTO (the per-copy pulls and the line), BUNDLE (the one zip). Every helper is wrapped: nothing here may crash a reading. Log lines (lead_link_log.txt and the app log): LEAD_PULL_WAIT, LEAD_PULL_START,
+// LEAD_PULL_SAVED, LEAD_PULLS, LEAD_BUNDLE, LEAD_PULL_SERVED, LEAD_PULL_SERVE_REFUSED. NOT RUN ON A DEVICE.
+public class LeadPull extends ContentProvider {
+    public LeadPull() { }
+
+    /** The automatic Full pull of each copy of a lead run, and the home copy's "Full pulls" line. false = as 0.107.0 (a pull by hand in each copy). */
+    static final boolean AUTO = true;
+    /** The home copy puts the copies' pull zips into one Download zip (needs AUTO). */
+    static final boolean BUNDLE = true;
+
+    static final String PATH = "pull", SUFFIX = ".leadpull", PREFS = "lead_pull", KEY = "p_";
+    static final long POLL_MS = 2000L, PREP_WAIT_MS = 420000L, HOLD_MAX_MS = 1200000L, SERVE_MS = 3600000L, COLLECT_MS = 1500000L;
+    private static Handler uiH;
+    private static Handler ui() { if (uiH == null) uiH = new Handler(Looper.getMainLooper()); return uiH; }
+
+    static String authority(String pkg) { return pkg + SUFFIX; }
+    /** content://com.noop.mgecg.c.leadpull/pull/MG_full_pull_1764712345.zip */
+    static Uri shareUri(String letter, String name) { return new Uri.Builder().scheme("content").authority(authority(TriGo.pkgOf(letter))).appendPath(PATH).appendPath(name).build(); }
+
+    private static String clean(String s) { if (s == null) return ""; String t = s.replaceAll("[^A-Za-z0-9_.:-]", "_"); return t.length() > 80 ? t.substring(0, 80) : t; }
+
+    // ------------------------------------------------------------------ the own pull of one copy
+    /** The home copy's own pull of a shared start (the collector reads it). */
+    static final class Own { int state = LeadCue.WAIT; String name = "", why = ""; Uri uri; long bytes; }
+    private static final Map<Long, Own> OWN = new HashMap<>();
+    private static Own own(long triAt) { synchronized (OWN) { Own o = OWN.get(triAt); if (o == null) { if (OWN.size() > 8) OWN.clear(); o = new Own(); OWN.put(triAt, o); } return o; } }
+
+    /** LeadRun.end, in every copy whose strap records in the run: this copy's Full pull of the run's reading, made by itself (see the file note). Never throws. */
+    static void after(final NewLookActivity a, final File dir, final long startSec, final String run, final String letter, final String homePkg, final long triAt) {
+        if (!AUTO || a == null || dir == null) return;
+        try {
+            final Context app = a.getApplicationContext();
+            final boolean home = homePkg == null || homePkg.isEmpty() || homePkg.equals(app.getPackageName());
+            if (home && triAt > 0L) { Own o = own(triAt); synchronized (OWN) { o.state = LeadCue.WAIT; } }      // review B: written under the same lock as Job.result
+            LeadLink.log(app, "LEAD_PULL_WAIT run=" + run + " copy=" + letter + " start_s=" + startSec + " tri_at=" + triAt + " home=" + (home ? letter : TriGo.suffix(homePkg)));
+            ui().postDelayed(new Job(a, app, dir, startSec, run, letter, homePkg, triAt, home), POLL_MS);
+        } catch (Throwable ignored) { }
+    }
+
+    private static final class Job implements Runnable {
+        final NewLookActivity a; final Context app; final File dir; final long startSec, triAt, t0 = System.currentTimeMillis(); final String run, letter, homePkg; final boolean home; int refused; boolean over;
+        Job(NewLookActivity a, Context app, File dir, long startSec, String run, String letter, String homePkg, long triAt, boolean home) { this.a = a; this.app = app; this.dir = dir; this.startSec = startSec; this.run = run; this.letter = letter; this.homePkg = homePkg; this.triAt = triAt; this.home = home; }
+        @Override public void run() {
+            try {
+                long now = System.currentTimeMillis();
+                boolean prep = SendFlow.status(dir, startSec).kind == 1 && now - t0 < PREP_WAIT_MS;      // as SendFlow.autoSend: the strap's end events and the report first
+                boolean hold = false; try { hold = a.leadPullHold(); } catch (Throwable ignored) { }
+                if (prep || hold || ReadingPull.busy()) {
+                    if (now - t0 > HOLD_MAX_MS) { result(false, null, null, 0L, hold ? "reading_running" : prep ? "not_ready" : "send_busy"); return; }
+                    ui().postDelayed(this, POLL_MS); return;
+                }
+                File h = SendFlow.findReport(dir, startSec); if (h == null) h = SendFlow.pseudoReport(dir, startSec);      // exactly as SendFlow.doSend
+                if (h == null) { result(false, null, null, 0L, "nothing_stored"); return; }
+                LeadLink.log(app, "LEAD_PULL_START run=" + run + " copy=" + letter + " start_s=" + startSec + " waited_s=" + (now - t0) / 1000L + " report=" + h.getName() + (h.exists() ? "" : "_pseudo"));
+                boolean started = ReadingPull.make(a, h, new Runnable() { @Override public void run() { SendFlow.put(dir, startSec, "sent", ""); } }, new ReadingPull.Done() {
+                    @Override public void done(boolean ok, Uri uri, String name, long bytes, String msg) { result(ok, uri, name, bytes, ok ? "" : msg); }
+                });
+                if (!started) { if (++refused < 30) ui().postDelayed(this, POLL_MS); else result(false, null, null, 0L, "send_busy"); }
+            } catch (Throwable t) { result(false, null, null, 0L, "error_" + t.getClass().getSimpleName()); }
+        }
+        /** Once: note, log, register the zip for the provider, tell the home copy (or the home copy's own collector). Any thread. */
+        synchronized void result(boolean ok, Uri uri, String name, long bytes, String why) {
+            if (over) return; over = true;
+            String w = clean(why);
+            try { ReadingNotes.put(dir, startSec, "lead_pull_zip", ok ? name : "failed_" + w); } catch (Throwable ignored) { }
+            if (ok) register(app, name, uri);
+            LeadLink.log(app, "LEAD_PULL_SAVED ok=" + (ok ? 1 : 0) + " copy=" + letter + " name=" + (ok ? name : "-") + " bytes=" + bytes + " run=" + run + " tri_at=" + triAt + (ok ? "" : " why=" + w));
+            if (home) { if (triAt > 0L) { Own o = own(triAt); synchronized (OWN) { o.name = ok ? name : ""; o.uri = ok ? uri : null; o.bytes = bytes; o.why = w; o.state = ok ? LeadCue.OK : LeadCue.FAILED; } } }
+            else LeadLink.sendPulled(app, homePkg, run, triAt, ok, ok ? name : "", bytes, w);
+        }
+    }
+
+    /** The zip this copy saved, so the provider may serve it to another copy (60 minutes). Older entries are dropped. */
+    private static void register(Context c, String name, Uri media) {
+        try {
+            if (!LeadCue.pullName(name) || media == null) return;
+            SharedPreferences pr = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); SharedPreferences.Editor e = pr.edit(); long now = System.currentTimeMillis();
+            for (Map.Entry<String, ?> en : pr.getAll().entrySet()) { long ms = msOf(String.valueOf(en.getValue())); if (now - ms > SERVE_MS) e.remove(en.getKey()); }
+            e.putString(KEY + name, media.toString() + "|" + now).apply();
+        } catch (Throwable ignored) { }
+    }
+    private static long msOf(String v) { int k = v == null ? -1 : v.lastIndexOf('|'); if (k < 0) return 0L; try { return Long.parseLong(v.substring(k + 1)); } catch (NumberFormatException e) { return 0L; } }
+
+    // ------------------------------------------------------------------ the home copy: the line and the one zip
+    /** The letters whose pulls the home copy waits for: itself when it records in the run (withMe), and each launched copy of the run that answered and did not drop the start. */
+    static String expected(String run, String me, boolean withMe, String launched, long triAt) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            String straps = TriGo.straps(run);
+            for (String l : TriGo.LETTERS) {
+                if (!straps.isEmpty() && !straps.contains(l)) continue;
+                if (l.equals(me)) { if (withMe) sb.append(l); continue; }
+                if (launched == null || !launched.contains(l)) continue;
+                LeadText.Peer p = LeadLink.peer(l, triAt);
+                if ((p == null || "dropped".equals(p.state)) && LeadLink.pulled(l, triAt) == null) continue;      // never answered, or did not start: no pull will come
+                sb.append(l);
+            }
+        } catch (Throwable ignored) { }
+        return sb.toString();
+    }
+
+    private static final Map<Long, Collect> RUNNING = new HashMap<>();      // main thread only: one collector per shared start (an earlier run's one finishes by itself)
+    /** Starts (or restarts) the home copy's line for one shared start. letters = expected(); launched = the copies this copy launched (a pull that arrives from one of them later is added). Never throws. */
+    static void collect(NewLookActivity a, String run, long triAt, String letters, String launched) {
+        if (!AUTO || a == null || triAt <= 0L || letters == null || letters.isEmpty()) return;
+        try {
+            Collect old = RUNNING.get(triAt); if (old != null) { if (old.bundling) return; old.over = true; ui().removeCallbacks(old); }
+            Collect k = new Collect(); k.ref = new WeakReference<>(a); k.app = a.getApplicationContext(); k.run = run; k.triAt = triAt; k.letters = TriGo.sorted(letters); k.launched = launched == null ? "" : launched; k.me = TriGo.suffix(k.app.getPackageName()); k.t0 = System.currentTimeMillis();
+            for (java.util.Iterator<Map.Entry<Long, Collect>> it = RUNNING.entrySet().iterator(); it.hasNext(); ) if (it.next().getValue().over) it.remove();
+            RUNNING.put(triAt, k);
+            LeadLink.log(k.app, "LEAD_PULLS begin run=" + run + " tri_at=" + triAt + " wait_for=" + k.letters);
+            ui().post(k);
+        } catch (Throwable ignored) { }
+    }
+
+    private static final class Collect implements Runnable {
+        WeakReference<NewLookActivity> ref; Context app; String run, letters, launched, me, last = "", lastHead = "", bundleText = ""; long triAt, t0; boolean bundling, bundleShown, over;
+        @Override public void run() {
+            if (over || RUNNING.get(triAt) != this) return;
+            try {
+                long now = System.currentTimeMillis();
+                String straps = TriGo.straps(run);
+                for (int i = 0; i < launched.length(); i++) { String l = String.valueOf(launched.charAt(i)); if (!letters.contains(l) && (straps.isEmpty() || straps.contains(l)) && LeadLink.pulled(l, triAt) != null) letters = TriGo.sorted(letters + l); }
+                int n = letters.length(); int[] st = new int[n]; boolean allOk = true, allFinal = true, anyFinal = false; StringBuilder failed = new StringBuilder(), logSt = new StringBuilder();
+                boolean late = now - t0 > COLLECT_MS;
+                for (int i = 0; i < n; i++) {
+                    String l = String.valueOf(letters.charAt(i));
+                    if (l.equals(me)) { synchronized (OWN) { Own o = OWN.get(triAt); st[i] = o == null ? LeadCue.WAIT : o.state; } }
+                    else { LeadLink.Pull p = LeadLink.pulled(l, triAt); st[i] = p == null ? LeadCue.WAIT : p.ok ? LeadCue.OK : LeadCue.FAILED; }
+                    if (st[i] == LeadCue.WAIT && late) st[i] = LeadCue.FAILED;      // no answer in 25 minutes
+                    if (st[i] != LeadCue.OK) allOk = false;
+                    if (st[i] == LeadCue.WAIT) allFinal = false; else anyFinal = true;
+                    if (st[i] == LeadCue.FAILED) failed.append(l);
+                    logSt.append(' ').append(l).append('=').append(st[i] == LeadCue.OK ? "ok" : st[i] == LeadCue.FAILED ? "failed" : "wait");
+                }
+                String line = LeadCue.pullsLine(letters, st);
+                if (failed.length() > 0) line += "\n" + LeadCue.byHand(failed.toString());
+                if (allOk && n >= 2 && BUNDLE) line += "\n" + (bundleText.isEmpty() ? "Putting them into one zip…" : bundleText);
+                if (!line.equals(last)) {
+                    String head = line.split("\n", 2)[0];
+                    boolean toast = (anyFinal && !head.equals(lastHead)) || (!bundleText.isEmpty() && !bundleShown);      // a toast for a changed tick or cross and for the one-zip line, not for "Putting them…"
+                    if (!bundleText.isEmpty()) bundleShown = true;
+                    if (!head.equals(lastHead)) LeadLink.log(app, "LEAD_PULLS run=" + run + " tri_at=" + triAt + logSt + (late ? " late=1" : ""));
+                    last = line; lastHead = head; show(line, toast);
+                }
+                if (allOk && n >= 2 && BUNDLE) { if (!bundling) { bundling = true; bundle(this); } return; }      // bundled() ends it
+                if (allFinal) { over = true; return; }
+                ui().postDelayed(this, POLL_MS);
+            } catch (Throwable t) { over = true; }
+        }
+        void show(String s, boolean toast) {
+            try { NewLookActivity x = ref.get(); if (x == null || x.isFinishing() || x.isDestroyed()) return; x.leadPullLine(triAt, s); if (toast && x.inFront()) x.toast(s); } catch (Throwable ignored) { }
+        }
+        /** Main thread, once the one zip is written (or failed). */
+        void bundled(boolean ok, String name, long bytes, String why) {
+            bundleText = ok ? LeadCue.bundleLine(ReadingPull.FOLDER, name, bytes) : "One zip could not be made (" + why + "); the separate zips are in Download.";
+            over = false; run(); over = true;
+        }
+    }
+
+    /** The one zip: the copies' pull zips unchanged (A/MG_full_pull_….zip, C/…) and run_bundle.txt, written into this copy's Download folder (ReadingPull.FOLDER) through MediaStore. Off the main thread. */
+    private static void bundle(final Collect k) {
+        new Thread(new Runnable() { @Override public void run() {
+            ContentResolver cr = k.app.getContentResolver(); Uri out = null; long total = 0L; boolean ok = false; String why = "";
+            String name = LeadCue.bundleName(k.run, k.triAt, java.util.TimeZone.getDefault());
+            try {
+                if (android.os.Build.VERSION.SDK_INT < 29) throw new IllegalStateException("android_below_10");
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name); v.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip"); v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/" + ReadingPull.FOLDER + "/"); v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                out = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (out == null) throw new IllegalStateException("no_download_entry");
+                StringBuilder idx = new StringBuilder("One lead run: the Full pull zip of each copy, unchanged, one folder per copy.\nrun: ").append(k.run).append("\nshared start (phone clock, ms): ").append(k.triAt)
+                        .append("\nbundled by copy ").append(k.me).append(" at ").append(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.UK).format(new java.util.Date())).append("\n");
+                OutputStream os = cr.openOutputStream(out);
+                if (os == null) throw new IllegalStateException("no_output_stream");
+                try (ZipOutputStream z = new ZipOutputStream(os)) {
+                    z.setLevel(Deflater.NO_COMPRESSION);      // the pulls are zips already
+                    byte[] buf = new byte[65536];
+                    for (int i = 0; i < k.letters.length(); i++) {
+                        String l = String.valueOf(k.letters.charAt(i)); Uri src; String zn; long said;
+                        if (l.equals(k.me)) { synchronized (OWN) { Own o = OWN.get(k.triAt); src = o == null ? null : o.uri; zn = o == null ? "" : o.name; said = o == null ? 0L : o.bytes; } if (src == null) throw new IllegalStateException("own_zip_missing"); }
+                        else { LeadLink.Pull p = LeadLink.pulled(l, k.triAt); if (p == null || !p.ok || !LeadCue.pullName(p.name)) throw new IllegalStateException("zip_of_" + l + "_missing"); src = shareUri(l, p.name); zn = p.name; said = p.bytes; }
+                        long n = 0L;
+                        try (InputStream in = cr.openInputStream(src)) {
+                            if (in == null) throw new IllegalStateException("cannot_open_" + l);
+                            z.putNextEntry(new ZipEntry(l + "/" + zn));
+                            int r; while ((r = in.read(buf)) > 0) { z.write(buf, 0, r); n += r; }
+                            z.closeEntry();
+                        } catch (SecurityException se) { throw new IllegalStateException("refused_by_" + l); } catch (FileNotFoundException fe) { throw new IllegalStateException("not_served_by_" + l); }
+                        total += n;
+                        idx.append(l).append(": ").append(l).append('/').append(zn).append("  ").append(n).append(" bytes").append(said > 0L && said != n ? "  (the copy said " + said + ")" : "").append('\n');
+                        LeadLink.log(k.app, "LEAD_BUNDLE part=" + l + " name=" + zn + " bytes=" + n + " said=" + said);
+                    }
+                    z.putNextEntry(new ZipEntry("run_bundle.txt")); z.write(idx.toString().getBytes("UTF-8")); z.closeEntry();
+                }
+                ContentValues done = new ContentValues(); done.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(out, done, null, null);
+                ok = true;
+            } catch (Throwable t) {
+                why = t instanceof IllegalStateException && t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                try { if (out != null) cr.delete(out, null, null); } catch (Throwable ignored) { }
+            }
+            LeadLink.log(k.app, "LEAD_BUNDLE ok=" + (ok ? 1 : 0) + " name=" + name + " letters=" + k.letters + " bytes=" + total + " run=" + k.run + " tri_at=" + k.triAt + (ok ? "" : " why=" + clean(why)));
+            final boolean fOk = ok; final long fTotal = total; final String fWhy = clean(why), fName = name;
+            ui().post(new Runnable() { @Override public void run() { try { k.bundled(fOk, fName, fTotal, fWhy); } catch (Throwable ignored) { } } });
+        } }, "lead-bundle").start();
+    }
+
+    // ------------------------------------------------------------------ the provider: another copy reads a pull zip of this copy
+    @Override public boolean onCreate() { return true; }      // nothing at process start
+    @Override public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) { return null; }
+    @Override public String getType(Uri uri) { return "application/zip"; }
+    @Override public Uri insert(Uri uri, ContentValues values) { return null; }
+    @Override public int delete(Uri uri, String selection, String[] selectionArgs) { return 0; }
+    @Override public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) { return 0; }
+
+    /** Read only; one registered pull zip; one of the three copies (the manifest's signature permission is checked by Android before this runs). */
+    @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        Context c = getContext(); String caller = null, name = null;
+        try { caller = getCallingPackage(); } catch (Throwable ignored) { }
+        try { List<String> seg = uri.getPathSegments(); if (seg != null && seg.size() == 2 && PATH.equals(seg.get(0))) name = seg.get(1); } catch (Throwable ignored) { }
+        String no = c == null ? "no_context" : !"r".equals(mode) ? "mode_" + mode : !TriGo.isCopy(caller) ? "caller" : !LeadCue.pullName(name) ? "name" : "";
+        String media = "";
+        if (no.isEmpty()) {
+            try {
+                String v = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY + name, "");
+                int k = v.lastIndexOf('|');
+                if (k <= 0) no = "not_registered"; else if (System.currentTimeMillis() - msOf(v) > SERVE_MS) no = "expired"; else media = v.substring(0, k);
+            } catch (Throwable t) { no = "prefs"; }
+        }
+        if (!no.isEmpty()) { if (c != null) LeadLink.log(c, "LEAD_PULL_SERVE_REFUSED to=" + TriGo.suffix(caller) + " name=" + clean(name) + " why=" + clean(no)); throw new FileNotFoundException("not served"); }
+        long id = Binder.clearCallingIdentity();
+        try {
+            ParcelFileDescriptor pfd = c.getContentResolver().openFileDescriptor(Uri.parse(media), "r");
+            if (pfd == null) throw new FileNotFoundException("gone");
+            LeadLink.log(c, "LEAD_PULL_SERVED to=" + TriGo.suffix(caller) + " name=" + name + " bytes=" + pfd.getStatSize());
+            return pfd;
+        } catch (FileNotFoundException e) { LeadLink.log(c, "LEAD_PULL_SERVE_REFUSED to=" + TriGo.suffix(caller) + " name=" + name + " why=gone"); throw e; }
+        catch (Throwable t) { LeadLink.log(c, "LEAD_PULL_SERVE_REFUSED to=" + TriGo.suffix(caller) + " name=" + name + " why=" + clean(t.getClass().getSimpleName())); throw new FileNotFoundException("not served"); }
+        finally { Binder.restoreCallingIdentity(id); }
+    }
+}

@@ -1,5 +1,16 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): lead-run parts only. The watching copy's limit is LeadRun.watchMs() (a contact-timed run may record up to its 4-minute cap) and its top line says so (LeadCue.watchHead).
+// leadWait(): the home copy whose own part of a contact-timed run stopped while another strap still records shows the same watch pill ("A stopped with 2:00 of contact · waiting for C"), then runs the
+// result opener when every strap it waits for says done or dropped, at the cap + 15 s, or on a tap (LEAD_WAIT_END why=all_done | time | tap | cut | busy). The "Full pulls: A ✓ C …" line of LeadPull sits on the
+// same pill when the page is idle (leadPullLine; a tap takes it away; a reading that starts takes it away, leadPullPillOff) and under the watch pill's lines. leadPullHold(): a reading runs, a shared start is
+// armed or the 5 s countdown runs here (LeadPull never pulls then). The coordinator starts LeadPull.collect when it opens the result. Every other line, log line and behaviour is as 0.107.0.
+// FILE VERSION 0.107.0 (2 Dec 2026): TRI-GO for lead runs launches, arms and starts only the run's straps (TriGo.chain with the run); a tapped copy that is not in the run (L2 tapped in A) coordinates: it launches the chain,
+// shows the countdown and the other copies' status, does not press START (TRI_GO_OBSERVE), then opens the result card (TRI_GO_OBSERVE_END). The countdown pill names the straps, says which fingertip goes where in the
+// last 10 s, buzzes at T-10 s and T0 in the copy in front, and in the home copy carries one status line per launched copy (LEAD_STATUS from LeadLink: ready / connecting / did not answer; TRI_GO_NO_ANSWER 8 s
+// after a launch). A launched copy sends armed, ready and dropped to the home copy. A copy armed for a lead run takes the run's own settings (LeadRun.forceSettings) and gets them back when the start is dropped or
+// cancelled (and at app start after 10 minutes). A hand press on START while a shared start is armed is ignored (TRI_GO_MANUAL_IGNORED). New log lines: TRI_GO_PLAN, TRI_GO_OBSERVE, TRI_GO_OBSERVE_END,
+// TRI_GO_NO_ANSWER, TRI_GO_NOT_IN_RUN, TRI_GO_BUSY, TRI_GO_CANCELLED, TRI_GO_MANUAL_IGNORED; every older line keeps its name and fields.
 // FILE VERSION 0.104.0 (1 Dec 2026, review fixes): onDestroy cancels a lead run's timers and lets the page go (LeadRun.detach); the Stand test's arming stamp (run_armed_ms) is set again inside the cuff question's callback (beginCountdown), so the cuff dialog cannot use up the arming window.
 // FILE VERSION 0.104.0 (1 Dec 2026): multi-lead: tri_tap accepts every lead run (TriGo.isRun), the run length travels with the shared start (LeadRun.arm, extra TriGo.X_STOP), LeadRun.fired at TRI_GO_FIRE; a copy armed by another copy sets triRecv AND LeadRun.arm. Cuff: the cuff question (BpCapture.before) before the 5 s countdown of a reading opened from Today, the widget, the shortcut or the reminder, and before a lead run opened from the 12-lead session; never in a copy whose start came from another copy's TRI-GO (triRecv, takeTriRecv).
 // FILE VERSION 0.98.0 (28 Nov 2026): launch extra tri_tap (the 12-lead session opens the ECG page and starts a lead run). Earlier notes follow.
@@ -121,6 +132,7 @@ public class NewLookActivity extends Activity {
         EcgReport.reportDir = getExternalFilesDir(null);
         EcgReport.appCtx = getApplicationContext();                    // 0.39.0
         try { EcgReminder.schedule(getApplicationContext()); EcgWidget.refreshAll(getApplicationContext()); publishShortcuts(); } catch (Throwable ignored) { }      // 0.42.0
+        try { LeadLink.attach(this); LeadRun.restoreIfStale(this); } catch (Throwable ignored) { }      // 0.107.0: a lead run's settings still held 10 minutes after it was armed go back (crash, force stop)
         try {
             getWindow().setStatusBarColor(BG);
         } catch (Throwable ignored) {
@@ -256,10 +268,22 @@ public class NewLookActivity extends Activity {
             in.removeExtra(TriGo.X_AT); in.removeExtra(TriGo.X_CHAIN); in.removeExtra(TriGo.X_HOME); in.removeExtra(TriGo.X_RUN);
             if (triAt > 0L) {
                 long tn = System.currentTimeMillis();
+                final String me = TriGo.suffix(getPackageName());
+                if (TriGo.acceptable(triAt, tn) && TriGo.isCopy(triHm) && TriGo.isRun(triRn) && !TriGo.uses(triRn, me)) {      // 0.107.0: not a strap of this run (a home copy of an older version launched every copy): pass the chain on, do not arm, do not start
+                    in.removeExtra(TriGo.X_STOP);
+                    triLog("TRI_GO_NOT_IN_RUN at_ms=" + triAt + " copy=" + me + " run=" + triRn + " rest=" + triCh);
+                    ui.postDelayed(() -> triForward(triCh, triHm, triAt, triRn), TriGo.FORWARD_MS);
+                    fromNew = false; if (state == ST_START) showHome();
+                    return;
+                }
                 if (TriGo.acceptable(triAt, tn) && TriGo.isCopy(triHm)) {
                     triAtMs = triAt; triHome = triHm; counting = false; triLead = TriGo.isRun(triRn) ? triRn : ""; triRecv = true;
+                    triObserve = false; triTapMs = 0L; triBuzz10 = false; triReadySent = false; triChainLetters = ""; triMissing = ""; triNoAnswer = ""; triLetters = triInstalledLetters(triLead); stopObserve();      // 0.107.0
+                    pullLineAt = Math.max(pullLineAt, triAt); pullLineNow = null; pullPill = false;      // 0.108.0: an older run's "Full pulls" line leaves the pill
                     LeadRun.arm(triAt, in.getIntExtra(TriGo.X_STOP, TriGo.STOP_S), triHm); in.removeExtra(TriGo.X_STOP);      // 0.104.0: the run length travels with the shared start
                     triLog("TRI_GO_ARMED at_ms=" + triAt + " in_ms=" + (triAt - tn) + " copy=" + TriGo.suffix(getPackageName()) + " rest=" + triCh);
+                    try { LeadLink.sendStatus(this, triHm, triLead, triAt, "armed", 0, 0, 0, 0, -1); } catch (Throwable ignored) { }      // 0.107.0: the home copy sees this copy answered
+                    if (!triLead.isEmpty()) LeadRun.forceSettings(this, triLead);      // 0.107.0: the run's own settings for its 2 minutes, before the page and the reading start
                     ui.postDelayed(() -> triForward(triCh, triHm, triAt), TriGo.FORWARD_MS);
                 } else triLog("TRI_GO_REFUSED at_ms=" + triAt + " now_ms=" + tn);
             }
@@ -275,6 +299,14 @@ public class NewLookActivity extends Activity {
     private String triLead = "";                           // 0.88.0: the lead run of this shared start (TriGo.RUNS) or ""
     private String triHome = "";                           // the copy that was tapped (brought back to the front at the end of the chain)
     private final Runnable triRun = new Runnable() { @Override public void run() { triTick(); } };
+    // 0.107.0: the straps of the shared start, the home copy's view of the copies it launched, the coordinator of a run it is not part of
+    private boolean triObserve;                            // this copy was tapped for a run that does not use its strap: it launches, counts down and shows the result, it does not record
+    private long triTapMs;                                 // home copy: when it was tapped (the answer deadline of each launched copy counts from it)
+    private String triLetters = "", triChainLetters = "", triMissing = "", triNoAnswer = "";      // the copies that start (installed), the copies launched in chain order, the run's straps not installed, the copies logged as not answering
+    private boolean triBuzz10, triReadySent;               // the T-10 s buzz is done; the "ready" status was sent (a launched copy)
+    private String obsRun = "", obsLetters = "", obsLaunched = ""; private long obsAt, obsStopMs;
+    private final Runnable obsTick = new Runnable() { @Override public void run() { try { observeTick(); } catch (Throwable ignored) { } } };
+    static final long OBS_RESULT_MS = 15000L;              // the watching copy opens the result card this long after the run's stop time at the latest (sooner when every launched copy said done)
 
     /** App-log line through MainActivity.logRaw (private there, so by reflection; the plain Android log if that fails). */
     void triLog(String s) {
@@ -294,19 +326,165 @@ public class NewLookActivity extends Activity {
             triLead = TriGo.isRun(run) ? run : ""; triRecv = false;
             if (ecgStartBtn != null && ecgStartBtn.getText().toString().startsWith("STOP")) { toast("A reading is already running here."); return; }
             if (state != ST_ECG || ecgStartBtn == null) { toast("Open the ECG page first."); return; }
-            final long at = System.currentTimeMillis() + TriGo.LEAD_MS;
-            final String self = getPackageName();
+            final long now = System.currentTimeMillis(), at = now + TriGo.LEAD_MS;
+            final String self = getPackageName(), me = TriGo.suffix(self);
             boolean[] inst = new boolean[TriGo.PKGS.length];
             for (int i = 0; i < inst.length; i++) inst[i] = TriGo.PKGS[i].equals(self) || triInstalled(TriGo.PKGS[i]);
-            final String chain = TriGo.chain(self, inst);
+            final String chain = TriGo.chain(self, inst, triLead);      // 0.107.0: only the copies the run uses (a plain TRI-GO: every installed copy)
+            final boolean observe = !triLead.isEmpty() && !TriGo.uses(triLead, me);      // 0.107.0: tapped in a copy the run does not use: coordinate, do not record
+            final String launch = TriGo.lettersOf(chain), straps = TriGo.straps(triLead);
+            String missing = ""; for (int i = 0; i < inst.length; i++) if (!inst[i] && !straps.isEmpty() && straps.contains(TriGo.LETTERS[i])) missing += TriGo.LETTERS[i];
+            if (observe && chain.isEmpty()) { toast("Run " + TriGo.base(triLead) + " needs strap " + TriGo.names(straps) + ", and no copy of it is installed here."); triLead = ""; return; }
             counting = false;                                          // the 5 s countdown must not also start it
+            stopObserve();
+            pullLineAt = at; pullLineNow = null; pullPill = false;     // 0.108.0: a new run: an older run's "Full pulls" line leaves the pill
             triAtMs = at; triHome = self;
+            triObserve = observe; triTapMs = now; triBuzz10 = false; triReadySent = true; triChainLetters = launch; triMissing = missing; triNoAnswer = "";
+            triLetters = TriGo.sorted((observe ? "" : me) + launch);
             LeadRun.arm(at, TriGo.STOP_S, self);      // 0.104.0: one fixed length for every copy of a lead run
+            LeadRun.launched(launch);                 // 0.107.0: note lead_launch of the home copy's reading
             triLog("TRI_GO_TAP at_ms=" + at + " copy=" + TriGo.suffix(self) + " chain=" + chain + " run=" + triLead);
-            toast(chain.isEmpty() ? "TRI-GO: no other copy is installed; this strap only." : "TRI-GO: opening the other copies; all start together at the time shown.");
+            triLog("TRI_GO_PLAN at_ms=" + at + " run=" + (triLead.isEmpty() ? "-" : triLead) + " straps=" + (straps.isEmpty() ? "all" : straps) + " launch=" + (launch.isEmpty() ? "none" : launch) + " observe=" + (observe ? 1 : 0) + " missing=" + (missing.isEmpty() ? "none" : missing));
+            if (!triLead.isEmpty() && !observe) LeadRun.forceSettings(this, triLead);      // 0.107.0: the run's own settings for its 2 minutes
+            String r = TriGo.base(triLead);
+            if (triLead.isEmpty()) toast(chain.isEmpty() ? "TRI-GO: no other copy is installed; this strap only." : "TRI-GO: opening the other copies; all start together at the time shown.");
+            else if (observe) toast("Run " + r + ": opening " + TriGo.names(launch) + ". " + TriGo.names(triLetters) + " start together at the time shown; this copy (" + me + ") does not record and shows the result.");
+            else toast("Run " + r + ": " + (launch.isEmpty() ? "only strap " + me + " records" : "opening " + TriGo.names(launch) + ". " + TriGo.names(triLetters) + " start together at the time shown")
+                    + (missing.isEmpty() ? "." : ". " + TriGo.names(missing) + ": not installed on this phone."));
             ui.removeCallbacks(triRun); ui.post(triRun);
-            if (!chain.isEmpty()) ui.postDelayed(() -> triForward(chain, self, at), 400L);
-        } catch (Throwable e) { triAtMs = 0L; toast("TRI-GO failed: " + e); }
+            if (!chain.isEmpty()) ui.postDelayed(() -> triForward(chain, self, at), TriGo.FIRST_LAUNCH_MS);
+        } catch (Throwable e) { triAtMs = 0L; try { LeadRun.disarm(); LeadRun.restoreSettings(this, this, "failed"); } catch (Throwable ignored) { } toast("TRI-GO failed: " + e); }      // 0.107.0 review fix: settings forced before the failure go back
+    }
+
+    /** 0.107.0: the copies of a run that are installed here, A, B, C order (a plain TRI-GO: every installed copy). */
+    private String triInstalledLetters(String run) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < TriGo.PKGS.length; i++) if (TriGo.uses(run, TriGo.LETTERS[i]) && (TriGo.PKGS[i].equals(getPackageName()) || triInstalled(TriGo.PKGS[i]))) sb.append(TriGo.LETTERS[i]);
+        return sb.toString();
+    }
+
+    /** 0.107.0: true while a shared start is armed in this copy and its time has not come (a hand press on START is then ignored). */
+    boolean triArmedNow() { return triAtMs > 0L && System.currentTimeMillis() < triAtMs; }
+
+    /** 0.107.0: a hand press on START while armed: no reading, a toast and TRI_GO_MANUAL_IGNORED. */
+    void triManualPress() {
+        try {
+            long now = System.currentTimeMillis(); String me = TriGo.suffix(getPackageName()), clock = TriGo.clock(triAtMs, java.util.TimeZone.getDefault());
+            String with = TriGo.names(TriGo.without(triLetters, me));
+            toast(triObserve ? "This copy does not record in run " + TriGo.base(triLead) + ": " + TriGo.names(triLetters) + " start by themselves at " + clock + ". No need to press START."
+                    : "This copy starts by itself at " + clock + (with.isEmpty() ? "" : " together with " + with) + ". No need to press START.");
+            triLog("TRI_GO_MANUAL_IGNORED at_ms=" + triAtMs + " now_ms=" + now + " left_ms=" + (triAtMs - now) + " copy=" + me + " run=" + (triLead.isEmpty() ? "-" : triLead));
+        } catch (Throwable ignored) { }
+    }
+
+    /** 0.107.0: this screen is in front (a buzz is felt where the user looks). */
+    boolean inFront() { return resumedNow && !isFinishing(); }
+
+    /** 0.107.0: LeadRun changed the strap position: the setup line of the page follows. */
+    void leadSettingsChanged() { try { if (ecgPage != null) ecgPage.refreshSummary(); } catch (Throwable ignored) { } }
+
+    /** 0.107.0: the armed start ends without firing (dropped, a reading already running, cancelled): the home copy hears it, the run's settings go back. */
+    private void triEnd(String why) {
+        try { if (triAtMs > 0L && !triHome.equals(getPackageName())) LeadLink.sendStatus(this, triHome, triLead, triAtMs, "dropped", 0, 0, 0, 0, -1); } catch (Throwable ignored) { }
+        try { LeadRun.disarm(); LeadRun.restoreSettings(this, this, why); } catch (Throwable ignored) { }
+        triAtMs = 0L; hideCountdown();
+    }
+
+    /** 0.107.0: the countdown pill of this copy: the straps that start, the fingertips in the last 10 s, and in the home copy one line per launched copy (and the run's straps not installed). */
+    private String triPill(long now) {
+        String me = TriGo.suffix(getPackageName());
+        String fingers = triLead.isEmpty() ? "" : LeadText.fingersLine(triLead, triLetters);
+        StringBuilder st = new StringBuilder();
+        if (triHome.equals(getPackageName())) {
+            int n = triChainLetters.length(); long[] ans = new long[n]; LeadText.Peer[] ps = new LeadText.Peer[n];
+            for (int k = 0; k < n; k++) { ps[k] = LeadLink.peer(String.valueOf(triChainLetters.charAt(k)), triAtMs); ans[k] = ps[k] == null ? 0L : ps[k].firstRxMs; }
+            for (int k = 0; k < n; k++) {
+                String l = String.valueOf(triChainLetters.charAt(k));
+                boolean late = ps[k] == null && triTapMs > 0L && now >= TriGo.answerDeadline(triTapMs, ans, k);
+                if (late && !triNoAnswer.contains(l)) { triNoAnswer += l; triLog("TRI_GO_NO_ANSWER copy=" + l + " at_ms=" + triAtMs + " run=" + (triLead.isEmpty() ? "-" : triLead) + " since_tap_ms=" + (now - triTapMs)); }
+                st.append(st.length() > 0 ? "\n" : "").append(LeadText.preLine(l, ps[k], late));
+            }
+            for (int k = 0; k < triMissing.length(); k++) { String l = String.valueOf(triMissing.charAt(k)); st.append(st.length() > 0 ? "\n" : "").append(l).append(": ").append(TriGo.appName(l)).append(" is not installed on this phone"); }
+            if (triObserve) st.append(st.length() > 0 ? "\n" : "").append(me).append(" does not record in ").append(TriGo.base(triLead)).append(": it shows the result here");
+        }
+        return TriGo.pill(triAtMs, now, java.util.TimeZone.getDefault(), triLetters, fingers, st.toString());
+    }
+
+    // 0.107.0: the copy that coordinates a run it is not part of: the other copies' status once a second, then the result card
+    private void startObserve(String run, long at, String letters, String launched) {
+        obsRun = run; obsAt = at; obsLetters = letters; obsLaunched = launched; obsStopMs = at + LeadRun.watchMs();      // 0.108.0: a contact-timed run may record up to its cap
+        obsOpen = null; obsWait = ""; obsOwnContactMs = 0L;      // 0.108.0: the coordinator; leadWait sets these for the waiting home copy
+        LeadRun.peersReset(); LeadRun.disarm();
+        ui.removeCallbacks(obsTick); ui.post(obsTick);
+    }
+    private void stopObserve() {
+        if (obsOpen != null) { try { LeadLink.log(this, "LEAD_WAIT_END at_ms=" + obsAt + " run=" + obsRun + " why=cut"); } catch (Throwable ignored) { } obsOpen = null; }      // 0.108.0: the wait was given up (a new start, a guided run, the screen closed)
+        obsRun = ""; ui.removeCallbacks(obsTick);
+    }
+    private void observeTick() {
+        if (obsRun.isEmpty() || isFinishing() || isDestroyed()) return;
+        long now = System.currentTimeMillis();
+        String waitOn = obsWait.isEmpty() ? obsLaunched : obsWait;      // 0.108.0: the waiting home copy waits only for the straps that still recorded
+        boolean allDone = !waitOn.isEmpty(); StringBuilder notDone = new StringBuilder();
+        for (int i = 0; i < waitOn.length(); i++) { LeadText.Peer p = LeadLink.peer(String.valueOf(waitOn.charAt(i)), obsAt); if (p == null || !("done".equals(p.state) || "dropped".equals(p.state))) { allDone = false; notDone.append(waitOn.charAt(i)); } }
+        if (allDone || now >= obsStopMs + OBS_RESULT_MS) { observeResult(allDone ? "all_done" : "time"); return; }
+        long left = Math.max(0L, obsStopMs - now);
+        String head;
+        if (obsOpen != null) head = LeadCue.waitHead(TriGo.suffix(getPackageName()), obsOwnContactMs, notDone.toString());      // 0.108.0
+        else if (LeadRun.CONTACT_TIMED) head = LeadCue.watchHead(obsRun, obsLetters, LeadRun.armedStopS(), left);      // 0.108.0
+        else head = TriGo.base(obsRun) + " running: " + TriGo.names(obsLetters) + " record  \u00b7  " + (left > 0L ? String.format(java.util.Locale.UK, "stops by itself in %d:%02d", left / 60000L, (left / 1000L) % 60L) : "stopped, waiting for the packets") + "  (tap: result now)";
+        String lines = LeadRun.peerLines(this, obsRun, TriGo.suffix(getPackageName()), obsAt, obsAt, now, obsLaunched, inFront());
+        String pill = lines.isEmpty() ? head : head + "\n" + lines;
+        if (pullLineNow != null && pullLineAt == obsAt) pill = pill + "\n" + pullLineNow;      // 0.108.0: "Full pulls: A ✓ C …"
+        if (ecgPage != null && !counting && triAtMs == 0L) ecgPage.setCountdown(pill);      // 0.108.0 merge (REVIEW_B): never over the 5 s countdown or an armed start
+        ui.postDelayed(obsTick, 1000L);
+    }
+    private void observeResult(String why) {
+        String key = obsRun + "|" + obsAt, r = obsRun; long at = obsAt; String launched = obsLaunched;
+        Runnable open = obsOpen; obsOpen = null;      // 0.108.0: set = the home copy waited for the later stop of another strap
+        stopObserve(); hideCountdown();
+        if (open != null) {
+            boolean busy = ecgPage != null && ecgPage.isRunning();      // a new reading runs here: no card on top of it
+            try { LeadLink.log(this, "LEAD_WAIT_END at_ms=" + at + " run=" + r + " why=" + (busy ? "busy" : why)); } catch (Throwable ignored) { }
+            if (busy) toast("Lead run result is ready: tap \u201c3-lead and 6-lead run\u201d, then Result.");
+            else { try { if (!isFinishing() && !isDestroyed()) open.run(); } catch (Throwable ignored) { } }
+        } else {
+            triLog("TRI_GO_OBSERVE_END at_ms=" + at + " run=" + r + " why=" + why);
+            try { if (!isFinishing() && !isDestroyed()) LeadSheet.openResult(this, key); } catch (Throwable ignored) { }
+            try { LeadPull.collect(this, r, at, LeadPull.expected(r, TriGo.suffix(getPackageName()), false, launched, at), launched); } catch (Throwable ignored) { }      // 0.108.0: the copies' pulls, then one zip
+        }
+        try { if (pullLineNow != null) leadPullLine(pullLineAt, pullLineNow); } catch (Throwable ignored) { }      // 0.108.0: the pulls line keeps the pill
+    }
+    /** 0.107.0: a tap on the countdown pill while this copy watches a run opens the result card at once (true); otherwise false (the tap cancels as before). 0.108.0: a tap on the "Full pulls" line takes it away (true). */
+    boolean triPillTap() {
+        if (!obsRun.isEmpty()) { observeResult("tap"); return true; }
+        if (pullPill && triAtMs == 0L && !counting) { pullPill = false; hideCountdown(); return true; }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ 0.108.0: the home copy waits for the later stop; the "Full pulls" line; LeadPull's hold
+    private Runnable obsOpen;                 // the waiting home copy's result opener (null = the coordinator, which opens the card itself)
+    private String obsWait = ""; private long obsOwnContactMs;
+    private String pullLineNow; private long pullLineAt; private boolean pullPill;
+    /** LeadRun.end in the home copy: its own part stopped while the straps in waitFor still record. The watch pill shows them; open runs when they are done or dropped, at the cap + 15 s, or on a tap. */
+    void leadWait(String run, long at, String launched, String waitFor, long ownContactMs, Runnable open) {
+        startObserve(run, at, TriGo.straps(run), launched == null ? "" : launched);
+        obsOpen = open; obsWait = waitFor == null ? "" : waitFor; obsOwnContactMs = ownContactMs;
+    }
+    /** LeadPull: the "Full pulls" line of the run with this shared start. It shows on the page's pill only while the pill is free (no countdown, no watch, no reading); the watch pill carries it itself. */
+    void leadPullLine(long triAt, String s) {
+        try {
+            if (triAt < pullLineAt) return;      // an older run's line: a newer run has the pill
+            pullLineAt = triAt; pullLineNow = s;
+            if (s == null || triAtMs > 0L || !obsRun.isEmpty() || counting || ecgPage == null || ecgPage.isRunning()) return;
+            pullPill = true; ecgPage.setCountdown(s);
+        } catch (Throwable ignored) { }
+    }
+    /** A reading starts: the "Full pulls" line leaves the pill. */
+    void leadPullPillOff() { try { if (!pullPill) return; pullPill = false; if (ecgPage != null && triAtMs == 0L && obsRun.isEmpty() && !counting) ecgPage.setCountdown(null); } catch (Throwable ignored) { } }
+    /** True while LeadPull must not start a pull here: a reading runs, a shared start is armed, or the 5 s countdown runs. */
+    boolean leadPullHold() {
+        try { return counting || triAtMs > 0L || (ecgPage != null && ecgPage.isRunning()) || (ecgStartBtn != null && ecgStartBtn.getText().toString().startsWith("STOP")); } catch (Throwable e) { return true; }
     }
 
     /** 0.88.0: the lead run of the reading that is starting now ("" for an ordinary reading); read once by the ECG page when it writes the notes. A run tag older than the TRI-GO give-up time is dropped. */
@@ -317,7 +495,9 @@ public class NewLookActivity extends Activity {
     String takeLeadRun() { String r = triLead; triLead = ""; return r != null && TriGo.isRun(r) && System.currentTimeMillis() - triRunFiredMs < 90000L ? r : ""; }
 
     /** Launches the next copy of the chain with the shared start time (explicit intent, the widget's flags), or, when the chain is empty, brings the copy that was tapped back to the front. */
-    private void triForward(String chain, String home, long at) {
+    private void triForward(String chain, String home, long at) { triForward(chain, home, at, triLead); }
+    /** 0.107.0: the same with the run passed in (a copy that is not in the run passes the chain on without arming). */
+    private void triForward(String chain, String home, long at, String run) {
         try {
             String next = TriGo.first(chain);
             android.content.Intent it = new android.content.Intent().setClassName(next.isEmpty() ? home : next, TriGo.ACTIVITY)
@@ -326,7 +506,7 @@ public class NewLookActivity extends Activity {
                 if (!TriGo.isCopy(home) || home.equals(getPackageName())) return;
                 triLog("TRI_GO_HOME to=" + TriGo.suffix(home));
             } else {
-                it.putExtra("stay", true).putExtra("start_ecg", true).putExtra(TriGo.X_AT, at).putExtra(TriGo.X_CHAIN, TriGo.rest(chain)).putExtra(TriGo.X_HOME, home).putExtra(TriGo.X_RUN, triLead).putExtra(TriGo.X_STOP, LeadRun.armedStopS());
+                it.putExtra("stay", true).putExtra("start_ecg", true).putExtra(TriGo.X_AT, at).putExtra(TriGo.X_CHAIN, TriGo.rest(chain)).putExtra(TriGo.X_HOME, home).putExtra(TriGo.X_RUN, run == null ? "" : run).putExtra(TriGo.X_STOP, LeadRun.armedStopS());
                 triLog("TRI_GO_LAUNCH to=" + TriGo.suffix(next) + " at_ms=" + at);
             }
             startActivity(it);
@@ -337,18 +517,34 @@ public class NewLookActivity extends Activity {
     private void triTick() {
         if (triAtMs <= 0L) return;
         long now = System.currentTimeMillis();
-        if (isFinishing() || isDestroyed() || TriGo.expired(triAtMs, now)) { triLog("TRI_GO_DROPPED at_ms=" + triAtMs + " state=" + state); triAtMs = 0L; hideCountdown(); return; }
+        if (isFinishing() || isDestroyed() || TriGo.expired(triAtMs, now)) { triLog("TRI_GO_DROPPED at_ms=" + triAtMs + " state=" + state); triEnd("dropped"); return; }
         if (state != ST_ECG || ecgStartBtn == null) { ui.postDelayed(triRun, 300L); return; }
-        if (ecgStartBtn.getText().toString().startsWith("STOP")) { triAtMs = 0L; hideCountdown(); return; }
+        if (ecgStartBtn.getText().toString().startsWith("STOP")) { triLog("TRI_GO_BUSY at_ms=" + triAtMs + " copy=" + TriGo.suffix(getPackageName()) + " run=" + (triLead.isEmpty() ? "-" : triLead)); triEnd("busy"); return; }      // 0.107.0: a reading already runs here: the start is given up (logged, the home copy told)
+        if (!triReadySent) { try { if (isConnected()) { triReadySent = true; LeadLink.sendStatus(this, triHome, triLead, triAtMs, "ready", 0, 0, 0, 0, -1); } } catch (Throwable ignored) { } }      // 0.107.0: page up, strap connected
         long left = triAtMs - now;
         if (left <= 0L) {
             long at = triAtMs; triAtMs = 0L; counting = false; hideCountdown();
+            if (inFront()) LeadRun.buzz(this, 2);      // 0.107.0: a double buzz at the start, where the user looks
+            if (triObserve) {      // 0.107.0: this copy is not in the run: it does not press START; it shows the other copies and then the result
+                triLog("TRI_GO_OBSERVE at_ms=" + at + " now_ms=" + now + " run=" + triLead + " straps=" + triLetters);
+                String r = triLead; triLead = ""; triObserve = false;
+                startObserve(r, at, triLetters, triChainLetters);
+                return;
+            }
             triLog("TRI_GO_FIRE at_ms=" + at + " now_ms=" + now + " late_ms=" + (now - at) + " run=" + triLead);
             triRunFiredMs = now; LeadRun.fired(now);
-            ecgStartBtn.performClick();
+            ecgStartBtn.performClick();      // performClick goes to the click listener directly: EcgPage's touch guard (TRI_GO_MANUAL_IGNORED) sees only a hand on the screen
+            try {      // 0.107.0 review fix: the press started no reading (strap not connected at the start time): the run's settings go back now, not after the next ordinary reading
+                if (!ecgStartBtn.getText().toString().startsWith("STOP")) {
+                    triLog("TRI_GO_NOT_STARTED at_ms=" + at + " copy=" + TriGo.suffix(getPackageName()) + " run=" + (triLead.isEmpty() ? "-" : triLead));
+                    if (!triHome.equals(getPackageName())) LeadLink.sendStatus(this, triHome, triLead, at, "dropped", 0, 0, 0, 0, -1);
+                    LeadRun.restoreSettings(this, this, "not_started");
+                }
+            } catch (Throwable ignored) { }
             return;
         }
-        if (ecgPage != null) ecgPage.setCountdown(TriGo.pill(triAtMs, now, java.util.TimeZone.getDefault()));
+        if (left <= TriGo.FINGERS_S * 1000L && !triBuzz10) { triBuzz10 = true; if (inFront()) LeadRun.buzz(this, 1); }      // 0.107.0: T-10 s
+        if (ecgPage != null) { try { ecgPage.setCountdown(triPill(now)); } catch (Throwable e) { ecgPage.setCountdown(TriGo.pill(triAtMs, now, java.util.TimeZone.getDefault())); } }
         ui.postDelayed(triRun, TriGo.tickDelay(left));
     }
 
@@ -418,6 +614,7 @@ public class NewLookActivity extends Activity {
         maybeStopH10();
         ui.removeCallbacksAndMessages(null);
         try { LeadRun.detach(); } catch (Throwable ignored) { }      // 0.104.0: a lead run's timers must not outlive the screen, and the page is let go
+        try { if (triAtMs > 0L) { triLog("TRI_GO_DROPPED at_ms=" + triAtMs + " state=" + state + " why=destroyed"); triEnd("dropped"); } stopObserve(); } catch (Throwable ignored) { }      // 0.107.0: an armed start that can no longer fire
         super.onDestroy();
     }
 
@@ -713,7 +910,9 @@ public class NewLookActivity extends Activity {
     /** 0.43.0: the Lab starts a test with its own get-ready pill, so the 5 s auto-start must not also press START. */
     void cancelAutoCountdown() {
         counting = false;
-        triAtMs = 0L; triLead = ""; triRecv = false;         // 0.78.0: a tap on the pill, or a guided run, also cancels a TRI-GO start in this copy
+        if (triAtMs > 0L) { triLog("TRI_GO_CANCELLED at_ms=" + triAtMs + " copy=" + TriGo.suffix(getPackageName()) + " run=" + (triLead.isEmpty() ? "-" : triLead)); triEnd("cancelled"); }      // 0.107.0: the home copy hears it, the run's settings go back
+        triAtMs = 0L; triLead = ""; triRecv = false; triObserve = false;         // 0.78.0: a tap on the pill, or a guided run, also cancels a TRI-GO start in this copy
+        stopObserve();
         hideCountdown();
     }
 

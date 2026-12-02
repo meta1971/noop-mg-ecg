@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): the export manifest starts with the made_by line (ExportMark).
+
 // FILE VERSION 0.1.0 (24 Oct 2026): one-tap export of everything needed to analyse the ECG readings off the phone.
 // Writes one or more zips (about 240 MB each, so each is easy to upload) to Download/MGexport. Reads only the app's own ECG files; changes nothing.
 // RESEARCH ONLY. The zips hold your heart recordings: share them only with people you trust.
@@ -162,6 +164,7 @@ final class EcgExport {
         String ver = "?";
         try { ver = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Throwable ignored) { }
         StringBuilder m = new StringBuilder();
+        try { m.append(ExportMark.line(c, "ecg_export")).append('\n'); } catch (Throwable ignored) { }      // 0.108.0: made_by first line
         m.append("MG ECG export for analysis\n");
         m.append("created: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.UK).format(new Date())).append('\n');
         m.append("app version: ").append(ver).append('\n');

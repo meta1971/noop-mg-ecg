@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): noteDataRange hands the whole command-34 reply to DataRange (Strap data > STORAGE, addendum 592); readingRunning() getter for FollowerLink. Nothing sent differs.
+
+// FILE VERSION 0.107.0 (2 Dec 2026): safety gate (coverage audit 587.3). isForbiddenOpcode also blocks 29 REBOOT_STRAP, 83 VERIFY_FIRMWARE_IMAGE, 99 and any value below 0; refuseOpcode() is called first in send, sendWithCallback, sendNamed, sendPuffinPayload, sendZeroArg, sendManualCommand, sendPullAckGenerationChecked, sendClockGuess and the console custom-frame and clock-guess boxes (log line SEND_REFUSED op=<n> path=<method>, a toast in the console boxes). Allowed opcodes send exactly what and when they did.
 // 0.103.0 (1 Dec 2026): the AF-screen card names the half size from AfScreen.MIN_WINDOW (40, was 64) and the 'not run' hint says about 30 to 60 s of steady hold.
 // 0.100.0 (29 Nov 2026): GraphSettings.load at start (the live graph's gain, low-pass and baseline stabiliser).
 // 0.98.0 (28 Nov 2026): a cuff reading typed on the live ECG screen also goes into the cuff log (BpCapture.saveQuick).
@@ -61,6 +64,8 @@ public class MainActivity extends NewLookActivity {
     private Button ecgStartStopButton;
     private boolean ecgScreenActive = false;
     private boolean ecgSessionRunning = false;
+    /** 0.108.0: read-only, for FollowerLink (a settings sync from copy A waits while a reading runs). */
+    static boolean readingRunning() { try { MainActivity m = instance != null ? instance : headless; return m != null && m.ecgSessionRunning; } catch (Throwable e) { return false; } }
     private boolean imuGuardDone = false;                                           // 0.50.0: the stale-stream guard runs once per connection
     static volatile int imuPlannedSec = 0;                                      // 0.50.0: planned reading length (0 = free reading), set by the ECG page
     static volatile boolean imuCmdSent = false, imuBeforeCmd = false;           // 0.50.0: live IMU frames seen before the app's own ON command
@@ -6413,13 +6418,42 @@ public class MainActivity extends NewLookActivity {
      * docs/PROTOCOL.md destructive list), 96 ENTER_HIGH_FREQ_SYNC and 140
      * SET_ADVERTISING_NAME (NOOP EcgResearchAllowList FORBIDDEN census),
      * plus the undocumented opcodes our neighbour sweeps used to probe.
+     * 0.107.0 (coverage audit 587.3): also 29 REBOOT_STRAP, 83
+     * VERIFY_FIRMWARE_IMAGE and 99, and any value below 0 (a typed "-1"
+     * would go out as the byte 0xFF). Every send path that builds a frame
+     * from an opcode asks refuseOpcode() first.
      */
     private static boolean isForbiddenOpcode(int op) {
-        if (op == 25 || op == 32 || op == 36 || op == 37 || op == 38
-                || op == 45 || op == 96 || op == 140) return true;
+        if (op < 0) return true;
+        if (op == 25 || op == 29 || op == 32 || op == 36 || op == 37 || op == 38
+                || op == 45 || op == 83 || op == 96 || op == 99 || op == 140) return true;
         if (op >= 129 && op <= 138) return true;
         if (op >= 142 && op <= 144) return true;
         return op >= 146;
+    }
+
+    /**
+     * 0.107.0: the one choke point. True (and a log line "SEND_REFUSED op=<n> path=<method>") when the opcode is on the
+     * blocked list; the caller then returns without building or queueing a frame (no sequence number is used). Allowed
+     * opcodes pass straight through: what they send and when is unchanged.
+     */
+    private boolean refuseOpcode(int op, String path) {
+        if (!isForbiddenOpcode(op)) return false;
+        logRefused(op, path);
+        try { line("*** REFUSED opcode " + op + " (" + path + "): it is on the blocked list and is never sent ***"); } catch (Throwable ignored) { }
+        return true;
+    }
+
+    /** 0.107.0: the log line alone (sendNamed and sendPuffinPayload keep their own on-screen BLOCKED line and TX_BLOCKED_FORBIDDEN_OPCODE). */
+    private void logRefused(int op, String path) {
+        try { logRaw("SEND_REFUSED op=" + op + " path=" + path); } catch (Throwable ignored) { }
+    }
+
+    /** 0.107.0: the same refusal for the console boxes, with a toast (UI thread). */
+    private boolean refuseOpcodeUi(int op, String path) {
+        if (!refuseOpcode(op, path)) return false;
+        try { Toast.makeText(this, "Opcode " + op + " is blocked: not sent.", Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { }
+        return true;
     }
 
     /*
@@ -6429,13 +6463,14 @@ public class MainActivity extends NewLookActivity {
      */
     private void sendPuffinPayload(int cmd, byte[] payload, String name) {
 
-        if (gatt == null || cmdWrite == null) {
-            line("NOT CONNECTED");
-            return;
-        }
-        if (isForbiddenOpcode(cmd)) {
+        if (isForbiddenOpcode(cmd)) {      // 0.107.0: checked first, before the link check
+            logRefused(cmd, "sendPuffinPayload");
             line("*** BLOCKED opcode " + cmd + " (" + name + ") - forbidden now that frames are delivered ***");
             logRaw("TX_BLOCKED_FORBIDDEN_OPCODE cmd=" + cmd + " name=" + name);
+            return;
+        }
+        if (gatt == null || cmdWrite == null) {
+            line("NOT CONNECTED");
             return;
         }
 
@@ -6467,6 +6502,8 @@ public class MainActivity extends NewLookActivity {
     }
 
     private void sendZeroArg(int cmd, String name) {
+
+        if (refuseOpcode(cmd, "sendZeroArg")) return;      // 0.107.0
 
         if (gatt == null || cmdWrite == null) {
             line("NOT CONNECTED");
@@ -8120,6 +8157,8 @@ public class MainActivity extends NewLookActivity {
             String name,
             int myGeneration) {
 
+        if (refuseOpcode(cmd, "sendPullAckGenerationChecked")) return;      // 0.107.0
+
         if (gatt == null || cmdWrite == null) {
             return;
         }
@@ -9263,6 +9302,7 @@ public class MainActivity extends NewLookActivity {
      */
     private void noteDataRange(byte[] v) {
         try {
+            try { DataRange.note(this, v); } catch (Throwable ignored) { }      // 0.108.0: the whole 84 B reply (four time pairs, addendum 592) for Strap data > STORAGE
             long w = u32leAt(v, 22) & 0xFFFFFFFFL, r = u32leAt(v, 26) & 0xFFFFFFFFL, ring = u32leAt(v, 34) & 0xFFFFFFFFL;
             if (ring < 1024 || ring > 4000000L) return;
             long behind = w >= r ? w - r : (ring - r) + w;
@@ -9690,6 +9730,8 @@ public class MainActivity extends NewLookActivity {
             String name,
             Runnable onWriteComplete) {
 
+        if (refuseOpcode(cmd, "sendManualCommand")) return;      // 0.107.0
+
         if (gatt == null || cmdWrite == null) {
             line("NOT CONNECTED");
             return;
@@ -9741,6 +9783,8 @@ public class MainActivity extends NewLookActivity {
             int arg,
             String name) {
 
+        if (refuseOpcode(opcode, "send")) return;      // 0.107.0
+
         sendWithCallback(opcode, arg, name, null);
     }
 
@@ -9755,6 +9799,8 @@ public class MainActivity extends NewLookActivity {
             int arg,
             String name,
             Runnable onWriteComplete) {
+
+        if (refuseOpcode(opcode, "sendWithCallback")) return;      // 0.107.0: before the raw-save guard flag and the fragment clear below
 
         /*
          * RAW-SAVE GUARD (27 Sep). Raw-save (125 = 0x7D) is switched ON in 12
@@ -9799,19 +9845,20 @@ public class MainActivity extends NewLookActivity {
             String name,
             Runnable onWriteComplete) {
 
-        if (gatt == null ||
-                cmdWrite == null) {
-
-            line("NOT CONNECTED");
-            return;
-        }
-
-        if (isForbiddenOpcode(opcode)) {
+        if (isForbiddenOpcode(opcode)) {      // 0.107.0: checked first, before the link check (sendCustom and the console reach this directly)
+            logRefused(opcode, "sendNamed");
             line("*** BLOCKED opcode " + opcode + " (" + name + ") - " +
                     "forbidden now that frames are correctly padded and " +
                     "the strap will actually execute them ***");
             logRaw("TX_BLOCKED_FORBIDDEN_OPCODE cmd=" + opcode +
                     " name=" + name);
+            return;
+        }
+
+        if (gatt == null ||
+                cmdWrite == null) {
+
+            line("NOT CONNECTED");
             return;
         }
 
@@ -9983,6 +10030,8 @@ public class MainActivity extends NewLookActivity {
      * no-rebuild way to try different cmd guesses.
      */
     private void sendClockGuess(int type, int cmd) {
+
+        if (refuseOpcode(cmd, "sendClockGuess")) return;      // 0.107.0
 
         if (gatt == null || cmdWrite == null) {
             line("NOT CONNECTED");
@@ -13618,6 +13667,8 @@ public class MainActivity extends NewLookActivity {
                                                 parts[2],
                                                 16);
 
+                                if (refuseOpcodeUi(cv, "console_custom_frame")) return;      // 0.107.0
+
                                 sendCustom(
                                         t,
                                         cv,
@@ -13684,6 +13735,8 @@ public class MainActivity extends NewLookActivity {
                                         Integer.parseInt(
                                                 parts[1],
                                                 16);
+
+                                if (refuseOpcodeUi(cv, "console_clock_guess")) return;      // 0.107.0
 
                                 sendClockGuess(t, cv);
 

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): <id>_00_INDEX.txt starts with "made_by=MG Heart <versionName> copy=<A|B|C> kind=export_<24h|7d|all>" (ExportMark); the raw-history zip gets a first entry
+//   <id>_raw_00_MANIFEST.txt with the same line (kind=export_<tag>_raw_history) and the list of the history files. No file or folder renamed.
 // FILE VERSION 0.14.0 (26 Oct): dated, catalogued exports: one folder and one zip per export, every file named with the date and time. Research only.
 
 import android.app.Activity;
@@ -150,9 +152,17 @@ final class ExportCatalog {
         return f.format(new Date(sec * 1000L)) + " UTC";
     }
 
+    /** 0.108.0: the kind written into the made_by line: export_24h, export_7d, export_all. Pure. */
+    static String kind(int days) { return "export_" + scopeTag(days); }
+
     static String buildIndex(String id, long madeMs, int days, long sinceSec, String appVersion, String phone, long newestStrapSec, boolean raw, List<Row> rows) {
+        return buildIndex(id, madeMs, days, sinceSec, appVersion, phone, newestStrapSec, raw, rows, ExportMark.copyLetter());
+    }
+
+    static String buildIndex(String id, long madeMs, int days, long sinceSec, String appVersion, String phone, long newestStrapSec, boolean raw, List<Row> rows, String copy) {
         SimpleDateFormat tz = new SimpleDateFormat("EEE d MMM yyyy HH:mm:ss z (Z)", Locale.UK);
         StringBuilder s = new StringBuilder();
+        try { s.append(ExportMark.line(appVersion, copy, kind(days))).append('\n'); } catch (Throwable ignored) { }      // 0.108.0
         s.append("MG strap data export\n");
         s.append("====================\n");
         s.append("Name:     ").append(id).append('\n');
@@ -172,7 +182,7 @@ final class ExportCatalog {
             if (r.from > 0) s.append(", data ").append(local(r.from)).append(" to ").append(local(r.to));
             s.append(", md5 ").append(r.md5).append('\n');
         }
-        if (raw) s.append("\n- ").append(id).append("_raw_history.zip   (a separate file, NOT inside this zip: send it with the Raw button)\n    The raw history files (historical_bin_*.bin) of this period, as the strap sent them.\n");
+        if (raw) s.append("\n- ").append(id).append("_raw_history.zip   (a separate file, NOT inside this zip: send it with the Raw button)\n    The raw history files (historical_bin_*.bin) of this period, as the strap sent them; its first entry " + id + "_raw_00_MANIFEST.txt (from app 0.108.0) holds the made_by line and the list of those files.\n");
         return s.toString();
     }
 
@@ -228,9 +238,13 @@ final class ExportCatalog {
 
     /** 0.53.4: zips [files] straight into [out] (64 KB at a time, nothing held in memory). The raw history of an All-data export is about 310 MB: the old code built the zip in a ByteArrayOutputStream and died with
      *  "Failed to allocate a 149684240 byte allocation" on 12 Nov (decode log 166). Returns the number of input bytes read. */
-    static long zipFiles(OutputStream out, List<File> files) throws Exception {
+    static long zipFiles(OutputStream out, List<File> files) throws Exception { return zipFiles(out, files, null, null); }
+
+    /** 0.108.0: as zipFiles(out, files), with a small text entry [firstName] written first when it is not null (the made_by manifest of the raw-history zip). */
+    static long zipFiles(OutputStream out, List<File> files, String firstName, byte[] first) throws Exception {
         ZipOutputStream z = new ZipOutputStream(new java.io.BufferedOutputStream(out, 1 << 16));
         z.setLevel(java.util.zip.Deflater.BEST_SPEED);                         // the history compresses well even at the fastest level; the phone stays responsive
+        if (firstName != null && first != null) { z.putNextEntry(new ZipEntry(firstName)); z.write(first); z.closeEntry(); }
         byte[] buf = new byte[65536]; long read = 0;
         for (File f : files) {
             z.putNextEntry(new ZipEntry(f.getName()));
@@ -242,8 +256,20 @@ final class ExportCatalog {
         return read;
     }
 
+    /** 0.108.0: the first entry of the raw-history zip: the made_by line, then one line per history file (name and bytes). Pure. */
+    static String rawManifest(String markLine, String id, List<File> files) {
+        StringBuilder s = new StringBuilder();
+        if (markLine != null && !markLine.isEmpty()) s.append(markLine).append('\n');
+        s.append("Raw history files (historical_bin_*.bin, as the strap sent them) of export ").append(id).append(": ").append(files == null ? 0 : files.size()).append(" files\n");
+        if (files != null) for (File f : files) s.append(f.getName()).append(',').append(f.length()).append('\n');
+        return s.toString();
+    }
+
     /** Streams the raw-history zip to the Download folder (size[0] = bytes written). */
-    static Uri writeRawZip(Context c, String sub, String name, List<File> files, final long[] size) throws Exception {
+    static Uri writeRawZip(Context c, String sub, String name, List<File> files, final long[] size) throws Exception { return writeRawZip(c, sub, name, files, size, null, null); }
+
+    /** 0.108.0: as above, with a first text entry (null = none). */
+    static Uri writeRawZip(Context c, String sub, String name, List<File> files, final long[] size, String firstName, byte[] first) throws Exception {
         final long[] cnt = {0};
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver cr = c.getContentResolver();
@@ -256,7 +282,7 @@ final class ExportCatalog {
             if (u == null) throw new Exception("could not create " + name);
             OutputStream os = cr.openOutputStream(u);
             if (os == null) throw new Exception("could not open " + name);
-            try { zipFiles(new CountingOut(os, cnt), files); } finally { os.close(); }
+            try { zipFiles(new CountingOut(os, cnt), files, firstName, first); } finally { os.close(); }
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
             cr.update(u, done, null, null);
@@ -267,7 +293,7 @@ final class ExportCatalog {
         dir.mkdirs();
         File f = new File(dir, name);
         java.io.FileOutputStream fo = new java.io.FileOutputStream(f);
-        try { zipFiles(new CountingOut(fo, cnt), files); } finally { fo.close(); }
+        try { zipFiles(new CountingOut(fo, cnt), files, firstName, first); } finally { fo.close(); }
         size[0] = cnt[0];
         return Uri.fromFile(f);
     }
@@ -317,7 +343,8 @@ final class ExportCatalog {
             total += b.length;
         }
         boolean raw = rawFiles != null && !rawFiles.isEmpty();
-        String index = buildIndex(id, madeMs, days, sinceSec, appVersion, phone, newestStrapSec, raw, rows);
+        String copy = ExportMark.copyLetter(app);      // 0.108.0: for the made_by line
+        String index = buildIndex(id, madeMs, days, sinceSec, appVersion, phone, newestStrapSec, raw, rows, copy);
         byte[] ib = index.getBytes(StandardCharsets.UTF_8);
         String indexName = id + "_00_INDEX.txt";
         blobs.put(indexName, ib);
@@ -339,7 +366,9 @@ final class ExportCatalog {
             if (zu != null) res.uris.add(zu);
             if (raw) {
                 long[] rawSize = new long[1];                                   // 0.53.4: streamed to the file, not built in memory
-                Uri ru = writeRawZip(app, id, id + "_raw_history.zip", rawFiles, rawSize);
+                byte[] rm = null;
+                try { rm = rawManifest(ExportMark.line(appVersion, copy, kind(days) + "_raw_history"), id, rawFiles).getBytes(StandardCharsets.UTF_8); } catch (Throwable ignored) { }      // 0.108.0
+                Uri ru = writeRawZip(app, id, id + "_raw_history.zip", rawFiles, rawSize, rm == null ? null : id + "_raw_00_MANIFEST.txt", rm);
                 en.rawUri = ru == null ? null : ru.toString();
                 en.bytes += rawSize[0];
             }

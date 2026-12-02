@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): EcgPoint also carries the reading's QT as the report shows it (qtAny: the QT card's number, else the ecg-qt tag unless the report says "QT not reliable"), its clean beats (the averaged-beat count of the report) and its cuff notes (bp_before, bp_after, dur_s from reading_notes.csv, read in the same pass) for the Trends blood pressure section (BpTrend). Two more ECG series, QT and Clean beats, and the ECG series come out in the order heart rate, HRV, QTc, QT, QRS, R height, clean beats, then the rest. Display only.
 // FILE VERSION 0.101.0 (29 Nov 2026): EcgPoint also carries QT (ms), RR (ms), the scale the reading was measured at and its averaged-beat tag, read from the new report meta tags (ecg-qt, ecg-rr, ecg-uv, ecg-beat); NaN / null for older reports.
 // FILE VERSION 0.72.0 (20 Nov 2026): five more ECG series (P wave, PR interval, T wave, ST level at 60 ms, Tp-Te) read from the report's parameter table (EcgSeg), microvolt figures re-based to the scale in use now (as the readings table does), negative values allowed for P, T and ST. 0.49.0 (9 Nov 2026): the data of the Trends screen: one series per metric, the nights (from the strap's sleep records) and the ECG readings (from the saved reports, with the live notes for noise).
 // Every series carries what the screen needs to judge it against the person's own usual: which direction is better (or neutral), the smallest spread worth believing, the smallest slope worth calling a trend.
@@ -36,6 +37,7 @@ final class TrendSeries {
     }
 
     static final class EcgPoint { final EcgSeg.Pt s = new EcgSeg.Pt(); double qtMs = Double.NaN, rrMs = Double.NaN, uvThen = Double.NaN; String beatTag;      // 0.101.0: from the report's meta tags (readings made with 0.101.0 or later)
+         double qtAny = Double.NaN, beats = Double.NaN, durS = Double.NaN; String bpBefore, bpAfter;      // 0.108.0: QT as the report shows it, clean beats, and the reading notes bp_before / bp_after ("124/78/61@unix") and dur_s
          long ts; String grade = "-"; double hr = Double.NaN, rmssd = Double.NaN, R = Double.NaN, QRS = Double.NaN, QTcF = Double.NaN, noise = Double.NaN; int bucket, pos = -1; boolean good() { return grade.startsWith("A") || grade.startsWith("B"); } }
 
     static int bucketOf(long tsSec) {
@@ -103,6 +105,11 @@ final class TrendSeries {
                 if (Double.isNaN(p.R)) p.R = ReadingsTable.grab(nt.get("live_R_uV") == null ? "" : nt.get("live_R_uV"), "([\\d.]+)");
                 if (Double.isNaN(p.QRS)) p.QRS = ReadingsTable.grab(nt.get("live_QRS_ms") == null ? "" : nt.get("live_QRS_ms"), "([\\d.]+)");
             }
+            try {      // 0.108.0: QT as the report's QT card shows it (the card withholds a vetoed QT), clean beats, and the cuff notes
+                p.qtAny = !Double.isNaN(r.QT) && r.QT > 0 ? r.QT : (txt.contains("QT not reliable") ? Double.NaN : p.qtMs);
+                p.beats = ReadingsTable.grab(txt, "(\\d+) clean beats laid on top"); if (Double.isNaN(p.beats)) p.beats = r.beats;
+                if (nt != null) { p.bpBefore = nt.get("bp_before"); p.bpAfter = nt.get("bp_after"); p.durS = ReadingsTable.grab(nt.get("dur_s") == null ? "" : nt.get("dur_s"), "([\\d.]+)"); }
+            } catch (Throwable ignored) { }
             EcgSeg.Pt q = p.s; q.ts = ts; q.bucket = p.bucket; q.good = p.good(); q.grade = p.grade;
             q.v[EcgSeg.HR] = p.hr; q.v[EcgSeg.HRV] = p.rmssd; q.v[EcgSeg.NOISE] = p.noise;
             if (Double.isNaN(q.v[EcgSeg.QRS])) q.v[EcgSeg.QRS] = p.QRS; if (Double.isNaN(q.v[EcgSeg.QTC])) q.v[EcgSeg.QTC] = p.QTcF; if (!Double.isNaN(p.R)) q.v[EcgSeg.R] = p.R;
@@ -117,20 +124,25 @@ final class TrendSeries {
         Object[][] def = {
             { "ECG HRV", "ms", 0, 0xFF4CB4FF, 1, 4.0, 1.5 }, { "ECG heart rate", "bpm", 0, 0xFFFF7A93, -1, 2.5, 1.0 }, { "QRS", "ms", 0, 0xFF2EE0B8, 0, 4.0, 1.5 },
             { "QTc", "ms", 0, 0xFF9AA0F0, 0, 8.0, 3.0 }, { "R height", "\u00b5V", 0, 0xFFF2B35B, 0, 60.0, 25.0 }, { "Signal noise", "\u00b5V", 0, 0xFF8E93E8, -1, 4.0, 2.0 },
-            { "P wave", "\u00b5V", 0, 0xFFE58CFF, 0, 6.0, 2.5 }, { "PR interval", "ms", 0, 0xFF7FD6FF, 0, 8.0, 3.0 }, { "T wave", "\u00b5V", 0, 0xFFFFD27F, 0, 20.0, 8.0 }, { "ST level", "\u00b5V", 0, 0xFFFF9A7A, 0, 12.0, 5.0 }, { "Tp-Te", "ms", 0, 0xFFA5E887, 0, 5.0, 2.0 } };
+            { "P wave", "\u00b5V", 0, 0xFFE58CFF, 0, 6.0, 2.5 }, { "PR interval", "ms", 0, 0xFF7FD6FF, 0, 8.0, 3.0 }, { "T wave", "\u00b5V", 0, 0xFFFFD27F, 0, 20.0, 8.0 }, { "ST level", "\u00b5V", 0, 0xFFFF9A7A, 0, 12.0, 5.0 }, { "Tp-Te", "ms", 0, 0xFFA5E887, 0, 5.0, 2.0 },
+            { "QT", "ms", 0, 0xFFC3B5FF, 0, 8.0, 3.0 }, { "Clean beats", "beats", 0, 0xFF6FD3A8, 1, 10.0, 5.0 } };      // 0.108.0
         List<Series> out = new ArrayList<>();
         for (int m = 0; m < def.length; m++) {
             Series s = new Series((String) def[m][0], (String) def[m][1], "ECG READINGS", (Integer) def[m][2], (Integer) def[m][3], (Integer) def[m][4], (Double) def[m][5], (Double) def[m][6], true);
             List<EcgPoint> use = new ArrayList<>();
-            for (EcgPoint p : pts) { double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9))) continue; if (m != 5 && !p.good()) continue; use.add(p); }      // measures need a grade A or B reading; the noise of any reading counts
+            for (EcgPoint p : pts) { double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9))) continue; if (m != 5 && m != 12 && !p.good()) continue; use.add(p); }      // measures need a grade A or B reading; the noise and the clean beats (signal quality) of any reading count
             int n = use.size(); s.day = new double[n]; s.v = new double[n]; s.ts = new long[n]; s.bucket = new int[n]; s.pos = new int[n];
             for (int i = 0; i < n; i++) { EcgPoint p = use.get(i); s.day[i] = p.ts / 86400.0; s.v[i] = valueOf(p, m); s.ts[i] = p.ts; s.bucket[i] = p.bucket; s.pos[i] = p.pos; }
             out.add(s);
         }
+        final List<String> order = java.util.Arrays.asList(ORDER);      // 0.108.0: the owner's order of the ECG measures; the rest keep theirs
+        java.util.Collections.sort(out, new java.util.Comparator<Series>() { @Override public int compare(Series a, Series b) { int x = order.indexOf(a.name), y = order.indexOf(b.name); return Integer.compare(x < 0 ? 99 : x, y < 0 ? 99 : y); } });
         return out;
     }
 
-    private static double valueOf(EcgPoint p, int m) { switch (m) { case 0: return p.rmssd; case 1: return p.hr; case 2: return p.QRS; case 3: return p.QTcF; case 4: return p.R; case 5: return p.noise; case 6: return p.s.v[EcgSeg.P]; case 7: return p.s.v[EcgSeg.PR]; case 8: return p.s.v[EcgSeg.T]; case 9: return p.s.v[EcgSeg.ST]; default: return p.s.v[EcgSeg.TPE]; } }
+    static final String[] ORDER = { "ECG heart rate", "ECG HRV", "QTc", "QT", "QRS", "R height", "Clean beats" };
+
+    private static double valueOf(EcgPoint p, int m) { switch (m) { case 0: return p.rmssd; case 1: return p.hr; case 2: return p.QRS; case 3: return p.QTcF; case 4: return p.R; case 5: return p.noise; case 6: return p.s.v[EcgSeg.P]; case 7: return p.s.v[EcgSeg.PR]; case 8: return p.s.v[EcgSeg.T]; case 9: return p.s.v[EcgSeg.ST]; case 11: return p.qtAny; case 12: return p.beats; default: return p.s.v[EcgSeg.TPE]; } }
 
     /** The personal result for one series: for ECG metrics against the usual of the SAME time of day as the newest reading when that time of day has at least 8 readings (the amplitude and the HRV both change with the clock). ctx names it ("evening readings") or is empty. */
     static final class Judged { TrendStats.Result r; Series used; String ctx = ""; int nAll; }

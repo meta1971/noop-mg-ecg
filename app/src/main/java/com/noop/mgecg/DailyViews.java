@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.107.0 (2 Dec 2026): RingsView draws every ring as a glowing particle sphere with a heart trace round its limb (SphereRing: lit and bright from 12 o'clock to the value, a white spark where it stops) instead of the track and value arcs; the number (with its live pulse), label and caption are as before. Falls back to the arcs if a sphere cannot be drawn.
 // FILE VERSION 0.99.0 (28 Nov 2026): StageStrip, the night as one bar per 5 minutes in its stage colours (the "You slept" card on Today).
 // FILE VERSION 0.96.0 (28 Nov 2026): RingsView (Today's seven rings, the ECG page's three) is back to the plain arcs of 0.94.0: at about 100 dp the dots were too small to read; the dot rings now open each ring's own page at full width (DotRing.BigRingView). Heart Watch usual is orange.
 // FILE VERSION 0.95.0 (28 Nov 2026): the seven rings are dot fields (DotRing); Active is teal (was orange), Heart Watch usual is ice white (was mint).
@@ -60,6 +61,15 @@ final class DailyViews {
             super(c);
             this.frac = frac; this.col = col; this.big = big; this.label = label; this.cap = cap;
         }
+        // 0.107.0: each ring is a sphere (SphereRing); its paths and baked layers are kept per ring so a pulse frame only draws bitmaps and a few paths
+        private static final long SPHERE_SEED = 0x5A1E00L;
+        private SphereRing.Trace[] traces = new SphereRing.Trace[0];
+        private boolean sphereFailed;
+        private SphereRing.Trace trace(int i) {
+            if (traces.length <= i) traces = java.util.Arrays.copyOf(traces, Math.max(i + 1, frac.length));
+            if (traces[i] == null) traces[i] = new SphereRing.Trace();
+            return traces[i];
+        }
         // 0.44.0 (decode log 50.6 item 1, A2): the number of one ring pulses (about 120 ms, up to 16 % larger) when a new R marker of the live graph appears
         private static final long PULSE_MS = 120L;
         private int pulseRing = -1; private double lastPulseDue = Double.NaN; private long pulseStart;
@@ -107,19 +117,26 @@ final class DailyViews {
             final int nr = Math.max(1, frac.length); final boolean g = grid(); final int per = perRow();
             float w = getWidth(), cellW = w / per;
             float dia = g ? gridDia(c, w) : Math.min(cellW - dp(c, 14), dp(c, 104));
-            float sw = dp(c, g ? 8f : 9f), rh = rowH(c, w);
+            float sw = dp(c, g ? 8f : 9f), rh = rowH(c, w), density = getResources().getDisplayMetrics().density;
             for (int i = 0; i < nr; i++) {
                 int row = i / per, colI = i % per, count = Math.min(per, nr - row * per);
                 float off = (per - count) / 2f;
                 float cx = cellW * (off + colI + 0.5f), top = dp(c, 4) + row * rh;
-                RectF r = new RectF(cx - dia / 2f + sw / 2f, top + sw / 2f, cx + dia / 2f - sw / 2f, top + dia - sw / 2f);
-                Paint tr = new Paint(Paint.ANTI_ALIAS_FLAG);
-                tr.setStyle(Paint.Style.STROKE); tr.setStrokeWidth(sw); tr.setColor(0x1FFFFFFF); tr.setStrokeCap(Paint.Cap.ROUND);
-                cv.drawArc(r, 0, 360, false, tr);
                 float f = Math.max(0f, Math.min(1f, frac[i]));
-                if (f > 0.004f) {
-                    Paint pr = new Paint(tr); pr.setColor(col[i]);
-                    cv.drawArc(r, -90, 360f * f, false, pr);
+                boolean sphere = false;
+                if (!sphereFailed) {
+                    try { sphere = SphereRing.draw(cv, density, cx, top + dia / 2f, dia, f, col[i], SPHERE_SEED + i, trace(i)); }
+                    catch (Throwable e) { sphereFailed = true; sphere = false; }      // a failed bitmap never breaks the screen: the plain arcs from here on
+                }
+                if (!sphere) {
+                    RectF r = new RectF(cx - dia / 2f + sw / 2f, top + sw / 2f, cx + dia / 2f - sw / 2f, top + dia - sw / 2f);
+                    Paint tr = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    tr.setStyle(Paint.Style.STROKE); tr.setStrokeWidth(sw); tr.setColor(0x1FFFFFFF); tr.setStrokeCap(Paint.Cap.ROUND);
+                    cv.drawArc(r, 0, 360, false, tr);
+                    if (f > 0.004f) {
+                        Paint pr = new Paint(tr); pr.setColor(col[i]);
+                        cv.drawArc(r, -90, 360f * f, false, pr);
+                    }
                 }
                 Paint t = paint(INK); t.setTextAlign(Paint.Align.CENTER); t.setTypeface(font(c, 300)); t.setTextSize(dp(c, g ? (big[i].length() > 3 ? 19 : 25) : (big[i].length() > 3 ? 22 : 28)) * (i == pulseRing && !"--".equals(big[i]) ? pulse : 1f));
                 cv.drawText(big[i], cx, top + dia / 2f + dp(c, g ? 8 : 9), t);

@@ -1,5 +1,15 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): lead-run parts only. leadStop(seconds) now says whether it stopped (same toast, same stop reason 4); leadStopSay(text) is the same stop with LeadRun's own words (contact-timed
+// run: "2:00 of contact recorded", the cap, no contact in the first minute). The lift-stop is not armed while a contact-timed lead run records (LeadRun.holdsLift): such a run waits for contact up to its cap.
+// A reading that starts takes the "Full pulls" pill off the page (NewLookActivity.leadPullPillOff). The TRI-GO run rows say how long a run lasts and that the pulls are automatic (LeadCue.sheetLine).
+// An ordinary reading (no lead run) is unchanged.
+// 0.108.0 review: the graph keep-in-view scroll never pushes a visible cue pill (Lab S, guided or lead run) off the top of the page; the cue wins when there is no room for both (the graph's bottom then stays
+// behind the bar, as in 0.106.0). A reading without a cue is not affected.
+// FILE VERSION 0.107.0 (2 Dec 2026): a hand press on START while this copy is armed for a shared start does not start a reading (NewLookActivity.triManualPress: a toast, TRI_GO_MANUAL_IGNORED; the TRI-GO fire clicks the
+// button from code and is not affected); the countdown pill and the cue pill take several lines (lead-run status of the other copies); a tap on the pill of a copy that watches a run opens its result; while a reading
+// runs the pinned START / STOP bar has 10 dp above it instead of 30 dp, and the live ECG card (the 500 Hz card, or the 6 s strip of the live screen) is kept fully above the bar: on entering the reading and once a
+// second the page scrolls by itself so the card's bottom is at least 8 dp above the bar, unless the page was touched in the last 6 s.
 // 0.93.0 (26 Nov 2026): the live reading screen of mockup 07 (progress ring with the strap's verdict and first-HRV ticks, one tip card, heart rate / clean beats / strap HRV cards, the last 6 s strip) shows while a reading runs; the old status card, rings and 500 Hz graph card are kept and still update, hidden. Switch: Reading setup > Live screen while reading. Display only: START / STOP, commands, frames and files are untouched.
 // 0.71.3 (20 Nov 2026): the posture tag is remembered for 45 minutes only (reading_tag_ms); an older tag is cleared at Start and the 0.39.0 auto-apply of the last tag no longer applies it (324.3)
 // 0.69.0 (17 Nov 2026): Lab S runs force the live raw stream (command 126, pref ecg_liveraw_mode = 1) for the whole run and put the setting back afterwards (decode log 262: a run with it off gave no raw file); the QUICK TICKS runs (LabQuick) use it too.
@@ -56,6 +66,7 @@ final class EcgPage {
     private TextView greetView, titleView, linkChip, stTitle, stSub, stPill, planView, noteView, sendNote, detailsHeader, resultBody, whyHint, strapLine, bandsView, avgText, nextText, nextPlain, setupVal, labVal, cueView, footer, nextBtn, targetBtn, countPill;
     private DailyViews.RingsView rings;
     // 0.93.0: the live reading screen (mockup 07)
+    private LinearLayout live2StripCard; private long scrollTouchMs; private boolean armedTap;      // 0.107.0: the 6 s strip card of the live screen (kept above the bar), the last touch on the page's scroll, this touch on START is ignored (armed)
     private LinearLayout live2, live2TipCard; private LiveRingView live2Ring; private LiveStripView live2Strip; private TextView live2Link, live2Pill2, live2Legend, live2Hr, live2Beats, live2Hrv, live2TipIcon, live2TipT, live2TipB, ringHint;
     private double live2Lap; private long live2Sess = -1L, live2LinkMs; private int live2LinkLevel = -1, live2TipKind = -1; private String live2LegKey = "";
     private final float[] rFrac = new float[3];
@@ -131,16 +142,25 @@ final class EcgPage {
     void startSimReading() {
         try {
             if (running) return;
+            a.cancelAutoCountdown();      // 0.107.0 review fix: first, so a cancelled lead-run start puts its settings back BEFORE this run reads and forces live raw
             simAutoBefore = pr.getBoolean("auto_stop", true); simRun = true;
             int lrNow = pr.getInt("ecg_liveraw_mode", 1); simLiveRawBefore = lrNow != 1 ? lrNow : -1;
             if (lrNow != 1) { pr.edit().putInt("ecg_liveraw_mode", 1).apply(); a.toast("Live raw 500 Hz set to On at start for this run; it goes back afterwards."); }
             pr.edit().putBoolean("auto_stop", false).putString("run_id", "").apply();
-            a.cancelAutoCountdown(); readyCancelled = true; readyLeft = 0;
+            readyCancelled = true; readyLeft = 0;
             if (start != null && start.getText().toString().startsWith("START")) start.performClick(); else { simRun = false; pr.edit().putBoolean("auto_stop", simAutoBefore).apply(); simLiveRawRestore(); if (sim != null) sim.active = false; a.toast("The reading could not start."); }
         } catch (Throwable e) { fail("scale lab start", e); }
     }
     private void simLiveRawRestore() { if (simLiveRawBefore >= 0) { pr.edit().putInt("ecg_liveraw_mode", simLiveRawBefore).apply(); simLiveRawBefore = -1; } }
-    void simCue(String s) { try { if (cueView == null) return; cuePill.setVisibility(View.VISIBLE); cueView.setText(s); } catch (Throwable ignored) { } }
+    void simCue(String s) { try { if (cueView == null) return; cuePill.setVisibility(View.VISIBLE); fitLines(cueView, s, 15f, cueLines); cueView.setText(s); } catch (Throwable ignored) { } }
+    private int cueLines = 2;      // 0.107.0: the cue's own line count for one-line cues (leadBuzz raises it to 3)
+    /** 0.107.0: a pill with several lines (a lead run's other copies) gets room for them and a slightly smaller type; a one-line text keeps the pill's own look. */
+    private void fitLines(TextView v, String s, float sp, int one) {
+        int n = 1; if (s != null) for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '\n') n++;
+        if (n <= 1) { v.setMaxLines(one); v.setTextSize(sp); }
+        else if (n == 2) { v.setMaxLines(Math.max(one, 4)); v.setTextSize(sp); }      // two lines (the 5 s countdown, a two-strap run): the pill's own type, room for a wrapped line
+        else { v.setMaxLines(Math.min(10, n * 2)); v.setTextSize(sp - 1.5f); }
+    }
 
     /** After a reading, off the main thread: console catalogue notes, strap settings scan stats, the spectrum block, R17 / R16 and event 118 cross-checks. Notes only. */
     private void startResearchNotes(final long startSec, final File d, final double dur) {
@@ -199,6 +219,15 @@ final class EcgPage {
         start.setOnTouchListener(new View.OnTouchListener() { @Override public boolean onTouch(final View v, MotionEvent e) {
             if (!start.getText().toString().startsWith("STOP")) {      // 0.104.0: a tap on START asks for a cuff reading first when none was logged in the last 10 minutes; otherwise (and with the switch off) the tap is the plain click it always was. Timed and shared starts click the button directly and are never asked.
                 int a0 = e.getActionMasked();
+                if (a0 == MotionEvent.ACTION_DOWN) armedTap = a.triArmedNow();      // 0.107.0: armed for a shared start: a hand press starts nothing (the shared start clicks the button from code, not through this listener)
+                if (armedTap) {
+                    if (a0 == MotionEvent.ACTION_DOWN) { v.setPressed(true); return true; }
+                    if (a0 == MotionEvent.ACTION_UP || a0 == MotionEvent.ACTION_CANCEL) {
+                        v.setPressed(false); armedTap = false;
+                        if (a0 == MotionEvent.ACTION_UP && e.getX() >= 0 && e.getX() <= v.getWidth() && e.getY() >= 0 && e.getY() <= v.getHeight()) a.triManualPress();
+                    }
+                    return true;
+                }
                 if (a0 == MotionEvent.ACTION_DOWN) cuffTap = cuffDue();
                 if (!cuffTap) return false;
                 if (a0 == MotionEvent.ACTION_DOWN) { v.setPressed(true); return true; }
@@ -225,7 +254,14 @@ final class EcgPage {
             }
             return true;
         } });
+        try {      // 0.107.0: the screen reader's click on START is guarded the same way
+            start.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+                try { if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK && !start.getText().toString().startsWith("STOP") && a.triArmedNow()) { a.triManualPress(); return true; } } catch (Throwable ignored) { }
+                return super.performAccessibilityAction(host, action, args);
+            } });
+        } catch (Throwable ignored) { }
         try { if (col.getParent() instanceof ScrollView) scrollRef = (ScrollView) col.getParent(); } catch (Throwable ignored) { }
+        try { if (scrollRef != null) scrollRef.setOnTouchListener(new View.OnTouchListener() { @Override public boolean onTouch(View v, MotionEvent e) { scrollTouchMs = android.os.SystemClock.uptimeMillis(); return false; } }); } catch (Throwable ignored) { }      // 0.107.0: the page keeps the graph in view only when the user has not scrolled lately
         applyDisplayPrefs();
         try { if (pr.getLong("run_armed_ms", 0L) + 90000L < System.currentTimeMillis()) pr.edit().putString("run_id", "").apply(); } catch (Throwable ignored) { }      // a test selected in 0.42.x must never start a normal reading
         // the START / STOP button goes into a pinned bar that floats on a fade, like the bottom bar of the Home pages
@@ -348,7 +384,7 @@ final class EcgPage {
         col.addView(statusCard, lp(-1, -2, 14));
         // the 5 s auto-start countdown, shown inside the page
         countPill = pill("", BLUE, DARK); countPill.setTextSize(14); countPill.setMaxLines(2); countPill.setPadding(dp(18), dp(10), dp(18), dp(10)); countPill.setVisibility(View.GONE);
-        countPill.setOnClickListener(v -> { a.cancelAutoCountdown(); a.toast("Not starting by itself. Press START ECG when you are ready."); });
+        countPill.setOnClickListener(v -> { if (a.triPillTap()) return; a.cancelAutoCountdown(); a.toast("Not starting by itself. Press START ECG when you are ready."); });      // 0.107.0: a copy watching a run opens the result
         col.addView(countPill, lp(-1, -2, 10));
         // the cue pill of a guided test: one slim line
         cuePill = new LinearLayout(a); cuePill.setOrientation(LinearLayout.VERTICAL); cuePill.setVisibility(View.GONE);
@@ -561,6 +597,8 @@ final class EcgPage {
             applyDetails();
             if (!run) refreshNext(); else if (nextCard != null) nextCard.setVisibility(View.GONE);
             applyLive2(run);      // 0.93.0
+            try { if (bar != null) bar.setPadding(dp(18), run ? dp(10) : dp(30), dp(18), dp(18)); } catch (Throwable ignored) { }      // 0.107.0: less fade above STOP while a reading runs
+            if (run) { h.removeCallbacks(keepGraphLater); h.postDelayed(keepGraphLater, 600L); } else h.removeCallbacks(keepGraphLater);
             String name = a.getSharedPreferences("today", android.content.Context.MODE_PRIVATE).getString("name", "Ame");
             if (rest) {
                 greetView.setText("Hi, " + name); titleView.setText("Ready for an ECG");
@@ -579,12 +617,43 @@ final class EcgPage {
         } catch (Throwable e) { fail("page state", e); }
     }
 
+    // ------------------------------------------------------------------ 0.107.0: the live ECG card stays above the pinned START / STOP bar
+    private final Runnable keepGraphLater = new Runnable() { @Override public void run() { keepGraph(); } };
+    /** The card that holds the live ECG now: the 500 Hz card (classic) or the 6 s strip card (live screen); null when neither shows. */
+    private View graphCard() {
+        if (waveHost != null && waveHost.getVisibility() == View.VISIBLE) return waveHost;
+        if (live2 != null && live2.getVisibility() == View.VISIBLE && live2StripCard != null && live2StripCard.getVisibility() == View.VISIBLE) return live2StripCard;
+        return null;
+    }
+    /** While a reading runs and the page was not touched in the last 6 s: scrolls so the graph card's bottom is at least 8 dp above the bar's real top (never so far that the card's top leaves the screen). */
+    private void keepGraph() {
+        try {
+            if (!running || mode != RUN || scrollRef == null || bar == null || bar.getHeight() <= 0) return;
+            if (android.os.SystemClock.uptimeMillis() - scrollTouchMs < 6000L) return;
+            View g = graphCard(); if (g == null || g.getHeight() <= 0 || !g.isAttachedToWindow()) return;
+            int[] sl = new int[2], bl = new int[2], gl = new int[2];
+            scrollRef.getLocationInWindow(sl); bar.getLocationInWindow(bl); g.getLocationInWindow(gl);
+            int limit = Math.min(scrollRef.getHeight(), bl[1] - sl[1]) - dp(8);      // the bar's top inside the scroll view, minus the margin
+            int top = gl[1] - sl[1], bottom = top + g.getHeight(), dy = 0;
+            if (bottom > limit) dy = bottom - limit;
+            if (top - dy < dp(8)) dy = top - dp(8);      // a card taller than the room keeps its top in view; a card above the screen comes back
+            if (cuePill != null && cuePill.getVisibility() == View.VISIBLE && cuePill.getHeight() > 0) {      // 0.108.0 review: the cue of a Lab S, guided or lead run (its instructions) is never pushed off the top; with too little room the graph's bottom stays behind the bar, as in 0.106.0
+                int[] cl = new int[2]; cuePill.getLocationInWindow(cl);
+                int cueTop = cl[1] - sl[1];
+                if (cueTop - dy < dp(8)) dy = cueTop - dp(8);
+            }
+            if (Math.abs(dy) < dp(4)) return;
+            int target = Math.max(0, scrollRef.getScrollY() + dy);
+            if (target != scrollRef.getScrollY()) scrollRef.smoothScrollTo(0, target);
+        } catch (Throwable ignored) { }
+    }
+
     /** Called each time the ECG screen is opened: a page left on the last result goes back to rest (the status card then carries the latest reading with its Send). */
     void onOpen() { try { if (!running) { detailsOpen = false; applyMode(REST); } } catch (Throwable e) { fail("open", e); } }
 
     /** The 5 s auto-start countdown, shown inside the page; null hides it. A tap cancels it. */
     void setCountdown(String s) {
-        try { if (countPill == null) return; if (s == null || running) { countPill.setVisibility(View.GONE); return; } countPill.setText(s); countPill.setVisibility(View.VISIBLE); } catch (Throwable e) { fail("countdown", e); }
+        try { if (countPill == null) return; if (s == null || running) { countPill.setVisibility(View.GONE); return; } fitLines(countPill, s, 14f, 2); countPill.setText(s); countPill.setVisibility(View.VISIBLE); } catch (Throwable e) { fail("countdown", e); }      // 0.107.0: 3 to 4 lines (the straps, the fingertips, the other copies)
     }
 
     // ------------------------------------------------------------------ setup sheet and Lab sheet
@@ -675,16 +744,18 @@ final class EcgPage {
     }
 
     /** 0.104.0: the fixed end of a lead run (LeadRun's timer): its own stop reason 4 (note stop=lead); 0 to 3 mean what they always did. */
-    void leadStop(int seconds) {
-        try { if (!running || autoStopped || start == null || !start.getText().toString().startsWith("STOP")) return; autoStopped = true; stopReason = 4; a.toast("Lead run: " + TriGo.lenText(seconds) + " recorded, stopped."); start.performClick(); } catch (Throwable e) { fail("lead stop", e); }
+    boolean leadStop(int seconds) { return leadStopSay("Lead run: " + TriGo.lenText(seconds) + " recorded, stopped."); }      // 0.108.0: true when it stopped the reading
+    /** 0.108.0: the same stop (reason 4) with LeadRun's own toast. True when it stopped the reading (false: not running, already stopping). */
+    boolean leadStopSay(String toast) {
+        try { if (!running || autoStopped || start == null || !start.getText().toString().startsWith("STOP")) return false; autoStopped = true; stopReason = 4; a.toast(toast); start.performClick(); return true; } catch (Throwable e) { fail("lead stop", e); return false; }
     }
     /** 0.104.0: the lead-run check found something: the cue pill may take three lines and the phone gives one long buzz. */
-    void leadBuzz() { try { if (cueView != null) cueView.setMaxLines(3); if (start != null) start.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) { } }
+    void leadBuzz() { try { cueLines = 3; if (cueView != null && cueView.getMaxLines() < 3) cueView.setMaxLines(3); if (start != null) start.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) { } }
     private View leadPill;      // 0.104.0: "3-lead and 6-lead run", above START (LeadSheet)
 
     /** 0.45.0 (b): true while a lift of the fingers would end the reading (free reading, auto-stop on, at least 60 s and LIFT_MIN_CLEAN clean beats in). */
     boolean liftStopArmed() {
-        try { return running && !autoStopped && pr.getBoolean("auto_stop", true) && !guide.active() && System.currentTimeMillis() - Live500.startMs > 60000L && Live500.cleanBeats() >= LIFT_MIN_CLEAN; } catch (Throwable e) { return false; }
+        try { return running && !autoStopped && pr.getBoolean("auto_stop", true) && !guide.active() && !LeadRun.holdsLift() && System.currentTimeMillis() - Live500.startMs > 60000L && Live500.cleanBeats() >= LIFT_MIN_CLEAN; } catch (Throwable e) { return false; }      // 0.108.0: not during a contact-timed lead run
     }
 
     // ------------------------------------------------------------------ 0.45.0 (n): STOP with a 3 s cancel bar
@@ -827,7 +898,7 @@ final class EcgPage {
                 LinearLayout row = hrow(); row.setBackground(HealthViews.glass(a, 16)); row.setPadding(dp(16), dp(12), dp(12), dp(12));
                 LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
                 mid.addView(t(TriGo.runTitle(lrun), 15, INK, 400), new LinearLayout.LayoutParams(-2, -2));
-                TextView pl = t(TriGo.runHow(lrun) + " Starts all copies together 30 s after the tap. Afterwards: Full pull in each copy that was used.", 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));
+                TextView pl = t(TriGo.runHow(lrun) + " Starts all copies together 30 s after the tap." + LeadCue.sheetLine(LeadRun.CONTACT_TIMED, LeadPull.AUTO, TriGo.STOP_S, LeadRun.capS(TriGo.STOP_S)), 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));      // 0.108.0: the run's length and the automatic pulls (LeadCue.sheetLine)
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView go = pill("Start", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
                 go.setOnClickListener(v -> { if (dd[0] != null) dd[0].dismiss(); leadStart(lrun); });
@@ -888,10 +959,10 @@ final class EcgPage {
         try {
             if (running) return;
             GuidedRun.Def d = GuidedRun.byId(id); if (d.id.isEmpty()) return;
+            a.cancelAutoCountdown();      // 0.107.0 review fix: first, so a cancelled lead-run start puts its settings back BEFORE this run clears the position tag
             String tg = "G".equals(id) ? "Lying" : "Table";      // 0.54.0: run G is the lying-to-standing test
             pr.edit().putString("run_id", id).putLong("run_armed_ms", System.currentTimeMillis()).putString("reading_tag", tg).putString("reading_tag_last", tg).putLong("reading_tag_ms", System.currentTimeMillis()).putString("position_tag", "").apply();
             a.readingTag = tg; a.positionTag = ""; refreshSummary();
-            a.cancelAutoCountdown();
             readyCancelled = false; readyLeft = 5; initTts();
             cuePill.setVisibility(View.VISIBLE); cueView.setText("Get ready: 5 s  \u00b7  " + d.title + "  (tap to cancel)"); cueLine.set(0f);
             h.removeCallbacks(readyTick); h.post(readyTick);
@@ -964,6 +1035,8 @@ final class EcgPage {
         try {
             if (nowRunning && !was) {
                 startMs = Live500.sessionMs > 0 && System.currentTimeMillis() - Live500.sessionMs < 8000 ? Live500.sessionMs : System.currentTimeMillis();
+                try { a.leadPullPillOff(); } catch (Throwable ignored) { }      // 0.108.0: the "Full pulls" pill of an earlier run leaves the page
+                try { cueLines = 2; if (cueView != null) { cueView.setMaxLines(2); cueView.setTextSize(15); } } catch (Throwable ignored) { }      // 0.107.0: a new reading's cue starts with the pill's own look (a lead run widens it again)
                 cancelStop(false); noisyRun = 0; calmRun = 0; autoCleanSec = 0; longNoisy = 0; noisyPrompted = false; autoCleanOn = false; autoStopped = false; stopReason = 0; standCueMs = 0L; cueLog = ""; lastOut = null; lastBands = null; LiveMeasure.clear(); readyCancelled = true; readyLeft = 0; detailsOpen = false;
                 applyDisplayPrefs();
                 if (rings != null) rings.setPulse(0);                                        // 0.44.0: the heart-rate number pulses at each detected R
@@ -1066,6 +1139,7 @@ final class EcgPage {
             drawRings();
             greetView.setText(String.format(Locale.UK, "ECG  \u00b7  %d:%02d", el / 60000, (el / 1000) % 60) + (cuffExtra(now) > 0L && el < 150000L ? "  \u00b7  cuff reading now? it takes a minute" : ""));      // 0.99.0
             try { live2Update(el, live, n825, nz, rrS); } catch (Throwable e) { fail("live screen", e); }      // 0.93.0
+            keepGraph();      // 0.107.0: the live ECG card above the STOP bar
             // averaged beat
             LiveMeasure.request();
             LiveMeasure.Out o = LiveMeasure.last();
@@ -1173,7 +1247,7 @@ final class EcgPage {
         live2TipCard.addView(tr, new LinearLayout.LayoutParams(-1, -2));
         live2TipCard.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         live2.addView(live2TipCard, lp(-1, -2, 12));
-        LinearLayout sc = glass(12); live2Strip = new LiveStripView(a); sc.addView(live2Strip, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout sc = glass(12); live2Strip = new LiveStripView(a); sc.addView(live2Strip, new LinearLayout.LayoutParams(-1, -2)); live2StripCard = sc;
         live2.addView(sc, lp(-1, -2, 12));
         TextView classic = t("Classic live view", 11, MUT, 400); classic.setGravity(Gravity.CENTER); classic.setPadding(dp(14), dp(12), dp(14), dp(12));
         classic.setContentDescription("Switch to the classic live view with the rings and the 500 Hz graph");

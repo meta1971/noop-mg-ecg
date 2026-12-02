@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): usual(): YOUR usual as the owner defined it for the Trends cards: the middle half (25th to 75th percentile) of your own values in the 30 days before the newest one, with its median, the newest value and the change from that median. pct() (linear between ranks). Display only; analyse() unchanged.
 // FILE VERSION 0.101.0 (29 Nov 2026): trailing(day, v, n, span): the mean over the last span calendar days, one point per day with readings (the 7-day average line of the detail chart). Pure Java.
 // FILE VERSION 0.49.0 (9 Nov 2026): the engine of the Trends screen. Every number is judged against THIS person's own usual (robust median and spread of their own earlier values), never against a population or another device:
 // different devices give different absolute results for the same night or reading, but each follows a trend that can be analysed. Pure Java (no Android classes), so it can be tested off the phone.
@@ -94,6 +95,48 @@ final class TrendStats {
             }
         }
         return r;
+    }
+
+    // ------------------------------------------------------------------ 0.108.0: the usual of the Trends cards
+    static final double USUAL_DAYS = 30.0;
+    static final int USUAL_MIN = 5;
+
+    /** The middle half of your own earlier values (the shaded band), its median, the newest value and how far it sits from that median. NaN where a figure does not exist. */
+    static final class Usual {
+        int n;                                  // earlier values behind the band
+        double p25 = Double.NaN, med = Double.NaN, p75 = Double.NaN;
+        double last = Double.NaN, lastDay = Double.NaN, delta = Double.NaN;      // newest value, its time (days), newest minus the median
+        int side;                               // -1 below the band, 0 inside it, 1 above it
+        boolean enough;                         // USUAL_MIN or more earlier values
+    }
+
+    /** Value at quantile q (0..1) of the first n entries of an ASCENDING array, linear between neighbouring ranks (the usual spreadsheet / numpy rule). */
+    static double pct(double[] sorted, int n, double q) {
+        if (n <= 0) return Double.NaN; if (n == 1) return sorted[0];
+        double h = (n - 1) * Math.max(0.0, Math.min(1.0, q)); int lo = (int) Math.floor(h), hi = Math.min(lo + 1, n - 1);
+        return sorted[lo] + (h - lo) * (sorted[hi] - sorted[lo]);
+    }
+
+    /**
+     * @param day      time of each value in days, ascending
+     * @param v        the values (NaN allowed)
+     * @param cutDay   only values strictly before this time make the usual (the newest value's own time for nights, the start of its calendar day for ECG readings, so today's other readings are left out)
+     * @param baseDays how far back before cutDay the usual reaches (USUAL_DAYS)
+     */
+    static Usual usual(double[] day, double[] v, double cutDay, double baseDays) {
+        Usual u = new Usual(); int N = day == null ? 0 : Math.min(day.length, v.length); int last = -1;
+        for (int i = N - 1; i >= 0; i--) if (!Double.isNaN(v[i])) { last = i; break; }
+        if (last < 0) return u;
+        u.last = v[last]; u.lastDay = day[last];
+        double[] b = new double[N]; int nb = 0;
+        for (int i = 0; i < N; i++) if (i != last && !Double.isNaN(v[i]) && day[i] < cutDay && day[i] >= cutDay - baseDays) b[nb++] = v[i];
+        u.n = nb;
+        if (nb >= USUAL_MIN) {
+            Arrays.sort(b, 0, nb); u.enough = true;
+            u.p25 = pct(b, nb, 0.25); u.med = pct(b, nb, 0.5); u.p75 = pct(b, nb, 0.75);
+            u.delta = u.last - u.med; u.side = u.last > u.p75 ? 1 : u.last < u.p25 ? -1 : 0;
+        }
+        return u;
     }
 
     /** 0.101.0: trailing mean over the last span days, one point per calendar day that holds at least one of the first n values (day = unix days, ascending). Returns {x[], y[]}; x is the mean day of that calendar day's values, y the mean of every value on that calendar day and the span-1 calendar days before it. */

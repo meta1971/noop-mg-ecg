@@ -4,6 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): result lines of the beat check ("Beats seen by both straps 104  ·  only A 3  ·  only C 2", it replaces "Beats found in every strap" when the check ran), where the averaged beats
+// come from, the rhythm of the beats every strap saw (rate, RMSSD, share of intervals more than 15 % from the median); resultLines(ps, r, corrected) labels the R and axis lines of a gain-corrected result;
+// headline() (the main ratio and the axis, shown big); LEAD_JOIN gains fields at its end (both, only, some, avg_from, avg_beats, rhythm_hr, rmssd_ms, irreg_pct, gaps). cue() is not changed.
+// FILE VERSION 0.107.0 (2 Dec 2026): straps() lists only the straps of the run (no "not used" rows); the fingertip words of a run (hand, touchOn, backOn, lostCue, fingersLine: "Fingertips on now: RIGHT on A's clasp,
+// LEFT on C's clasp", the toe wire of A in L4 / L5 / L6 as "A: toe foil on"); Peer (the newest status another copy sent over LEAD_STATUS) and its lines before the start (preLine: "C ready ✓", "C connecting…",
+// "C did not answer: ...") and during the run (peerLine: "C · lead III · contact ✓ · 61 beats", "C · NO CONTACT 3 s · LEFT fingertip back on C's clasp", "C · no news for 8 s"). Pure Java.
 // FILE VERSION 0.104.0 (1 Dec 2026): NEW. The words of the lead-run screens: what each strap does in a run (for the run sheet) and the lines of the result card (from the packets and SixLead.Result).
 // Pure Java (tested off the phone). Plain wording; nothing here is a diagnosis.
 final class LeadText {
@@ -61,18 +67,90 @@ final class LeadText {
         return "";
     }
 
-    /** One line per strap of a run: "Strap A  ·  lead I  ·  left wrist, right fingertip on the clasp", or "Strap B  ·  not used". */
+    /** One line per strap of a run: "Strap A  ·  lead I  ·  left wrist, right fingertip on the clasp". 0.107.0: only the straps the run uses (a strap that is not used gets no row). */
     static List<String> straps(String run) {
         List<String> out = new ArrayList<>();
         for (String l : new String[] { "A", "B", "C" }) {
             String r = TriGo.role(run, l);
-            if (r.isEmpty()) continue;
-            out.add("not used".equals(r) ? "Strap " + l + "  ·  not used" : "Strap " + l + "  ·  " + leadName(r) + "  ·  " + where(r));
+            if (!used(r)) continue;
+            out.add("Strap " + l + "  ·  " + leadName(r) + "  ·  " + where(r));
         }
         return out;
     }
 
-    static String lengthLine(int stopS) { return "All copies start together 30 s after the tap and stop by themselves after " + TriGo.lenText(stopS) + "."; }
+    // ------------------------------------------------------------------ 0.107.0: fingertips, contact, the other copies' status
+    /** What touches this strap's clasp in its role: "RIGHT", "LEFT" (a fingertip), "TOE" (the wire to the toe foil, A in L4 / L5 / L6), "" (not known). */
+    static String hand(String role) {
+        if (role == null) return "";
+        if (role.contains("right fingertip")) return "RIGHT";
+        if (role.contains("left fingertip")) return "LEFT";
+        if (role.contains("toe")) return "TOE";
+        return "";
+    }
+    /** "RIGHT fingertip on C's clasp", "toe foil on, its wire on A's clasp". */
+    static String touchOn(String role, String letter) {
+        String h = hand(role);
+        if ("TOE".equals(h)) return "toe foil on, its wire on " + letter + "'s clasp";
+        return (h.isEmpty() ? "fingertip" : h + " fingertip") + " on " + letter + "'s clasp";
+    }
+    /** "LEFT fingertip back on C's clasp", "toe foil back on, its wire on A's clasp". */
+    static String backOn(String role, String letter) {
+        String h = hand(role);
+        if ("TOE".equals(h)) return "toe foil back on, its wire on " + letter + "'s clasp";
+        return (h.isEmpty() ? "fingertip" : h + " fingertip") + " back on " + letter + "'s clasp";
+    }
+    /** The cue of this copy when its own contact is lost: "Contact lost on A: RIGHT fingertip back on A's clasp". */
+    static String lostCue(String letter, String role) { return "Contact lost on " + letter + ": " + backOn(role, letter); }
+    /** The line of the last 10 s before a shared start: "Fingertips on now: RIGHT on A's clasp, LEFT on C's clasp" (+ "  ·  A: toe foil on" for the toe wire); "" when the run has no fingertip words. */
+    static String fingersLine(String run, String letters) {
+        if (run == null || run.isEmpty() || letters == null) return "";
+        StringBuilder f = new StringBuilder(), toe = new StringBuilder();
+        for (int i = 0; i < letters.length(); i++) {
+            String l = String.valueOf(letters.charAt(i)), h = hand(TriGo.role(run, l));
+            if ("TOE".equals(h)) toe.append(toe.length() > 0 ? ", " : "").append(l).append(": toe foil on");
+            else if (!h.isEmpty()) f.append(f.length() > 0 ? ", " : "").append(h).append(" on ").append(l).append("'s clasp");
+        }
+        if (f.length() == 0 && toe.length() == 0) return "";
+        if (f.length() == 0) return "Now: " + toe;
+        return "Fingertips on now: " + f + (toe.length() > 0 ? "  ·  " + toe : "");
+    }
+
+    /** The newest status another copy sent (LeadLink, action LEAD_STATUS). Plain fields; rxMs = when it arrived here, firstRxMs = when the first status of this shared start arrived from that copy. */
+    static final class Peer {
+        String letter = "", run = "", state = ""; long triAt, tMs, rxMs, firstRxMs; int contact, openS, clean, elS, packet = -1;
+    }
+    static final String[] STATES = { "armed", "ready", "recording", "contact_lost", "done", "dropped" };
+    static boolean isState(String s) { for (String k : STATES) if (k.equals(s)) return true; return false; }
+    /** A status older than this during a run is stale (the copies send one every 2 s). */
+    static final long STALE_MS = 6000L;
+
+    /** The line of another copy in the countdown pill (home copy). late = it has not answered by TriGo.answerDeadline. */
+    static String preLine(String letter, Peer p, boolean late) {
+        if (p != null && "dropped".equals(p.state)) return letter + " dropped the start: open " + TriGo.appName(letter) + ", then cancel and start again";
+        if (p != null && ("ready".equals(p.state) || "recording".equals(p.state) || "contact_lost".equals(p.state))) return letter + " ready ✓";
+        if (p != null) return letter + " connecting…";
+        return late ? letter + " did not answer: open " + TriGo.appName(letter) + ", then cancel and start again" : letter + " connecting…";
+    }
+
+    /** The line of another copy while the run records (home copy): its lead, contact and clean beats, a lost contact with what to do, or how long it has been silent. elMs = time since the shared start. */
+    static String peerLine(String letter, String role, Peer p, long now, long elMs) {
+        if (p == null) return elMs < STALE_MS ? letter + " · starting…" : letter + " · no news for " + Math.max(0L, elMs / 1000L) + " s";
+        if ("done".equals(p.state)) return p.packet == 0 ? letter + " · stopped, no packet from it" : letter + " · done ✓ packet sent";
+        if ("dropped".equals(p.state)) return letter + " · did not start: open " + TriGo.appName(letter);
+        if ("armed".equals(p.state) || "ready".equals(p.state)) return elMs < 8000L ? letter + " · starting…" : letter + " · has not started yet (no news for " + Math.max(0L, (now - p.rxMs) / 1000L) + " s)";
+        long age = now - p.rxMs;
+        if (age > STALE_MS) return letter + " · no news for " + age / 1000L + " s";
+        if ("contact_lost".equals(p.state)) return letter + " · NO CONTACT " + Math.max(2, p.openS) + " s · " + backOn(role, letter);
+        if (p.contact == 1) return letter + " · " + leadName(role) + " · contact ✓ · " + p.clean + " beats";
+        return letter + " · " + leadName(role) + " · no contact yet · " + touchOn(role, letter);
+    }
+    /** True when this status says the copy has no contact now: lost for 2 s or more, or none yet 3 s into the run (and the status is not stale). */
+    static boolean peerLost(Peer p, long now) {
+        if (p == null || now - p.rxMs > STALE_MS) return false;
+        return ("contact_lost".equals(p.state) && p.openS >= 2) || ("recording".equals(p.state) && p.contact == 0 && p.openS >= 2 && p.elS >= 3);
+    }
+
+    static String lengthLine(int stopS) { return "All copies start together 30 s after the tap and stop by themselves once each has recorded " + TriGo.lenText(stopS) + " with contact (at most 4 minutes)."; }      // 0.108.0 merge: contact-timed runs (LeadRun.CONTACT_TIMED)
 
     private static String uv(double v) { return Double.isNaN(v) ? "-" : String.format(Locale.UK, "%+.0f uV", v); }
 
@@ -112,18 +190,25 @@ final class LeadText {
     }
 
     /** The measured lines of the result card (after the per-strap lines): R of I / II / III, axis, matched beats, clock offsets, closure and gains, twin figures. Empty when nothing was joined. */
-    static List<String> resultLines(LeadPacket[] ps, SixLead.Result r) {
+    static List<String> resultLines(LeadPacket[] ps, SixLead.Result r) { return resultLines(ps, r, false); }
+
+    /** 0.108.0: the same; corrected = r is the gain-corrected join (its R and axis lines say so). The beat check's lines replace "Beats found in every strap" when the check ran. */
+    static List<String> resultLines(LeadPacket[] ps, SixLead.Result r, boolean corrected) {
         List<String> out = new ArrayList<>();
         if (ps == null || r == null || ps.length < 2) return out;
         boolean six = r.leads != null && r.leads.containsKey("II");
+        String gc = corrected ? ", gain-corrected" : "";
         if (six) {
-            out.add("R wave  ·  I " + uv(r.rI) + "  ·  II " + uv(r.rII) + "  ·  III " + uv(r.rIII));
+            out.add("R wave" + gc + "  ·  I " + uv(r.rI) + "  ·  II " + uv(r.rII) + "  ·  III " + uv(r.rIII));
             double ax = axisShown(r);      // 0.104.0: the axis with the baseline just before the QRS (axisPqDeg); axisDeg's baseline window sits on the P wave and goes to the log only
-            if (!Double.isNaN(ax)) out.add(String.format(Locale.UK, twoStrap(r) ? "Axis in the frontal plane  ·  about %.0f degrees (approximate)" : "Axis in the frontal plane  ·  %.0f degrees", ax));
+            if (!Double.isNaN(ax)) out.add(String.format(Locale.UK, twoStrap(r) ? "Axis in the frontal plane" + gc + "  ·  about %.0f degrees (approximate)" : "Axis in the frontal plane" + gc + "  ·  %.0f degrees", ax));
             String two = twoStrapNote(r); if (!two.isEmpty()) out.add(two);
-        } else if (!Double.isNaN(r.rI)) out.add("R wave  ·  I " + uv(r.rI));
+        } else if (!Double.isNaN(r.rI)) out.add("R wave" + gc + "  ·  I " + uv(r.rI));
         if (r.anchor >= 0 && r.anchor < ps.length && ps[r.anchor] != null) {
-            out.add("Beats found in every strap  ·  " + r.matchedBeats);
+            String bl = beatLine(ps, r);      // 0.108.0
+            if (bl.isEmpty()) out.add("Beats found in every strap  ·  " + r.matchedBeats);
+            else { out.add(bl); String rl = rhythmLine(ps, r); if (!rl.isEmpty()) out.add(rl); }
+            String al = avgLine(ps, r); if (!al.isEmpty()) out.add(al);
             String an = ps[r.anchor].letter;
             for (int k = 0; k < ps.length; k++) {
                 if (k == r.anchor || ps[k] == null || r.offsetMs == null || k >= r.offsetMs.length || Double.isNaN(r.offsetMs[k])) continue;
@@ -146,12 +231,77 @@ final class LeadText {
         return out;
     }
 
+    // ------------------------------------------------------------------ 0.108.0: the beat check, the rhythm, the headline
+    /** The packets taken into the join (their letters in packet order). */
+    private static List<String> joinedLetters(LeadPacket[] ps, SixLead.Result r) {
+        List<String> l = new ArrayList<>();
+        if (ps == null || r == null || r.packetLead == null) return l;
+        for (int k = 0; k < ps.length && k < r.packetLead.length; k++) if (ps[k] != null && !r.packetLead[k].isEmpty()) l.add(ps[k].letter);
+        return l;
+    }
+
+    private static String every(int n) { return n == 2 ? "both straps" : n == 3 ? "all three straps" : "every strap"; }
+
+    /** "Beats seen by both straps 104  ·  only A 3  ·  only C 2"; three straps: "Beats seen by all three straps 98  ·  by two 4  ·  only A 1  ·  only B 0  ·  only C 2". "" when the check did not run. */
+    static String beatLine(LeadPacket[] ps, SixLead.Result r) {
+        if (r == null || !r.beatCheck || r.seenOnly == null) return "";
+        List<String> l = joinedLetters(ps, r);
+        StringBuilder sb = new StringBuilder("Beats seen by " + every(l.size()) + " " + r.seenAll);
+        if (l.size() > 2) sb.append("  ·  by two ").append(r.seenSome);
+        for (int k = 0; k < ps.length && k < r.seenOnly.length && k < r.packetLead.length; k++) if (ps[k] != null && !r.packetLead[k].isEmpty()) sb.append("  ·  only ").append(ps[k].letter).append(' ').append(r.seenOnly[k]);
+        return sb.toString();
+    }
+
+    /** "Rhythm of the beats seen by both straps  ·  64 a minute  ·  RMSSD 38 ms  ·  3 % of 101 intervals more than 15 % from the median  ·  2 gaps left out"; "" without at least two intervals. */
+    static String rhythmLine(LeadPacket[] ps, SixLead.Result r) {
+        if (r == null || !r.beatCheck || r.rhythmIntervals < 2 || Double.isNaN(r.rhythmHr)) return "";
+        StringBuilder sb = new StringBuilder(String.format(Locale.UK, "Rhythm of the beats seen by %s  ·  %.0f a minute", every(joinedLetters(ps, r).size()), r.rhythmHr));
+        if (!Double.isNaN(r.rhythmRmssdMs)) sb.append(String.format(Locale.UK, "  ·  RMSSD %.0f ms", r.rhythmRmssdMs));
+        sb.append(String.format(Locale.UK, "  ·  %.0f %% of %d intervals more than %.0f %% from the median", r.rhythmIrregPct, r.rhythmIntervals, 100.0 * SixLead.IRREG));
+        if (r.rhythmGaps > 0) sb.append("  ·  ").append(r.rhythmGaps).append(r.rhythmGaps == 1 ? " gap" : " gaps").append(" left out (a beat no strap kept)");
+        return sb.toString();
+    }
+
+    /** Where the averaged beats come from: "Averaged beats: the 104 beats seen by both straps" or "Averaged beats: each strap's own clean beats (why)". */
+    static String avgLine(LeadPacket[] ps, SixLead.Result r) {
+        if (r == null || !r.beatCheck) return "";
+        if ("confirmed".equals(r.avgFrom)) return "Averaged beats: only the beats seen by " + every(joinedLetters(ps, r).size()) + " (" + r.avgBeats + " in each)";
+        return "Averaged beats: each strap's own clean beats" + (r.avgWhy == null || r.avgWhy.isEmpty() ? "" : " (" + r.avgWhy + ")");
+    }
+
+    /** The big line of the card: the main ratio and the axis ("|III|/|I| 0.66  ·  axis about -10°"); "" when there is neither. */
+    static String headline(SixLead.Result r) {
+        if (r == null) return "";
+        String ra = LeadHistory.ratioText(r);
+        double ax = r.leads != null && r.leads.containsKey("II") ? axisShown(r) : Double.NaN;
+        String axs = Double.isNaN(ax) ? "" : String.format(Locale.UK, twoStrap(r) ? "axis about %d°" : "axis %d°", Math.round(ax));      // %d of the rounded value: no "-0"
+        return ra.isEmpty() ? axs : axs.isEmpty() ? ra : ra + "  ·  " + axs;
+    }
+
     /** The scale bar of the panels for a plotted range in uV: the largest of 10, 20, 50 ... 5000 that is at most half the range. */
     static float barUv(float range) { float[] c = { 5000, 2000, 1000, 500, 200, 100, 50, 20, 10 }; for (float v : c) if (v <= range / 2f) return v; return 10; }
 
     /** The LEAD_JOIN log line. 0.104.0: axis = the shown axis (axisPqDeg, baseline just before the QRS); axis_p_base = axisDeg (baseline on the P wave), kept as a second number. */
     static String joinLog(String key, int packets, SixLead.Result r) {
         return String.format(Locale.US, "LEAD_JOIN ok=%d key=%s packets=%d matched=%d axis=%.1f axis_p_base=%.1f two_strap=%d rI=%.0f rII=%.0f rIII=%.0f closure=%d closure_rel_pct=%.1f gain_II_I=%.3f gain_III_I=%.3f twin=%d problems=%d",
-                r.ok ? 1 : 0, key, packets, r.matchedBeats, axisShown(r), r.axisDeg, twoStrap(r) ? 1 : 0, r.rI, r.rII, r.rIII, r.closure ? 1 : 0, r.closureRelPct, r.gainII_I, r.gainIII_I, r.twin ? 1 : 0, r.problems == null ? 0 : r.problems.size());
+                r.ok ? 1 : 0, key, packets, r.matchedBeats, axisShown(r), r.axisDeg, twoStrap(r) ? 1 : 0, r.rI, r.rII, r.rIII, r.closure ? 1 : 0, r.closureRelPct, r.gainII_I, r.gainIII_I, r.twin ? 1 : 0, r.problems == null ? 0 : r.problems.size())
+                + joinTail(null, r);
+    }
+
+    /** 0.108.0: the same line with the per-strap counts named by letter (only=A3,C2). */
+    static String joinLog(String key, LeadPacket[] ps, SixLead.Result r) {
+        String l = joinLog(key, ps == null ? 0 : ps.length, r);
+        return l.substring(0, l.length() - joinTail(null, r).length()) + joinTail(ps, r);
+    }
+
+    /** 0.108.0: the fields added at the end of LEAD_JOIN: both (seen by every strap; -1 = no check), only (per strap, "A3,C2"), some (three straps: seen by more than one, not all), avg_from (confirmed / all),
+     *  avg_beats, rhythm_hr, rmssd_ms, irreg_pct, gaps, gain_cond. */
+    static String joinTail(LeadPacket[] ps, SixLead.Result r) {
+        StringBuilder only = new StringBuilder();
+        if (r.beatCheck && r.seenOnly != null && r.packetLead != null)
+            for (int k = 0; k < r.seenOnly.length && k < r.packetLead.length; k++) if (!r.packetLead[k].isEmpty())
+                only.append(only.length() == 0 ? "" : ",").append(ps != null && k < ps.length && ps[k] != null ? ps[k].letter : String.valueOf(k)).append(r.seenOnly[k]);
+        return String.format(Locale.US, " both=%d only=%s some=%d avg_from=%s avg_beats=%d rhythm_hr=%.1f rmssd_ms=%.1f irreg_pct=%.1f gaps=%d gain_cond=%.4f",
+                r.beatCheck ? r.seenAll : -1, only.length() == 0 ? "-" : only, r.beatCheck ? r.seenSome : -1, r.avgFrom, r.avgBeats, r.rhythmHr, r.rhythmRmssdMs, r.rhythmIrregPct, r.rhythmGaps, r.gainCond);
     }
 }

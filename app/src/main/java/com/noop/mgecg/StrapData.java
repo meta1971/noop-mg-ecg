@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): STORAGE block (oldest and newest record on the strap, pages not yet pulled, time at the read pointer, the time of the answer) from the newest
+//   GET_DATA_RANGE answer (DataRange: kept by the hook in MainActivity.noteDataRange, else read from the app log line); falls back to the pointers in prefs "backlog". Sends nothing.
 // FILE VERSION 0.54.4 (14 Nov 2026): the ECG FRONT END rows carry the 14 Nov evidence (sister-chip formula, the exact fast-recovery match, the external high-pass capacitor, range and noise; decode log 189-191). 0.39.0 (3 Nov): STRAP BATTERY block from event 63 (capacity, currents, temperatures). 0.13.0 (26 Oct): everything the strap sends while it is simply worn, on one page. Research only.
 
 import android.app.Activity;
@@ -164,6 +166,46 @@ final class StrapData {
         else if (linkGood) { if (age > 75 * 60) note = "connected, but no history pulled for over an hour"; else if (age > 600) note = "stored seconds arrive with each history pull, about every 30 minutes; the link itself is live"; }
         else if (age > 600) note = "no new data: strap off the wrist or on the charger, flat, or Bluetooth off";
         r.add(row(G, "Newest record", ageText(age) + " ago", note));
+        return r;
+    }
+
+    // ------------------------------------------------------------------ 0.108.0: strap storage from the data-range answer
+    /**
+     * The STORAGE block. d = the newest GET_DATA_RANGE answer (null = none found); bl = the pointers MainActivity keeps in prefs "backlog" as {write, read, ring, behind, at_ms}
+     * (null = none). Pure.
+     */
+    static List<String[]> storageRows(DataRange.Info d, long[] bl, long nowMs) {
+        List<String[]> r = new ArrayList<>();
+        String G = "STORAGE";
+        Locale L = Locale.UK;
+        long nowS = nowMs / 1000L;
+        String never = "The app asks the strap (command 34, GET_DATA_RANGE) at each history pull; this page only reads what was answered and never asks.";
+        if (d == null) {
+            if (bl != null && bl.length >= 5 && bl[2] > 0) {
+                r.add(row(G, "Not yet pulled", String.format(L, "%,d pages (%.2f %% of the ring)", bl[3], 100.0 * bl[3] / bl[2]), "write pointer " + bl[0] + " minus read pointer " + bl[1] + ", with the wrap of the " + String.format(L, "%,d", bl[2]) + "-page ring; flash pages, not records"));
+                r.add(row(G, "Oldest and newest record", "not read yet", "The record times of the answer are not kept by the app yet and the answer line was not found in the newest app logs."));
+                r.add(row(G, "Answer received", bl[4] > 0 ? clock(bl[4] / 1000L) : "?", (bl[4] > 0 ? ageText(nowS - bl[4] / 1000L) + " ago. " : "") + never));
+            } else {
+                r.add(row(G, "Strap storage", "not read yet", "No answer to the data-range request is kept yet. " + never));
+            }
+            return r;
+        }
+        long ansS = d.answeredMs / 1000L;
+        r.add(row(G, "Oldest record on the strap", d.firstUnix > 0 ? clock(d.firstUnix) : "none", "bytes 46-49 of the answer (u32 unix, strap time): the first stored record"));
+        r.add(row(G, "Newest record on the strap", d.newestUnix > 0 ? clock(d.newestUnix) : "none", "bytes 70-73 (u32 unix, strap time; sub-second at 74-75)" + (ansS > 0 && d.newestUnix > 0 ? "; " + ageText(ansS - d.newestUnix) + " before the answer" : "")));
+        if (d.firstUnix > 0 && d.newestUnix > d.firstUnix) r.add(row(G, "Span held", String.format(L, "%.1f days", (d.newestUnix - d.firstUnix) / 86400.0), "newest minus oldest record time"));
+        r.add(row(G, "Not yet pulled", String.format(L, "%,d pages (%.2f %% of the ring)", d.behind, 100.0 * d.behind / d.ring), "write pointer (bytes 22-25) " + d.write + " minus read pointer (bytes 26-29) " + d.read + ", with the wrap; flash pages, not records"));
+        if (d.readPtrUnix > 0) r.add(row(G, "Time at the read pointer", clock(d.readPtrUnix), "bytes 54-57" + (d.readPtr2Unix == d.readPtrUnix ? " (= 62-65)" : ", 62-65 = " + clock(d.readPtr2Unix)) + "; INFERRED: the oldest record not yet pulled"));
+        r.add(row(G, "Flash ring", String.format(L, "%,d pages", d.ring), "bytes 34-37; bytes 30-33 = " + d.cycle + " (ring-cycle value)"));
+        if (d.raw != null && d.raw.length == 84) {
+            StringBuilder u = new StringBuilder("byte 13 = ").append(d.b13).append("; 38-45 =");
+            for (int i = 38; i <= 45; i++) u.append(' ').append(String.format("%02X", d.raw[i] & 0xff));
+            r.add(row(G, "Undecoded bytes", u.toString(), "shown raw; meaning open"));
+        }
+        r.add(row(G, "Answer received", ansS > 0 ? clock(ansS) : "?", (ansS > 0 ? ageText(nowS - ansS) + " ago, " : "")
+                + ("log".equals(d.source) ? "found in the app log (the newest answer line). " : "kept by the app. ") + never));
+        if (bl != null && bl.length >= 5 && bl[2] > 0 && bl[4] > d.answeredMs + 60000L)
+            r.add(row(G, "Newer pointers", String.format(L, "%,d pages not yet pulled", bl[3]), "kept by the app at " + clock(bl[4] / 1000L) + " (write " + bl[0] + ", read " + bl[1] + "); the record times of that answer were not found"));
         return r;
     }
 
@@ -502,6 +544,11 @@ final class StrapData {
                             dp.getInt("n_host", 0) + " invisible / " + dp.getInt("n_destroy", 0) + " screens ended / " + dp.getInt("n_svc_restart", 0) + " service restarts",
                             "Invisible = started by the app with no screen. Screens ended counts every time the strap-link screen was destroyed, kept or not. Service restarts = Android brought the logger service back after ending it. Service starts " + dp.getInt("n_svc_start", 0) + "."));
                     rows.addAll(st);
+                    try {      // 0.108.0: STORAGE block from the newest GET_DATA_RANGE answer (read only, nothing is sent)
+                        android.content.SharedPreferences bp = a.getSharedPreferences("backlog", Context.MODE_PRIVATE);
+                        long[] blv = bp.getLong("ring", 0L) > 0 ? new long[] { bp.getLong("write", 0L), bp.getLong("read", 0L), bp.getLong("ring", 0L), bp.getLong("behind", 0L), bp.getLong("at_ms", 0L) } : null;
+                        rows.addAll(storageRows(DataRange.newest(a), blv, System.currentTimeMillis()));
+                    } catch (Throwable t) { rows.add(row("STORAGE", "Strap storage", "could not be read", String.valueOf(t))); }
                     if (!recs.isEmpty()) rows.addAll(nowRows(recs.get(recs.size() - 1)));
                     rows.addAll(liveRows());
                     rows.addAll(dayRows(recs, now));

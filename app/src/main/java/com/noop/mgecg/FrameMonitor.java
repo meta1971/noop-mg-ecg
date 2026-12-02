@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.107.0 (2 Dec 2026): cmdName tags 29 REBOOT_STRAP, 96 ENTER_HIGH_FREQ_SYNC and 140 SET_ADVERTISING_NAME "[destructive]" like the other blocked opcodes (all three are refused by MainActivity.isForbiddenOpcode). Names only.
 // 0.51.0 (10 Nov 2026): console frames also feed ConsoleCatalog (AfeDecode); lastLive16(). FILE VERSION 0.20.0 (27 Oct 2026): what the strap is sending, live. Pure Java (no Android), tested off the phone on real frames.
 
 import java.text.SimpleDateFormat;
@@ -151,7 +152,7 @@ final class FrameMonitor {
             case 23: return "HISTORICAL_DATA_RESULT";
             case 25: return "FORCE_TRIM [destructive]";
             case 26: return "GET_BATTERY_LEVEL";
-            case 29: return "REBOOT_STRAP";
+            case 29: return "REBOOT_STRAP [destructive]";
             case 32: return "POWER_CYCLE_STRAP [destructive]";
             case 33: return "SET_READ_POINTER";
             case 34: return "GET_DATA_RANGE";
@@ -181,7 +182,7 @@ final class FrameMonitor {
             case 82: return "STOP_RAW_DATA";
             case 83: return "VERIFY_FIRMWARE_IMAGE [destructive]";
             case 84: return "GET_BODY_LOCATION_AND_STATUS";
-            case 96: return "ENTER_HIGH_FREQ_SYNC";
+            case 96: return "ENTER_HIGH_FREQ_SYNC [destructive]";
             case 97: return "EXIT_HIGH_FREQ_SYNC";
             case 98: return "GET_EXTENDED_BATTERY_INFO";
             case 105: return "TOGGLE_IMU_MODE_HISTORICAL";
@@ -205,7 +206,7 @@ final class FrameMonitor {
             case 131: return "SET_RESEARCH_PACKET";
             case 132: return "GET_RESEARCH_PACKET";
             case 139: return "TOGGLE_LABRADOR_FILTERED";
-            case 140: return "SET_ADVERTISING_NAME";
+            case 140: return "SET_ADVERTISING_NAME [destructive]";
             case 141: return "GET_ADVERTISING_NAME";
             case 142: return "START_FIRMWARE_LOAD_NEW [destructive]";
             case 143: return "LOAD_FIRMWARE_DATA_NEW [destructive]";

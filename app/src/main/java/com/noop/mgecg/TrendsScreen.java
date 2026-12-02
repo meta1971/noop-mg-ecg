@@ -1,4 +1,8 @@
 package com.noop.mgecg;
+// FILE VERSION 0.108.0 (2 Dec 2026): personal trends. Every card is built round YOUR usual as the owner defined it: the middle half (25th to 75th percentile) of your own values in the 30 days before the newest one (TrendStats.usual), shaded,
+// with its middle dashed; the values as dots and your 7-day average as the line; the headline "today 62 bpm · usual 58–64 · up 3 on your usual" with the up / down word green (the better way), amber (the other way) or grey (no better
+// direction, or still inside your band) and the pill from the same band; tap for the detail (which uses the same band). Two more ECG measures (QT, Clean beats; TrendSeries), the ECG measures in the order heart rate, HRV, QTc, QT,
+// QRS, R height, clean beats. New section BLOOD PRESSURE AND YOUR ECG (BpTrend, loaded off the main thread with the ECG readings). A card that fails to build says "Could not draw" instead. Display only.
 // FILE VERSION 0.101.0 (29 Nov 2026, later): under the ECG trends three cards (EcgCards): YOUR USUAL BEAT, YOUR QT-RR LINE and CHECKED AGAINST THE H10.
 // FILE VERSION 0.101.0 (29 Nov 2026): the detail chart draws the daily values as a thin line with dots and the 7-day average as the bold line, labels the dashed line 'Your usual: value', puts three more date ticks on the axis and has a one-line legend (daily value, 7-day average, your usual). Same numbers and the same judgement as before.
 // FILE VERSION 0.94.0 (26 Nov 2026): a WHAT CHANGED THIS WEEK sentence on top (TrendText.week, the changed figures coloured), and on the ECG graphs the strap position of each reading (wrist = gold circle, ankle = violet diamond, today ringed) with a legend. 0.72.0 below.
@@ -29,6 +33,7 @@ import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -54,6 +59,63 @@ final class TrendsScreen {
     static Object[] chip(TrendSeries.Series s, TrendStats.Result r) {
         Object[] c = TrendText.chip(s, r); int kind = (Integer) c[1];
         return new Object[] { c[0], kind == TrendText.LEARNING ? MUT : kind == TrendText.USUAL ? TEAL : kind == TrendText.BETTER ? GREEN : kind == TrendText.WARN ? ROSE : GOLD };
+    }
+
+    // ------------------------------------------------------------------ 0.108.0: the usual band of the cards
+    static final int GREY = 0xFFB4BDCA;
+
+    static int kindColour(int kind) { return kind == TrendText.LEARNING ? MUT : kind == TrendText.USUAL ? TEAL : kind == TrendText.BETTER ? GREEN : kind == TrendText.WARN ? ROSE : kind == TrendText.NEUTRAL ? GREY : GOLD; }
+
+    private static long midnightMs(long ms) { Calendar c = Calendar.getInstance(); c.setTimeInMillis(ms); c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0); return c.getTimeInMillis(); }
+
+    /** Only values before this make the usual: the newest night itself for nights; for ECG readings the start of the newest reading's calendar day, so the other readings of that day are left out. */
+    static double cutDay(TrendSeries.Series s) {
+        double last = s.day[s.size() - 1]; if (!s.ecg) return last;
+        return midnightMs((long) (last * 86400000.0)) / 86400000.0;
+    }
+
+    static TrendStats.Usual usualOf(TrendSeries.Series s) {
+        if (s == null || s.size() == 0) return new TrendStats.Usual();
+        return TrendStats.usual(s.day, s.v, cutDay(s), TrendStats.USUAL_DAYS);
+    }
+
+    /** "today" / "yesterday" / "Sat" / "29 Nov" for an ECG reading; "last night" / "Sat night" / "29 Nov" for a night (its bed time). */
+    static String when(TrendSeries.Series s, double day) {
+        long ms = (long) (day * 86400000.0), today0 = midnightMs(System.currentTimeMillis());
+        if (s.ecg) {
+            if (ms >= today0) return "today"; if (ms >= today0 - 86400000L) return "yesterday";
+            return ms >= today0 - 6L * 86400000L ? new SimpleDateFormat("EEE", Locale.UK).format(new Date(ms)) : new SimpleDateFormat("d MMM", Locale.UK).format(new Date(ms));
+        }
+        if (ms >= today0 - 12L * 3600000L) return "last night";
+        return ms >= today0 - 6L * 86400000L ? new SimpleDateFormat("EEE", Locale.UK).format(new Date(ms)) + " night" : new SimpleDateFormat("d MMM", Locale.UK).format(new Date(ms));
+    }
+
+    /** The headline with its up / down word coloured: green the better way, amber the other way, grey no better direction or inside the band. */
+    static CharSequence headline(TrendSeries.Series s, TrendStats.Usual u, String when) {
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
+        for (TrendText.Part pt : TrendText.headline(s, u, when)) {
+            int st = b.length(); b.append(pt.text);
+            if (pt.kind != 0 && pt.text.length() > 0) {
+                b.setSpan(new android.text.style.ForegroundColorSpan(pt.kind == 1 ? GREEN : pt.kind == 2 ? GOLD : GREY), st, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                b.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return b;
+    }
+
+    /** WHAT THIS MEANS of the detail: Explain's text, and words here for the measures Explain does not know. */
+    static String explain(String name) {
+        String e = ""; try { e = Explain.trend(name); } catch (Throwable ignored) { }
+        if (e != null && !e.isEmpty()) return e;
+        if ("QT".equals(name)) return "The QT interval of your average beat, as the report's QT card shows it (a QT the report marks not reliable is left out). QT lengthens as the heart slows, so read it beside your heart rate, or use QTc, which takes the heart rate out.";
+        if ("Clean beats".equals(name)) return "How many clean beats went into each reading's average beat. More clean beats make the averaged measures (QT, QRS, R height) steadier; a low count usually means a short or noisy reading. Every reading counts here, whatever its grade.";
+        if ("Sleep pulse scatter".equals(name)) return "How uneven the optical pulse intervals were while you slept (the median normalised successive difference, in percent, over the night's usable windows). It has no better direction: only a change in your own line is worth a look.";
+        return "Your own values over time against your own usual.";
+    }
+
+    private static View failedCard(Context c, String name) {
+        LinearLayout l = card(c); l.addView(HeartGraph.label(c, name.toUpperCase(Locale.UK), 11, MUT, 400));
+        l.addView(HeartGraph.label(c, "Could not draw this card.", 12, MUT, 400), HeartGraph.lp(c, -1, -2, 6)); return l;
     }
 
     // ------------------------------------------------------------------ screen
@@ -90,10 +152,13 @@ final class TrendsScreen {
         final TextView ecgStatus = HeartGraph.label(a, "Reading your ECG readings\u2026", 13, MUT, 400); col.addView(ecgStatus, HeartGraph.lp(a, -1, -2, 8));
         final LinearLayout dayBox = new LinearLayout(a); dayBox.setOrientation(LinearLayout.VERTICAL); col.addView(dayBox, HeartGraph.lp(a, -1, -2, 4));
         final LinearLayout ecgBox = new LinearLayout(a); ecgBox.setOrientation(LinearLayout.VERTICAL); col.addView(ecgBox, HeartGraph.lp(a, -1, -2, 4));
+        col.addView(HeartGraph.label(a, "BLOOD PRESSURE AND YOUR ECG", 11, MUT, 400), HeartGraph.lp(a, -1, -2, 20));      // 0.108.0
+        final LinearLayout bpBox = new LinearLayout(a); bpBox.setOrientation(LinearLayout.VERTICAL); col.addView(bpBox, HeartGraph.lp(a, -1, -2, 8));
+        final BpTrend.Model[] bpHolder = new BpTrend.Model[1]; final boolean[] bpErr = { false };
 
         LinearLayout foot = card(a);
         foot.addView(HeartGraph.label(a, "WHY YOUR OWN LINE", 11, MUT, 400));
-        TextView ft = HeartGraph.label(a, "Different devices give different absolute numbers for the same night or the same reading, so a number is never compared with a population or another device here. Each card compares you with your own usual: the middle of your earlier values, with a band for how much you normally vary. What carries over is the direction of your own line. ECG measures are compared with your usual for the same time of day. Estimates from this strap's own records, not a medical record.", 12.5f, MUT, 400);
+        TextView ft = HeartGraph.label(a, "Different devices give different absolute numbers for the same night or the same reading, so a number is never compared with a population or another device here. Each card compares you with your own usual: the middle half of your own values in the 30 days before the newest one (the shaded band; the dashed line is its middle). Dots are single values, the line is your 7-day average. What carries over is the direction of your own line. ECG measures are compared with your usual for the same time of day once that time of day has enough readings. Estimates from this strap's own records, not a medical record.", 11.5f, MUT, 400);
         ft.setLineSpacing(0, 1.25f); foot.addView(ft, HeartGraph.lp(a, -1, -2, 6)); col.addView(foot, HeartGraph.lp(a, -1, -2, 20));
 
         final List<TrendSeries.Series> night = TrendSeries.nights(d);
@@ -128,11 +193,16 @@ final class TrendsScreen {
             boolean anyN = false, anyE = false;
             for (int i = 0; i < all.size(); i++) {
                 TrendSeries.Series s = all.get(i); final TrendSeries.Judged j = js.get(i); if (j.r.n == 0) continue;
-                final TrendSeries.Series sf = s; View c = card(a, s, j, win, new Runnable() { @Override public void run() { detail(a, sf); } });
+                final TrendSeries.Series sf = s; View c;
+                try { c = card(a, sf, j, win); } catch (Throwable e) { c = failedCard(a, s.name); }      // 0.108.0
                 LinearLayout box = s.ecg ? ecgBox : nightsBox; box.addView(c, HeartGraph.lp(a, -1, -2, 10)); if (s.ecg) anyE = true; else anyN = true;
             }
             if (!anyN) { TextView t = HeartGraph.label(a, "No nights in this period yet.", 13, MUT, 400); nightsBox.addView(t); }
             if (ecgHolder[0] != null) { ecgStatus.setVisibility(anyE ? View.GONE : View.VISIBLE); if (!anyE) ecgStatus.setText("No graded ECG readings in this period yet. Take one (Table tag, Auto-stop) to start your ECG trends."); }
+            try {      // 0.108.0: BLOOD PRESSURE AND YOUR ECG (null model = still loading)
+                if (bpErr[0]) { bpBox.removeAllViews(); bpBox.addView(HeartGraph.label(a, "Could not draw the blood pressure section.", 12, MUT, 400)); }
+                else BpTrend.fill(a, bpBox, bpHolder[0], win);
+            } catch (Throwable e) { bpBox.removeAllViews(); bpBox.addView(HeartGraph.label(a, "Could not draw the blood pressure section.", 12, MUT, 400)); }
         } };
         dlg.setContentView(sv);
         dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
@@ -143,7 +213,15 @@ final class TrendsScreen {
             try { List<TrendSeries.EcgPoint> pts = TrendSeries.loadEcg(a, d, 400); lastPts[0] = pts; e = TrendSeries.ecg(pts); List<EcgSeg.Pt> sp = new ArrayList<>(); for (TrendSeries.EcgPoint p : pts) sp.add(p.s); gr = EcgSeg.grid(sp, 21, System.currentTimeMillis() / 1000L, java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }
             final List<TrendSeries.Series> ee = e == null ? new ArrayList<TrendSeries.Series>() : e; final EcgSeg.Grid gg = gr;
             final List<TrendSeries.EcgPoint> fpts = lastPts[0];
-            a.runOnUiThread(new Runnable() { @Override public void run() { try { ecgHolder[0] = ee; if (gg != null) dayCard(a, dayBox, gg); if (fpts != null && !fpts.isEmpty()) EcgCards.add(a, dayBox, fpts); if (dlg.isShowing()) render[0].run(); } catch (Throwable ignored) { } } });
+            BpTrend.Model bm = null; boolean be = false;      // 0.108.0: the cuff log matched to the same readings (reads bp_captures.csv; nothing is written)
+            try { bm = BpTrend.build(BpCapture.load(a.getExternalFilesDir(null)), fpts); } catch (Throwable t) { be = true; }
+            final BpTrend.Model fbm = bm; final boolean fbe = be;
+            a.runOnUiThread(new Runnable() { @Override public void run() {
+                ecgHolder[0] = ee; bpHolder[0] = fbm; bpErr[0] = fbe;
+                try { if (gg != null) dayCard(a, dayBox, gg); } catch (Throwable ignored) { }
+                try { if (fpts != null && !fpts.isEmpty()) EcgCards.add(a, dayBox, fpts); } catch (Throwable ignored) { }
+                try { if (dlg.isShowing()) render[0].run(); } catch (Throwable ignored) { }
+            } });
         } }, "trends-ecg").start();
     }
 
@@ -164,49 +242,66 @@ final class TrendsScreen {
         LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL); l.setBackground(glass(c, 20)); int p = Math.round(dp(c, 16)); l.setPadding(p, Math.round(dp(c, 14)), p, Math.round(dp(c, 14))); return l;
     }
 
-    /** One metric card: name and status chip, the newest value large with its change against your usual, a sparkline over your usual band, and one line on the trend. */
-    private static View card(final Activity a, final TrendSeries.Series s, final TrendSeries.Judged j, double win, final Runnable open) {
-        final TrendStats.Result r = j.r; Object[] ch = chip(s, r); final int cc = (Integer) ch[1];
-        LinearLayout c = card(a); c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open.run(); } });
+    /**
+     * 0.108.0: one metric card built round YOUR usual: name, pill (from the usual band) and a chevron; the newest value large; the headline "today 62 bpm · usual 58–64 · up 3 on your usual"; the values as dots with your
+     * 7-day average line over the shaded usual band (middle half of the 30 days before, middle dashed); one line on the trend. Tap for the detail. ECG measures use the usual of the same time of day when the judge chose it
+     * (TrendSeries.judge) and that time of day has enough values in the 30 days, otherwise every reading.
+     */
+    private static View card(final Activity a, final TrendSeries.Series s, final TrendSeries.Judged j, double win) {
+        TrendStats.Result r = j.r; TrendSeries.Series us = j.used; String ctx = j.ctx;
+        TrendStats.Usual u = usualOf(us);
+        if (!u.enough && us != s) { TrendStats.Usual u2 = usualOf(s); if (u2.enough) { u = u2; us = s; ctx = ""; r = TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit); } }      // review C: the trend line and count follow the readings the card now shows
+        final int bk = us != s && s.ecg && s.size() > 0 ? s.bucket[s.size() - 1] : -1;      // the detail opens on the same time of day as the card
+        Object[] ch = TrendText.usualChip(s, u); final int cc = kindColour((Integer) ch[1]);
+        LinearLayout c = card(a); c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { try { detail(a, s, bk); } catch (Throwable ignored) { } } });
         LinearLayout row1 = new LinearLayout(a); row1.setOrientation(LinearLayout.HORIZONTAL); row1.setGravity(Gravity.CENTER_VERTICAL);
         row1.addView(HeartGraph.label(a, s.name.toUpperCase(Locale.UK), 11, MUT, 400), new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView pill = HeartGraph.pill(a, (String) ch[0], alpha(cc, 0.16f), cc); pill.setTextSize(11); row1.addView(pill); c.addView(row1);
+        TextView pill = HeartGraph.pill(a, (String) ch[0], alpha(cc, 0.16f), cc); pill.setTextSize(10.5f); pill.setPadding(Math.round(dp(a, 10)), Math.round(dp(a, 4)), Math.round(dp(a, 10)), Math.round(dp(a, 4))); row1.addView(pill);
+        TextView chev = HeartGraph.label(a, "  \u203A", 16, MUT, 300); row1.addView(chev); c.addView(row1);
         LinearLayout row2 = new LinearLayout(a); row2.setOrientation(LinearLayout.HORIZONTAL); row2.setGravity(Gravity.BOTTOM);
-        TextView big = HeartGraph.label(a, fmt(s, r.last), 34, INK, 300); row2.addView(big);
-        TextView un = HeartGraph.label(a, " " + s.unit, 13, MUT, 400); un.setPadding(0, 0, 0, Math.round(dp(a, 6))); row2.addView(un);
-        row2.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-        String dl = r.enough ? signed(s, r.delta) + " vs your usual " + fmt(s, r.base) : "your usual needs " + Math.max(0, TrendStats.MIN_BASE - r.nBase) + " more";
-        TextView dtv = HeartGraph.label(a, dl, 12.5f, r.enough && r.status != 0 ? cc : MUT, 400); dtv.setGravity(Gravity.RIGHT); dtv.setPadding(0, 0, 0, Math.round(dp(a, 8))); row2.addView(dtv);
-        c.addView(row2, HeartGraph.lp(a, -1, -2, 2));
-        Spark sp = new Spark(a); sp.set(j.used, r, win, s.color, cc); c.addView(sp, HeartGraph.lp(a, -1, Math.round(dp(a, 56)), 4));
-        String tx = trendText(s, r, win); if (!j.ctx.isEmpty()) tx += "  \u00b7  vs your usual " + j.ctx;
-        double ageD = System.currentTimeMillis() / 86400000.0 - r.lastDay; if (ageD > (s.ecg ? 10 : 3)) tx += "  \u00b7  latest " + (int) ageD + " days ago";
-        TextView tr = HeartGraph.label(a, tx, 12, r.trend == 0 ? MUT : (favour(s, r.slopePerWeek) > 0 ? GREEN : favour(s, r.slopePerWeek) < 0 ? GOLD : INK), 400); tr.setLineSpacing(0, 1.2f); c.addView(tr, HeartGraph.lp(a, -1, -2, 8));
+        row2.addView(HeartGraph.label(a, fmt(s, u.last), 30, INK, 300));
+        TextView un = HeartGraph.label(a, " " + s.unit, 12, MUT, 400); un.setPadding(0, 0, 0, Math.round(dp(a, 5))); row2.addView(un);
+        c.addView(row2, HeartGraph.lp(a, -1, -2, 0));
+        TextView hl = HeartGraph.label(a, "", 14, INK, 400); hl.setText(headline(s, u, when(s, u.lastDay))); hl.setLineSpacing(0, 1.2f); c.addView(hl, HeartGraph.lp(a, -1, -2, 2));
+        Spark sp = new Spark(a); sp.set(us, u, win, s.color, u.enough && u.side != 0 ? cc : s.color); c.addView(sp, HeartGraph.lp(a, -1, Math.round(dp(a, 64)), 8));
+        String tx = trendText(s, r, win); if (!ctx.isEmpty()) tx += "  \u00b7  usual of your " + ctx;
+        double ageD = System.currentTimeMillis() / 86400000.0 - u.lastDay; if (ageD > (s.ecg ? 10 : 3)) tx += "  \u00b7  latest " + (int) ageD + " days ago";
+        TextView tr = HeartGraph.label(a, tx, 11, r.trend == 0 ? MUT : (favour(s, r.slopePerWeek) > 0 ? GREEN : favour(s, r.slopePerWeek) < 0 ? GOLD : GREY), 400); tr.setLineSpacing(0, 1.2f); c.addView(tr, HeartGraph.lp(a, -1, -2, 6));
         return c;
     }
 
     // ------------------------------------------------------------------ sparkline
+    /** 0.108.0: the values of the window as dots, your 7-day average as the line, the usual band shaded with its middle dashed, the newest value ringed. ECG: wrist = gold dot, ankle = violet diamond (0.94.0). */
     static final class Spark extends View {
-        private TrendSeries.Series s; private TrendStats.Result r; private double win; private int color, dotColor;
+        private TrendSeries.Series s; private TrendStats.Usual u; private double win; private int color, dotColor;
         Spark(Context c) { super(c); }
-        void set(TrendSeries.Series s, TrendStats.Result r, double win, int color, int dot) { this.s = s; this.r = r; this.win = win; this.color = color; this.dotColor = dot; invalidate(); }
-        @Override protected void onDraw(Canvas cv) {
-            if (s == null || r == null || r.n == 0) return; Context c = getContext(); float w = getWidth(), h = getHeight(), padY = dp(c, 6);
-            double tEnd = r.lastDay, t0 = tEnd - win; int n = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) n++;
-            if (n == 0) return; float[] xs = new float[n], ys = new float[n]; double[] vv = new double[n]; int[] pi = new int[n]; int k = 0;
-            double lo = 1e300, hi = -1e300; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) { vv[k++] = s.v[i]; lo = Math.min(lo, s.v[i]); hi = Math.max(hi, s.v[i]); }
-            if (r.enough) { lo = Math.min(lo, r.lo); hi = Math.max(hi, r.hi); }
+        void set(TrendSeries.Series s, TrendStats.Usual u, double win, int color, int dot) { this.s = s; this.u = u; this.win = win; this.color = color; this.dotColor = dot; invalidate(); }
+        @Override protected void onDraw(Canvas cv) { try { paintIt(cv); } catch (Throwable ignored) { } }
+        private void paintIt(Canvas cv) {
+            if (s == null || u == null || s.size() == 0 || Double.isNaN(u.lastDay)) return; Context c = getContext(); float w = getWidth(), h = getHeight(), padY = dp(c, 7), padX = dp(c, 4);
+            double tEnd = u.lastDay, t0 = tEnd - win; int n = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) n++;
+            if (n == 0) return; float[] xs = new float[n], ys = new float[n]; double[] dA = new double[n], vA = new double[n]; int[] pi = new int[n]; int k = 0;
+            double lo = 1e300, hi = -1e300; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) { lo = Math.min(lo, s.v[i]); hi = Math.max(hi, s.v[i]); }
+            if (u.enough) { lo = Math.min(lo, u.p25); hi = Math.max(hi, u.p75); }
             double span = Math.max(hi - lo, 1e-6), padv = span * 0.12; lo -= padv; hi += padv; span = hi - lo;
-            k = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) { xs[k] = (float) (dp(c, 3) + (w - dp(c, 6)) * (s.day[i] - t0) / win); ys[k] = (float) (padY + (h - 2 * padY) * (1 - (s.v[i] - lo) / span)); pi[k] = i; k++; }
-            if (r.enough) { float y1 = (float) (padY + (h - 2 * padY) * (1 - (r.hi - lo) / span)), y2 = (float) (padY + (h - 2 * padY) * (1 - (r.lo - lo) / span)); cv.drawRoundRect(new RectF(0, y1, w, y2), dp(c, 6), dp(c, 6), paint(alpha(color, 0.13f)));
-                Paint mid = paint(alpha(color, 0.35f)); mid.setStrokeWidth(dp(c, 1)); mid.setPathEffect(new android.graphics.DashPathEffect(new float[] { dp(c, 3), dp(c, 4) }, 0)); float ym = (float) (padY + (h - 2 * padY) * (1 - (r.base - lo) / span)); cv.drawLine(0, ym, w, ym, mid); }
-            Path path = new Path(); Trends.smoothPath(path, xs, ys, n);
-            if (n >= 2) { Path fill = new Path(path); fill.lineTo(xs[n - 1], h); fill.lineTo(xs[0], h); fill.close(); Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG); fp.setShader(new LinearGradient(0, 0, 0, h, alpha(color, 0.28f), alpha(color, 0.0f), Shader.TileMode.CLAMP)); cv.drawPath(fill, fp); }
-            Paint ln = new Paint(Paint.ANTI_ALIAS_FLAG); ln.setStyle(Paint.Style.STROKE); ln.setStrokeCap(Paint.Cap.ROUND); ln.setStrokeJoin(Paint.Join.ROUND); ln.setStrokeWidth(dp(c, 2.2f)); ln.setColor(color); cv.drawPath(path, ln);
-            if (n <= 40) for (int i = 0; i < n; i++) {
-                int ps = s.ecg && pi[i] < s.pos.length ? s.pos[pi[i]] : -1; float rd = dp(c, n > 20 ? 1.8f : 2.6f);      // 0.94.0: wrist = gold circle, ankle = violet diamond
-                if (ps == 1) { Path dm = new Path(); float q = rd * 1.4f; dm.moveTo(xs[i], ys[i] - q); dm.lineTo(xs[i] + q, ys[i]); dm.lineTo(xs[i], ys[i] + q); dm.lineTo(xs[i] - q, ys[i]); dm.close(); cv.drawPath(dm, paint(0xFF8E93E8)); }
-                else cv.drawCircle(xs[i], ys[i], rd, paint(ps == 0 ? GOLD : alpha(color, 0.75f)));
+            for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) { xs[k] = (float) (padX + (w - 2 * padX) * (s.day[i] - t0) / win); ys[k] = (float) (padY + (h - 2 * padY) * (1 - (s.v[i] - lo) / span)); dA[k] = s.day[i]; vA[k] = s.v[i]; pi[k] = i; k++; }
+            if (u.enough) {
+                float y1 = (float) (padY + (h - 2 * padY) * (1 - (u.p75 - lo) / span)), y2 = (float) (padY + (h - 2 * padY) * (1 - (u.p25 - lo) / span)); if (y2 - y1 < dp(c, 2)) { float m = (y1 + y2) / 2f; y1 = m - dp(c, 1); y2 = m + dp(c, 1); }
+                cv.drawRoundRect(new RectF(0, y1, w, y2), dp(c, 5), dp(c, 5), paint(alpha(color, 0.14f)));
+                Paint mid = paint(alpha(color, 0.45f)); mid.setStrokeWidth(dp(c, 1)); mid.setPathEffect(new android.graphics.DashPathEffect(new float[] { dp(c, 3), dp(c, 4) }, 0)); float ym = (float) (padY + (h - 2 * padY) * (1 - (u.med - lo) / span)); cv.drawLine(0, ym, w, ym, mid);
+            }
+            float rd = dp(c, n > 60 ? 1.5f : n > 25 ? 1.9f : 2.5f);
+            for (int i = 0; i < n; i++) {
+                int ps = s.ecg && pi[i] < s.pos.length ? s.pos[pi[i]] : -1;
+                if (ps == 1) { Path dm = new Path(); float q = rd * 1.4f; dm.moveTo(xs[i], ys[i] - q); dm.lineTo(xs[i] + q, ys[i]); dm.lineTo(xs[i], ys[i] + q); dm.lineTo(xs[i] - q, ys[i]); dm.close(); cv.drawPath(dm, paint(alpha(0xFF8E93E8, 0.85f))); }
+                else cv.drawCircle(xs[i], ys[i], rd, paint(ps == 0 ? alpha(GOLD, 0.85f) : alpha(color, 0.55f)));
+            }
+            double[][] av = TrendStats.trailing(dA, vA, n, 7.0); int na = av[0].length;
+            if (na >= 2) {
+                float[] ax = new float[na], ay = new float[na]; for (int q = 0; q < na; q++) { ax[q] = (float) (padX + (w - 2 * padX) * (av[0][q] - t0) / win); ay[q] = (float) (padY + (h - 2 * padY) * (1 - (av[1][q] - lo) / span)); }
+                Path ap = new Path(); Trends.smoothPath(ap, ax, ay, na);
+                Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG); glow.setStyle(Paint.Style.STROKE); glow.setStrokeCap(Paint.Cap.ROUND); glow.setStrokeJoin(Paint.Join.ROUND); glow.setStrokeWidth(dp(c, 6f)); glow.setColor(alpha(color, 0.14f)); cv.drawPath(ap, glow);
+                Paint ln = new Paint(Paint.ANTI_ALIAS_FLAG); ln.setStyle(Paint.Style.STROKE); ln.setStrokeCap(Paint.Cap.ROUND); ln.setStrokeJoin(Paint.Join.ROUND); ln.setStrokeWidth(dp(c, 2.2f)); ln.setColor(color); cv.drawPath(ap, ln);
             }
             cv.drawCircle(xs[n - 1], ys[n - 1], dp(c, 7), paint(alpha(dotColor, 0.22f))); cv.drawCircle(xs[n - 1], ys[n - 1], dp(c, 3.6f), paint(dotColor));
         }
@@ -215,7 +310,10 @@ final class TrendsScreen {
     // ------------------------------------------------------------------ detail
     private static int dBucket = -1;       // -1 all times of day
 
-    static void detail(final Activity a, final TrendSeries.Series s0) {
+    static void detail(final Activity a, final TrendSeries.Series s0) { detail(a, s0, -1); }
+
+    /** 0.108.0: bucket0 = the time of day the card's usual came from (-1 all times). */
+    static void detail(final Activity a, final TrendSeries.Series s0, int bucket0) {
         final Dialog dlg = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen); dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ScrollView sv = new ScrollView(a); sv.setBackgroundColor(BG); sv.setVerticalScrollBarEnabled(false);
         final LinearLayout col = new LinearLayout(a); col.setOrientation(LinearLayout.VERTICAL); int pad = Math.round(dp(a, 16)); col.setPadding(pad, Math.round(dp(a, 30)), pad, Math.round(dp(a, 28))); sv.addView(col);
@@ -224,25 +322,26 @@ final class TrendsScreen {
         TextView close = HeartGraph.pill(a, "Back", 0x1AFFFFFF, INK); close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dlg.dismiss(); } }); top.addView(close); col.addView(top);
         final LinearLayout chips = new LinearLayout(a); chips.setOrientation(LinearLayout.HORIZONTAL); HorizontalScrollView hs = new HorizontalScrollView(a); hs.setHorizontalScrollBarEnabled(false); hs.addView(chips); col.addView(hs, HeartGraph.lp(a, -1, -2, 12));
         final TextView headline = HeartGraph.label(a, "", 14, INK, 400); headline.setLineSpacing(0, 1.3f); col.addView(headline, HeartGraph.lp(a, -1, -2, 12));
-        final TextView read = HeartGraph.label(a, "Touch the graph to read a point.", 13, MUT, 400); col.addView(read, HeartGraph.lp(a, -1, -2, 8));
+        final TextView sub = HeartGraph.label(a, "", 11, MUT, 400); sub.setLineSpacing(0, 1.25f); col.addView(sub, HeartGraph.lp(a, -1, -2, 4));      // 0.108.0: what the usual is made of
+        final TextView read = HeartGraph.label(a, "Touch the graph to read a point.", 11, MUT, 400); col.addView(read, HeartGraph.lp(a, -1, -2, 8));
         final DetailChart chart = new DetailChart(a); col.addView(chart, HeartGraph.lp(a, -1, Math.round(dp(a, 250)), 4));
         {   // 0.101.0: legend of the three line styles
             android.text.SpannableStringBuilder l0 = new android.text.SpannableStringBuilder();
-            String[] w0 = { "\u25CF", " daily value     ", "\u25AC", " 7-day average     ", "- -", " your usual" }; int[] c0 = { alpha(s0.color, 0.8f), MUT, s0.color, MUT, alpha(s0.color, 0.8f), MUT };
+            String[] w0 = { "\u25CF", s0.ecg ? " reading    " : " night    ", "\u25AC", " 7-day average    ", "\u25A0", " your usual (middle half)    ", "- -", " its middle" }; int[] c0 = { alpha(s0.color, 0.8f), MUT, s0.color, MUT, alpha(s0.color, 0.35f), MUT, alpha(s0.color, 0.8f), MUT };      // 0.108.0
             for (int q = 0; q < w0.length; q++) { int st = l0.length(); l0.append(w0[q]); l0.setSpan(new android.text.style.ForegroundColorSpan(c0[q]), st, l0.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
-            TextView lt0 = HeartGraph.label(a, "", 12, MUT, 400); lt0.setText(l0); col.addView(lt0, HeartGraph.lp(a, -1, -2, 6));
+            TextView lt0 = HeartGraph.label(a, "", 11, MUT, 400); lt0.setText(l0); col.addView(lt0, HeartGraph.lp(a, -1, -2, 6));
         }
         if (s0.ecg) {
             android.text.SpannableStringBuilder lg = new android.text.SpannableStringBuilder();
-            String[] w = { "\u25CF", " wrist     ", "\u25C6", " ankle     ", "\u25CB", " today     ", "\u25AC", " your usual" };
-            int[] cl = { GOLD, MUT, 0xFF8E93E8, MUT, INK, MUT, TEAL, MUT };
+            String[] w = { "\u25CF", " wrist     ", "\u25C6", " ankle     ", "\u25CB", " today" };
+            int[] cl = { GOLD, MUT, 0xFF8E93E8, MUT, INK, MUT };
             for (int q = 0; q < w.length; q++) { int st = lg.length(); lg.append(w[q]); lg.setSpan(new android.text.style.ForegroundColorSpan(cl[q]), st, lg.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
-            TextView lt = HeartGraph.label(a, "", 12, MUT, 400); lt.setText(lg); col.addView(lt, HeartGraph.lp(a, -1, -2, 6));
+            TextView lt = HeartGraph.label(a, "", 11, MUT, 400); lt.setText(lg); col.addView(lt, HeartGraph.lp(a, -1, -2, 6));
         }
         final LinearLayout tiles = new LinearLayout(a); tiles.setOrientation(LinearLayout.VERTICAL); col.addView(tiles, HeartGraph.lp(a, -1, -2, 14));
         LinearLayout about = card(a); about.addView(HeartGraph.label(a, "WHAT THIS MEANS", 11, MUT, 400));
-        TextView at = HeartGraph.label(a, Explain.trend(s0.name) + "\n\nOnly your own line matters here: another device or method will read higher or lower for the same you, but it should rise and fall with it.", 13, INK, 400); at.setLineSpacing(0, 1.28f); about.addView(at, HeartGraph.lp(a, -1, -2, 6)); col.addView(about, HeartGraph.lp(a, -1, -2, 14));
-        dBucket = -1;
+        TextView at = HeartGraph.label(a, explain(s0.name) + "\n\nOnly your own line matters here: another device or method will read higher or lower for the same you, but it should rise and fall with it.", 14, INK, 400); at.setLineSpacing(0, 1.28f); about.addView(at, HeartGraph.lp(a, -1, -2, 6)); col.addView(about, HeartGraph.lp(a, -1, -2, 14));
+        dBucket = s0.ecg && bucket0 >= 0 && bucket0 <= 2 ? bucket0 : -1;
         final Runnable[] redraw = new Runnable[1];
         redraw[0] = new Runnable() { @Override public void run() {
             chips.removeAllViews();
@@ -251,21 +350,24 @@ final class TrendsScreen {
                 String[] nm = { "All times", "Morning", "Afternoon", "Evening" };
                 for (int i = 0; i < nm.length; i++) { final int bi = i - 1; boolean on = dBucket == bi; TextView t = HeartGraph.pill(a, nm[i], on ? s0.color : 0x1AFFFFFF, on ? 0xFF05131E : INK); t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dBucket = bi; redraw[0].run(); } }); LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2); l.rightMargin = Math.round(dp(a, 8)); if (i == 0) l.leftMargin = Math.round(dp(a, 6)); chips.addView(t, l); }
             }
+            try {      // 0.108.0: a failure leaves a line, never a crash
             TrendSeries.Series s = s0.ecg && dBucket >= 0 ? s0.onlyBucket(dBucket) : s0; double win = RANGE_D[range];
             TrendStats.Result r = TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit);
-            String ctx = s0.ecg && dBucket >= 0 ? " (" + TrendSeries.BUCKET[dBucket] + " readings)" : "";
-            if (r.n == 0) headline.setText("No values in this period yet."); else {
-                Object[] ch = chip(s, r); String h = "Latest " + fmtU(s, r.last) + ".  ";
-                h += r.enough ? "Your usual" + ctx + " is " + fmt(s, r.lo) + " to " + fmt(s, r.hi) + " " + s.unit + ", so this is: " + ((String) ch[0]).toLowerCase(Locale.UK) + "." : "Your usual is still being learned: it needs 5 earlier values (" + r.nBase + " so far).";
-                headline.setText(h);
+            TrendStats.Usual u = usualOf(s);      // 0.108.0: the same usual as the card
+            String ctx = s0.ecg && dBucket >= 0 ? " of your " + TrendSeries.BUCKET[dBucket] + " readings" : "";
+            if (r.n == 0 || Double.isNaN(u.last)) { headline.setText("No values in this period yet."); sub.setText(""); } else {
+                headline.setText(headline(s, u, when(s, u.lastDay)));
+                sub.setText(u.enough ? "Your usual" + ctx + ": the middle half of your " + u.n + " values in the " + (int) TrendStats.USUAL_DAYS + " days before, " + fmt(s, u.p25) + " to " + fmt(s, u.p75) + " " + s.unit + " (middle " + fmt(s, u.med) + ")." + (s.good == 0 ? " Higher or lower is not better or worse for this measure." : " Points outside it are green the better way, amber the other way.")
+                        : "Your usual" + ctx + " is still being learned: it needs " + TrendStats.USUAL_MIN + " values in the " + (int) TrendStats.USUAL_DAYS + " days before the newest (" + u.n + " so far).");
             }
-            chart.set(s, r, win, new Readout() { @Override public void show(String t) { read.setText(t); } });
+            chart.set(s, r, u, win, new Readout() { @Override public void show(String t) { read.setText(t); } });
             read.setText("Touch the graph to read a point.");
             tiles.removeAllViews();
             LinearLayout r1 = new LinearLayout(a), r2 = new LinearLayout(a); r1.setOrientation(LinearLayout.HORIZONTAL); r2.setOrientation(LinearLayout.HORIZONTAL);
-            r1.addView(tile(a, "YOUR USUAL", r.enough ? fmtU(s, r.base) : "\u2014", r.enough ? "\u00b1 " + fmt(s, r.spread) : "learning"), new LinearLayout.LayoutParams(0, -2, 1f)); r1.addView(tile(a, "CHANGE", r.enough ? signed(s, r.delta) : "\u2014", "recent vs usual"), new LinearLayout.LayoutParams(0, -2, 1f)); r1.addView(tile(a, "TREND", r.trend != 0 ? (r.trend > 0 ? "\u2191 " : "\u2193 ") + String.format(Locale.UK, "%.1f", Math.abs(r.slopePerWeek)) : r.n >= 6 ? "Steady" : "\u2014", r.trend != 0 ? s.unit + " a week" : "over " + (int) win + " days"), new LinearLayout.LayoutParams(0, -2, 1f));
+            r1.addView(tile(a, "YOUR USUAL", u.enough ? fmt(s, u.p25) + "\u2013" + fmt(s, u.p75) : "\u2014", u.enough ? "middle " + fmtU(s, u.med) : "learning"), new LinearLayout.LayoutParams(0, -2, 1f)); r1.addView(tile(a, "CHANGE", u.enough ? signed(s, u.delta) : "\u2014", "newest vs middle"), new LinearLayout.LayoutParams(0, -2, 1f)); r1.addView(tile(a, "TREND", r.trend != 0 ? (r.trend > 0 ? "\u2191 " : "\u2193 ") + String.format(Locale.UK, "%.1f", Math.abs(r.slopePerWeek)) : r.n >= 6 ? "Steady" : "\u2014", r.trend != 0 ? s.unit + " a week" : "over " + (int) win + " days"), new LinearLayout.LayoutParams(0, -2, 1f));
             r2.addView(tile(a, "LOWEST", fmtU(s, r.min), "in " + (int) win + " days"), new LinearLayout.LayoutParams(0, -2, 1f)); r2.addView(tile(a, "HIGHEST", fmtU(s, r.max), "in " + (int) win + " days"), new LinearLayout.LayoutParams(0, -2, 1f)); r2.addView(tile(a, s.ecg ? "READINGS" : "NIGHTS", String.valueOf(r.n), "in this period"), new LinearLayout.LayoutParams(0, -2, 1f));
             tiles.addView(r1); tiles.addView(r2, HeartGraph.lp(a, -1, -2, 8));
+            } catch (Throwable e) { headline.setText("Could not draw this view."); }
         } };
         dlg.setContentView(sv); dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT); dlg.show(); redraw[0].run();
     }
@@ -279,28 +381,31 @@ final class TrendsScreen {
     interface Readout { void show(String s); }
 
     static final class DetailChart extends View {
-        private TrendSeries.Series s; private TrendStats.Result r; private double win; private Readout ro; private float touchX = -1f;
+        private TrendSeries.Series s; private TrendStats.Result r; private TrendStats.Usual u = new TrendStats.Usual(); private double win; private Readout ro; private float touchX = -1f;
         DetailChart(Context c) { super(c); }
-        void set(TrendSeries.Series s, TrendStats.Result r, double win, Readout ro) { this.s = s; this.r = r; this.win = win; this.ro = ro; touchX = -1f; invalidate(); }
+        void set(TrendSeries.Series s, TrendStats.Result r, TrendStats.Usual u, double win, Readout ro) { this.s = s; this.r = r; this.u = u == null ? new TrendStats.Usual() : u; this.win = win; this.ro = ro; touchX = -1f; invalidate(); }
         private float xOf(double day, double t0, float w) { return (float) (dp(getContext(), 8) + (w - dp(getContext(), 16)) * (day - t0) / win); }
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (s == null || r == null || r.n == 0) return true; int a = e.getActionMasked();
+            try {
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
                 getParent().requestDisallowInterceptTouchEvent(true); double t0 = r.lastDay - win; float w = getWidth(); int best = -1; float bd = 1e9f;
                 for (int i = 0; i < s.size(); i++) { if (s.day[i] < t0 || s.day[i] > r.lastDay) continue; float dd = Math.abs(xOf(s.day[i], t0, w) - e.getX()); if (dd < bd) { bd = dd; best = i; } }
-                if (best >= 0) { touchX = xOf(s.day[best], t0, w); SimpleDateFormat f = new SimpleDateFormat(s.ecg ? "EEE d MMM, HH:mm" : "EEE d MMM", Locale.UK); String z = r.enough ? "   (" + (s.v[best] >= r.base ? "+" : "\u2212") + fmt(s, Math.abs(s.v[best] - r.base)) + " vs usual)" : "";
+                if (best >= 0) { touchX = xOf(s.day[best], t0, w); SimpleDateFormat f = new SimpleDateFormat(s.ecg ? "EEE d MMM, HH:mm" : "EEE d MMM", Locale.UK); String z = u.enough ? "   (" + (s.v[best] >= u.med ? "+" : "\u2212") + fmt(s, Math.abs(s.v[best] - u.med)) + " vs your usual middle)" : "";
                     if (ro != null) ro.show(f.format(new Date(s.ts[best] * 1000L)) + "  \u00b7  " + fmtU(s, s.v[best]) + (s.ecg && s.bucket[best] >= 0 ? "  \u00b7  " + TrendSeries.BUCKET[s.bucket[best]] : "") + z); invalidate(); }
             }
+            } catch (Throwable ignored) { }
             return true;
         }
-        @Override protected void onDraw(Canvas cv) {
+        @Override protected void onDraw(Canvas cv) { try { paintIt(cv); } catch (Throwable ignored) { } }
+        private void paintIt(Canvas cv) {
             if (s == null || r == null || r.n == 0) return; Context c = getContext(); float w = getWidth(), h = getHeight(), ch = h - dp(c, 22), top = dp(c, 8); double t0 = r.lastDay - win;
-            double lo = r.min, hi = r.max; if (r.enough) { lo = Math.min(lo, r.lo); hi = Math.max(hi, r.hi); } double sp = Math.max(hi - lo, 1e-6); lo -= sp * 0.15; hi += sp * 0.15; sp = hi - lo; final double flo = lo, fsp = sp;
+            double lo = r.min, hi = r.max; if (u.enough) { lo = Math.min(lo, u.p25); hi = Math.max(hi, u.p75); } double sp = Math.max(hi - lo, 1e-6); lo -= sp * 0.15; hi += sp * 0.15; sp = hi - lo; final double flo = lo, fsp = sp;
             Paint g = paint(0x14FFFFFF); g.setStrokeWidth(dp(c, 1)); Paint tx = paint(MUT); tx.setTextSize(dp(c, 10)); tx.setTypeface(font(c, 400)); tx.setTextAlign(Paint.Align.RIGHT);
             for (int k = 0; k < 5; k++) { float y = top + (ch - top) * k / 4f; cv.drawLine(0, y, w, y, g); cv.drawText(String.format(Locale.UK, "%." + Math.max(0, s.dec) + "f", lo + sp * (4 - k) / 4.0), w - dp(c, 2), y - dp(c, 3), tx); }
-            if (r.enough) { float y1 = (float) (top + (ch - top) * (1 - (r.hi - flo) / fsp)), y2 = (float) (top + (ch - top) * (1 - (r.lo - flo) / fsp)); cv.drawRoundRect(new RectF(0, y1, w, y2), dp(c, 8), dp(c, 8), paint(alpha(s.color, 0.14f)));
-                Paint mid = paint(alpha(s.color, 0.4f)); mid.setStrokeWidth(dp(c, 1)); mid.setPathEffect(new android.graphics.DashPathEffect(new float[] { dp(c, 4), dp(c, 5) }, 0)); float ym = (float) (top + (ch - top) * (1 - (r.base - flo) / fsp)); cv.drawLine(0, ym, w, ym, mid);
-                Paint cmp = paint(MUT); cmp.setTextSize(dp(c, 10)); cmp.setTypeface(font(c, 400)); cmp.setTextAlign(Paint.Align.LEFT); cv.drawText("Your usual: " + fmtU(s, r.base), dp(c, 6), ym - dp(c, 4), cmp); }      // 0.101.0: the value on the dashed line
+            if (u.enough) { float y1 = (float) (top + (ch - top) * (1 - (u.p75 - flo) / fsp)), y2 = (float) (top + (ch - top) * (1 - (u.p25 - flo) / fsp)); if (y2 - y1 < dp(c, 2)) { float m = (y1 + y2) / 2f; y1 = m - dp(c, 1); y2 = m + dp(c, 1); } cv.drawRoundRect(new RectF(0, y1, w, y2), dp(c, 8), dp(c, 8), paint(alpha(s.color, 0.14f)));      // 0.108.0: the middle half of the 30 days before
+                Paint mid = paint(alpha(s.color, 0.4f)); mid.setStrokeWidth(dp(c, 1)); mid.setPathEffect(new android.graphics.DashPathEffect(new float[] { dp(c, 4), dp(c, 5) }, 0)); float ym = (float) (top + (ch - top) * (1 - (u.med - flo) / fsp)); cv.drawLine(0, ym, w, ym, mid);
+                Paint cmp = paint(MUT); cmp.setTextSize(dp(c, 10)); cmp.setTypeface(font(c, 400)); cmp.setTextAlign(Paint.Align.LEFT); cv.drawText("Your usual " + fmt(s, u.p25) + "\u2013" + fmtU(s, u.p75), dp(c, 6), y1 - dp(c, 4), cmp); }
             int n = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) n++;
             float[] xs = new float[n], ys = new float[n]; int k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) { xs[k2] = xOf(s.day[i], t0, w); ys[k2] = (float) (top + (ch - top) * (1 - (s.v[i] - flo) / fsp)); k2++; }
             if (n >= 6 && !Double.isNaN(r.slopePerWeek)) {          // the Theil-Sen line through the window
@@ -321,7 +426,7 @@ final class TrendsScreen {
             }
             java.util.Calendar cal = java.util.Calendar.getInstance(); cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0); cal.set(java.util.Calendar.SECOND, 0); long today0 = cal.getTimeInMillis() / 1000L;
             k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) {
-                boolean out = r.enough && (s.v[i] < r.lo || s.v[i] > r.hi); int dc = !out ? s.color : (s.good == 0 ? GOLD : ((s.good * (s.v[i] - r.base) > 0) ? GREEN : ROSE));
+                boolean out = u.enough && (s.v[i] < u.p25 || s.v[i] > u.p75); int dc = !out || s.good == 0 ? s.color : ((s.good * (s.v[i] - u.med) > 0) ? GREEN : GOLD);      // 0.108.0: outside your usual: green the better way, amber the other way
                 float rd = dp(c, n > 45 ? 2.4f : 4.2f); int ps = s.ecg && i < s.pos.length ? s.pos[i] : -1;
                 if (ps == 1) { Path dm = new Path(); float q = rd * 1.35f; dm.moveTo(xs[k2], ys[k2] - q); dm.lineTo(xs[k2] + q, ys[k2]); dm.lineTo(xs[k2], ys[k2] + q); dm.lineTo(xs[k2] - q, ys[k2]); dm.close(); cv.drawPath(dm, paint(0xFF8E93E8)); }
                 else cv.drawCircle(xs[k2], ys[k2], rd, paint(ps == 0 ? GOLD : dc));

@@ -5,6 +5,9 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): the packet also carries (version 2) the R amplitude of every timed clean beat (rAmp: largest deflection in R's direction within 10 ms of the apex, from the window's own baseline
+// -320..-200 ms) and the clean beats' windows (576 samples, the same cleaned windows the median beat is made of), so the home copy can rebuild the averaged beats from the beats every strap saw (SixLead) and show how
+// steady the R was (LeadHistory.spread). Nothing that 0.107.0 put in the packet changes; the log line gains fields at its end.
 // FILE VERSION 0.104.0 (1 Dec 2026): NEW. Builds the LeadPacket of one copy at the end of a lead run from the reading's own live raw frames (layout 16, 1,584 bytes, the realtime_ecg_bin file).
 // The analyser's own beat detector is used (EcgR16Analyzer.stripQuiet: R peaks inside quality-3 stretches of 5 s or more, template aligned) and the report's own beat filter (EcgIntervals.clean, zero-phase 0.67-40 Hz + 50 Hz notch),
 // but the beat is NOT turned R up: the median beat keeps the sign it was recorded with, so the lead sign survives. Nothing EcgIntervals or the analyser returns is changed. Pure Java (tested off the phone on a recorded reading).
@@ -16,6 +19,7 @@ final class LeadBeat {
     private LeadBeat() { }
 
     static final int FS = 500, PRE = 200, POST = 376, LEN = PRE + POST, MIN_BEATS = 8;
+    static final int WIN_Z_MAX = 120000;      // 0.108.0: bytes for the deflated beat windows (LeadLink sends at most 262144 bytes a packet; a 2-minute run needs about 35 KB); more windows than fit are left out from the end
     /** Why build() returned null (shown in the log line). */
     static volatile String why = "";
 
@@ -104,8 +108,8 @@ final class LeadBeat {
             double[] res = new double[keep.size()];
             for (int g = 0; g < res.length; g++) { double q = 0; double[] w = keep.get(g); for (int j = 0; j < LEN; j++) q += (w[j] - m[j]) * (w[j] - m[j]); res[g] = Math.sqrt(q / LEN); }
             // beat times on the strap clock
-            List<Double> bt = new ArrayList<>();
-            for (int g : keepAt) { int sec = g / FS; if (sec < 0 || sec >= nSec || Double.isNaN(secT[sec])) continue; bt.add(secT[sec] + (g - sec * FS) / (double) FS - strapStart); }
+            List<Double> bt = new ArrayList<>(); List<double[]> btW = new ArrayList<>();      // 0.108.0: btW = the window of each timed beat, in the same order (the times themselves are as before)
+            for (int q = 0; q < keepAt.size(); q++) { int g = keepAt.get(q); int sec = g / FS; if (sec < 0 || sec >= nSec || Double.isNaN(secT[sec])) continue; bt.add(secT[sec] + (g - sec * FS) / (double) FS - strapStart); btW.add(keep.get(q)); }
             if (bt.size() < MIN_BEATS) { why = "only " + bt.size() + " timed beats"; return null; }
             List<Double> rr = new ArrayList<>();
             for (int g = 1; g < bt.size(); g++) { double d = bt.get(g) - bt.get(g - 1); if (d >= 0.3 && d <= 2.0) rr.add(d); }
@@ -116,14 +120,32 @@ final class LeadBeat {
             p.avgUv = new float[LEN]; for (int j = 0; j < LEN; j++) p.avgUv[j] = (float) m[j];
             double[] rra = new double[rr.size()]; for (int g = 0; g < rra.length; g++) rra[g] = rr.get(g);
             p.hr = rra.length == 0 ? 0.0 : 60.0 / median(rra); p.cleanBeats = p.beatS.length; p.noiseUv = median(res); p.leadOnShare = tot == 0 ? 0.0 : on / (double) tot;
+            try {      // 0.108.0: the optional version-2 fields; nothing above depends on them, a failure here leaves a version-1 packet
+                float[] amp = new float[btW.size()];
+                for (int q = 0; q < amp.length; q++) amp[q] = (float) rAmp(btW.get(q), rSign);
+                p.rAmpUv = amp;
+                p.setWindows(btW, PRE, WIN_Z_MAX);
+            } catch (Throwable t) { p.rAmpUv = null; p.winN = 0; p.winPre = 0; p.winLen = 0; p.winZ = null; }
             return p;
         } catch (Throwable t) { why = "error " + t; return null; }
     }
 
-    /** One log line for a packet. */
+    /** One log line for a packet. 0.108.0: r_amp_med (median single-beat R, uV as recorded), r_iqr (its IQR, uV), r_spread (IQR / |median|), win (beat windows carried), ver (wire version) at the end. */
     static String line(LeadPacket p) {
         if (p == null) return "none (" + why + ")";
+        double[] st = LeadHistory.ampStats(p);
         return String.format(java.util.Locale.US, "run=%s copy=%s key=%s lead=%s sign=%+d hr=%.1f clean=%d noise_uV=%.1f lead_on=%.3f strap_start=%.3f uv_per_count=%.5f bytes=%d",
-                p.run, p.letter, p.key(), SixLead.leadOf(p.role), p.rSign, p.hr, p.cleanBeats, p.noiseUv, p.leadOnShare, p.strapStart, p.uvPerCount, p.toBytes().length);
+                p.run, p.letter, p.key(), SixLead.leadOf(p.role), p.rSign, p.hr, p.cleanBeats, p.noiseUv, p.leadOnShare, p.strapStart, p.uvPerCount, p.toBytes().length)
+                + String.format(java.util.Locale.US, " r_amp_med=%.0f r_iqr=%.0f r_spread=%.3f win=%d ver=%d", st[1], st[2] - st[0], LeadHistory.spread(p), p.winN, p.hasExt() ? 2 : 1);
+    }
+
+    /** 0.108.0: the largest deflection (in the median beat's R direction; either way when that is 0) within 10 ms of the apex of one beat window, from the window's own baseline (median of -320 to -200 ms), uV. */
+    static double rAmp(double[] w, int rSign) {
+        double base = median(Arrays.copyOfRange(w, PRE - 160, PRE - 100)), best = 0, bestScore = Double.NEGATIVE_INFINITY;
+        for (int k = PRE - 5; k <= PRE + 5; k++) {
+            double v = w[k] - base, score = rSign > 0 ? v : rSign < 0 ? -v : Math.abs(v);
+            if (!Double.isNaN(v) && score > bestScore) { best = v; bestScore = score; }
+        }
+        return best;
     }
 }

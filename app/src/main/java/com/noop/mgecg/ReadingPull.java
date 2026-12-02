@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): per_second_r18.csv gets b38,b39,b10_flags and optical_50hz_r20.csv gets r20_b10,r20_rate_hz at the END of each row (census 2 Dec: R18 bytes 38/39 documented 0 but carry
+//   HR-like values; R20 byte 10 = 129 with byte 23 = 25 Hz in 1,892 rows); manifest.txt and README.txt start with "made_by=MG Heart <versionName> copy=<A|B|C> kind=<kind>" (ExportMark). No column, file or folder renamed.
+// FILE VERSION 0.108.0 (2 Dec 2026): a callable entry for the automatic Full pull of a lead run (LeadPull): make(a, html, onSaved, done) is the SAME pull (same files, same zip, same name, same Download folder,
+// same toasts); it only also tells the caller the saved zip's content Uri, file name and size, or the failure (Done, on the worker thread), and returns false when it did not start (no reading, a send already
+// running). busy() says whether a send runs. make(a, html) and make(a, html, onSaved) behave exactly as before.
 // 0.86.0 (24 Nov 2026): the two 500 Hz ECG files carry the sample clock (sampleClock) instead of the strap's frame stamp (decode log 430).
 // 0.51.0 (10 Nov 2026): the Full pull also carries ecg_psd_<start>.csv, console_new.txt, console_templates.csv, afe_regs.csv and strap_config.csv.
 
@@ -61,14 +66,19 @@ final class ReadingPull {
     private static String hex(byte[] f) { StringBuilder sb = new StringBuilder(f.length * 2); for (byte b : f) sb.append(String.format("%02X", b & 0xFF)); return sb.toString(); }
 
     /** Builds every file of the pull (name to bytes). Pure Java: also used by the off-phone test. */
-    static LinkedHashMap<String, byte[]> build(File dir, File html, String build) throws Exception {
+    static LinkedHashMap<String, byte[]> build(File dir, File html, String build) throws Exception { return build(dir, html, build, ExportMark.copyLetter(), "full_pull"); }
+
+    /** 0.108.0: as build(dir, html, build), with the copy letter (A, B or C) and the kind written into the made_by first line of manifest.txt and README.txt. */
+    static LinkedHashMap<String, byte[]> build(File dir, File html, String build, String copy, String kind) throws Exception {
         LinkedHashMap<String, byte[]> out = new LinkedHashMap<>();
+        String mark = "";
+        try { mark = ExportMark.line(build, copy, kind) + "\n"; } catch (Throwable ignored) { }
         long unix = ProReportMaker.unixOf(html); File bin = ProReportMaker.findBin(dir, unix);
         List<byte[]> live16 = new ArrayList<>(), live17 = new ArrayList<>();
         if (bin != null && bin.length() < 80L * 1024 * 1024) { byte[] b = Files.readAllBytes(bin.toPath()); for (byte[] f : ProAnalysis.frames(b)) { if (!ProAnalysis.crcOk(f)) continue; if (f.length == 1584) live16.add(f); else if (f.length == 240) live17.add(f); } out.put("live_raw_" + bin.getName().substring(17), b); }
         double t0 = live16.isEmpty() ? unix : ProAnalysis.u32(live16.get(0), 15), t1 = live16.isEmpty() ? unix + 120 : ProAnalysis.u32(live16.get(live16.size() - 1), 15);
         ReadingFrames.Sets S = ReadingFrames.collect(dir, t0, t1);
-        StringBuilder man = new StringBuilder();
+        StringBuilder man = new StringBuilder(mark);
         String tagTxt = ReadingTag.forReading(dir, t0);
         man.append("Full pull of one ECG reading (WHOOP MG, MG Heart app ").append(build).append(")\nreading start (strap time, unix): ").append((long) t0).append("\nreading end: ").append((long) t1).append("\nposition or activity tag: ").append(tagTxt.isEmpty() ? "none" : tagTxt).append("\nlive frames: R16 ").append(live16.size()).append(", R17 ").append(live17.size()).append("\nstored in the history files (").append(S.files).append(" files scanned): R16 ").append(S.r16.size()).append(", R17 ").append(S.r17.size()).append(", R18 ").append(S.r18.size()).append(", R20 ").append(S.r20.size()).append(", R21 ").append(S.r21.size()).append(", R26 ").append(S.r26.size()).append("\nThe strap serial is masked in the text files. unknown_frames_*.hex holds RAW device-info frames that can contain the strap serial and token: never post that file publicly. Research use only.\n");
         out.put("manifest.txt", man.toString().getBytes("UTF-8"));
@@ -83,7 +93,7 @@ final class ReadingPull {
             } catch (Throwable ignored) { }
             out.put("reading_notes.txt", notes.getBytes("UTF-8"));
         } catch (Throwable ignored) { }      // 0.42.3: where, run, cue times, noise bands, verdict timing
-        out.put("README.txt", README.replace("0.06358 uV per count", String.format(java.util.Locale.US, "%.5f", ScaleSetting.uv()) + " uV per count" + ScaleSetting.tag()).getBytes("UTF-8"));
+        out.put("README.txt", (mark + README).replace("0.06358 uV per count", String.format(java.util.Locale.US, "%.5f", ScaleSetting.uv()) + " uV per count" + ScaleSetting.tag()).getBytes("UTF-8"));
         // ECG 500 Hz live
         StringBuilder sb = new StringBuilder("unix_time_s,sample,microvolts,lead_on,fast_recovery,rail,quality\n");
         double[] clk16 = sampleClock(live16); int fi16 = 0;
@@ -94,12 +104,12 @@ final class ReadingPull {
         for (byte[] f : live17) { double t = ft(f); int n = ProAnalysis.u16(f, 32); for (int k = 0; k < n && k < 100; k++) sb.append(String.format(Locale.UK, "%.4f,%d,%d\n", t + k / 100.0, k, s16(f, 34 + 2 * k))); }
         out.put("ecg_100hz_filtered_live.csv", sb.toString().getBytes("UTF-8"));
         // per-second records
-        sb = new StringBuilder("unix_time_s,heart_rate,interval_count,interval1_ms,interval2_ms,interval3_ms,interval4_ms,accel_step_g,gravity_x,gravity_y,gravity_z,steps_counter,optical_quality,skin_c,activity_class,sleep_state,byte33,byte36\n");
-        for (byte[] f : S.r18) { int n = f[23] & 0xFF; sb.append(String.format(Locale.UK, "%d,%d,%d,%d,%d,%d,%d,%.5f,%.4f,%.4f,%.4f,%d,%d,%.2f,%d,%d,%d,%d\n", ProAnalysis.u32(f, 15), f[22] & 0xFF, n, n > 0 ? ProAnalysis.u16(f, 24) : 0, n > 1 ? ProAnalysis.u16(f, 26) : 0, n > 2 ? ProAnalysis.u16(f, 28) : 0, n > 3 ? ProAnalysis.u16(f, 30) : 0, f32(f, 41), f32(f, 45), f32(f, 49), f32(f, 53), ProAnalysis.u16(f, 57), f[40] & 0xFF, ProAnalysis.u16(f, 73) / 100.0, f[63] & 0xFF, (f[81] >> 4) & 3, f[33] & 0xFF, f[36] & 0xFF)); }
+        sb = new StringBuilder("unix_time_s,heart_rate,interval_count,interval1_ms,interval2_ms,interval3_ms,interval4_ms,accel_step_g,gravity_x,gravity_y,gravity_z,steps_counter,optical_quality,skin_c,activity_class,sleep_state,byte33,byte36,b38,b39,b10_flags\n");      // 0.108.0: the last three columns are new (raw u8 of frame bytes 38, 39, 10; byte 0 = 0xAA)
+        for (byte[] f : S.r18) { int n = f[23] & 0xFF; sb.append(String.format(Locale.UK, "%d,%d,%d,%d,%d,%d,%d,%.5f,%.4f,%.4f,%.4f,%d,%d,%.2f,%d,%d,%d,%d,%d,%d,%d\n", ProAnalysis.u32(f, 15), f[22] & 0xFF, n, n > 0 ? ProAnalysis.u16(f, 24) : 0, n > 1 ? ProAnalysis.u16(f, 26) : 0, n > 2 ? ProAnalysis.u16(f, 28) : 0, n > 3 ? ProAnalysis.u16(f, 30) : 0, f32(f, 41), f32(f, 45), f32(f, 49), f32(f, 53), ProAnalysis.u16(f, 57), f[40] & 0xFF, ProAnalysis.u16(f, 73) / 100.0, f[63] & 0xFF, (f[81] >> 4) & 3, f[33] & 0xFF, f[36] & 0xFF, R18Codec.hrAlt2(f), R18Codec.hrAlt3(f), R18Codec.u8(f, 10))); }
         out.put("per_second_r18.csv", sb.toString().getBytes("UTF-8"));
         // optical 50 Hz: five blocks, two slots
-        sb = new StringBuilder("unix_time_s,block,slot,sample,value,led_driver_byte,led_current_mA\n");
-        for (byte[] f : S.r20) { double t = ft(f); for (int blk = 0; blk < 5; blk++) { int o = 26 + 422 * blk; int n = f[o] & 0xFF; if (n < 1 || n > 50) continue; int cur = ProAnalysis.u16(f, o + 2); for (int slot = 0; slot < 2; slot++) for (int k = 0; k < n; k++) sb.append(String.format(Locale.UK, "%.4f,%d,%s,%d,%d,%d,%.2f\n", t + k / 50.0, blk, slot == 0 ? "A" : "B", k, s24(f, o + 21 + 200 * slot + 4 * k), f[o + 1] & 0xFF, cur * 0.01)); } }
+        sb = new StringBuilder("unix_time_s,block,slot,sample,value,led_driver_byte,led_current_mA,r20_b10,r20_rate_hz\n");      // 0.108.0: r20_b10 (raw u8 of byte 10) and r20_rate_hz (u16 LE at bytes 23-24) appended
+        for (byte[] f : S.r20) { double t = ft(f); int b10 = f[10] & 0xFF, rate = ProAnalysis.u16(f, 23); for (int blk = 0; blk < 5; blk++) { int o = 26 + 422 * blk; int n = f[o] & 0xFF; if (n < 1 || n > 50) continue; int cur = ProAnalysis.u16(f, o + 2); for (int slot = 0; slot < 2; slot++) for (int k = 0; k < n; k++) sb.append(String.format(Locale.UK, "%.4f,%d,%s,%d,%d,%d,%.2f,%d,%d\n", t + k / 50.0, blk, slot == 0 ? "A" : "B", k, s24(f, o + 21 + 200 * slot + 4 * k), f[o + 1] & 0xFF, cur * 0.01, b10, rate)); } }
         out.put("optical_50hz_r20.csv", sb.toString().getBytes("UTF-8"));
         // motion 100 Hz
         sb = new StringBuilder("unix_time_s,sample,accel_x_g,accel_y_g,accel_z_g,gyro_x_dps,gyro_y_dps,gyro_z_dps\n");
@@ -148,7 +158,9 @@ final class ReadingPull {
         + "ecg_500hz_stored_r16.csv: the stored copy of layout 16 delivered by the history pull (fills gaps in the live stream).\n"
         + "Time column of the two 500 Hz files (from app 0.86.0): the sample clock, not the strap's frame stamp. The strap stamps each one-second frame on a 10 ms tick and about 1 frame in 100 lands a tick off while the samples are continuous; a first frame with fewer than 500 samples holds the end of its second. Earlier pulls show these as steps of 10 ms and as a 0.51 s gap after the first 245 samples: neither is in the data.\n"
         + "per_second_r18.csv: one row a second: heart rate, up to four beat intervals in ms (optical), accel_step_g, gravity vector, step counter, optical quality, skin temperature, activity class, sleep state, bytes 33 and 36 (flags, not decoded).\n"
+        + "per_second_r18.csv b38, b39, b10_flags (from app 0.108.0, the last three columns): raw unsigned bytes 38, 39 and 10 of the record (byte 0 = 0xAA). b38 and b39 are under study: non-zero values look like a heart rate (census 2 Dec); zero in most rows. b10_flags: values 0, 2, 128, 130 in the census; bit 7 goes with the 25 Hz raw mode (INFERRED), bit 1 not yet explained.\n"
         + "optical_50hz_r20.csv: the raw optical record, 50 samples a second. block 0 = green LED (the pulse; perfusion about 5 %), 1 and 2 configured (127.5 and 53 mA) but empty in ECG sessions, 3 = LED current 0 (dark reading; it follows the green level, not room light), 4 = LED at 2 mA, INFERRED infrared, slot A near and slot B far photodiode (A/B about 10, the same ratio the firmware wear detector logs as opt_ir_m_ratio); slots A and B are the two photodiodes; value = signed 24-bit counts; led_current_mA from the block header.\n"
+        + "optical_50hz_r20.csv r20_b10 and r20_rate_hz (from app 0.108.0, the last two columns): raw byte 10 of the record and its sample rate (u16 at bytes 23-24). Normally 1 and 50; 129 (bit 7) and 25 mark the 25 Hz raw mode (census 2 Dec, INFERRED). In 25 Hz rows unix_time_s still steps by 1/50 s per sample, so use sample / r20_rate_hz there.\n"
         + "motion_100hz_r21.csv: accelerometer in g (4096 counts per g) and gyroscope in degrees per second (16.384 counts per dps), 100 samples a second.\n"
         + "pulse_packets_r26_hex.csv: raw pulse information packets (layout 26) as hex.\n"
         + "events.txt and app_log_excerpt.txt: the strap events and the app log lines around the reading (bulk packet lines left out).\n"
@@ -176,27 +188,37 @@ final class ReadingPull {
     }
     private static void finishZipUri(ContentResolver cr, Uri uri) { ContentValues done = new ContentValues(); done.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(uri, done, null, null); }
 
-    static void make(final Activity a, final File html, final Runnable onSaved) {
-        if (html == null) { Toast.makeText(a, "No reading selected.", Toast.LENGTH_SHORT).show(); return; }
-        if (busy) { Toast.makeText(a, "A send is already running.", Toast.LENGTH_SHORT).show(); return; }
+    static void make(final Activity a, final File html, final Runnable onSaved) { make(a, html, onSaved, null); }
+
+    /** 0.108.0: the outcome of one pull for a caller that needs the file (LeadPull). Called once on the pull's worker thread, after onSaved. uri / name null and bytes 0 when ok is false. */
+    interface Done { void done(boolean ok, Uri uri, String name, long bytes, String msg); }
+    /** 0.108.0: true while a send runs (a second one would be refused). */
+    static boolean busy() { return busy; }
+
+    /** 0.108.0: the same pull, telling done (null = nobody) what was saved. False = it did not start (no reading, or a send already running: done is not called). */
+    static boolean make(final Activity a, final File html, final Runnable onSaved, final Done done) {
+        if (html == null) { Toast.makeText(a, "No reading selected.", Toast.LENGTH_SHORT).show(); return false; }
+        if (busy) { Toast.makeText(a, "A send is already running.", Toast.LENGTH_SHORT).show(); return false; }
         busy = true; Toast.makeText(a, "Collecting everything for this reading (about 20 seconds)...", Toast.LENGTH_LONG).show();
         new Thread(new Runnable() { @Override public void run() {
-            String msg; boolean ok = false;
+            String msg; boolean ok = false; Uri savedUri = null; String savedName = null; long savedBytes = 0L;      // 0.108.0: for done
             try {
                 String ver = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
-                LinkedHashMap<String, byte[]> files = build(html.getParentFile(), html, ver);
+                LinkedHashMap<String, byte[]> files = build(html.getParentFile(), html, ver, ExportMark.copyLetter(a), "full_pull");
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
                 try (ZipOutputStream z = new ZipOutputStream(bo)) { z.setLevel(6); for (Map.Entry<String, byte[]> e : files.entrySet()) { z.putNextEntry(new ZipEntry(e.getKey())); z.write(e.getValue()); z.closeEntry(); } }
                 String stamp = html.getName().replaceAll("[^0-9]", ""); String name = "MG_full_pull_" + (stamp.length() > 10 ? stamp.substring(0, 10) : stamp) + ".zip";
                 ContentResolver cr = a.getContentResolver();
                 Uri uri = newZipUri(cr, name);
                 if (uri == null) msg = "Could not save the zip.";
-                else { try (OutputStream os = cr.openOutputStream(uri)) { os.write(bo.toByteArray()); } finishZipUri(cr, uri); lastUri = uri; ok = true; msg = "Saved: ready to upload. Download/" + FOLDER + "/" + name + " (" + String.format(Locale.UK, "%.1f", bo.size() / 1048576.0) + " MB)"; }
+                else { try (OutputStream os = cr.openOutputStream(uri)) { os.write(bo.toByteArray()); } finishZipUri(cr, uri); lastUri = uri; ok = true; msg = "Saved: ready to upload. Download/" + FOLDER + "/" + name + " (" + String.format(Locale.UK, "%.1f", bo.size() / 1048576.0) + " MB)"; savedUri = uri; savedName = name; savedBytes = bo.size(); }
             } catch (Throwable t) { msg = "The send failed: " + t; }
             busy = false; final String m = msg;
             if (ok && onSaved != null) { try { onSaved.run(); } catch (Throwable ignored) { } }
+            if (done != null) { try { done.done(ok, ok ? savedUri : null, ok ? savedName : null, ok ? savedBytes : 0L, msg); } catch (Throwable ignored) { } }      // 0.108.0
             a.runOnUiThread(new Runnable() { @Override public void run() { Toast.makeText(a, m, Toast.LENGTH_LONG).show(); } });
         } }, "full-pull").start();
+        return true;
     }
 
     /** 0.43.0: ONE zip with a folder per reading (MG_<start>/...), streamed so only one reading is in memory at a time. Home "Send all new". */
@@ -208,6 +230,7 @@ final class ReadingPull {
             String msg; boolean ok = false; ContentResolver cr = a.getContentResolver(); Uri uri = null;
             try {
                 String ver = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
+                String copy = ExportMark.copyLetter(a);
                 String name = "MG_new_" + htmls.size() + "_readings_" + (System.currentTimeMillis() / 1000L) + ".zip";
                 uri = newZipUri(cr, name);
                 if (uri == null) msg = "Could not save the zip.";
@@ -218,7 +241,7 @@ final class ReadingPull {
                         try (ZipOutputStream z = new ZipOutputStream(co)) {
                             z.setLevel(6);
                             for (File html : htmls) {
-                                LinkedHashMap<String, byte[]> files = build(html.getParentFile(), html, ver);
+                                LinkedHashMap<String, byte[]> files = build(html.getParentFile(), html, ver, copy, "full_pull_batch");
                                 String stamp = html.getName().replaceAll("[^0-9]", ""); String pre = "MG_" + (stamp.length() > 10 ? stamp.substring(0, 10) : stamp) + "/";
                                 for (Map.Entry<String, byte[]> e : files.entrySet()) { z.putNextEntry(new ZipEntry(pre + e.getKey())); z.write(e.getValue()); z.closeEntry(); }
                                 files.clear();

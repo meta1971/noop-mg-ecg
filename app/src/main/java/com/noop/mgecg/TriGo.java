@@ -1,8 +1,13 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): the wearing texts say the run stops after 2 minutes WITH contact (LeadRun.CONTACT_TIMED).
+
 import java.util.Locale;
 import java.util.TimeZone;
 
+// FILE VERSION 0.107.0 (2 Dec 2026): a lead run uses only its own straps (straps(): L1 AC, L2 BC, L3 AB, L4 AC, L5 / L6 / L6V1..V6 ABC, LS AB; "" = a plain TRI-GO, every installed copy): chain(self, installed, run) launches only those;
+// uses() / names() / pkgOf() / appName(); positionFor(role) (the strap position a run sets); sendTo() (packet targets: the run's straps and the home copy); answerDeadline() (the home copy gives up on a launched copy 8 s after
+// its launch); pill() names the straps that start and carries the fingertip line and one status line per other copy. runHow() no longer ends with "Strap X is not used". Pure helpers, no Android classes.
 // FILE VERSION 0.104.0 (1 Dec 2026): lead runs have ONE fixed length shared by all copies (extra tri_stop_s, STOP_S = 120 s; the wearing texts say that length, they said 60 s while the 12-lead screen said 3 minutes); run LS (swap test: the placement of L1 with strap B in place of C). 0.98.0 (28 Nov 2026): lead runs L4 (six leads, wrist only), L5 (six leads + closure) and L6 (seven leads: a chest lead at V1 to V6; the run code carries the site, L6V1 .. L6V6) for the 12-lead session (decode log 508). 0.88.0 (24 Nov 2026): lead runs L1 / L2 / L3 ride on TRI-GO (extra tri_run; titles, wearing text and the role of each copy; decode log 436). 0.78.0 (21 Nov 2026): TRI-GO. One tap (ECG tab > Lab > T) in any of the three copies of the app (A com.noop.mgecg, B .b, C .c) starts the ECG reading in all installed copies at ONE shared phone-clock time.
 // The tapped copy fixes the start time (tap + LEAD_MS), arms itself and launches the other installed copies in turn (explicit intent, extras tri_at / tri_chain / tri_home, same flags as the widget's start); each copy arms the same start time
 // and launches the next one; the last one brings the tapped copy back to the front. Every copy presses its own START at the start time (late, at once, if its strap was still connecting). Pure helpers, no Android classes (tested off the phone, XQ78).
@@ -19,7 +24,7 @@ final class TriGo {
     static int stopS(int s) { return s < 30 || s > 600 ? STOP_S : s; }
     /** "2 minutes", "90 s": the run length as the wearing texts say it. */
     static String lenText(int s) { return s % 60 == 0 ? (s / 60 == 1 ? "1 minute" : (s / 60) + " minutes") : s + " s"; }
-    static final String STILL = "Keep still for " + lenText(STOP_S) + "; the run stops by itself.";
+    static final String STILL = "Keep still until " + lenText(STOP_S) + " of contact are recorded; the run stops by itself.";      // 0.108.0 merge: contact-timed runs
     /** The chest site of a run code "L6V1" .. "L6V6" as "V1" .. "V6"; "" for any other code. */
     static String site(String r) { return r != null && r.length() == 4 && r.startsWith("L6V") && r.charAt(3) >= '1' && r.charAt(3) <= '6' ? "V" + r.charAt(3) : ""; }
     /** The run without its site: "L6V3" -> "L6". */
@@ -48,13 +53,13 @@ final class TriGo {
     static final String L4_HOW = "Strap A on the left wrist, its wire (T clip on the clasp) to a foil on the left big toe, as in the 22 Nov toe reading, no tone playing. Strap C on the same wrist beside A, RIGHT fingertip on C's clasp. Sit. " + STILL + " A records minus lead III, C lead I; II, aVR, aVL and aVF follow from the two.";
     static String runHow(String r) {
         if (!site(r).isEmpty()) return L4_HOW + " Strap B with its pod on the chest at " + siteWhere(site(r)) + ", LEFT fingertip on B's clasp. Keep the left wrist and the foil off bare chest skin (cloth between). B records the chest against the left arm; the chest lead V follows from all three.";
-        if ("L4".equals(r)) return L4_HOW + " Strap B is not used.";
+        if ("L4".equals(r)) return L4_HOW;
         if ("L5".equals(r)) return L4_HOW + " Strap B on the left ankle, ankle resting on the right knee, cloth between wrist and ankle, RIGHT fingertip on B's clasp: lead II, so I + III can be set against II (closure). B's finger contact has failed before.";
         if ("L6".equals(r)) return L4_HOW + " Strap B with its pod on the chest at the site you choose (V1 to V6), LEFT fingertip on B's clasp. Cloth between the left wrist and bare chest skin.";
-        if ("L1".equals(r)) return "Strap A on the left wrist, strap C on the left ankle. Sit, left ankle resting on the right knee. RIGHT fingertip on A's clasp, LEFT fingertip on C's clasp. " + STILL + " A records lead I, C lead III; II, aVR, aVL and aVF follow from the two. Strap B is not used.";
-        if ("L2".equals(r)) return "Straps B and C side by side on the left ankle, ankle resting on the right knee. RIGHT fingertip on B's clasp, LEFT fingertip on C's clasp. " + STILL + " B records lead II, C lead III; lead I = II minus III, to set against run L1. Strap A is not used.";
-        if ("LS".equals(r)) return "As run L1, with strap B where C was: strap A on the left wrist, strap B on the left ankle. Sit, left ankle resting on the right knee. RIGHT fingertip on A's clasp, LEFT fingertip on B's clasp. " + STILL + " A records lead I, B lead III: set against run L1 it shows what belongs to the strap and what to the place. Strap C is not used.";
-        if ("L3".equals(r)) return "Strap A on the left wrist, strap B on the right wrist, forearms crossed on the table. RIGHT fingertip on A's clasp, LEFT fingertip on B's clasp. " + STILL + " A records lead I, B the same lead upside down: the two straps should agree. Strap C is not used.";
+        if ("L1".equals(r)) return "Strap A on the left wrist, strap C on the left ankle. Sit, left ankle resting on the right knee. RIGHT fingertip on A's clasp, LEFT fingertip on C's clasp. " + STILL + " A records lead I, C lead III; II, aVR, aVL and aVF follow from the two.";
+        if ("L2".equals(r)) return "Straps B and C side by side on the left ankle, ankle resting on the right knee. RIGHT fingertip on B's clasp, LEFT fingertip on C's clasp. " + STILL + " B records lead II, C lead III; lead I = II minus III, to set against run L1.";
+        if ("LS".equals(r)) return "As run L1, with strap B where C was: strap A on the left wrist, strap B on the left ankle. Sit, left ankle resting on the right knee. RIGHT fingertip on A's clasp, LEFT fingertip on B's clasp. " + STILL + " A records lead I, B lead III: set against run L1 it shows what belongs to the strap and what to the place.";
+        if ("L3".equals(r)) return "Strap A on the left wrist, strap B on the right wrist, forearms crossed on the table. RIGHT fingertip on A's clasp, LEFT fingertip on B's clasp. " + STILL + " A records lead I, B the same lead upside down: the two straps should agree.";
         return "";
     }
     /** What the copy with this letter records in a run; "" for an unknown run. */
@@ -100,11 +105,15 @@ final class TriGo {
     }
 
     /** The other installed copies, in the order A, B, C, comma separated; installed[i] says whether PKGS[i] is installed. */
-    static String chain(String self, boolean[] installed) {
+    static String chain(String self, boolean[] installed) { return chain(self, installed, ""); }
+
+    /** 0.107.0: the same, only the copies the run uses (run "" = a plain TRI-GO: every installed copy). */
+    static String chain(String self, boolean[] installed, String run) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < PKGS.length; i++) {
             if (PKGS[i].equals(self)) continue;
             if (installed == null || i >= installed.length || !installed[i]) continue;
+            if (!uses(run, LETTERS[i])) continue;
             if (sb.length() > 0) sb.append(',');
             sb.append(PKGS[i]);
         }
@@ -138,9 +147,81 @@ final class TriGo {
         return f.format(new java.util.Date(at));
     }
 
-    static String pill(long at, long now, TimeZone tz) {
+    static String pill(long at, long now, TimeZone tz) { return pill(at, now, tz, "", "", ""); }
+
+    /** 0.107.0: the countdown pill. letters = the copies that start ("AC"; "" = all copies), fingers = LeadText.fingersLine ("" = none), status = the home copy's lines about the other copies, one per line ("" = none).
+     *  "A and C start together at 21:45:30 · in 25 s  (tap to cancel)"; in the last FINGERS_S seconds the fingertip line comes first. */
+    static final long FINGERS_S = 10L;
+    static String pill(long at, long now, TimeZone tz, String letters, String fingers, String status) {
         long s = (at - now + 999L) / 1000L;
         if (s < 0L) s = 0L;
-        return "TRI-GO: all three straps start together at " + clock(at, tz) + "\nin " + s + " s    (tap to cancel)";
+        String who = letters == null || letters.isEmpty() ? "All copies" : names(letters);
+        boolean one = letters != null && letters.length() == 1;
+        String head = s <= FINGERS_S && fingers != null && !fingers.isEmpty()
+                ? fingers + "\n" + who + (one ? " starts" : " start") + " in " + s + " s  (tap to cancel)"
+                : who + (one ? " starts" : " start together") + " at " + clock(at, tz) + " · in " + s + " s  (tap to cancel)";
+        return status == null || status.isEmpty() ? head : head + "\n" + status;
+    }
+
+    // ------------------------------------------------------------------ 0.107.0: the straps of a run
+    static final String[] LETTERS = { "A", "B", "C" };
+    /** The copies a run uses, in the order A, B, C ("AC"); "" for a plain TRI-GO (no run: every installed copy) or an unknown code. Follows role(): a copy whose role is "not used" is not in the run. */
+    static String straps(String r) {
+        if (r == null || r.isEmpty() || !isRun(r)) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String l : LETTERS) { String ro = role(r, l); if (!ro.isEmpty() && !"not used".equals(ro)) sb.append(l); }
+        return sb.toString();
+    }
+    /** True when the copy with this letter takes part (every copy in a plain TRI-GO). */
+    static boolean uses(String r, String letter) {
+        if (letter == null || letter.length() != 1 || !"ABC".contains(letter)) return false;
+        String st = straps(r);
+        return st.isEmpty() || st.contains(letter);
+    }
+    /** "A", "A and C", "A, B and C". */
+    static String names(String letters) {
+        if (letters == null || letters.isEmpty()) return "";
+        int n = letters.length();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) { if (i > 0) sb.append(i == n - 1 ? " and " : ", "); sb.append(letters.charAt(i)); }
+        return sb.toString();
+    }
+    /** The letters without one letter ("AC" without "A" = "C"). */
+    static String without(String letters, String letter) { return letters == null ? "" : letter == null || letter.isEmpty() ? letters : letters.replace(letter, ""); }
+    /** The letters of a chain of packages ("com.noop.mgecg.b,com.noop.mgecg.c" -> "BC"), in chain order. */
+    static String lettersOf(String chain) {
+        StringBuilder sb = new StringBuilder();
+        if (chain == null || chain.isEmpty()) return "";
+        for (String p : chain.split(",")) { String l = suffix(p.trim()); if (!"?".equals(l)) sb.append(l); }
+        return sb.toString();
+    }
+    /** The letters in the order A, B, C. */
+    static String sorted(String letters) { StringBuilder sb = new StringBuilder(); for (String l : LETTERS) if (letters != null && letters.contains(l)) sb.append(l); return sb.toString(); }
+    /** The package of a copy letter, or "". */
+    static String pkgOf(String letter) { for (int i = 0; i < LETTERS.length; i++) if (LETTERS[i].equals(letter)) return PKGS[i]; return ""; }
+    /** The launcher name of a copy (build.gradle: "MG Heart", "MG Heart B", "MG Heart C"). */
+    static String appName(String letter) { return "A".equals(letter) ? "MG Heart" : "MG Heart " + letter; }
+    /** True when a lead packet of this run goes to the copy with this letter: a copy of the run, or the home copy (the tapped one, which shows the result). A plain or unknown run: every copy. */
+    static boolean sendTo(String r, String letter, String homeLetter) {
+        if (straps(r).isEmpty()) return true;
+        return uses(r, letter) || (letter != null && letter.equals(homeLetter));
+    }
+    /** The strap position a run sets for the copy with this role: "Ankle L", "Ankle R", "Wrist"; "" = leave it as it is (the chest, or an unknown role). The names are EcgPage.POSITION's. */
+    static String positionFor(String role) {
+        if (role == null) return "";
+        String r = role.toLowerCase(Locale.UK);
+        if (r.contains("left ankle")) return "Ankle L";
+        if (r.contains("right ankle")) return "Ankle R";
+        if (r.contains("chest")) return "";
+        if (r.contains("wrist")) return "Wrist";
+        return "";
+    }
+    /** 0.107.0: the home copy gives up on copy k of its chain (0 = launched first) NO_ANSWER_MS after its launch. Copy 0 is launched FIRST_LAUNCH_MS after the tap; copy k by copy k-1, FORWARD_MS after that copy
+     *  answered (answeredMs[k-1] > 0: when its first status arrived); a copy whose launcher never answered was never launched, so it is late as soon as its launcher is. */
+    static final long NO_ANSWER_MS = 8000L, FIRST_LAUNCH_MS = 400L;
+    static long answerDeadline(long tapMs, long[] answeredMs, int k) {
+        if (k <= 0 || answeredMs == null || k > answeredMs.length) return tapMs + FIRST_LAUNCH_MS + NO_ANSWER_MS;
+        long prev = answeredMs[k - 1];
+        return prev > 0L ? prev + FORWARD_MS + NO_ANSWER_MS : answerDeadline(tapMs, answeredMs, k - 1);
     }
 }

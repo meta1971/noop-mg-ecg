@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.107.0 (2 Dec 2026): the legends under the ring pages describe the heart trace of the new sphere rings (one BEAT per unit, height and colour per unit, the white spark for today / now) instead of the dots of 0.99.0. Units themselves unchanged.
+
 // FILE VERSION 0.99.0 (28 Nov 2026): NEW. What each dot on a ring page stands for (design canvas board 20). One dot is one real unit of the person's own data, never a share of the arc:
 //   Recovery    : one dot per night, the last 30, oldest first; size and colour = that night's recovery against the nights before it (TodayModel.recovery)
 //   Effort      : one dot per hour of the effort day (04:00 first); size = the effort that hour added (the hours add up to the ring's number)
@@ -65,7 +67,7 @@ final class RingUnits {
             else { u.set(i, 0.15f + 0.85f * (float) (r[0] / 100.0), recoveryColor(r[0]), 1f); scored++; }
         }
         u.ring = u.n - 1;
-        u.legend = "One dot is one night, the last " + u.n + ", oldest at the top, clockwise. Size and colour show that night's recovery; today is ringed. Empty circles: nights too early for a recovery (" + scored + " scored).";
+        u.legend = "One beat of the trace round the sphere is one night, the last " + u.n + ", oldest at the top, clockwise. Height and colour show that night's recovery; the white spark marks today. Faint beats: nights too early for a recovery (" + scored + " scored).";
         return u;
     }
 
@@ -95,7 +97,7 @@ final class RingUnits {
             else u.set(k, 0.12f, C_EFFORT, DIM);
         }
         u.ring = now;
-        u.legend = "One dot is one hour of today, 04:00 at the top, clockwise. Size is the effort that hour added; the hours add up to the number. Faint: nothing counted. Empty circles: hours to come.";
+        u.legend = "One beat of the trace round the sphere is one hour of today, 04:00 at the top, clockwise. Height is the effort that hour added; the hours add up to the number; the white spark marks this hour. Dim beats: nothing counted. Faint white beats: hours to come.";
         return u;
     }
 
@@ -117,7 +119,7 @@ final class RingUnits {
             else u.set(k, 0.12f, C_STRESS, DIM);
         }
         u.ring = (int) Math.max(0, Math.min(23, (nowTs - r.dayStart) / 3600L));
-        u.legend = "One dot is one hour of today, 04:00 at the top, clockwise. Colour and size are that hour's stress (green low, amber medium, red high). Faint: asleep or too little data. Empty circles: hours to come.";
+        u.legend = "One beat of the trace round the sphere is one hour of today, 04:00 at the top, clockwise. Colour and height are that hour's stress (green low, amber medium, red high); the white spark marks this hour. Dim beats: asleep or too little data. Faint white beats: hours to come.";
         return u;
     }
 
@@ -130,7 +132,8 @@ final class RingUnits {
             if (st < 0 || st > 3) u.set(i, 0.4f, OUTLINE, 1f);
             else u.set(i, st == 0 ? 0.8f : 0.6f, STAGE_COL[st], binSure != null && i < binSure.length && binSure[i] ? 1f : 0.62f);
         }
-        u.legend = "One dot is five minutes of last night, from bed at the top, clockwise. Amber: awake. Lilac: light. Indigo: deep. Cyan: REM. Paler where the two stage estimates disagree.";
+        int per = u.n <= 96 ? 1 : (u.n + 95) / 96;      // = SphereRing.groupSize (MAX_BEATS 96): over 96 bins consecutive bins share a beat
+        u.legend = "One beat of the trace round the sphere is " + (per == 1 ? "five minutes" : (5 * per) + " minutes") + " of last night, from bed at the top, clockwise. Amber: awake. Lilac: light. Indigo: deep. Cyan: REM. Paler where the two stage estimates disagree.";
         return u;
     }
 
@@ -153,7 +156,7 @@ final class RingUnits {
             else { u.set(i, 0.15f + 0.85f * (float) (v / 100.0), fatigueColor(v), 1f); ok++; }
         }
         u.ring = days - 1;
-        u.legend = "One dot is one day, the last " + days + ", oldest at the top, clockwise. Size and colour show what had built up from sleep that day; today is ringed. The arc adds today's stress, effort and time awake. Empty circles: too few nights then (" + ok + " scored).";
+        u.legend = "One beat of the trace round the sphere is one day, the last " + days + ", oldest at the top, clockwise. Height and colour show what had built up from sleep that day; the white spark marks today. The lit edge of the sphere (the score) adds today's stress, effort and time awake. Faint beats: too few nights then (" + ok + " scored).";
         return u;
     }
 
@@ -167,7 +170,7 @@ final class RingUnits {
             else u.set(k, 0.30f + 0.70f * Math.min(1f, use / 12f), irr == 0 ? C_HEART : irr == 1 ? AMBER : RED, 1f);
         }
         u.ring = 23;
-        u.legend = "One dot is one of the last 24 hours, the newest at the bottom. Orange: clean rest windows and a regular pulse. Amber: one borderline window. Red: two or more irregular windows. Empty circle: no clean rest window that hour (the rhythm is only judged at rest).";
+        u.legend = "One beat of the trace round the sphere is one of the last 24 hours, the oldest at the top, clockwise; the white spark marks the newest hour. Orange: clean rest windows and a regular pulse. Amber: one borderline window. Red: two or more irregular windows. Faint beat: no clean rest window that hour (the rhythm is only judged at rest).";
         return u;
     }
 
@@ -176,7 +179,7 @@ final class RingUnits {
         if (minState == null) return none("Not shown yet. It needs today's per-second records from the day logger.");
         Units u = new Units(0);
         u.minState = minState; u.nowMin = nowMin; u.startHour = startHour;
-        u.legend = "One dot is one minute. Teal: on the move. Slate: still. Violet: asleep. Empty circles: still to come. The day starts at the top and runs clockwise.";
+        u.legend = "One beat of the trace is one hour. Teal: on the move. Slate: still. Violet: asleep. Faint beats: still to come. The day starts at the top and runs clockwise.";
         return u;
     }
 }

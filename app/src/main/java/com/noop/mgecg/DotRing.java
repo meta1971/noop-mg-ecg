@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.107.0 (2 Dec 2026): full rings are spheres (SphereRing): scoreBitmap with a 360-degree sweep renders the particle sphere with its heart trace (open 270-degree gauges stay dot fields), so BigRingView
+//   and Today's RingView are spheres too. UnitRingView draws the big sphere lit by the score, its heart trace ONE BEAT PER UNIT (RingUnits; height and colour from the unit, the unit of today / now
+//   with the white spark; over 96 units consecutive units share a beat); the Active ring's day is 24 beats, one per hour. The old thin score arc and the circle of dots are gone (the lit limb is the score).
 // FILE VERSION 0.99.0 (28 Nov 2026): UnitRingView, the ring on every ring page: the score as a thin arc, and inside one dot per real unit (RingUnits: nights, hours, days, five minutes; the Active ring keeps the 1,440-minute day field). BigRingView (lit share = arc) is no longer used by the ring pages.
 // FILE VERSION 0.95.0 (28 Nov 2026): NEW. Dot-field rings (design canvas board 19): a ring is a ring-shaped speckle of small dots instead of a stroked arc. Lit dots glow, unlit dots stay as a faint track.
 //   score ring    : dots whose place along the arc is under the fraction are lit in the ring's colour (Today's rings, the small gauges, the avatar)
@@ -9,6 +12,7 @@ package com.noop.mgecg;
 // Bitmaps are made once per ring and size by the views that use them and dropped when the view leaves the screen.
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -201,8 +205,17 @@ final class DotRing {
 
     private static Bitmap blank(int px) { return Bitmap.createBitmap(Math.max(8, px), Math.max(8, px), Bitmap.Config.ARGB_8888); }
 
-    /** A score ring in a px x px bitmap; the band's outer edge sits at 97 % of the half size so the halo is not cut. */
+    /**
+     * A score ring in a px x px bitmap; the band's outer edge sits at 97 % of the half size so the halo is not cut. 0.107.0: a full sweep (359 degrees or more) is a particle sphere with a heart
+     * trace (SphereRing.composeScore, limb at 82 % of the half size, lit from 12 o'clock whatever startDeg); if that fails the dot ring below is drawn.
+     */
     static Bitmap scoreBitmap(int px, float frac, int color, long seed, float startDeg, float sweepDeg) {
+        if (sweepDeg >= 359f) {
+            String sk = "s|" + px + "|" + Math.round(clamp01(frac) * 720f) + "|" + color + "|" + seed + "|" + startDeg + "|" + sweepDeg + "|" + SphereRing.VER;
+            Bitmap sh = cached(sk); if (sh != null) return sh;
+            try { return keep(sk, SphereRing.composeScore(px, clamp01(frac), color, seed, Resources.getSystem().getDisplayMetrics().density)); }
+            catch (Throwable ignored) { }      // falls back to the dot ring
+        }
         String key = "s|" + px + "|" + Math.round(clamp01(frac) * 720f) + "|" + color + "|" + seed + "|" + startDeg + "|" + sweepDeg;
         Bitmap hit = cached(key); if (hit != null) return hit;
         Bitmap b = blank(px);
@@ -293,7 +306,7 @@ final class DotRing {
     }
 
     // ------------------------------------------------------------------ 0.96.0: the big score ring that opens a ring's own page and the Activity screen
-    /** A score ring at full width (a dot field, scoreBitmap) with the number in the middle, a caps label above it and one line below. Square. */
+    /** A score ring at full width (0.107.0: a particle sphere, scoreBitmap) with the number in the middle, a caps label above it and one line below. Square. */
     static final class BigRingView extends View {
         private final String big, label, sub; private final float frac; private final int color; private final long seed;
         private Bitmap bm; private int bmPx;
@@ -314,7 +327,7 @@ final class DotRing {
             int px = getWidth(); if (px <= 0) return;
             if (bm == null || bmPx != px) { bm = scoreBitmap(px, frac > 0.004f ? frac : 0f, color, seed, -90f, 360f); bmPx = px; }
             cv.drawBitmap(bm, 0, 0, null);
-            float cx = px / 2f, cy = px / 2f, maxW = px * 0.60f;
+            float cx = px / 2f, cy = px / 2f, maxW = px * 0.56f;      // 0.107.0: inside the sphere's dark core (limb at 82 % of the half size)
             Paint t = paint(INK); t.setTextAlign(Paint.Align.CENTER); t.setTypeface(font(c, 200)); fit(t, big, maxW, dp(c, 56));
             float bs = t.getTextSize();
             cv.drawText(big, cx, cy + bs * 0.34f, t);
@@ -325,14 +338,17 @@ final class DotRing {
         }
     }
 
-    // ------------------------------------------------------------------ 0.99.0: the ring page's ring: the score as a thin arc, every dot one real unit (RingUnits)
+    // ------------------------------------------------------------------ 0.99.0: the ring page's ring; 0.107.0: a particle sphere, one heartbeat per real unit (RingUnits)
     /**
-     * Square view. Outside: the score as a thin arc (the ring's colour). Inside: one dot per night, hour, day or five minutes (a single circle of dots, oldest or first at the top, clockwise),
-     * or, for the Active ring, the 1,440-minute day field. The number, label and caption sit in the middle as on every ring page. units may be null (the arc and the number only).
+     * Square view. 0.107.0: a big particle sphere (SphereRing) lit from 12 o'clock to the score, with a heart trace round its limb: one beat per night, hour, day or five minutes (oldest or first
+     * at the top, clockwise; over 96 units consecutive units share a beat), beat height 0.35 + 0.65 * the unit's size, beat colour the unit's colour (empty units faint white), the unit of today /
+     * now with the white spark. The Active ring: 24 beats, one per hour from the day start (height = the share of moving minutes; moving teal, asleep violet, still slate, to come faint) with
+     * the four hour labels and the now marker. The number, label and caption sit in the middle. units may be null (a plain score sphere). If the sphere fails the plain score arc is drawn.
      */
     static final class UnitRingView extends View {
         private final String big, label, sub; private final float frac; private final int color; private final RingUnits.Units u;
-        private Bitmap bm; private int bmPx;
+        private final SphereRing.UnitTrace unitTrace = new SphereRing.UnitTrace(); private final SphereRing.Trace plainTrace = new SphereRing.Trace();
+        private SphereRing.Beats beats; private boolean beatsMade, sphereFailed;
         UnitRingView(Context c, String big, String label, String sub, float frac, int color, RingUnits.Units units) {
             super(c);
             this.big = big == null ? "—" : big; this.label = label == null ? "" : label; this.sub = sub == null ? "" : sub;
@@ -340,53 +356,48 @@ final class DotRing {
             setContentDescription(this.label + " " + this.big + (this.sub.length() > 0 ? ", " + this.sub : "") + (units != null && units.legend.length() > 0 ? ". " + units.legend : ""));
         }
         @Override protected void onMeasure(int w, int h) { int s = MeasureSpec.getSize(w); setMeasuredDimension(s, s); }
-        @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); bm = null; bmPx = 0; }
         private static void fit(Paint p, String s, float maxW, float size) {
             p.setTextSize(size);
             float w = p.measureText(s);
             if (w > maxW && w > 0f) p.setTextSize(size * maxW / w);
         }
+        private SphereRing.Beats beats() {
+            if (!beatsMade) {
+                beatsMade = true;
+                try { beats = u == null ? null : u.day() ? SphereRing.dayBeats(u.minState, u.nowMin, DailyViews.RING_ACTIVE, DailyViews.RING_SLEEP, 0xFF3A4A5C) : SphereRing.beatsOf(u); }
+                catch (Throwable e) { beats = null; }
+            }
+            return beats;
+        }
         @Override protected void onDraw(Canvas cv) {
             Context c = getContext();
             int px = getWidth(); if (px <= 0) return;
-            float cx = px / 2f, cy = px / 2f, sw = dp(c, 4f), arcR = px / 2f - dp(c, 6f);
-            RectF rect = new RectF(cx - arcR, cy - arcR, cx + arcR, cy + arcR);
-            Paint tr = new Paint(Paint.ANTI_ALIAS_FLAG); tr.setStyle(Paint.Style.STROKE); tr.setStrokeWidth(sw); tr.setStrokeCap(Paint.Cap.ROUND); tr.setColor(0x1FFFFFFF);
-            cv.drawArc(rect, 0, 360, false, tr);
-            if (frac > 0.004f) { Paint pr = new Paint(tr); pr.setColor(color); cv.drawArc(rect, -90, 360f * frac, false, pr); }
-            float textW = px * 0.56f;
-            if (u != null && u.day()) {
-                if (bm == null || bmPx != px) { bm = dayBitmap(px, 0.78f, u.minState, u.nowMin, DailyViews.RING_ACTIVE, DailyViews.RING_SLEEP, 0xFF3A4A5C, 28L); bmPx = px; }
-                cv.drawBitmap(bm, 0, 0, null);
-                float outer = px / 2f * 0.78f;
+            final boolean day = u != null && u.day();
+            float cx = px / 2f, cy = px / 2f, R = px / 2f * (day ? 0.78f : 0.84f);
+            float textW = 2f * R * 0.64f;
+            boolean sphere = false;
+            if (!sphereFailed) {
+                try { sphere = SphereRing.drawUnits(cv, getResources().getDisplayMetrics().density, cx, cy, R, frac, color, 0x0B1600L + (color & 0xFFFF), beats(), unitTrace, plainTrace); }
+                catch (Throwable e) { sphereFailed = true; sphere = false; }      // a failed bitmap never breaks the page: the plain arc from here on
+            }
+            if (!sphere) {
+                float sw = dp(c, 4f), arcR = px / 2f - dp(c, 6f);
+                RectF rect = new RectF(cx - arcR, cy - arcR, cx + arcR, cy + arcR);
+                Paint tr = new Paint(Paint.ANTI_ALIAS_FLAG); tr.setStyle(Paint.Style.STROKE); tr.setStrokeWidth(sw); tr.setStrokeCap(Paint.Cap.ROUND); tr.setColor(0x1FFFFFFF);
+                cv.drawArc(rect, 0, 360, false, tr);
+                if (frac > 0.004f) { Paint pr = new Paint(tr); pr.setColor(color); cv.drawArc(rect, -90, 360f * frac, false, pr); }
+                textW = px * 0.56f;
+            }
+            if (day) {
                 Paint lab = paint(MUT); lab.setTextAlign(Paint.Align.CENTER); lab.setTypeface(font(c, 400)); lab.setTextSize(dp(c, 10.5f));
                 for (int k = 0; k < 4; k++) {
-                    double a = Math.toRadians(-90 + 90 * k); float lr = outer + dp(c, 13);
+                    double a = Math.toRadians(-90 + 90 * k); float lr = R + dp(c, 13);
                     cv.drawText(String.format(java.util.Locale.UK, "%02d", (u.startHour + 6 * k) % 24), cx + (float) (lr * Math.cos(a)), cy + (float) (lr * Math.sin(a)) + dp(c, 4), lab);
                 }
                 if (u.nowMin >= 0 && u.nowMin < 1440) {
-                    double a = Math.toRadians(-90 + 360.0 * u.nowMin / 1440.0); float nr = outer + dp(c, 3);
+                    double a = Math.toRadians(-90 + 360.0 * u.nowMin / 1440.0); float nr = R + dp(c, 3);
                     cv.drawCircle(cx + (float) (nr * Math.cos(a)), cy + (float) (nr * Math.sin(a)), dp(c, 3.5f), paint(0xFFFFFFFF));
                 }
-                textW = px * 0.46f;
-            } else if (u != null && u.n > 0) {
-                float dotR = arcR * 0.78f, spacing = (float) (2.0 * Math.PI * dotR / u.n);
-                float rmax = Math.min(dp(c, 8f), spacing * 0.42f), rmin = Math.max(dp(c, 1.3f), rmax * 0.28f);
-                Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG); fill.setStyle(Paint.Style.FILL);
-                Paint line = new Paint(Paint.ANTI_ALIAS_FLAG); line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(Math.max(1f, dp(c, 0.9f))); line.setColor(0x47FFFFFF);
-                Paint ringP = new Paint(Paint.ANTI_ALIAS_FLAG); ringP.setStyle(Paint.Style.STROKE); ringP.setStrokeWidth(Math.max(1f, dp(c, 1.2f))); ringP.setColor(0xFFFFFFFF);
-                for (int i = 0; i < u.n; i++) {
-                    double a = Math.toRadians(-90.0 + 360.0 * (i + 0.5) / u.n);
-                    float x = cx + (float) (dotR * Math.cos(a)), y = cy + (float) (dotR * Math.sin(a));
-                    if (u.col[i] == RingUnits.OUTLINE) { cv.drawCircle(x, y, Math.max(rmin * 1.2f, rmax * 0.40f), line); }
-                    else {
-                        float r = rmin + u.size[i] * (rmax - rmin);
-                        fill.setColor(withA(u.col[i], u.alpha[i]));
-                        cv.drawCircle(x, y, r, fill);
-                    }
-                    if (i == u.ring) cv.drawCircle(x, y, (u.col[i] == RingUnits.OUTLINE ? rmax * 0.4f : rmin + u.size[i] * (rmax - rmin)) + dp(c, 3f), ringP);
-                }
-                textW = Math.max(px * 0.40f, (dotR - rmax) * 2f * 0.80f);
             }
             float maxW = textW;
             Paint t = paint(INK); t.setTextAlign(Paint.Align.CENTER); t.setTypeface(font(c, 200)); fit(t, big, maxW, dp(c, 56));

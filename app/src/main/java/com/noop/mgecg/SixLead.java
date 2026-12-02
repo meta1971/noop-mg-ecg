@@ -7,6 +7,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): (1) the beat check: after the clock offsets every clean beat of every strap is put on the anchor's clock and paired one to one with the other straps' beats within BOTH_S (40 ms);
+// a heart beat is "seen by every strap", "by some" (three straps) or "by one only" (Result.seenAll / seenSome / seenOnly); the rhythm line (rate, RMSSD, share of intervals more than 15 % from the median) comes
+// from consecutive beats seen by every strap. (2) When at least CONFIRMED_MIN (30) beats were seen by every strap and every packet carries its beat windows (LeadPacket version 2), each strap's averaged beat is
+// rebuilt as the median of ONLY those beats (Result.avgFrom "confirmed"); else the packets' own median beats are used as before ("all", avgWhy says why). (3) join(packets, divide): each packet's amplitudes are
+// divided by divide[k] (the strap gains of a closure run, LeadGains) before anything else; the stored packets are never changed. (4) Result.gainCond: the condition figure of the closure gains (trusted above 0.02).
 // FILE VERSION 0.104.0 (1 Dec 2026): joins the LeadPackets of two or three copies of one lead run into the six limb leads (and a Wilson chest lead). Pure Java 8, no Android classes (tested off the phone).
 // A strap reads (skin under the strap) minus (what touches the clasp). I = LA - RA, II = LL - RA, III = LL - LA, II = I + III, aVR = -(I + II) / 2, aVL = (I - III) / 2, aVF = (II + III) / 2,
 // Wilson V = (V - LA) + (I - III) / 3.
@@ -19,6 +24,8 @@ public final class SixLead {
     static final int FS = 500, MIN_BEATS = 20;
     static final double MATCH_S = 0.025, SEARCH_S = 3.0, BIN_S = 0.002, MAX_SHIFT_MS = 40.0;
     static final String NOTE_ENERGY = "aligned by QRS energy: derived leads can be off by 10-30 ms when shapes differ";
+    static final double BOTH_S = 0.040, GAP_X = 1.75, IRREG = 0.15;      // 0.108.0: the beat check's pairing window, an interval this many times the median is a gap (a beat no strap kept), the irregularity limit
+    static final int CONFIRMED_MIN = 30;
 
     private SixLead() { }
 
@@ -67,9 +74,21 @@ public final class SixLead {
         public boolean energyAligned;                   // true when a template was placed by the QRS energy centre (the assumption)
         public double axisPqDeg = Double.NaN;           // the same axis with the baseline taken just before the QRS (median of -80..-60 ms) instead of -150..-100 ms, where this user's P wave sits (1 Dec: -26 against -8 degrees)
         public boolean twin; public double twinCorr = Double.NaN, twinGain = Double.NaN, twinRmsUv = Double.NaN; // I and minus I: correlation, gain of the second strap against the first, rms of the difference
+        // 0.108.0
+        public double gainCond = Double.NaN;            // condition figure of gainII_I / gainIII_I (tlsGains): the ratios are trusted above 0.02
+        public boolean beatCheck;                       // the beat check ran (every packet's clock offset was found)
+        public int seenAll, seenSome; public int[] seenOnly; // heart beats seen by every strap, by more than one strap but not all (three straps), by one strap only (per packet, 0 for a packet left out)
+        public String avgFrom = "all";                  // "confirmed": the averaged beats are the medians of the beats seen by every strap only; "all": each packet's own median beat (all its clean beats)
+        public String avgWhy = "";                      // why not "confirmed" (plain words), "" when it is
+        public int avgBeats;                            // beats in each rebuilt averaged beat (the smallest over the packets) when avgFrom is "confirmed"
+        public int rhythmIntervals, rhythmGaps; public double rhythmHr = Double.NaN, rhythmRmssdMs = Double.NaN, rhythmIrregPct = Double.NaN; // from consecutive beats seen by every strap (anchor clock)
+        public double[] divided;                        // the divisors the packets' amplitudes were divided by (join(packets, divide)); null = as recorded
     }
 
-    public static Result join(LeadPacket[] packets) {
+    public static Result join(LeadPacket[] packets) { return join(packets, null); }
+
+    /** 0.108.0: the same join with packet k's amplitudes divided by divide[k] first (its strap's gain against strap A; a missing, non-finite or non-positive value counts as 1). null = as recorded. */
+    public static Result join(LeadPacket[] packets, double[] divide) {
         Result r = new Result();
         r.problems = new ArrayList<String>();
         r.leads = new LinkedHashMap<String, float[]>();
@@ -78,14 +97,16 @@ public final class SixLead {
         int n = packets == null ? 0 : packets.length;
         r.offsetMs = new double[n]; r.apexShiftMs = new double[n]; r.matchSdMs = new double[n]; r.matched = new int[n]; r.packetLead = new String[n];
         Arrays.fill(r.offsetMs, Double.NaN); Arrays.fill(r.apexShiftMs, Double.NaN); Arrays.fill(r.matchSdMs, Double.NaN); Arrays.fill(r.packetLead, "");
-        try { joinInto(r, packets, n); }
+        double[] dv = new double[n]; Arrays.fill(dv, 1.0);
+        if (divide != null) { for (int k = 0; k < n && k < divide.length; k++) if (divide[k] > 0 && !Double.isInfinite(divide[k])) dv[k] = divide[k]; r.divided = dv.clone(); }
+        try { joinInto(r, packets, n, dv); }
         catch (RuntimeException e) { r.ok = false; r.leads.clear(); r.kind.clear(); r.problems.add("The readings could not be joined (" + e.getClass().getSimpleName() + ")."); }
         return r;
     }
 
     // ---------------------------------------------------------------- the join
 
-    private static void joinInto(Result r, LeadPacket[] packets, int n) {
+    private static void joinInto(Result r, LeadPacket[] packets, int n, double[] dv) {
         // 1. validate
         int present = 0; String key = null; boolean keyClash = false;
         double[][] x = new double[n][]; double[][] beats = new double[n][];
@@ -106,7 +127,7 @@ public final class SixLead {
             double sg = lead.startsWith("-") ? -1.0 : 1.0;
             double[] t = new double[p.avgUv.length];
             boolean bad = false;
-            for (int i = 0; i < t.length; i++) { t[i] = sg * p.avgUv[i]; if (Double.isNaN(t[i]) || Double.isInfinite(t[i])) bad = true; }
+            for (int i = 0; i < t.length; i++) { t[i] = sg * p.avgUv[i] / dv[k]; if (Double.isNaN(t[i]) || Double.isInfinite(t[i])) bad = true; }
             if (bad) { r.problems.add(who + " has a damaged median beat, it is left out."); continue; }
             removeBaseline(t, p.pre);
             int exp = expectedSignForRole(p.role);
@@ -130,8 +151,6 @@ public final class SixLead {
         if (a < 0) { if (present >= 2) r.problems.add("No limb lead (I, II or III) among the readings."); r.ok = false; return; }
         r.anchor = a;
         LeadPacket pa = packets[a];
-        int pre = pa.pre, len = pa.avgUv.length;
-        r.pre = pre;
         // 4. clock offsets from the beat times
         r.offsetMs[a] = 0; r.apexShiftMs[a] = 0; r.matched[a] = beats[a].length; r.matchSdMs[a] = 0;
         int minMatched = Integer.MAX_VALUE; boolean any = false;
@@ -147,13 +166,19 @@ public final class SixLead {
                 r.problems.add("Copy " + packets[k].letter + " and copy " + pa.letter + " share only " + cnt + " of " + smaller + " beats: the two readings may not be of the same minute, treat the joined leads with care.");
         }
         r.matchedBeats = any ? minMatched : 0;
+        // 4b. 0.108.0: the beat check, the rhythm of the beats every strap saw, and (when it can) the averaged beats rebuilt from those beats only; pk = each template's samples before its apex
+        int[] pk = new int[n];
+        for (int k = 0; k < n; k++) pk[k] = packets[k] == null ? 0 : packets[k].pre;
+        beatCheckInto(r, packets, x, a, n, dv, pk);
+        int pre = pk[a], len = x[a].length;
+        r.pre = pre;
         int limb = (iI >= 0 ? 1 : 0) + (iII >= 0 ? 1 : 0) + (iIII >= 0 ? 1 : 0);
         // twin: the same lead twice
         if (iTwin >= 0) {
             r.twin = true;
-            double d = bestCorrShift(x[a], pre, x[iTwin], packets[iTwin].pre);
+            double d = bestCorrShift(x[a], pre, x[iTwin], pk[iTwin]);
             r.apexShiftMs[iTwin] = d;
-            double[] tw = place(x[iTwin], packets[iTwin].pre, d, pre, len);
+            double[] tw = place(x[iTwin], pk[iTwin], d, pre, len);
             int lo = Math.max(0, pre - 125), hi = Math.min(len, pre + 226);
             double sab = 0, saa = 0, sbb = 0, sd = 0;
             for (int i = lo; i < hi; i++) { sab += x[a][i] * tw[i]; saa += x[a][i] * x[a][i]; sbb += tw[i] * tw[i]; sd += (x[a][i] - tw[i]) * (x[a][i] - tw[i]); }
@@ -174,15 +199,15 @@ public final class SixLead {
         if (limb == 3) {
             double g2 = 1, g3 = 1; double[] sh = null;
             for (int pass = 0; pass < 3; pass++) {
-                sh = closureShifts(L1, pre, x[iII], packets[iII].pre, g2, x[iIII], packets[iIII].pre, g3);
-                L2 = place(x[iII], packets[iII].pre, sh[0], pre, len);
-                L3 = place(x[iIII], packets[iIII].pre, sh[1], pre, len);
+                sh = closureShifts(L1, pre, x[iII], pk[iII], g2, x[iIII], pk[iIII], g3);
+                L2 = place(x[iII], pk[iII], sh[0], pre, len);
+                L3 = place(x[iIII], pk[iIII], sh[1], pre, len);
                 double[] g = tlsGains(L1, L2, L3, pre);
                 if (pass < 2 && g[2] > 0.02 && g[0] > 0.5 && g[0] < 2.0 && g[1] > 0.5 && g[1] < 2.0) { g2 = g[0]; g3 = g[1]; } else break;
             }
             r.apexShiftMs[iII] = sh[0]; r.apexShiftMs[iIII] = sh[1];
             double[] g = tlsGains(L1, L2, L3, pre);
-            r.gainII_I = g[0]; r.gainIII_I = g[1];
+            r.gainII_I = g[0]; r.gainIII_I = g[1]; r.gainCond = g[2];
             if (!(g[2] > 0.02)) r.problems.add("Leads I and III are too alike in shape for the gain ratios to be trusted.");
             double ss = 0, s2 = 0;
             for (int i = 0; i < len; i++) { double e = L1[i] + L3[i] - L2[i]; ss += e * e; s2 += L2[i] * L2[i]; }
@@ -193,9 +218,9 @@ public final class SixLead {
             r.kind.put("I", "measured"); r.kind.put("II", "measured"); r.kind.put("III", "measured");
         } else {
             int o = a == iI ? (iII >= 0 ? iII : iIII) : iIII;       // the other limb packet
-            double d = energyShift(x[a], pre, x[o], packets[o].pre);
+            double d = energyShift(x[a], pre, x[o], pk[o]);
             r.apexShiftMs[o] = d; r.energyAligned = true;
-            double[] other = place(x[o], packets[o].pre, d, pre, len);
+            double[] other = place(x[o], pk[o], d, pre, len);
             if (a == iI && o == iII) { L2 = other; L3 = sub(L2, L1); }
             else if (a == iI) { L3 = other; L2 = add(L1, L3); }
             else { L2 = x[a]; L3 = other; L1 = sub(L2, L3); }
@@ -207,9 +232,9 @@ public final class SixLead {
         r.leads.put("aVR", toFloat(aVR)); r.leads.put("aVL", toFloat(aVL)); r.leads.put("aVF", toFloat(aVF));
         r.kind.put("aVR", "derived"); r.kind.put("aVL", "derived"); r.kind.put("aVF", "derived");
         if (iV >= 0) {
-            double d = energyShift(x[a], pre, x[iV], packets[iV].pre);
+            double d = energyShift(x[a], pre, x[iV], pk[iV]);
             r.apexShiftMs[iV] = d; r.energyAligned = true;
-            double[] v = place(x[iV], packets[iV].pre, d, pre, len);
+            double[] v = place(x[iV], pk[iV], d, pre, len);
             for (int i = 0; i < len; i++) v[i] += (L1[i] - L3[i]) / 3;
             String site = chestSite(packets[iV]);
             r.chestName = site.isEmpty() ? "V" : site;
@@ -224,6 +249,149 @@ public final class SixLead {
         r.rI = peak(L1, pre); r.rII = peak(L2, pre); r.rIII = peak(L3, pre);
         r.ok = true;
     }
+
+    // ---------------------------------------------------------------- 0.108.0: the beat check
+
+    /** What the beat check found. Indices of confirmed are those of each packet's beatS (unsorted input allowed). */
+    static final class Seen {
+        int straps, all, some; int[] only; boolean[][] confirmed;
+        int intervals, gaps; double hr = Double.NaN, rmssdMs = Double.NaN, irregPct = Double.NaN;
+    }
+
+    /** The beat check of packets (x[k] null = left out of the join), into r; may replace x[k] / pk[k] by the median of the confirmed beats' windows (divided by dv[k], sign-converted, baseline removed). */
+    private static void beatCheckInto(Result r, LeadPacket[] packets, double[][] x, int a, int n, double[] dv, int[] pk) {
+        double[][] t = new double[n][]; double[] sh = new double[n];
+        for (int k = 0; k < n; k++) {
+            if (x[k] == null) continue;
+            if (k != a && (Double.isNaN(r.offsetMs[k]) || r.matched[k] <= 0)) { r.avgWhy = "a strap's clock was not found"; return; }
+            t[k] = packets[k].beatS;
+            sh[k] = k == a ? 0.0 : (packets[k].strapStart - packets[a].strapStart) - r.offsetMs[k] / 1000.0;      // the starts first: unix seconds would cost precision
+        }
+        Seen s = seen(t, sh, a, BOTH_S);
+        if (s == null) { r.avgWhy = "fewer than two straps"; return; }
+        r.beatCheck = true; r.seenAll = s.all; r.seenSome = s.some; r.seenOnly = s.only;
+        r.rhythmIntervals = s.intervals; r.rhythmGaps = s.gaps; r.rhythmHr = s.hr; r.rhythmRmssdMs = s.rmssdMs; r.rhythmIrregPct = s.irregPct;
+        if (s.all < CONFIRMED_MIN) { r.avgWhy = "fewer than " + CONFIRMED_MIN + " beats were seen by every strap"; return; }
+        float[][][] w = new float[n][][]; int least = Integer.MAX_VALUE;
+        for (int k = 0; k < n; k++) {
+            if (x[k] == null) continue;
+            w[k] = packets[k].windows();
+            if (w[k] == null || packets[k].winPre < 100 || packets[k].winLen < packets[k].winPre + 150) { r.avgWhy = "strap " + packets[k].letter + "'s packet carries no single beats (sent by a version before 0.108.0)"; return; }
+            int c = 0;
+            for (int i = 0; i < w[k].length && i < s.confirmed[k].length; i++) if (s.confirmed[k][i]) c++;
+            if (c < CONFIRMED_MIN) { r.avgWhy = "strap " + packets[k].letter + "'s packet holds the windows of only " + c + " of the beats seen by every strap"; return; }
+            least = Math.min(least, c);
+        }
+        double[][] nx = new double[n][];
+        for (int k = 0; k < n; k++) {
+            if (x[k] == null) continue;
+            double sg = leadOf(packets[k].role).startsWith("-") ? -1.0 : 1.0;
+            int l = packets[k].winLen; List<float[]> use = new ArrayList<float[]>();
+            for (int i = 0; i < w[k].length && i < s.confirmed[k].length; i++) if (s.confirmed[k][i]) use.add(w[k][i]);
+            double[] m = new double[l], col = new double[use.size()];
+            for (int j = 0; j < l; j++) { for (int g = 0; g < col.length; g++) col[g] = use.get(g)[j]; m[j] = sg * median(col) / dv[k]; if (Double.isNaN(m[j]) || Double.isInfinite(m[j])) { r.avgWhy = "a rebuilt beat was damaged"; return; } }
+            removeBaseline(m, packets[k].winPre);
+            nx[k] = m;
+        }
+        for (int k = 0; k < n; k++) if (nx[k] != null) { x[k] = nx[k]; pk[k] = packets[k].winPre; }
+        r.avgFrom = "confirmed"; r.avgWhy = ""; r.avgBeats = least;
+    }
+
+    /** The beat check. t[k] = packet k's beat times (s, its own strap clock; null = left out), shiftS[k] = what puts them on the anchor's clock, tolS = the pairing window. Each pair of straps is paired one to one
+     *  (nearest first) within tolS; pairs are joined into heart beats. Counts: seen by every strap, by some (not all, not one), by one only (per strap). The rhythm: intervals between consecutive heart beats seen by
+     *  every strap (anchor times) of 0.3 to 2 s; one longer than GAP_X times the median is a gap (a beat no strap kept) and is left out; rate = 60 / mean, RMSSD over adjacent kept intervals, irregularity = share of
+     *  kept intervals more than IRREG from their median. null with fewer than two straps or no anchor. */
+    static Seen seen(double[][] t, double[] shiftS, int anchor, double tolS) {
+        int n = t == null ? 0 : t.length, straps = 0, full = 0;
+        if (anchor < 0 || anchor >= n || t[anchor] == null) return null;
+        int[] base = new int[n + 1];
+        for (int k = 0; k < n; k++) {
+            boolean in = t[k] != null && shiftS != null && k < shiftS.length && !Double.isNaN(shiftS[k]) && !Double.isInfinite(shiftS[k]);
+            if (!in) t[k] = null; else { straps++; full |= 1 << k; }
+            base[k + 1] = base[k] + (t[k] == null ? 0 : t[k].length);
+        }
+        if (straps < 2 || t[anchor] == null || n > 30) return null;
+        int nodes = base[n];
+        int[] par = new int[nodes];
+        for (int i = 0; i < nodes; i++) par[i] = i;
+        double[][] ct = new double[n][]; int[][] ord = new int[n][];
+        for (int k = 0; k < n; k++) {
+            if (t[k] == null) continue;
+            ct[k] = new double[t[k].length]; int m = 0; Integer[] o = new Integer[t[k].length];
+            for (int i = 0; i < t[k].length; i++) { ct[k][i] = t[k][i] + shiftS[k]; if (!Double.isNaN(ct[k][i]) && !Double.isInfinite(ct[k][i])) o[m++] = i; }
+            final double[] c = ct[k];
+            Integer[] oo = Arrays.copyOf(o, m);
+            Arrays.sort(oo, new java.util.Comparator<Integer>() { @Override public int compare(Integer p, Integer q) { return Double.compare(c[p], c[q]); } });
+            ord[k] = new int[m]; for (int i = 0; i < m; i++) ord[k][i] = oo[i];
+        }
+        for (int j = 0; j < n; j++) for (int k = j + 1; k < n; k++) {
+            if (t[j] == null || t[k] == null) continue;
+            int i = 0, q = 0; int[] oj = ord[j], ok = ord[k]; double[] cj = ct[j], ck = ct[k];
+            while (i < oj.length && q < ok.length) {
+                double e = ck[ok[q]] - cj[oj[i]];
+                if (Math.abs(e) <= tolS) {
+                    if (q + 1 < ok.length && Math.abs(ck[ok[q + 1]] - cj[oj[i]]) < Math.abs(e)) { q++; continue; }
+                    if (i + 1 < oj.length && Math.abs(ck[ok[q]] - cj[oj[i + 1]]) < Math.abs(e)) { i++; continue; }
+                    union(par, base[j] + oj[i], base[k] + ok[q]); i++; q++;
+                } else if (e < 0) q++; else i++;
+            }
+        }
+        int[] mask = new int[nodes]; double[] tA = new double[nodes], tMin = new double[nodes];
+        Arrays.fill(tA, Double.NaN); Arrays.fill(tMin, Double.POSITIVE_INFINITY);
+        boolean[] real = new boolean[nodes];
+        for (int k = 0; k < n; k++) {
+            if (t[k] == null) continue;
+            for (int i : ord[k]) {
+                int rt = find(par, base[k] + i); real[rt] = true;
+                mask[rt] |= 1 << k; tMin[rt] = Math.min(tMin[rt], ct[k][i]);
+                if (k == anchor && Double.isNaN(tA[rt])) tA[rt] = ct[k][i];
+            }
+        }
+        Seen s = new Seen(); s.straps = straps; s.only = new int[n]; s.confirmed = new boolean[n][];
+        for (int k = 0; k < n; k++) {
+            s.confirmed[k] = new boolean[t[k] == null ? 0 : t[k].length];
+            if (t[k] == null) continue;
+            for (int i : ord[k]) s.confirmed[k][i] = mask[find(par, base[k] + i)] == full;
+        }
+        List<double[]> cl = new ArrayList<double[]>();      // { time, every strap 1/0, anchor time }
+        for (int v = 0; v < nodes; v++) {
+            if (!real[v] || par[v] != v) continue;
+            int bits = Integer.bitCount(mask[v]);
+            if (mask[v] == full) s.all++;
+            else if (bits == 1) s.only[Integer.numberOfTrailingZeros(mask[v])]++;
+            else s.some++;
+            cl.add(new double[] { Double.isNaN(tA[v]) ? tMin[v] : tA[v], mask[v] == full ? 1 : 0, tA[v] });
+        }
+        java.util.Collections.sort(cl, new java.util.Comparator<double[]>() { @Override public int compare(double[] p, double[] q) { return Double.compare(p[0], q[0]); } });
+        // the rhythm: intervals between consecutive heart beats that every strap saw
+        double[] rr = new double[cl.size()]; int[] at = new int[cl.size()]; int m = 0;
+        for (int i = 1; i < cl.size(); i++) {
+            double[] p = cl.get(i - 1), q = cl.get(i);
+            if (p[1] != 1 || q[1] != 1) continue;
+            double d = q[2] - p[2];
+            if (d >= 0.3 && d <= 2.0) { rr[m] = d; at[m] = i; m++; }
+        }
+        if (m > 0) {
+            double med = median(Arrays.copyOf(rr, m));
+            double[] kr = new double[m]; int[] ka = new int[m]; int kn = 0;
+            for (int i = 0; i < m; i++) { if (rr[i] > GAP_X * med) s.gaps++; else { kr[kn] = rr[i]; ka[kn] = at[i]; kn++; } }
+            s.intervals = kn;
+            if (kn >= 2) {
+                double sum = 0; for (int i = 0; i < kn; i++) sum += kr[i];
+                s.hr = 60.0 / (sum / kn);
+                double md = median(Arrays.copyOf(kr, kn)); int irr = 0;
+                for (int i = 0; i < kn; i++) if (Math.abs(kr[i] - md) > IRREG * md) irr++;
+                s.irregPct = 100.0 * irr / kn;
+                double ss = 0; int sn = 0;
+                for (int i = 1; i < kn; i++) if (ka[i] == ka[i - 1] + 1) { double e = kr[i] - kr[i - 1]; ss += e * e; sn++; }
+                s.rmssdMs = sn == 0 ? Double.NaN : 1000.0 * Math.sqrt(ss / sn);
+            }
+        }
+        return s;
+    }
+
+    private static int find(int[] par, int v) { int r = v; while (par[r] != r) r = par[r]; while (par[v] != r) { int nx = par[v]; par[v] = r; v = nx; } return r; }
+    private static void union(int[] par, int p, int q) { int a = find(par, p), b = find(par, q); if (a != b) { if (a < b) par[b] = a; else par[a] = b; } }
 
     // ---------------------------------------------------------------- beat times
 

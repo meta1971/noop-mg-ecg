@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): headline(): the card line "today 62 bpm · usual 58–64 · up 3 on your usual" (Part list; the up / down words carry the kind the screen colours: green the better way, amber the other way, grey where the measure has no better direction or the value sits inside your usual band); usualChip(): the card's status pill from the same usual (TrendStats.usual), NEUTRAL = moved, no better direction.
 // FILE VERSION 0.94.0 (26 Nov 2026): week(): the one sentence "what changed this week" (Part list, so the screen can colour the changed figures).
 // FILE VERSION 0.49.0 (9 Nov 2026): the words of the Trends screen (status chips, trend lines, the pattern summary), pure Java so they can be tested off the phone.
 
@@ -10,7 +11,41 @@ import java.util.Locale;
 final class TrendText {
     private TrendText() {}
 
-    static final int LEARNING = 0, USUAL = 1, BETTER = 2, WATCH = 3, WARN = 4;
+    static final int LEARNING = 0, USUAL = 1, BETTER = 2, WATCH = 3, WARN = 4, NEUTRAL = 5;
+
+    /** 0.108.0: false = the up / down word is grey while the value is still inside your usual band (a move inside your own middle half is not a change); true = coloured by direction whenever it moved. */
+    static final boolean TINT_INSIDE = false;
+
+    /** 0.108.0: Part kind of the up / down word: 1 the better way (green), 2 the other way (amber), 3 grey (no better direction, inside the band, or no usual yet). */
+    static int moveKind(TrendSeries.Series s, TrendStats.Usual u) {
+        if (u == null || !u.enough || s.good == 0 || Double.isNaN(u.delta)) return 3;
+        if (u.side == 0 && !TINT_INSIDE) return 3;
+        int f = favour(s, u.delta); return f > 0 ? 1 : f < 0 ? 2 : 3;
+    }
+
+    /** 0.108.0: "today 62 bpm · usual 58–64 · up 3 on your usual"; when = "today", "last night", "Sat" ... */
+    static List<Part> headline(TrendSeries.Series s, TrendStats.Usual u, String when) {
+        List<Part> out = new ArrayList<>();
+        if (u == null || Double.isNaN(u.last)) { out.add(new Part("No values yet.", 0)); return out; }
+        out.add(new Part(when + " " + fmtU(s, u.last), 0));
+        if (!u.enough) { out.add(new Part("  ·  learning your usual (" + u.n + " of " + TrendStats.USUAL_MIN + " values in the " + (int) TrendStats.USUAL_DAYS + " days before)", 0)); return out; }
+        out.add(new Part("  ·  usual " + fmt(s, u.p25) + "–" + fmt(s, u.p75) + "  ·  ", 0));
+        String d = fmt(s, Math.abs(u.delta)); boolean zero; try { zero = Double.parseDouble(d) == 0.0; } catch (NumberFormatException e) { zero = false; }
+        if (zero) { out.add(new Part("at your usual", 0)); return out; }
+        out.add(new Part((u.delta > 0 ? "up " : "down ") + d, moveKind(s, u)));
+        out.add(new Part(" on your usual", 0));
+        return out;
+    }
+
+    static String headlineText(TrendSeries.Series s, TrendStats.Usual u, String when) { StringBuilder b = new StringBuilder(); for (Part p : headline(s, u, when)) b.append(p.text); return b.toString(); }
+
+    /** 0.108.0: {text, kind} of the card pill from the usual band: Learning your usual / In your usual range / Above (Below) your usual, kind BETTER, WATCH or NEUTRAL by the measure's better direction. */
+    static Object[] usualChip(TrendSeries.Series s, TrendStats.Usual u) {
+        if (u == null || !u.enough) return new Object[] { "Learning your usual", LEARNING };
+        if (u.side == 0) return new Object[] { "In your usual range", USUAL };
+        int f = s.good == 0 ? 0 : favour(s, u.side);
+        return new Object[] { u.side > 0 ? "Above your usual" : "Below your usual", f > 0 ? BETTER : f < 0 ? WATCH : NEUTRAL };
+    }
 
     static String fmt(TrendSeries.Series s, double x) { return Double.isNaN(x) ? "\u2014" : String.format(Locale.UK, "%." + s.dec + "f", x); }
     static String fmtU(TrendSeries.Series s, double x) { return Double.isNaN(x) ? "\u2014" : fmt(s, x) + (s.unit.isEmpty() ? "" : " " + s.unit); }

@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): follower mode, stage 1 (FollowerLink, FollowerCard). Copy A's copy card: a line per other installed copy (version, strap link, battery, settings as A, seen N s ago, from a
+// ping / pong when the settings screen opens and every 30 s while it shows) and the switch "Keep copies B and C on the same settings as this copy" (follow_sync, default on). Copies B and C: a banner at the top of
+// Settings ("Copy C follows copy A: these settings come from A") and the synced rows of Everyday, ECG readings, ECG graph and Research greyed and read-only while A has the switch on; a slim card at the very top
+// of Today ("Copy C · follows A · strap ··:32:47 connected · Start runs from copy A", tap = open copy A). No preference key or default changed; Today's other cards untouched.
+// FILE VERSION 0.107.0 (2 Dec 2026): You > Settings clean-up. A card at the top says which copy this is (A / B / C in a coloured circle), its version and the strap it is locked to (last two bytes of the address only). Groups now: Everyday (start, cuff, phone-buzz guard, silence the phone, morning summary, battery alert), Multi-strap runs (new, text and one explaining row), ECG readings, ECG graph, Alerts and strap link, Your numbers, Display, Research and tests (packet counters, 12.8 s research, sub-second clock moved here). "During a reading" is merged into Everyday. Every preference key and default is unchanged; rows moved and some labels renamed only. Today tab untouched.
 // FILE VERSION 0.105.1 (2 Dec 2026): the nap note says that getting up during the night does not end it (SleepNight.upBridge). Text only.
 // FILE VERSION 0.104.0 (1 Dec 2026): Settings > ECG readings: 'Offer a cuff reading before and after an ECG' (cuff_offer, default on).
 // FILE VERSION 0.101.0 (29 Nov 2026): the gain row of the graph settings reads 'Graph gain (live and strips)' because the saved strips now follow it. New button Your data > 'Add beat data to earlier readings' (rebuildReadings: ReportRebuild adds the new meta tags to old reports from their raw files, with a Start / Stop dialog). Nothing else changed.
@@ -95,6 +100,7 @@ public class HealthActivity extends Activity {
             }
             applyLink();
             if (tab == 0) updateSyncStrip();                      // 0.20.0
+            followTick();                                         // 0.108.0: the copies lines (A) and the follower's Today card
             if (tab == 0 && todayHrNum != null && todayHrSub != null) {
                 int hh = shownHr(data);
                 todayHrNum.setText(hh > 0 ? hh + " bpm" : "\u2014");
@@ -114,6 +120,7 @@ public class HealthActivity extends Activity {
         FrameMonitor.captureTo(getExternalFilesDir(null));          // 0.25.0: raw copies of undecoded frames
         ScaleSetting.load(this);                                    // 0.54.0
         EcgScenario.load(this);                                     // 0.79.0
+        try { FollowerLink.start(this); } catch (Throwable ignored) { }      // 0.108.0: A listens for its synced settings; B / C apply a sync that waited
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         root.addView(new GlowBg(this), new FrameLayout.LayoutParams(-1, -1));
@@ -155,9 +162,122 @@ public class HealthActivity extends Activity {
         render();
     }
 
-    @Override protected void onResume() { super.onResume(); if (pendingTab >= 0) { int pt = pendingTab; pendingTab = -1; tab = Math.max(0, Math.min(4, pt)); nav.setActive(tab); render(); } ui.removeCallbacks(tick); ui.post(tick); ui.removeCallbacks(liveTick); ui.post(liveTick); if (DayLog.enabled(this)) { DayLogService.ensure(this); MainActivity.startLinkHost(this); } }
+    @Override protected void onResume() { super.onResume(); if (pendingTab >= 0) { int pt = pendingTab; pendingTab = -1; tab = Math.max(0, Math.min(4, pt)); nav.setActive(tab); render(); } ui.removeCallbacks(tick); ui.post(tick); ui.removeCallbacks(liveTick); ui.post(liveTick); if (DayLog.enabled(this)) { DayLogService.ensure(this); MainActivity.startLinkHost(this); } followResume(); }
 
-    @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); ui.removeCallbacks(liveTick); }
+    @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); ui.removeCallbacks(liveTick); followPause(); }
+
+    // ------------------------------------------------------------------ 0.108.0: follower mode (FollowerLink, FollowerCard)
+    private boolean followLock;                                   // copy B / C: copy A sets the synced rows (read-only here)
+    private int shownTab = -1;                                    // the tab last drawn, to tell "the settings screen opened" from a redraw
+    private final java.util.LinkedHashMap<String, TextView> copyLineViews = new java.util.LinkedHashMap<>();      // copy A: one line per other installed copy
+    private final java.util.HashMap<String, String> copyLineVers = new java.util.HashMap<>();
+    private FollowerCard.Today followToday;                       // copy B / C: the slim card at the top of Today
+    private final Runnable followChanged = new Runnable() { @Override public void run() {
+        try {
+            if (isFinishing() || isDestroyed()) return;
+            if (!CopyB.B) refreshCopyLines();
+            else if (tab == 4) renderKeepScroll();                // settings from A were applied: show them
+            else if (tab == 0 && followToday != null) FollowerCard.refresh(HealthActivity.this, followToday);
+        } catch (Throwable ignored) { }
+    } };
+
+    private void followResume() {
+        try {
+            FollowerLink.start(this);
+            FollowerLink.onChange = followChanged;
+            if (tab == 4) FollowerLink.settingsOpened(this);
+        } catch (Throwable ignored) { }
+    }
+    private void followPause() { try { if (FollowerLink.onChange == followChanged) FollowerLink.onChange = null; } catch (Throwable ignored) { } }
+
+    /** Every 2 s (liveTick): copy A's copies lines and a ping every 30 s while You shows; the follower's Today card. */
+    private void followTick() {
+        try {
+            if (tab == 4 && !CopyB.B && !copyLineViews.isEmpty()) { FollowerLink.pingIfDue(this); refreshCopyLines(); }
+            if (tab == 0 && followToday != null) FollowerCard.refresh(this, followToday);
+        } catch (Throwable ignored) { }
+    }
+
+    private void refreshCopyLines() {
+        try {
+            long now = System.currentTimeMillis(), ping = FollowerLink.lastPing();
+            boolean on = FollowerLink.followOn(this);
+            String aHash = on ? FollowerLink.hash(FollowerLink.current(this)) : "";
+            for (java.util.Map.Entry<String, TextView> e : copyLineViews.entrySet()) {
+                String l = e.getKey(); FollowerLink.Peer p = FollowerLink.peer(l);
+                String s = FollowerCard.copyLine(l, copyLineVers.get(l), p, ping, now, on, aHash);
+                TextView t = e.getValue();
+                if (!s.contentEquals(t.getText())) t.setText(s);
+                t.setTextColor(UxKit.muted(this, FollowerCard.lineState(p, ping, now) == 2 ? GOLD : INK));
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** Copy A's copy card: OTHER COPIES (a line per installed copy) and the follow_sync switch. */
+    private void copiesBlock(LinearLayout c) {
+        copyLineViews.clear(); copyLineVers.clear();
+        c.addView(caps("OTHER COPIES"), lp(-2, -2, 16));
+        for (String l : new String[] { "B", "C" }) {
+            String ver = FollowerLink.installedVersion(this, TriGo.pkgOf(l));
+            if (ver == null) continue;
+            TextView t = tv("", 12.5f, INK, 400);
+            t.setLineSpacing(0, 1.2f);
+            c.addView(t, lp(-1, -2, 6));
+            copyLineViews.put(l, t); copyLineVers.put(l, ver);
+        }
+        if (copyLineViews.isEmpty()) { TextView n = tv("No other copy is installed (MG Heart B, MG Heart C).", 12.5f, MUT, 400); c.addView(n, lp(-1, -2, 6)); }
+        else refreshCopyLines();
+        final SharedPreferences ctl = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);
+        c.addView(toggleRow("Keep copies B and C on the same settings as this copy", ctl, FollowerLink.K_FOLLOW, true), lp(-1, dpi(52), 10));
+        TextView fn = tv("On: when you change a setting here, and when this screen opens, copy A sends its Everyday, ECG readings, ECG graph and Research and tests settings to B and C; there they are greyed. "
+                + "Each copy keeps its own strap, strap position, notifications and readings. A copy that is recording takes them when its reading ends. Off: every copy has its own settings again (B and C keep the last ones they had).", 11.5f, MUT, 400);
+        fn.setLineSpacing(0, 1.2f);
+        c.addView(fn, lp(-1, -2, 2));
+    }
+
+    /** Copy B / C, while copy A keeps it on A's settings: the banner at the top of Settings. */
+    private View followBanner() {
+        String letter = copyLetter();
+        int colour = CopyB.C ? GOLD : VIOLET;
+        LinearLayout c = card(14);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(alpha(colour, 0.10f)); g.setCornerRadius(dp(this, 22)); g.setStroke(dpi(1), alpha(colour, 0.45f));
+        c.setBackground(g);
+        TextView t = tv("Copy " + letter + " follows copy A: these settings come from A", 14, INK, 600);
+        t.setLineSpacing(0, 1.2f);
+        c.addView(t);
+        TextView s = tv(FollowerCard.bannerSub(letter, FollowerLink.appliedMs(this), FollowerLink.appliedN(this), FollowerLink.pendingMs(this)), 12, MUT, 400);
+        s.setLineSpacing(0, 1.2f);
+        c.addView(s, lp(-1, -2, 6));
+        return c;
+    }
+
+    /** Copy B / C: the note at the top of a group whose rows copy A sets. */
+    private void followNote(LinearLayout body, String extra) {
+        if (!followLock) return;
+        TextView n = tv("Greyed rows follow copy A." + (extra == null ? "" : " " + extra), 11.5f, MUT, 400);
+        n.setLineSpacing(0, 1.2f);
+        n.setPadding(0, dpi(6), 0, dpi(2));
+        body.addView(n);
+    }
+
+    /** Copy B / C while locked: a synced row is greyed and a tap only says where it is set (Silence the phone: this copy's own Do Not Disturb access can still be given). */
+    private void lockRow(View row, View inner, final String key, String label) {
+        row.setAlpha(0.45f);
+        row.setContentDescription(label + ", set by copy A");
+        View.OnClickListener l = new View.OnClickListener() { @Override public void onClick(View v) {
+            try {
+                if ("quiet_phone".equals(key) && getSharedPreferences("labrador_ecg_control", MODE_PRIVATE).getBoolean("quiet_phone", false) && !QuietPhone.granted(HealthActivity.this)) {
+                    android.widget.Toast.makeText(HealthActivity.this, "Copy A has Silence the phone on. This copy needs its own Do Not Disturb access: allow it, then come back.", android.widget.Toast.LENGTH_LONG).show();
+                    try { startActivity(QuietPhone.grantIntent()); } catch (RuntimeException e) { }
+                    return;
+                }
+                android.widget.Toast.makeText(HealthActivity.this, "Copy A sets this. Change it in MG Heart (copy A); it arrives here by itself.", android.widget.Toast.LENGTH_SHORT).show();
+            } catch (Throwable ignored) { }
+        } };
+        row.setOnClickListener(l);
+        if (inner != null) inner.setOnClickListener(l);
+    }
 
     /** The heart rate to show: a live notification from the last 90 seconds, otherwise the newest logged second. */
     private int shownHr(HealthModel.Data d) {
@@ -495,6 +615,98 @@ public class HealthActivity extends Activity {
         return dg.card;
     }
 
+    /** 0.107.0: the letter of this copy of the app (A com.noop.mgecg, B .b, C .c). */
+    private static String copyLetter() { return CopyB.C ? "C" : (CopyB.B ? "B" : "A"); }
+
+    /** 0.107.0: only the last two bytes of a Bluetooth address ("F2:CF:4E:DD:32:47" gives "32:47"); "" when it is not an address. Never the whole address. */
+    static String strapTail(String addr) {
+        if (addr == null) return "";
+        String[] p = addr.trim().split(":");
+        if (p.length < 3) return "";
+        String a = p[p.length - 2], b = p[p.length - 1];
+        if (a.length() != 2 || b.length() != 2) return "";
+        return (a + ":" + b).toUpperCase(Locale.UK);
+    }
+
+    /** 0.107.0 (S1): which copy this is, in big letters, its version and the strap it is locked to (the last two bytes of the address only; no serial). */
+    private View copyCard() {
+        final String letter = copyLetter();
+        final int colour = CopyB.C ? GOLD : (CopyB.B ? VIOLET : BLUE);
+        LinearLayout c = card(16);
+        LinearLayout row = hrow();
+        TextView badge = tv(letter, 28, 0xFF05131E, 600);
+        badge.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.OVAL); g.setColor(colour);
+        badge.setBackground(g);
+        badge.setContentDescription("Copy " + letter);
+        row.addView(badge, new LinearLayout.LayoutParams(dpi(56), dpi(56)));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.addView(tv("This is copy " + letter + " · " + ("A".equals(letter) ? "MG Heart" : "MG Heart " + letter), 16, INK, 600));
+        String ver = "";
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable ignored) { }
+        if (ver != null && !ver.isEmpty()) { TextView vt = tv("Version " + ver, 12.5f, MUT, 400); vt.setPadding(0, dpi(4), 0, 0); tx.addView(vt); }
+        String strap;
+        try {
+            String tail = strapTail(StrapLock.addr(this, MainActivity.KNOWN_STRAP_ADDR));
+            strap = !tail.isEmpty() ? "Locked to strap ··:" + tail
+                    : StrapLock.has(this) ? "Strap chosen (its address is not known yet)" : "No strap chosen yet: Today > the link chip > Change strap";
+        } catch (Throwable e) { strap = ""; }
+        if (!strap.isEmpty()) { TextView st = tv(strap, 12.5f, MUT, 400); st.setPadding(0, dpi(3), 0, 0); tx.addView(st); }
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+        tl.leftMargin = dpi(14);
+        row.addView(tx, tl);
+        c.addView(row);
+        // 0.108.0: copy A lists the other copies and has the follow switch; a follower that copy A keeps on its settings says so
+        if (!CopyB.B) { try { copiesBlock(c); } catch (Throwable ignored) { } }
+        String nt = followLock ? "This copy takes copy A's settings (the greyed rows). It keeps its own strap, strap position, notifications and readings. Multi-strap runs set what they need by themselves."
+                : !CopyB.B ? "Multi-strap runs set what they need by themselves, in every copy."
+                : "Each copy has its own settings. Multi-strap runs set what they need by themselves.";
+        TextView note = tv(nt, 12, MUT, 400);
+        note.setLineSpacing(0, 1.2f);
+        c.addView(note, lp(-1, -2, 12));
+        return c;
+    }
+
+    /** 0.107.0 (S2): the Multi-strap runs group: where runs start, and one row that explains the steps. Text only; nothing is switched here. */
+    private void multiStrapRows(LinearLayout body) {
+        if (CopyB.B) {
+            TextView yb = tv("You are in copy " + copyLetter() + ": runs are started from copy A.", 14, INK, 600);
+            yb.setLineSpacing(0, 1.2f);
+            yb.setPadding(0, dpi(4), 0, dpi(4));
+            body.addView(yb);
+        }
+        LinearLayout r = hrow();
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0x1AFFFFFF); bg.setCornerRadius(dp(this, 14));
+        r.setBackground(bg);
+        r.setPadding(dpi(14), dpi(12), dpi(12), dpi(12));
+        r.setMinimumHeight(tapMin());
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        TextView t1 = tv("Start every run in copy A: ECG > 3-lead and 6-lead run.", 14, INK, 600);
+        t1.setLineSpacing(0, 1.2f);
+        tx.addView(t1);
+        TextView t2 = tv("Copies B and C open, start and stop by themselves and take the run's settings until it ends (2 minutes of contact, 4 at most), then put their own back. Nothing to switch in B or C.", 12, MUT, 400);
+        t2.setLineSpacing(0, 1.2f);
+        t2.setPadding(0, dpi(4), 0, 0);
+        tx.addView(t2);
+        r.addView(tx, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView arrow = tv("›", 20, BLUE, 600);
+        arrow.setPadding(dpi(10), 0, 0, 0);
+        r.addView(arrow);
+        r.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            try {
+                String m = CopyB.B
+                        ? "This is copy " + copyLetter() + ". Runs are started from copy A, not here.\n\nIn copy A: ECG > 3-lead and 6-lead run (the pill above START), pick the run, tap Start.\n\nThis copy opens, starts and stops by itself with the run, uses the run's settings for its 2 minutes and then puts its own settings back. Keep its strap connected."
+                        : "1. Keep every strap connected in its own copy (A, B, C).\n2. Here in copy A: ECG > 3-lead and 6-lead run (the pill above START).\n3. Pick the run and tap Start.\n\nCopies B and C open, start and stop by themselves and use the run's settings for its 2 minutes, then put their own back. Nothing to switch in B or C.";
+                new AlertDialog.Builder(HealthActivity.this).setTitle("Multi-strap runs").setMessage(m).setPositiveButton("OK", null).show();
+            } catch (Throwable ignored) { }
+        } });
+        body.addView(r, lp(-1, -2, 6));
+    }
+
     // ------------------------------------------------------------------ small builders
     private int dpi(float v) { return Math.round(dp(this, v)); }
 
@@ -791,7 +1003,22 @@ public class HealthActivity extends Activity {
             if (v instanceof ScrollView && ((ScrollView) v).getChildCount() > 0 && ((ScrollView) v).getChildAt(0) instanceof LinearLayout)
                 ((LinearLayout) ((ScrollView) v).getChildAt(0)).addView(statusStrip(), 0, new LinearLayout.LayoutParams(-1, -2));
         } catch (Throwable ignored) { }
+        followToday = null;
+        try {                                                                  // 0.108.0: copy B / C: its role, at the very top of Today
+            if (CopyB.B && tab == 0 && ringPage < 0 && v instanceof ScrollView && ((ScrollView) v).getChildCount() > 0 && ((ScrollView) v).getChildAt(0) instanceof LinearLayout) {
+                FollowerCard.Today ft = FollowerCard.todayCard(this);
+                if (ft != null) {
+                    LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
+                    fp.bottomMargin = dpi(10);
+                    ((LinearLayout) ((ScrollView) v).getChildAt(0)).addView(ft.view, 0, fp);
+                    followToday = ft;
+                }
+            }
+        } catch (Throwable ignored) { }
         content.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        boolean youOpened = tab == 4 && shownTab != 4;                         // 0.108.0: copy A's settings screen opened (not a redraw): ping the copies, send the settings
+        shownTab = tab;
+        if (youOpened && !CopyB.B) { try { FollowerLink.settingsOpened(this); } catch (Throwable ignored) { } }
     }
 
     private static String ago(long unix) {
@@ -3211,69 +3438,111 @@ public class HealthActivity extends Activity {
 
         final LinearLayout findHolder = new LinearLayout(this); findHolder.setOrientation(LinearLayout.VERTICAL); col.addView(findHolder, lp(-1, -2, 12));      // 0.64.0: Find and the wellbeing / insight shortcuts, filled at the end
         col.addView(sectionHead("SETTINGS", "settings"), lp(-1, -2, 22));      // 0.67.0: headers and drop-down groups
-        col.addView(displayCard(), lp(-1, -2, 4));                           // 0.61.0
-        final NavG gE = navGroup("settings", "ecg", "ECG readings", "Countdown, near-live 500 Hz, clock, H10, live raw");
+        // 0.107.0 (settings clean-up): this copy's card first, then the groups in the order Everyday, Multi-strap runs, ECG readings, ECG graph,
+        // Alerts and strap link, Your numbers, Display, Research and tests. Every preference key and default is as in 0.106.0; only rows and labels moved.
+        followLock = false;
+        try { followLock = CopyB.B && FollowerLink.locked(this); } catch (Throwable ignored) { }      // 0.108.0: copy A keeps this copy on its settings
+        if (followLock) { try { col.addView(followBanner(), lp(-1, -2, 4)); } catch (Throwable ignored) { } }
+        try { col.addView(copyCard(), lp(-1, -2, followLock ? 8 : 4)); } catch (Throwable ignored) { }
+        final NavG gV = navGroup("settings", "everyday", "Everyday", "Start, cuff, phone, alerts");
+        final NavG gM = navGroup("settings", "multistrap", "Multi-strap runs", "Runs with 2 or 3 straps");
+        final NavG gE = navGroup("settings", "ecg", "ECG readings", "Near-live 500 Hz, live raw, auto-restart, H10");
         final NavG gG = navGroup("settings", "graph", "ECG graph", "Window, style, theme, smoothing, quality colours");
-        final NavG gP = navGroup("settings", "phone", "During a reading", "Phone-buzz guard, silence the phone");
-        final NavG gA = navGroup("settings", "alerts", "Alerts and strap link", "Morning summary, battery alert, restart the link");
+        final NavG gA = navGroup("settings", "alerts", "Alerts and strap link", "Restart the strap link by itself (the alerts are in Everyday)");
         final NavG gN = navGroup("settings", "numbers", "Your numbers", "Sleep goal, maximum heart rate, ECG scale, ECG strap model");
-        final NavG gR = navGroup("settings", "research", "Research and tests", "Scale lab, strap settings reader, test switches");
-        NavG[] sg = { gE, gG, gP, gA, gN, gR };
+        View dispCard = null;
+        try { dispCard = displayCard(); } catch (Throwable ignored) { }
+        final NavG gR = navGroup("settings", "research", "Research and tests", "Packet counters, 12.8 s research, strap clock, scale lab, strap settings reader, test switches");
+        NavG[] sg = { gV, gM, gE, gG, gA, gN };
         for (NavG g : sg) col.addView(g.card, lp(-1, -2, 8));
+        if (dispCard != null) col.addView(dispCard, lp(-1, -2, 8));
+        col.addView(gR.card, lp(-1, -2, 8));
         final SharedPreferences ctl = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);
-        gE.body.addView(toggleRow("Start the ECG reading by itself after a 5 second countdown", ctl, "ecg_autostart"), lp(-1, dpi(52), 6));
-        gE.body.addView(toggleRow("Offer a cuff reading before and after an ECG", ctl, "cuff_offer"), lp(-1, dpi(52), 0));      // 0.104.0
-        gE.body.addView(toggleRow("Show the packet counters on the screen during a reading", ctl, "ecg_packets_open"), lp(-1, dpi(52), 0));
-        gE.body.addView(toggleRow("Record the H10 with each ECG reading (adds a PDF page)", ctl, "h10_with_reading", false), lp(-1, dpi(52), 0));
-        gE.body.addView(toggleRow("Research: averaged beat, QT and HRV from 12.8 s (leave out the strap's settling)", ctl, "ecg_settle128", false), lp(-1, -2, 0));      // 0.39.0
-        gR.body.addView(toggleRow("Write reconstructed_waveform files (old pulse-packet rebuild, unused)", ctl, "write_reconstructed", false), lp(-1, dpi(52), 0));      // 0.39.0
-        gE.body.addView(toggleRow("Near-live 500 Hz during readings", ctl, "ecg_tail"), lp(-1, dpi(52), 0));
-        gE.body.addView(toggleRow("Auto-restart at the 10-minute cap", ctl, "ecg_autorestart"), lp(-1, dpi(52), 0));
-        gE.body.addView(toggleRow("Set the strap clock to the sub-second (as the official app)", ctl, "clock_subsec"), lp(-1, dpi(52), 0));
+        // ---- Everyday
+        followNote(gV.body, "The two notification rows are this copy's own.");      // 0.108.0
+        gV.body.addView(toggleRow("Start a reading by itself after a 5 s countdown (from Today, widget, reminder)", ctl, "ecg_autostart"), lp(-1, dpi(52), 6));
+        gV.body.addView(toggleRow("Offer a cuff reading before and after a reading", ctl, "cuff_offer"), lp(-1, dpi(52), 0));      // 0.104.0
+        gV.body.addView(toggleRow("Phone-buzz guard", ctl, "ring_guard", true), lp(-1, dpi(52), 0));      // 0.57.0
+        TextView rgNote = tv("On by default. During an ECG reading the strap's motion stream is watched for a ringing or buzzing phone (a narrow line between 5 and 49 Hz, not a hand movement). While it happens a banner shows, and the seconds are written to the reading notes (ring_flag_times_s). It asks the strap for the same motion stream as \"Live motion capture (test)\" under Research and tests. Detection only: the recording is not changed.", 11.5f, MUT, 400);
+        rgNote.setPadding(0, 0, 0, dpi(6));
+        gV.body.addView(rgNote);
+        final TextView qpv = tv(quietText(ctl), 14, BLUE, 600);
+        gV.body.addView(valueRow("Silence the phone during readings", qpv, new View.OnClickListener() { @Override public void onClick(View v) {
+            boolean on = !ctl.getBoolean("quiet_phone", false);
+            if (on && !QuietPhone.granted(HealthActivity.this)) { android.widget.Toast.makeText(HealthActivity.this, "Allow Do Not Disturb access for this app, then come back and tap this row again.", android.widget.Toast.LENGTH_LONG).show(); try { startActivity(QuietPhone.grantIntent()); } catch (RuntimeException e) { } return; }
+            ctl.edit().putBoolean("quiet_phone", on).apply(); qpv.setText(quietText(ctl));
+        } }, "quiet_phone"));
+        TextView qpNote = tv("Off by default. On: when a reading starts the phone goes to Do Not Disturb, Alarms only, so a call or message cannot ring or buzz it; when the reading ends the earlier setting is put back (and at the next start of the app if the app was killed in between). Calls from everyone are silenced, including favourites. Needs the one-time Do Not Disturb access in Android settings.", 11.5f, MUT, 400);
+        qpNote.setPadding(0, 0, 0, dpi(6));
+        gV.body.addView(qpNote);
+        gV.body.addView(toggleRow("Morning summary notification", sp(), "n_morning"), lp(-1, dpi(52), 0));
+        gV.body.addView(toggleRow("Strap battery alert (15% or less)", sp(), "n_battery"), lp(-1, dpi(52), 0));
+        // ---- Multi-strap runs (text and one row; the runs set their own settings in every copy)
+        try { multiStrapRows(gM.body); } catch (Throwable ignored) { }
+        // ---- ECG readings
+        followNote(gE.body, null);      // 0.108.0
+        gE.body.addView(toggleRow("Near-live 500 Hz during readings", ctl, "ecg_tail"), lp(-1, dpi(52), 6));
         final TextView lrv = tv(liveRawModeText(ctl), 14, BLUE, 600);
         gE.body.addView(valueRow("Live raw 500 Hz during readings (command 126)", lrv, new View.OnClickListener() {
             @Override public void onClick(View v) { int md = (ctl.getInt("ecg_liveraw_mode", 1) + 1) % 3; ctl.edit().putInt("ecg_liveraw_mode", md).apply(); lrv.setText(liveRawModeText(ctl)); }
-        }), lp(-1, dpi(52), 0));
+        }, "ecg_liveraw_mode"), lp(-1, dpi(52), 0));
         TextView lrNote = tv("Tap to change: Off, On at start (the default: the live 500 Hz stream from the first second, about 0.1 s behind), Staged (126 on at about 16 s and off at about 41 s of one reading, a test).", 11.5f, MUT, 400);
         lrNote.setPadding(0, 0, 0, dpi(6));
         gE.body.addView(lrNote);
+        gE.body.addView(toggleRow("Auto-restart at the 10-minute cap", ctl, "ecg_autorestart"), lp(-1, dpi(52), 0));
+        gE.body.addView(toggleRow("Record the H10 with each ECG reading (adds a PDF page)", ctl, "h10_with_reading", false), lp(-1, dpi(52), 0));
+        // ---- ECG graph
         // 0.43.0: the four graph options moved here from the ECG screen; they apply from the next reading
+        followNote(gG.body, null);      // 0.108.0
         final TextView gwv = tv(ctl.getInt("graph_window", 6000) == 3500 ? "3.5 s (zoom)" : "6 s", 14, BLUE, 600);
-        gG.body.addView(valueRow("ECG graph window", gwv, new View.OnClickListener() { @Override public void onClick(View v) { int w = ctl.getInt("graph_window", 6000) == 3500 ? 6000 : 3500; ctl.edit().putInt("graph_window", w).apply(); Live500View.windowMs = w; gwv.setText(w == 3500 ? "3.5 s (zoom)" : "6 s"); } }), lp(-1, dpi(52), 0));
+        gG.body.addView(valueRow("ECG graph window", gwv, new View.OnClickListener() { @Override public void onClick(View v) { int w = ctl.getInt("graph_window", 6000) == 3500 ? 6000 : 3500; ctl.edit().putInt("graph_window", w).apply(); Live500View.windowMs = w; gwv.setText(w == 3500 ? "3.5 s (zoom)" : "6 s"); } }, "graph_window"), lp(-1, dpi(52), 0));
         final TextView gsv = tv(ctl.getBoolean("graph_sweep", false) ? "Sweep with erase bar" : "Scroll", 14, BLUE, 600);
-        gG.body.addView(valueRow("ECG graph style", gsv, new View.OnClickListener() { @Override public void onClick(View v) { boolean w = !ctl.getBoolean("graph_sweep", false); ctl.edit().putBoolean("graph_sweep", w).apply(); Live500View.sweep = w; gsv.setText(w ? "Sweep with erase bar" : "Scroll"); } }), lp(-1, dpi(52), 0));
+        gG.body.addView(valueRow("ECG graph style", gsv, new View.OnClickListener() { @Override public void onClick(View v) { boolean w = !ctl.getBoolean("graph_sweep", false); ctl.edit().putBoolean("graph_sweep", w).apply(); Live500View.sweep = w; gsv.setText(w ? "Sweep with erase bar" : "Scroll"); } }, "graph_sweep"), lp(-1, dpi(52), 0));
         final TextView gtv = tv(ctl.getBoolean("graph_paper", false) ? "Paper (light)" : "Dark", 14, BLUE, 600);
-        gG.body.addView(valueRow("ECG graph theme", gtv, new View.OnClickListener() { @Override public void onClick(View v) { boolean w = !ctl.getBoolean("graph_paper", false); ctl.edit().putBoolean("graph_paper", w).apply(); Live500View.paper = w; gtv.setText(w ? "Paper (light)" : "Dark"); } }), lp(-1, dpi(52), 0));
+        gG.body.addView(valueRow("ECG graph theme", gtv, new View.OnClickListener() { @Override public void onClick(View v) { boolean w = !ctl.getBoolean("graph_paper", false); ctl.edit().putBoolean("graph_paper", w).apply(); Live500View.paper = w; gtv.setText(w ? "Paper (light)" : "Dark"); } }, "graph_paper"), lp(-1, dpi(52), 0));
         final TextView gpv = tv(ctl.getString("pro_display", "1").equals("1") ? "On (spline baseline, markers)" : "Off (0.05 Hz filter only)", 14, BLUE, 600);
-        gG.body.addView(valueRow("ECG pro display", gpv, new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !ctl.getString("pro_display", "1").equals("1"); ctl.edit().putString("pro_display", on ? "1" : "0").apply(); Live500.pro = on; gpv.setText(on ? "On (spline baseline, markers)" : "Off (0.05 Hz filter only)"); } }), lp(-1, dpi(52), 0));
+        gG.body.addView(valueRow("ECG pro display", gpv, new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !ctl.getString("pro_display", "1").equals("1"); ctl.edit().putString("pro_display", on ? "1" : "0").apply(); Live500.pro = on; gpv.setText(on ? "On (spline baseline, markers)" : "Off (0.05 Hz filter only)"); } }, "pro_display"), lp(-1, dpi(52), 0));
         // 0.44.0: quality colours of the live trace and the clean view
         final TextView gqv = tv(ctl.getBoolean("ecg_quality_colours", true) ? "On" : "Off", 14, BLUE, 600);
-        gG.body.addView(valueRow("ECG quality colours", gqv, new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !ctl.getBoolean("ecg_quality_colours", true); ctl.edit().putBoolean("ecg_quality_colours", on).apply(); Live500View.qualityColours = on; gqv.setText(on ? "On" : "Off"); } }), lp(-1, dpi(52), 0));
+        gG.body.addView(valueRow("ECG quality colours", gqv, new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !ctl.getBoolean("ecg_quality_colours", true); ctl.edit().putBoolean("ecg_quality_colours", on).apply(); Live500View.qualityColours = on; gqv.setText(on ? "On" : "Off"); } }, "ecg_quality_colours"), lp(-1, dpi(52), 0));
         TextView gqNote = tv("The live trace is coloured by the strap's own quality for each second: normal colour for quality 3, amber for 2, grey for 0 or 1, a gap when the fingers are off.", 11.5f, MUT, 400);
         gqNote.setPadding(0, 0, 0, dpi(6));
         gG.body.addView(gqNote);
         final TextView gcv = tv(ctl.getBoolean("ecg_clean_view", false) ? "On (clean view)" : "Off", 14, BLUE, 600);
-        gG.body.addView(valueRow("ECG display smoothing", gcv, new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !ctl.getBoolean("ecg_clean_view", false); ctl.edit().putBoolean("ecg_clean_view", on).apply(); Live500.setClean(on); gcv.setText(on ? "On (clean view)" : "Off"); } }), lp(-1, dpi(52), 0));
+        gG.body.addView(valueRow("ECG display smoothing", gcv, new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !ctl.getBoolean("ecg_clean_view", false); ctl.edit().putBoolean("ecg_clean_view", on).apply(); Live500.setClean(on); gcv.setText(on ? "On (clean view)" : "Off"); } }, "ecg_clean_view"), lp(-1, dpi(52), 0));
         TextView gcNote = tv("On: heavier smoothing between the beats (about 20 ms) for a calmer picture; the QRS keeps its shape and the graph says smoothed. Display only: reports and stored data are not changed.", 11.5f, MUT, 400);
         gcNote.setPadding(0, 0, 0, dpi(6));
         gG.body.addView(gcNote);
+        gG.body.addView(toggleRow("Show the 500 Hz graph when live raw frames arrive", ctl, "ecg_view500"), lp(-1, dpi(52), 0));
+        final TextView smv = tv(smoothText(ctl), 14, BLUE, 600);
+        gG.body.addView(valueRow("500 Hz graph smoothing (display only)", smv, new View.OnClickListener() {
+            @Override public void onClick(View v) { int md = ctl.getInt("ecg_smooth500", 2); md = md == 2 ? 1 : md == 1 ? 0 : 2; ctl.edit().putInt("ecg_smooth500", md).apply(); smv.setText(smoothText(ctl)); }
+        }, "ecg_smooth500"), lp(-1, dpi(52), 0));
+        TextView smNote = tv("Tap to change: Smooth (default), Light, Off. Smooths the noise between the beats and keeps the QRS sharp; the R wave, the P and T waves are kept (T and P about 90 %). Display only: the reports and the stored data are not changed. Takes effect at the next reading.", 11.5f, MUT, 400);
+        smNote.setPadding(0, 0, 0, dpi(6));
+        gG.body.addView(smNote);
+        // ---- Alerts and strap link
+        final boolean ovl = android.os.Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(this);
+        gA.body.addView(pillButton(ovl ? "Restart the strap link by itself: allowed" : "Allow the app to restart the strap link by itself", ovl ? 0x1AFFFFFF : BLUE, ovl ? INK : 0xFF05131E, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))); } catch (Throwable ignored) { }
+            }
+        }), lp(-1, dpi(44), 10));
+        TextView ovNote = tv("If Android ends the app, only a screen start can bring the strap link back, and Android allows that from the background only with \"Display over other apps\". Allow it and the logger restores the link by itself, invisibly. Nothing is drawn over other apps.", 11.5f, MUT, 400);
+        ovNote.setLineSpacing(0, 1.2f);
+        ovNote.setPadding(0, dpi(6), 0, 0);
+        gA.body.addView(ovNote);
+        // ---- Research and tests
+        followNote(gR.body, "The strap settings and AFE readers below are buttons, not settings: they work in every copy.");      // 0.108.0
+        gR.body.addView(toggleRow("Show the packet counters on the screen", ctl, "ecg_packets_open"), lp(-1, dpi(52), 6));
+        gR.body.addView(toggleRow("Research: averaged beat, QT and HRV from 12.8 s", ctl, "ecg_settle128", false), lp(-1, -2, 0));      // 0.39.0
+        gR.body.addView(toggleRow("Set the strap clock to the sub-second", ctl, "clock_subsec"), lp(-1, dpi(52), 0));
+        gR.body.addView(toggleRow("Write reconstructed_waveform files (old pulse-packet rebuild, unused)", ctl, "write_reconstructed", false), lp(-1, dpi(52), 0));      // 0.39.0
         gR.body.addView(toggleRow("Live motion capture (test)", ctl, "imu_live_test", false), lp(-1, dpi(52), 0));
         TextView imuNote = tv("Test, off by default. During an ECG reading it asks the strap for its live accelerometer and gyro stream (START_RAW_DATA, then TOGGLE_IMU_MODE, as the NOOP app does) and shows a motion warning on the reading page when your arm moves (0.46.1; the sensor cannot see finger tremor). The frames are kept in the live-frame file. It could disturb the ECG: turn it off if a reading ever looks different, and tell me.", 11.5f, MUT, 400);
         imuNote.setPadding(0, 0, 0, dpi(6));
         gR.body.addView(imuNote);
-        gP.body.addView(toggleRow("Phone-buzz guard", ctl, "ring_guard", true), lp(-1, dpi(52), 0));      // 0.57.0
-        TextView rgNote = tv("On by default. During an ECG reading the strap's motion stream is watched for a ringing or buzzing phone (a narrow line between 5 and 49 Hz, not a hand movement). While it happens a banner shows, and the seconds are written to the reading notes (ring_flag_times_s). It asks the strap for the same motion stream as the test switch above. Detection only: the recording is not changed.", 11.5f, MUT, 400);
-        rgNote.setPadding(0, 0, 0, dpi(6));
-        gP.body.addView(rgNote);
-        final TextView qpv = tv(quietText(ctl), 14, BLUE, 600);
-        gP.body.addView(valueRow("Silence the phone during readings", qpv, new View.OnClickListener() { @Override public void onClick(View v) {
-            boolean on = !ctl.getBoolean("quiet_phone", false);
-            if (on && !QuietPhone.granted(HealthActivity.this)) { android.widget.Toast.makeText(HealthActivity.this, "Allow Do Not Disturb access for this app, then come back and tap this row again.", android.widget.Toast.LENGTH_LONG).show(); try { startActivity(QuietPhone.grantIntent()); } catch (RuntimeException e) { } return; }
-            ctl.edit().putBoolean("quiet_phone", on).apply(); qpv.setText(quietText(ctl));
-        } }));
-        TextView qpNote = tv("Off by default. On: when a reading starts the phone goes to Do Not Disturb, Alarms only, so a call or message cannot ring or buzz it; when the reading ends the earlier setting is put back (and at the next start of the app if the app was killed in between). Calls from everyone are silenced, including favourites. Needs the one-time Do Not Disturb access in Android settings.", 11.5f, MUT, 400);
-        qpNote.setPadding(0, 0, 0, dpi(6));
-        gP.body.addView(qpNote);
+        gR.body.addView(toggleRow("TEST: save filtered ECG (command 127)", ctl, "ecg_savefiltered", false), lp(-1, dpi(52), 0));
         LinearLayout rf = explainerCard("RESEARCH", "Strap settings reader and the scale lab");      // 0.51.0: build brief items 1 and 4
         expandable("e_research", rf, new Filler() { @Override public void fill(LinearLayout q) {
             q.addView(pillButton("Read strap settings (read-only)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
@@ -3304,27 +3573,7 @@ public class HealthActivity extends Activity {
             TextView ln = tv("Adds \"S: Scale and corner (needs the divider)\" to ECG > Lab. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3).", 11.5f, MUT, 400); ln.setLineSpacing(0, 1.2f); q.addView(ln, lp(-1, -2, 2));
         } }, "Open");
         gR.body.addView(rf, lp(-1, -2, 10));
-        gG.body.addView(toggleRow("Show the 500 Hz graph when live raw frames arrive", ctl, "ecg_view500"), lp(-1, dpi(52), 0));
-        final TextView smv = tv(smoothText(ctl), 14, BLUE, 600);
-        gG.body.addView(valueRow("500 Hz graph smoothing (display only)", smv, new View.OnClickListener() {
-            @Override public void onClick(View v) { int md = ctl.getInt("ecg_smooth500", 2); md = md == 2 ? 1 : md == 1 ? 0 : 2; ctl.edit().putInt("ecg_smooth500", md).apply(); smv.setText(smoothText(ctl)); }
-        }), lp(-1, dpi(52), 0));
-        TextView smNote = tv("Tap to change: Smooth (default), Light, Off. Smooths the noise between the beats and keeps the QRS sharp; the R wave, the P and T waves are kept (T and P about 90 %). Display only: the reports and the stored data are not changed. Takes effect at the next reading.", 11.5f, MUT, 400);
-        smNote.setPadding(0, 0, 0, dpi(6));
-        gG.body.addView(smNote);
-        gR.body.addView(toggleRow("TEST: save filtered ECG (command 127)", ctl, "ecg_savefiltered", false), lp(-1, dpi(52), 0));
-        gA.body.addView(toggleRow("Morning summary notification", sp(), "n_morning"), lp(-1, dpi(52), 0));
-        gA.body.addView(toggleRow("Strap battery alert (15% or less)", sp(), "n_battery"), lp(-1, dpi(52), 0));
-        final boolean ovl = android.os.Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(this);
-        gA.body.addView(pillButton(ovl ? "Restart the strap link by itself: allowed" : "Allow the app to restart the strap link by itself", ovl ? 0x1AFFFFFF : BLUE, ovl ? INK : 0xFF05131E, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))); } catch (Throwable ignored) { }
-            }
-        }), lp(-1, dpi(44), 10));
-        TextView ovNote = tv("If Android ends the app, only a screen start can bring the strap link back, and Android allows that from the background only with \"Display over other apps\". Allow it and the logger restores the link by itself, invisibly. Nothing is drawn over other apps.", 11.5f, MUT, 400);
-        ovNote.setLineSpacing(0, 1.2f);
-        ovNote.setPadding(0, dpi(6), 0, 0);
-        gA.body.addView(ovNote);
+        // ---- Your numbers
         final TextView goalV = tv(String.format(Locale.UK, "%.1f h", goal()), 14, INK, 600);
         gN.body.addView(valueRow("Sleep goal", goalV, new View.OnClickListener() {
             @Override public void onClick(View v) { float g = goal() + 0.5f; if (g > 9.5f) g = 6.5f; sp().edit().putFloat("goal", g).apply(); goalV.setText(String.format(Locale.UK, "%.1f h", g)); load(); }
@@ -3394,7 +3643,7 @@ public class HealthActivity extends Activity {
         TextView imp = tv(importNote, 11.5f, MUT, 400);
         imp.setPadding(0, dpi(10), 0, 0);
         dt.addView(imp);
-        try { findHolder.addView(findCard(gE, gD, gR), lp(-1, -2, 0)); } catch (Throwable ignored) { }      // 0.64.0 (0.65.0: the wellbeing and insight shortcuts moved to Today; You is settings and data)
+        try { findHolder.addView(findCard(gV, gD, gR), lp(-1, -2, 0)); } catch (Throwable ignored) { }      // 0.107.0: "Settings" opens Everyday, the first group. 0.64.0 (0.65.0: the wellbeing and insight shortcuts moved to Today; You is settings and data)
         try {
             String sc = StartupClock.line();
             if (!sc.isEmpty()) { TextView sct = tv(sc, 10.5f, MUT, 400); sct.setPadding(dpi(4), dpi(14), dpi(4), 0); col.addView(sct); }      // 0.67.0: where the start-up time goes (this run of the app)
@@ -3410,7 +3659,7 @@ public class HealthActivity extends Activity {
         c.addView(q, lp(-1, -2, 6));
         final LinearLayout res = new LinearLayout(this); res.setOrientation(LinearLayout.VERTICAL); c.addView(res, lp(-1, -2, 4));
         final String[] lab = { "Wellbeing page", "Heart Watch", "Trends", "Quick guide", "Export and send data", "Daily backup", "Storage: sizes, trim, restore", "Import a pull (zip)", "Sleep research", "Day logger and export", "Export ECG data for analysis", "Live frames", "Older screens (ECG tools)", "Settings, ECG and lab options", "Your data", "Scale lab (Lab S) steps" };
-        final String[] kw = { "mood energy calm minute breathing if then week good things who-5 sleep plan", "rhythm pulse night signs alert notify", "graphs 7 30 90 nights recovery", "help rings colours tabs", "share zip pull send", "copy restore", "space trim delete", "pull zip load", "regularity body clock", "logger csv", "ecg csv analysis", "packets stream", "ecg tools lab report start reading", "toggles switches notifications strap link battery text size", "export backup import storage", "calibration simulator high-pass corner ladder scale tones old phone" };
+        final String[] kw = { "mood energy calm minute breathing if then week good things who-5 sleep plan", "rhythm pulse night signs alert notify", "graphs 7 30 90 nights recovery", "help rings colours tabs", "share zip pull send", "copy restore", "space trim delete", "pull zip load", "regularity body clock", "logger csv", "ecg csv analysis", "packets stream", "ecg tools lab report start reading", "toggles switches notifications strap link battery text size everyday copy multi runs", "export backup import storage", "calibration simulator high-pass corner ladder scale tones old phone" };
         final Runnable[] go = new Runnable[lab.length];
         go[0] = new Runnable() { @Override public void run() { try { startActivity(new Intent(HealthActivity.this, WellbeingActivity.class)); } catch (Throwable ignored) { } } };
         go[1] = new Runnable() { @Override public void run() { showRing(6); } };
@@ -3487,6 +3736,7 @@ public class HealthActivity extends Activity {
         r.addView(t, new LinearLayout.LayoutParams(dpi(46), dpi(28)));
         r.setBackground(null);
         r.setMinimumHeight(tapMin());
+        if (followLock && FollowerLink.synced(key)) lockRow(r, t, key, label);      // 0.108.0: copy A sets it
         return r;
     }
 
@@ -3496,6 +3746,13 @@ public class HealthActivity extends Activity {
         r.addView(value);
         r.setOnClickListener(l);
         r.setMinimumHeight(tapMin());
+        return r;
+    }
+
+    /** 0.108.0: a value row of a synced setting (key): greyed and read-only in a follower while copy A sets it. */
+    private View valueRow(String label, TextView value, View.OnClickListener l, String key) {
+        View r = valueRow(label, value, l);
+        if (followLock && FollowerLink.synced(key)) lockRow(r, null, key, label);
         return r;
     }
 

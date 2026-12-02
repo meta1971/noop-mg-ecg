@@ -9,6 +9,19 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): CONTACT_TIMED (switch, true): a lead run stops when THIS copy has recorded the run length (stopS, 120 s) WITH contact (a tick counts while live frames arrive, Live500.everOn and
+// Live500.openRun == 0; at most COUNT_STEP_MS a tick), not stopS after the fire; the hard cap is fire + CAP_S (240 s; the run's own timer), and with no contact at all NO_CONTACT_MS (60 s) after the fire it
+// stops and says so. The cue: "1:12 of contact recorded · 0:48 to go" (LeadCue). The status sent to the home copy carries contact_s; the home copy's lines of the other straps add "1:12 of 2:00 contact".
+// The lift-stop does not end a contact-timed run (holdsLift). Notes lead_timing (contact | clock), lead_cap_s, lead_contact_total_s, lead_stop_why (contact_done | cap | no_contact | hand; "fixed" when
+// CONTACT_TIMED is false); log lines LEAD_TIMING and LEAD_RUN_STOP. The home copy that stops while another strap still records waits for it (NewLookActivity.leadWait, the watch pill) before the result card
+// opens; "Cuff reading now?" then follows the card as before. LeadPull: every copy of the run makes its own Full pull when the run ends; the home copy collects the pulls (LeadPull.collect).
+// With CONTACT_TIMED false everything is as 0.107.0 (stop stopS after the fire, the same toast), plus the notes and the pulls.
+// FILE VERSION 0.107.0 (2 Dec 2026): notes lead_armed, lead_arm_ms, lead_straps and (home copy) lead_launch at begin(); own contact in every copy (tick: Live500.openRun >= 2 = lost: cue "Contact lost on A: RIGHT
+// fingertip back on A's clasp", one buzz per loss when this copy is in front, LEAD_CONTACT copy= state=lost|back el_s= on a change; notes lead_contact_s (fire to first contact, -1 never) and lead_contact_losses at end());
+// a copy that is not the home copy sends its status to the home copy every 2 s (recording | contact_lost) and done after its packet; the home copy's cue carries one line per other strap of the run (peerLines, a buzz
+// once per lost contact of another strap); the packet goes only to the run's straps and the home copy (LeadLink.send with home). forceSettings / restoreSettings: the run's own settings for its 2 minutes (live raw
+// on, near-live tail on, 500 Hz view on, H10 off, strap position from the role), the user's values kept as lead_saved_* and put back at the end, when the start is dropped or cancelled, or at app start when older
+// than 10 minutes (LEAD_SETTINGS forced= / restored). buzz(): a short own-vibrator buzz.
 // FILE VERSION 0.104.0 (1 Dec 2026): NEW. One lead run in one copy, from the shared TRI-GO start to the packet:
 //  arm()    the shared start time, the run length (extra tri_stop_s) and the home copy are known (the tapped copy, or a copy launched along the chain);
 //  fired()  this copy pressed START (TRI_GO_FIRE);
@@ -23,6 +36,12 @@ final class LeadRun {
     private LeadRun() { }
 
     static final long CHECK_MS = 10000L, RECHECK_MS = 20000L, AFTER_WAIT_MS = 10000L;
+    /** 0.108.0: true = a run lasts until this copy has stopS seconds WITH contact (at most CAP_S after the fire; NO_CONTACT_MS without any contact stops it); false = the 0.107.0 fixed length (stopS after the fire). */
+    static final boolean CONTACT_TIMED = true;
+    static final int CAP_S = 240;
+    static final long NO_CONTACT_MS = 60000L, COUNT_STEP_MS = 1500L;
+    /** The hard cap of a run of this length: CAP_S, or twice the length when that is longer. */
+    static int capS(int stopSeconds) { return Math.max(CAP_S, 2 * stopSeconds); }
     private static Handler uiH;      // made at first use: the pure part below loads without Android (tested off the phone)
     private static Handler ui() { if (uiH == null) uiH = new Handler(Looper.getMainLooper()); return uiH; }
 
@@ -41,13 +60,25 @@ final class LeadRun {
 
     // armed by the TRI-GO chain, before the reading
     private static long armAt, firedMs; private static int armStopS = TriGo.STOP_S; private static String armHome = "";
+    private static long armedMs; private static String launched = "";      // 0.107.0: when this copy was armed (phone ms); in the home copy the letters it launched
     // the running lead reading
     private static String run = "", letter = "", role = "", home = "", problem = "";
     private static long triAt, startMs, stopAtMs; private static int stopS; private static int checks;
     private static Runnable stopper, afterWait;
+    // 0.107.0: own contact, the status sent to the home copy, the other straps' lost contacts already buzzed for
+    private static long firstContactMs, lastStatusMs; private static boolean lostNow, noneBuzzed; private static int losses;
+    private static final java.util.Set<String> peerLost = new java.util.HashSet<>();
     private static WeakReference<EcgPage> pageRef = new WeakReference<>(null);
+    // 0.108.0: the time recorded with contact, the last tick that counted, why this copy stopped its run ("" = not by LeadRun)
+    private static long contactMs, lastCountMs; private static String stopWhy = "";
 
-    static void arm(long at, int stopSeconds, String homePkg) { armAt = at; armStopS = TriGo.stopS(stopSeconds); armHome = homePkg == null ? "" : homePkg; firedMs = 0L; }
+    static void arm(long at, int stopSeconds, String homePkg) { armAt = at; armStopS = TriGo.stopS(stopSeconds); armHome = homePkg == null ? "" : homePkg; firedMs = 0L; armedMs = System.currentTimeMillis(); launched = ""; }
+    /** 0.107.0: the home copy notes which copies it launched (letters, "C"). */
+    static void launched(String letters) { launched = letters == null ? "" : letters; }
+    /** 0.107.0: the armed start was dropped or cancelled before it fired. */
+    static void disarm() { if (firedMs == 0L) armAt = 0L; }
+    /** 0.107.0: a shared start is armed in this copy and has not fired yet. */
+    static boolean armPending(long now) { return armAt > 0L && firedMs == 0L && !TriGo.expired(armAt, now); }
     static int armedStopS() { return armStopS; }
     static void fired(long now) { firedMs = now; }
     static boolean active() { return st.active(); }
@@ -65,14 +96,22 @@ final class LeadRun {
             long now = System.currentTimeMillis();
             long fire = firedMs > 0L && now - firedMs < 90000L ? firedMs : now;
             triAt = armAt > 0L && Math.abs(fire - armAt) < TriGo.GIVE_UP_MS + 5000L ? armAt : 0L; home = armHome; stopS = armStopS;
-            stopAtMs = fire + stopS * 1000L; firedMs = fire; st.begin(lr, readingStartMs, stopAtMs); pageRef = new WeakReference<>(page);
+            stopAtMs = fire + (CONTACT_TIMED ? capS(stopS) : stopS) * 1000L; firedMs = fire; st.begin(lr, readingStartMs, stopAtMs); pageRef = new WeakReference<>(page);      // 0.108.0: contact-timed: the run's own timer is the hard cap
+            contactMs = 0L; lastCountMs = now; stopWhy = "";
             File d = page.dir(); long ss = startMs / 1000L;
             ReadingNotes.put(d, ss, "lead_stop_s", String.valueOf(stopS)); ReadingNotes.put(d, ss, "lead_tri_at", String.valueOf(triAt)); ReadingNotes.put(d, ss, "lead_home", TriGo.suffix(home));
+            firstContactMs = 0L; lastStatusMs = 0L; lostNow = false; noneBuzzed = false; losses = 0; peerLost.clear();      // 0.107.0
+            try { ReadingNotes.put(d, ss, "lead_timing", CONTACT_TIMED ? "contact" : "clock"); if (CONTACT_TIMED) ReadingNotes.put(d, ss, "lead_cap_s", String.valueOf(capS(stopS))); } catch (Throwable ignored) { }      // 0.108.0
+            try {
+                ReadingNotes.put(d, ss, "lead_armed", armAt > 0L ? "1" : "0"); ReadingNotes.put(d, ss, "lead_arm_ms", String.valueOf(armedMs)); ReadingNotes.put(d, ss, "lead_straps", TriGo.straps(lr));
+                if (isHome(a)) ReadingNotes.put(d, ss, "lead_launch", launched.isEmpty() ? "none" : launched);
+            } catch (Throwable ignored) { }
             if (stopper != null) ui().removeCallbacks(stopper);
-            stopper = new Runnable() { @Override public void run() { try { EcgPage pg = pageRef.get(); if (pg != null && st.stopDue(pg.readingStartMs(), System.currentTimeMillis(), true)) pg.leadStop(stopS); } catch (Throwable ignored) { } } };      // only the page of this run's own reading, held weakly
+            stopper = new Runnable() { @Override public void run() { try { EcgPage pg = pageRef.get(); if (pg != null && st.stopDue(pg.readingStartMs(), System.currentTimeMillis(), true)) stopFor(pg, CONTACT_TIMED ? "cap" : "fixed", true); } catch (Throwable ignored) { } } };      // only the page of this run's own reading, held weakly; 0.108.0: contact-timed, this is the hard cap
             ui().postDelayed(stopper, Math.max(1000L, stopAtMs - now));
             LeadLink.log(a, "LEAD_RUN_BEGIN run=" + run + " copy=" + letter + " lead=" + SixLead.leadOf(role) + " tri_at=" + triAt + " fire_ms=" + fire + " stop_s=" + stopS + " home=" + TriGo.suffix(home));
-            page.simCue(LeadText.cue(run, letter, role, stopAtMs - now, ""));
+            LeadLink.log(a, "LEAD_TIMING mode=" + (CONTACT_TIMED ? "contact" : "clock") + " run=" + run + " copy=" + letter + " target_s=" + stopS + (CONTACT_TIMED ? " cap_s=" + capS(stopS) + " no_contact_s=" + NO_CONTACT_MS / 1000L : ""));      // 0.108.0
+            page.simCue(CONTACT_TIMED ? LeadCue.cue(run, letter, role, "", 0L, stopS * 1000L, stopAtMs - now, false) : LeadText.cue(run, letter, role, stopAtMs - now, ""));
         } catch (Throwable e) { clear(); }
     }
 
@@ -82,6 +121,8 @@ final class LeadRun {
         if (!st.owns(page.readingStartMs())) { clear(); return; }      // a run left over from an earlier reading (its page was destroyed before end()): this reading is an ordinary one
         try {
             long el = now - firedMs;
+            boolean cNow = false;                                                      // 0.108.0: the time WITH contact, counted once a tick (at most COUNT_STEP_MS: a late tick never counts more)
+            try { cNow = live && Live500.everOn && Live500.openRun == 0; if (cNow && lastCountMs > 0L) contactMs += Math.min(Math.max(0L, now - lastCountMs), COUNT_STEP_MS); lastCountMs = now; } catch (Throwable ignored) { }
             if (LeadText.used(role) && ((checks == 0 && el >= CHECK_MS) || (checks == 1 && el >= RECHECK_MS && !problem.isEmpty()))) {
                 checks++;
                 boolean contact = live && Live500.everOn && Live500.openRun < 1;
@@ -92,8 +133,28 @@ final class LeadRun {
                 if (!problem.isEmpty()) { a.toast(problem); try { page.leadBuzz(); } catch (Throwable ignored) { } }
                 else if (!was.isEmpty()) a.toast("Strap " + letter + ": " + LeadText.leadName(role) + " looks right now.");
             }
-            page.simCue(LeadText.cue(run, letter, role, stopAtMs - now, problem));
-            if (st.stopDue(page.readingStartMs(), now, false)) page.leadStop(stopS);      // the timer did not run: stop from the tick
+            String cue = LeadText.cue(run, letter, role, stopAtMs - now, problem);
+            String top = problem;                                                      // 0.108.0: the first line of a contact-timed cue ("" = the run's head)
+            try {                                                                      // 0.107.0: own contact, the status to the home copy, the other straps in the home copy
+                int own = contactTick(a, now, live, el);
+                if (own == 1) { cue = LeadText.lostCue(letter, role); top = cue; }
+                else if (own == 2) { cue = "No contact on " + letter + " yet: " + LeadText.touchOn(role, letter); top = cue; }
+                if (CONTACT_TIMED) cue = LeadCue.cue(run, letter, role, top, contactMs, stopS * 1000L, stopAtMs - now, cNow);      // 0.108.0: "1:12 of contact recorded · 0:48 to go"
+                if (isHome(a)) { if (triAt > 0L) { String pl = peerLines(a, run, letter, triAt, firedMs, now, launched, a.inFront()); if (!pl.isEmpty()) cue = cue + "\n" + pl; } }
+                else if (now - lastStatusMs >= STATUS_MS) {
+                    lastStatusMs = now;
+                    boolean contact = live && Live500.everOn && Live500.openRun < 1;
+                    LeadLink.sendStatus(a, home, run, triAt, lostNow ? "contact_lost" : "recording", contact ? 1 : 0, live ? Live500.openRun : 0, Live500.cleanBeats(), (int) Math.max(0L, el / 1000L), -1, (int) (contactMs / 1000L));      // 0.108.0: + contact_s
+                }
+            } catch (Throwable ignored) { }
+            page.simCue(cue);
+            if (CONTACT_TIMED) {                                                       // 0.108.0: the run's length WITH contact is in, or a first minute without any contact
+                try {
+                    if (contactMs >= stopS * 1000L) stopFor(page, "contact_done", live);
+                    else if (contactMs <= 0L && el >= NO_CONTACT_MS) stopFor(page, "no_contact", live);
+                } catch (Throwable ignored) { }
+            }
+            if (st.stopDue(page.readingStartMs(), now, false)) stopFor(page, CONTACT_TIMED ? "cap" : "fixed", live);      // the timer did not run: stop from the tick
         } catch (Throwable ignored) { }
     }
 
@@ -101,13 +162,26 @@ final class LeadRun {
      *  after = the page's "Cuff reading now?" (null = none owed). Returns true when this call took it over: it then runs once, from the dismiss of the result card, at once when there is no packet, or after
      *  AFTER_WAIT_MS when no card has opened by then (the card is then not opened on top of it). False = not a lead run of this reading, or not the home copy: the page asks at once, as for every other reading. */
     static boolean end(final NewLookActivity a, final File d, final long startSec, final Runnable after) {
-        if (!active()) return false;
-        if (startMs / 1000L != startSec) { clear(); return false; }      // a run left over from an earlier reading
-        final String fRun = run, fLetter = letter, fRole = role, fHome = home; final long fTri = triAt, fStart = startMs;
+        if (!active()) { restoreIfIdle(a); return false; }
+        if (startMs / 1000L != startSec) { clear(); restoreIfIdle(a); return false; }      // a run left over from an earlier reading
+        final String fRun = run, fLetter = letter, fRole = role, fHome = home; final long fTri = triAt, fStart = startMs, fFired = firedMs;
+        final String fLaunched = launched; final long fContact = contactMs; final String fWhy = stopWhy.isEmpty() ? "hand" : stopWhy;      // 0.108.0
+        try {                                                                          // 0.107.0: the contact of this strap in the run, and its own settings back
+            ReadingNotes.put(d, startSec, "lead_contact_s", firstContactMs > 0L ? String.format(Locale.US, "%.1f", Math.max(0L, firstContactMs - firedMs) / 1000.0) : "-1");
+            ReadingNotes.put(d, startSec, "lead_contact_losses", String.valueOf(losses));
+        } catch (Throwable ignored) { }
+        try {                                                                          // 0.108.0: how much was recorded with contact, and why the run ended
+            ReadingNotes.put(d, startSec, "lead_contact_total_s", String.format(Locale.US, "%.1f", fContact / 1000.0));
+            ReadingNotes.put(d, startSec, "lead_stop_why", fWhy);
+            LeadLink.log(a, "LEAD_RUN_STOP run=" + fRun + " copy=" + fLetter + " why=" + fWhy + " contact_s=" + String.format(Locale.US, "%.1f", fContact / 1000.0) + " el_s=" + elS(fFired) + " timing=" + (CONTACT_TIMED ? "contact" : "clock"));
+        } catch (Throwable ignored) { }
+        try { restoreSettings(a, a, "end"); } catch (Throwable ignored) { }
         clear();
         final android.content.Context app = a.getApplicationContext();
         if (!LeadText.used(fRole)) { LeadLink.log(app, "LEAD_PACKET_SKIPPED run=" + fRun + " copy=" + fLetter + " role=not_used"); ReadingNotes.put(d, startSec, "lead_packet", "0"); return false; }      // this strap has no lead in the run: nothing to send
         final boolean isHome = fHome.isEmpty() || fHome.equals(app.getPackageName());
+        try { LeadPull.after(a, d, startSec, fRun, fLetter, fHome, fTri); } catch (Throwable ignored) { }      // 0.108.0: this copy's own Full pull, made by itself once the reading is prepared
+        if (isHome) { try { LeadPull.collect(a, fRun, fTri, LeadPull.expected(fRun, fLetter, true, fLaunched, fTri), fLaunched); } catch (Throwable ignored) { } }      // 0.108.0: "Full pulls: A ✓ C …" and the one zip
         final boolean[] asked = { after == null || !isHome };      // true once "Cuff reading now?" has been shown (or is not this call's to show)
         final Runnable ask = new Runnable() { @Override public void run() {
             if (afterWait == this) { ui().removeCallbacks(this); afterWait = null; }
@@ -125,27 +199,184 @@ final class LeadRun {
                     List<byte[]> fr = LeadBeat.frames(Files.readAllBytes(bin.toPath()));
                     p = LeadBeat.build(fr, fRun, fLetter, fRole, fTri, fStart);
                 }
-                if (p == null) { LeadLink.log(app, "LEAD_PACKET_BUILT ok=0 run=" + fRun + " copy=" + fLetter + " why=" + LeadBeat.why); ReadingNotes.put(d, startSec, "lead_packet", "0"); ReadingNotes.put(d, startSec, "lead_packet_why", LeadBeat.why); toast(a, "Lead run: no packet from this strap (" + LeadBeat.why + ")."); ui().post(ask); return; }
+                if (p == null) { LeadLink.log(app, "LEAD_PACKET_BUILT ok=0 run=" + fRun + " copy=" + fLetter + " why=" + LeadBeat.why); ReadingNotes.put(d, startSec, "lead_packet", "0"); ReadingNotes.put(d, startSec, "lead_packet_why", LeadBeat.why); toast(a, "Lead run: no packet from this strap (" + LeadBeat.why + ")."); LeadLink.sendStatus(app, fHome, fRun, fTri, "done", 0, 0, 0, elS(fFired), 0); ui().post(ask); return; }
                 boolean kept = LeadLink.keep(app, p);
                 LeadLink.log(app, "LEAD_PACKET_BUILT ok=1 " + LeadBeat.line(p) + " stored=" + kept);
                 ReadingNotes.put(d, startSec, "lead_sign", p.rSign > 0 ? "+1" : p.rSign < 0 ? "-1" : "0"); ReadingNotes.put(d, startSec, "lead_packet", "1"); ReadingNotes.put(d, startSec, "lead_key", p.key().replace('|', '_'));
                 int exp = SixLead.expectedSign(fRun, fLetter);
                 if (exp != 0 && p.rSign != 0 && exp != p.rSign) LeadLink.log(app, "LEAD_CHECK final run=" + fRun + " copy=" + fLetter + " r_sign=" + p.rSign + " r_sign_expected=" + exp + " ok=0");
-                LeadLink.send(app, p);
+                LeadLink.send(app, p, fHome.isEmpty() ? null : fHome);      // 0.107.0: only the run's straps and the home copy
+                LeadLink.sendStatus(app, fHome, fRun, fTri, "done", 0, 0, p.cleanBeats, elS(fFired), 1);      // 0.107.0: nothing when this copy is the home copy
                 final String key = p.key();
                 ui().post(new Runnable() { @Override public void run() {
                     try {
                         Runnable r = LeadLink.onChange; if (r != null) r.run();
                         if (!isHome || a.isFinishing() || a.isDestroyed()) return;
                         if (after != null && asked[0]) { a.toast("Lead run result is ready: tap \u201c3-lead and 6-lead run\u201d, then Result."); return; }      // the cuff question is already up: the card must not open on top of it
-                        if (!LeadSheet.openResult(a, key, ask)) { ask.run(); return; }
-                        if (afterWait == ask) { ui().removeCallbacks(ask); afterWait = null; }      // the card is up: the question now waits for its dismiss, not for the clock
+                        if (held(a, app, fRun, fLetter, fTri, asked, ask)) return;      // 0.108.0 review B: a new reading, countdown or shared start is on here: no card, no wait
+                        final Runnable open = new Runnable() { @Override public void run() {
+                            try {
+                                if (after != null && asked[0]) { a.toast("Lead run result is ready: tap \u201c3-lead and 6-lead run\u201d, then Result."); return; }
+                                if (held(a, app, fRun, fLetter, fTri, asked, ask)) return;      // 0.108.0 review B: the same at the end of a wait for the later stop
+                                if (!LeadSheet.openResult(a, key, ask)) { ask.run(); return; }
+                                if (afterWait == ask) { ui().removeCallbacks(ask); afterWait = null; }      // the card is up: the question now waits for its dismiss, not for the clock
+                            } catch (Throwable ignored) { ask.run(); }
+                        } };
+                        String waitFor = "";
+                        try { if (CONTACT_TIMED) waitFor = stillRecording(fRun, fLetter, fTri, fLaunched); } catch (Throwable ignored) { }
+                        if (!waitFor.isEmpty()) {                                      // 0.108.0: another strap of the run still records (it got contact later): the card opens at its stop
+                            if (afterWait == ask) { ui().removeCallbacks(ask); afterWait = null; }      // the question follows the card, which now waits for the later stop
+                            LeadLink.log(app, "LEAD_WAIT run=" + fRun + " copy=" + fLetter + " for=" + waitFor + " tri_at=" + fTri);
+                            a.leadWait(fRun, fTri, fLaunched, waitFor, fContact, open);
+                            return;
+                        }
+                        open.run();
                     } catch (Throwable ignored) { ask.run(); }
                 } });
-            } catch (Throwable t) { LeadLink.log(app, "LEAD_PACKET_BUILT ok=0 run=" + fRun + " copy=" + fLetter + " why=error " + t); ui().post(ask); }
+            } catch (Throwable t) { LeadLink.log(app, "LEAD_PACKET_BUILT ok=0 run=" + fRun + " copy=" + fLetter + " why=error " + t); LeadLink.sendStatus(app, fHome, fRun, fTri, "done", 0, 0, 0, elS(fFired), 0); ui().post(ask); }
         } }, "lead-packet").start();
         return !asked[0];
     }
+
+    // ------------------------------------------------------------------ 0.107.0
+    static final long STATUS_MS = 2000L, RESTORE_AFTER_MS = 600000L;
+    static final String PREFS = "labrador_ecg_control", SAVED_MS = "lead_saved_ms";
+    private static int elS(long fired) { return fired > 0L ? (int) Math.max(0L, (System.currentTimeMillis() - fired) / 1000L) : 0; }
+    private static boolean isHome(android.content.Context c) { return home.isEmpty() || home.equals(c.getPackageName()); }
+
+    // ------------------------------------------------------------------ 0.108.0
+    /** Review B: true when the result card must not open now because something new is on in this copy (a reading runs, the 5 s countdown runs or a shared start is armed: NewLookActivity.leadPullHold).
+     *  The card stays closed (a toast says where the result is) and the run's "Cuff reading now?" is not put on top of the new reading either (its pending timer is cancelled; the new reading asks its own).
+     *  Logs LEAD_RESULT_HELD. Main thread. */
+    private static boolean held(NewLookActivity a, android.content.Context app, String lr, String self, long tri, boolean[] asked, Runnable ask) {
+        boolean busy = false;
+        try { busy = a.leadPullHold(); } catch (Throwable ignored) { }
+        if (!busy) return false;
+        boolean dropped = !asked[0];
+        asked[0] = true;
+        if (afterWait == ask) { ui().removeCallbacks(ask); afterWait = null; }
+        try { LeadLink.log(app, "LEAD_RESULT_HELD run=" + lr + " copy=" + self + " tri_at=" + tri + " why=busy cuff=" + (dropped ? "dropped" : "none")); } catch (Throwable ignored) { }
+        try { a.toast("Lead run result is ready: tap “3-lead and 6-lead run”, then Result."); } catch (Throwable ignored) { }
+        return true;
+    }
+    /** True while a contact-timed run records here: the page's lift-stop must not end it (the run waits for contact up to its cap). */
+    static boolean holdsLift() { return CONTACT_TIMED && st.active(); }
+    /** How long after the shared start a copy of a run may record: the cap when contact-timed, the run length otherwise (the watching copy's limit). */
+    static long watchMs() { return (CONTACT_TIMED ? capS(armStopS) : armStopS) * 1000L; }
+    /** The run's own stop: the page stops the reading (stop reason 4, note stop=lead) and why is kept for lead_stop_why; nothing when the page did not stop it (already stopping). */
+    private static void stopFor(EcgPage pg, String why, boolean live) {
+        if (pg == null || !stopWhy.isEmpty()) return;
+        String text = "fixed".equals(why) ? "" : LeadCue.stopText(why, letter, role, contactMs, stopS * 1000L, capS(stopS), live);
+        stopWhy = why;      // set first: the STOP press can run end() before leadStop returns
+        boolean acted = false;
+        try { acted = "fixed".equals(why) ? pg.leadStop(stopS) : pg.leadStopSay(text); } finally { if (!acted) stopWhy = ""; }
+    }
+    /** The other straps of the run (launched by this home copy) whose newest status says they still record: "C", "BC" or "". */
+    static String stillRecording(String lr, String self, long tri, String launchedLetters) {
+        StringBuilder sb = new StringBuilder();
+        if (tri <= 0L || launchedLetters == null) return "";
+        String others = TriGo.without(TriGo.straps(lr), self);
+        for (int i = 0; i < others.length(); i++) {
+            String l = String.valueOf(others.charAt(i));
+            if (!launchedLetters.contains(l)) continue;
+            LeadText.Peer p = LeadLink.peer(l, tri);
+            if (p != null && ("recording".equals(p.state) || "contact_lost".equals(p.state))) sb.append(l);
+        }
+        return sb.toString();
+    }
+
+    /** Own contact once a second: 0 = fine, 1 = lost (2 s or more of lead-off frames after contact had been made), 2 = no contact yet (2 s or more and never on). LEAD_CONTACT on lost / back; one buzz per loss in front. */
+    private static int contactTick(NewLookActivity a, long now, boolean live, long el) {
+        if (firstContactMs == 0L && Live500.everOn) firstContactMs = now;
+        int open = live ? Live500.openRun : 0;
+        boolean off = live && open >= 2;
+        if (off && Live500.everOn && !lostNow) {
+            lostNow = true; losses++;
+            LeadLink.log(a, "LEAD_CONTACT copy=" + letter + " state=lost el_s=" + Math.max(0L, el / 1000L) + " open_s=" + open + " run=" + run);
+            if (a.inFront()) buzz(a, 1);
+        } else if (lostNow && live && open == 0) {
+            lostNow = false;
+            LeadLink.log(a, "LEAD_CONTACT copy=" + letter + " state=back el_s=" + Math.max(0L, el / 1000L) + " run=" + run);
+        }
+        if (lostNow) return 1;
+        if (off && !Live500.everOn && el >= 3000L) { if (!noneBuzzed) { noneBuzzed = true; if (a.inFront()) buzz(a, 1); } return 2; }      // no contact yet 3 s after the start (not counted as a loss; lead_contact_s says when it came)
+        return 0;
+    }
+
+    /** The lines of the other straps of a run in the home copy (one per strap, LeadText.peerLine), with one buzz when another strap's contact is lost (once per loss). launchedLetters = the copies this copy launched
+     *  (null = not known): a strap of the run outside it is not installed here. Also used by the copy that only watches a run (NewLookActivity, TRI_GO_OBSERVE). */
+    static String peerLines(NewLookActivity a, String lr, String self, long tri, long fireMs, long now, String launchedLetters, boolean buzzOk) {
+        StringBuilder sb = new StringBuilder();
+        String others = TriGo.without(TriGo.straps(lr), self);
+        for (int i = 0; i < others.length(); i++) {
+            String l = String.valueOf(others.charAt(i));
+            LeadText.Peer p = LeadLink.peer(l, tri);
+            String line;
+            if (p == null && launchedLetters != null && !launchedLetters.contains(l)) line = l + " \u00b7 " + TriGo.appName(l) + " is not installed";
+            else line = LeadText.peerLine(l, TriGo.role(lr, l), p, now, now - fireMs);
+            try { if (CONTACT_TIMED && p != null && ("recording".equals(p.state) || "contact_lost".equals(p.state)) && now - p.rxMs <= LeadText.STALE_MS) { int cs = LeadLink.contactS(l, tri); if (cs >= 0) line += "  \u00b7  " + LeadCue.peerContact(cs, armStopS); } } catch (Throwable ignored) { }      // 0.108.0
+            if (LeadText.peerLost(p, now)) { if (peerLost.add(l) && buzzOk) buzz(a, 1); }      // once per loss
+            else if (p != null && now - p.rxMs <= LeadText.STALE_MS) peerLost.remove(l);      // a fresh status with contact: the next loss buzzes again
+            sb.append(sb.length() > 0 ? "\n" : "").append(line);
+        }
+        return sb.toString();
+    }
+    /** A copy that starts watching a run forgets the lost contacts of an earlier one. */
+    static void peersReset() { peerLost.clear(); }
+
+    /** A short buzz of the phone's own vibrator (about 150 ms; pulses 2 = a double buzz). Never throws. */
+    static void buzz(android.content.Context c, int pulses) {
+        try {
+            android.os.Vibrator v = (android.os.Vibrator) c.getSystemService(android.content.Context.VIBRATOR_SERVICE);
+            if (v == null || !v.hasVibrator()) return;
+            v.vibrate(android.os.VibrationEffect.createWaveform(pulses >= 2 ? new long[] { 0, 150, 120, 150 } : new long[] { 0, 150 }, -1));
+        } catch (Throwable ignored) { }
+    }
+
+    /** The run's own settings in this copy for its 2 minutes: live raw on (ecg_liveraw_mode 1), near-live tail on, the 500 Hz view on, the H10 off, the strap position of its role (the chest: unchanged).
+     *  The user's own values are kept once (lead_saved_*, lead_saved_ms); a second arm before they were put back keeps the first ones. */
+    static void forceSettings(NewLookActivity a, String lr) {
+        try {
+            android.content.SharedPreferences pr = a.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
+            String me = TriGo.suffix(a.getPackageName()), pos = TriGo.positionFor(TriGo.role(lr, me));
+            long now = System.currentTimeMillis();
+            android.content.SharedPreferences.Editor e = pr.edit();
+            if (pr.getLong(SAVED_MS, 0L) <= 0L) e.putInt("lead_saved_liveraw", pr.getInt("ecg_liveraw_mode", 1)).putBoolean("lead_saved_tail", pr.getBoolean("ecg_tail", true)).putBoolean("lead_saved_view500", pr.getBoolean("ecg_view500", true))
+                    .putBoolean("lead_saved_h10", pr.getBoolean("h10_with_reading", false)).putString("lead_saved_pos", pr.getString("position_tag", ""));
+            StringBuilder ch = new StringBuilder();
+            if (pr.getInt("ecg_liveraw_mode", 1) != 1) ch.append(",ecg_liveraw_mode");
+            if (!pr.getBoolean("ecg_tail", true)) ch.append(",ecg_tail");
+            if (!pr.getBoolean("ecg_view500", true)) ch.append(",ecg_view500");
+            if (pr.getBoolean("h10_with_reading", false)) ch.append(",h10_with_reading");
+            if (!pos.isEmpty() && !pos.equals(pr.getString("position_tag", ""))) ch.append(",position_tag");
+            e.putInt("ecg_liveraw_mode", 1).putBoolean("ecg_tail", true).putBoolean("ecg_view500", true).putBoolean("h10_with_reading", false).putLong(SAVED_MS, now);
+            if (!pos.isEmpty()) e.putString("position_tag", pos);
+            e.apply();
+            if (!pos.isEmpty()) a.positionTag = pos;
+            a.leadSettingsChanged();
+            LeadLink.log(a, "LEAD_SETTINGS forced=" + (ch.length() == 0 ? "none" : ch.substring(1)) + " run=" + lr + " copy=" + me + " pos=" + (pos.isEmpty() ? "unchanged" : pos.replace(' ', '_')));
+        } catch (Throwable ignored) { }
+    }
+
+    /** Puts the user's own values back (nothing when none are kept). a = the screen whose position tag follows (null = none). */
+    static void restoreSettings(android.content.Context c, NewLookActivity a, String why) {
+        try {
+            android.content.SharedPreferences pr = c.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
+            long saved = pr.getLong(SAVED_MS, 0L); if (saved <= 0L) return;
+            String pos = pr.getString("lead_saved_pos", "");
+            pr.edit().putInt("ecg_liveraw_mode", pr.getInt("lead_saved_liveraw", 1)).putBoolean("ecg_tail", pr.getBoolean("lead_saved_tail", true)).putBoolean("ecg_view500", pr.getBoolean("lead_saved_view500", true))
+                    .putBoolean("h10_with_reading", pr.getBoolean("lead_saved_h10", false)).putString("position_tag", pos)
+                    .remove("lead_saved_liveraw").remove("lead_saved_tail").remove("lead_saved_view500").remove("lead_saved_h10").remove("lead_saved_pos").remove(SAVED_MS).apply();
+            if (a != null) { a.positionTag = pos; a.leadSettingsChanged(); }
+            LeadLink.log(c, "LEAD_SETTINGS restored why=" + why + " held_s=" + Math.max(0L, (System.currentTimeMillis() - saved) / 1000L) + " copy=" + TriGo.suffix(c.getPackageName()));
+        } catch (Throwable ignored) { }
+    }
+    /** App start: values kept for longer than RESTORE_AFTER_MS belong to a run that never ended here (crash, force stop): put them back. */
+    static void restoreIfStale(NewLookActivity a) {
+        try { long saved = a.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getLong(SAVED_MS, 0L); if (saved > 0L && System.currentTimeMillis() - saved > RESTORE_AFTER_MS) restoreSettings(a, a, "stale"); } catch (Throwable ignored) { }
+    }
+    /** A reading ended that was not the run's: the kept values go back unless a shared start is still waiting here. */
+    private static void restoreIfIdle(NewLookActivity a) { try { if (!armPending(System.currentTimeMillis())) restoreSettings(a, a, "end"); } catch (Throwable ignored) { } }
 
     private static void toast(final NewLookActivity a, final String s) { ui().post(new Runnable() { @Override public void run() { try { if (!a.isFinishing() && !a.isDestroyed()) a.toast(s); } catch (Throwable ignored) { } } }); }
 }

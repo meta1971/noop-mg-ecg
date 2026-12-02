@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.107.0 (2 Dec 2026): QT gate (decode log 568.2). The headline QT tile (summaryTiles -> qtTile), the QT card, the QT row of the own-range card and the QT label on the average-beat chart show the number only when EcgIntervals is OK AND the averaged-beat table (EcgSegments qtOk) accepted it; otherwise "QT not reliable" with "about N ms" in small grey text. No analysis, meta tag or stored number changed.
 // FILE VERSION 0.105.1 (2 Dec 2026): BUILD 0.105.1 only (the sleep-night change is in SleepNight).
 // FILE VERSION 0.105.0 (1 Dec 2026): BUILD 0.105.0 only (the meter run is in LabOne, LabOneSheet, LabLink).
 // FILE VERSION 0.104.0 (1 Dec 2026, review fixes): refreshCuff() and saveReportFile() write under one lock (EcgReport.class); refreshCuff writes a temporary file and renames it, and is called off the main thread; the writer reads the cuff line again under the lock (withCuff).
@@ -31,7 +32,7 @@ public final class EcgReport {
     /** Where saved reports go (set by the app at start-up). Null = do not save. */
     public static volatile java.io.File reportDir;
     /** 0.101.0: the build that wrote the report (meta ecg-ver); kept with the FILE VERSION lines. */
-    static final String BUILD = "0.105.1";
+    static final String BUILD = "0.108.0";      // 0.108.0: reports carry the QT gate (QT not reliable when the averaged-beat table rejects it)
     /** 0.104.0: the cuff line of the heading sits between these two marks, so it can be filled in later (refreshCuff). */
     static final String CUFF_A = "<!--cuff-->", CUFF_B = "<!--/cuff-->";
 
@@ -298,7 +299,7 @@ public final class EcgReport {
             EcgIntervals.Result q0 = r.qt;
             double hrN = usableReading && !Double.isNaN(reportHr(r)) ? Math.round(reportHr(r)) : Double.NaN;
             double hrvN = (usableReading && !r.inconclusive && !Double.isNaN(r.rmssd)) ? Math.round(r.rmssd) : Double.NaN;
-            double qtN = usableReading && q0 != null && q0.status == EcgIntervals.Status.OK ? q0.qtMs : Double.NaN;
+            double qtN = usableReading && q0 != null && q0.status == EcgIntervals.Status.OK && !qtVetoed(q0) ? q0.qtMs : Double.NaN;      // 0.107.0: no QT row in the own-range card when the averaged-beat table did not accept it
             String ex = excludeName != null ? excludeName : nameOf(strip, meta);
             b.append(OwnRange.card(hrN, hrvN, qtN, nzUv > 0 ? nzUv : Double.NaN, rUv > 0 ? rUv / 1000.0 : Double.NaN, reportDir, ex, ReadingRules.pastQtList()));
         }
@@ -528,13 +529,46 @@ public final class EcgReport {
         double hr = reportHr(r); boolean showHr = usable && !Double.isNaN(hr);
         boolean showHrv = showHr && !r.inconclusive && !Double.isNaN(r.rmssd);
         String[] rt = rhythmTile(r);
-        EcgIntervals.Result q = r.qt; boolean qtOk = q != null && q.status == EcgIntervals.Status.OK;
         return "<div class=\"grid\">"
                 + ctile("Heart rate", showHr ? String.valueOf(Math.round(hr)) : "&ndash;", showHr ? "bpm" : "", null)
                 + ctile("HRV (RMSSD)", showHrv ? String.valueOf(Math.round(r.rmssd)) : "&ndash;", showHrv ? "ms" : "", null)
-                + ctile("QT interval", qtOk ? String.format(Locale.US, "%.0f", q.qtMs) : "&ndash;", qtOk ? "ms" : "", null)
+                + qtTile(r.qt)
                 + ctile("Rhythm timing", rt[0], "", rt[2])
                 + "</div>";
+    }
+
+    /** 0.107.0 (decode log 568.2): the QT tile follows the same gate as the averaged-beat table (EcgSegments qtOk: T found, bootstrap
+     *  half-width at most 10 ms, T at least 8x the noise). Number only when both that and EcgIntervals agree; "QT not reliable" (with the
+     *  number in a small grey line) when EcgIntervals passed but the table did not; a dash when no QT was measured, as before. */
+    static String qtTile(EcgIntervals.Result q) {
+        try {
+            if (qtReliable(q)) return ctile("QT interval", String.format(Locale.US, "%.0f", q.qtMs), "ms", null);
+            if (qtVetoed(q)) return "<div class=\"card ct\"><div class=\"k\">QT interval</div><div class=\"val\" style=\"font-size:18px;line-height:1.25\">QT not reliable</div>"
+                    + "<div style=\"font-size:12px;color:var(--muted);margin-top:4px\">about " + Math.round(q.qtMs) + " ms</div></div>";
+        } catch (Throwable ignored) { }
+        return ctile("QT interval", "&ndash;", "", null);
+    }
+
+    /** 0.107.0: the headline QT may be shown as a number: EcgIntervals OK and, when the averaged-beat table was measured (seg valid), its qtOk too. */
+    static boolean qtReliable(EcgIntervals.Result q) {
+        if (q == null || q.status != EcgIntervals.Status.OK || Double.isNaN(q.qtMs)) return false;
+        EcgSegments.Result s = q.seg;
+        return s == null || !s.valid || s.qtOk;
+    }
+
+    /** 0.107.0: EcgIntervals passed but the averaged-beat table says "QT not reliable" (the case of decode log 568.2). */
+    static boolean qtVetoed(EcgIntervals.Result q) {
+        return q != null && q.status == EcgIntervals.Status.OK && !Double.isNaN(q.qtMs) && !qtReliable(q);
+    }
+
+    /** 0.107.0: why the averaged-beat table did not accept the QT, from its own fields (no new analysis). */
+    static String qtVetoWhy(EcgSegments.Result s) {
+        if (s == null) return "";
+        if (Double.isNaN(s.qtMs)) return "the T wave end was not found on the averaged beat";
+        StringBuilder w = new StringBuilder();
+        if (!Double.isNaN(s.qtHwMs) && s.qtHwMs > EcgSegments.MAX_HALF_WIDTH_MS) w.append(String.format(Locale.US, "the 95%% range is &plusmn;%.0f ms (it needs &plusmn;%.0f or less)", s.qtHwMs, EcgSegments.MAX_HALF_WIDTH_MS));
+        if (!Double.isNaN(s.tToNoise) && s.tToNoise < EcgSegments.MIN_T_TO_NOISE) w.append(w.length() > 0 ? " and " : "").append(String.format(Locale.US, "the T wave is %.1f&times; the noise (it needs %.0f&times;)", s.tToNoise, EcgSegments.MIN_T_TO_NOISE));
+        return w.length() > 0 ? w.toString() : "the T wave end was not found in enough of the resamples";
     }
 
     static String ctile(String label, String value, String unit, String colour) {
@@ -889,7 +923,15 @@ public final class EcgReport {
 
     static String qtCard(EcgIntervals.Result q, List<EcgIntervals.Band> bands) {
         StringBuilder b = new StringBuilder("<section class=\"card\"><div class=\"row2\"><div class=\"k\">QT interval</div><span class=\"pill\">Experimental</span></div>");
-        if (q != null && q.status == EcgIntervals.Status.OK) {
+        boolean veto = false;
+        try { veto = qtVetoed(q); } catch (Throwable ignored) { }
+        if (veto) {      // 0.107.0 (decode log 568.2): the averaged-beat table did not accept this QT, so the headline does not show it as a number
+            b.append("<div class=\"big\">QT not reliable</div><p class=\"cap\" style=\"margin-top:4px\">about ").append(Math.round(q.qtMs)).append(" ms on the average beat")
+                    .append(Double.isNaN(q.ciLoMs) ? "" : String.format(Locale.US, " (95%% range %.0f&ndash;%.0f ms)", q.ciLoMs, q.ciHiMs)).append("</p>")
+                    .append("<p>The waves-and-segments table (Research) did not accept this QT: ").append(qtVetoWhy(q.seg))
+                    .append(". The corrected QT is not shown either. Measure again sitting still with a steady hold.</p>")
+                    .append("<p class=\"cap\">Single lead from wrist to finger and not checked against a 12-lead ECG. Not a diagnosis.</p>");
+        } else if (q != null && q.status == EcgIntervals.Status.OK) {
             b.append("<div class=\"big\">").append(String.format(Locale.US, "%.0f", q.qtMs)).append(" <small>ms</small></div><p>This reading: 95% range ")
                     .append(String.format(Locale.US, "%.0f&ndash;%.0f", q.ciLoMs, q.ciHiMs)).append(" ms (beat sampling only). Corrected for heart rate (Fridericia): <b>")
                     .append(String.format(Locale.US, "%.0f", q.qtcFMs)).append(" ms</b>, from ").append(q.beatsUsed)
@@ -1009,7 +1051,7 @@ public final class EcgReport {
         if (!Double.isNaN(q.qtMs)) {
             double xq = (q.qrsOnsetMs - t0) / (t1 - t0) * W, xt = (q.tEndMs - t0) / (t1 - t0) * W, yb = bottom + 30;
             b.append(line(xq, yb, xt, yb, "qt")).append(line(xq, yb - 6, xq, yb + 6, "qt")).append(line(xt, yb - 6, xt, yb + 6, "qt"));
-            String lab = q.status == EcgIntervals.Status.OK ? "QT about " : "QT preview about ";
+            String lab = q.status == EcgIntervals.Status.OK ? (qtVetoed(q) ? "QT not reliable, about " : "QT about ") : "QT preview about ";      // 0.107.0: same gate as the tile
             b.append(text((xq + xt) / 2, yb - 9, lab + Math.round(q.qtMs) + " ms", "qtlab", "middle"));
         }
         int r = EcgIntervals.PRE;

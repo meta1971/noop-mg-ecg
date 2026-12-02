@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.0 (2 Dec 2026): a card that fails to build leaves a short "Could not draw" line in its place instead of vanishing (add). Nothing else changed.
 // FILE VERSION 0.101.0 (29 Nov 2026): NEW. Three cards under the ECG trends: YOUR USUAL BEAT (the newest averaged beat over the median of your earlier ones, on ECG paper), YOUR QT-RR LINE (every reading's QT against heart rate with the
 // Bazett and Fridericia curves and your own fitted line) and CHECKED AGAINST THE H10 (how well the strap's beat times match a Polar H10 worn at the same time, from the readings that have an H10 file; tap to work out more).
 // Drawing code never throws into the screen: a failure leaves the box empty. The numbers come from OwnBeat, PersonalQt and H10Validation, which are tested off the phone.
@@ -27,9 +28,14 @@ final class EcgCards {
 
     /** Adds the three cards to box (call on the main thread). pts = TrendSeries.loadEcg result, oldest first. */
     static void add(final Activity a, LinearLayout box, List<TrendSeries.EcgPoint> pts) {
-        try { box.addView(beatCard(a, pts), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable ignored) { }
-        try { box.addView(qtCard(a, pts), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable ignored) { }
-        try { box.addView(h10Card(a), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable ignored) { }
+        try { box.addView(beatCard(a, pts), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable e) { failed(a, box, "YOUR USUAL BEAT"); }
+        try { box.addView(qtCard(a, pts), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable e) { failed(a, box, "YOUR QT\u2013RR LINE"); }
+        try { box.addView(h10Card(a), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable e) { failed(a, box, "CHECKED AGAINST THE H10"); }
+    }
+
+    /** 0.108.0: the place of a card that could not be built. */
+    private static void failed(Context c, LinearLayout box, String name) {
+        try { LinearLayout l = card(c); l.addView(title(c, name, null)); l.addView(note(c, "Could not draw this card."), HeartGraph.lp(c, -1, -2, 6)); box.addView(l, HeartGraph.lp(c, -1, -2, 10)); } catch (Throwable ignored) { }
     }
 
     private static LinearLayout card(Context c) {
