@@ -3288,6 +3288,18 @@ public class HealthActivity extends Activity {
                 } }, 1500L);
             } }), lp(-1, dpi(44), 10));
             TextView sn = tv("Sends only the strap's own name lists and value reads (115 / 116 / 121 and 117 / 118 / 128). Nothing is written. The newest scan goes into the Full pull as strap_config.csv.", 11.5f, MUT, 400); sn.setLineSpacing(0, 1.2f); q.addView(sn, lp(-1, -2, 6));
+            q.addView(pillButton("Read AFE registers (read-only)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
+                int r = MainActivity.requestAfeRead();
+                if (r != 0) { android.widget.Toast.makeText(HealthActivity.this, r == 1 ? "The strap is not connected." : r == 2 ? "A reading is running: try after it." : "A probe is already running.", android.widget.Toast.LENGTH_SHORT).show(); return; }
+                android.widget.Toast.makeText(HealthActivity.this, "Reading the strap's front-end GET opcodes (read-only, a few seconds)...", android.widget.Toast.LENGTH_LONG).show();
+                final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper()); final long t0 = System.currentTimeMillis();
+                hh.postDelayed(new Runnable() { @Override public void run() {
+                    if (isFinishing()) return;
+                    if (!AfeReadProbe.lastDone && System.currentTimeMillis() - t0 < 30000L) { hh.postDelayed(this, 1000L); return; }
+                    new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("AFE registers").setMessage(AfeReadProbe.lastDone ? AfeReadProbe.lastSummary : "No answer within 30 seconds.").setPositiveButton("OK", null).show();
+                } }, 1500L);
+            } }), lp(-1, dpi(44), 10));
+            TextView an = tv("Sends seven read-only GET opcodes (26 battery, 34 data range, 40 LED drive, 42 TIA gain, 44 bias offset, 84 body location, 98 extended battery) and shows what the strap answers. Nothing is written. 26 is a control; the ECG INA/PGA gain (chip 0x91/0x92) may not appear.", 11.5f, MUT, 400); an.setLineSpacing(0, 1.2f); q.addView(an, lp(-1, -2, 6));
             q.addView(toggleRow("Scale lab (S) in the ECG Lab", ctl, "research_lab_s", false), lp(-1, dpi(52), 6));
             TextView ln = tv("Adds \"S: Scale and corner (needs the divider)\" to ECG > Lab. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3).", 11.5f, MUT, 400); ln.setLineSpacing(0, 1.2f); q.addView(ln, lp(-1, -2, 2));
         } }, "Open");

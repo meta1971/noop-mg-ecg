@@ -1378,6 +1378,7 @@ public class MainActivity extends NewLookActivity {
             int envCmd = value[10] & 0xff;
             censusNote(envType, value);                                                          // 0.16.0 TEST
             if (envType == 0x24) { try { StrapConfigScan.onReply(envCmd, value); } catch (Throwable ignored) { } }      // 0.51.0: read-only settings scan (no-op when none runs)
+            if (envType == 0x24) { try { AfeReadProbe.onReply(envCmd, value); } catch (Throwable ignored) { } }         // 0.106.0: read-only AFE GET probe (no-op when none runs)
 
             if (envType == 0x2F) {
                 /*
@@ -10925,6 +10926,23 @@ public class MainActivity extends NewLookActivity {
         return true;
     }
 
+    /** 0.106.0: read-only AFE probe (GET opcodes 26 / 40 / 42 / 44). 0 = started, 1 = not connected, 2 = a reading runs, 3 = a probe runs. */
+    static int requestAfeRead() {
+        final MainActivity m = instance != null ? instance : headless;
+        if (m == null || m.gatt == null || m.cmdWrite == null) return 1;
+        if (m.ecgSessionRunning) return 2;
+        if (AfeReadProbe.active()) return 3;
+        final java.io.File dir = m.getExternalFilesDir(null);
+        m.mainH.post(new Runnable() { @Override public void run() {
+            AfeReadProbe.start(dir, new AfeReadProbe.Io() {
+                @Override public void send(int cmd, byte[] body, String name) { if (cmd == 26 || cmd == 34 || cmd == 40 || cmd == 42 || cmd == 44 || cmd == 84 || cmd == 98) m.sendPuffinPayload(cmd, body, name); }      // read-only GET opcodes only
+                @Override public void later(Runnable r, long ms) { m.mainH.postDelayed(r, ms); }
+                @Override public void cancel(Runnable r) { m.mainH.removeCallbacks(r); }
+            });
+        } });
+        return 0;
+    }
+
     /**
      * 0.43.8: buzz the MG. OpenStrap/protocol lib/src/commands.dart, cmdBuzzGen5Maverick (marked byte-verified there): RUN_HAPTIC_PATTERN_MAVERICK = opcode 19, 12-byte payload
      * [0x01, 47, 152, 0 x 8, overallLoop]; 47 and 152 are the two waveform effects the strap plays for its own notify buzz and wake alarm; overallLoop 1 = one short buzz.
@@ -11272,16 +11290,30 @@ public class MainActivity extends NewLookActivity {
             case 36: return "AFE_RESET";
             case 40: return "CH1_SATURATION_DETECTED";
             case 41: return "CH2_SATURATION_DETECTED";
-            case 42: return "ACCELEROMETER_SATURATION";
+            case 42: return "ACCELEROMETER_SATURATION_DETECTED";
             case 43: return "BLE_SYSTEM_RESET";
             case 44: return "BLE_SYSTEM_ON";
             case 45: return "BLE_SYSTEM_INITIALIZED";
             case 46: return "RAW_DATA_COLLECTION_ON";
             case 47: return "RAW_DATA_COLLECTION_OFF";
-            case 21: return "BATTERY_PACK_CONNECTED_21";      // 0.53.6: names from decode log 138.8, 165.2
-            case 22: return "BATTERY_PACK_REMOVED_22";
-            case 100: return "HAPTICS_ENDED_100?";
-            case 109: return "BATTERY_PACK_IDENTITY_109";
+            // 0.106.0: confirmed/filled from the official app 5.479.1 event enum (lv0/a)
+            case 18: return "PAIRING_MODE";
+            case 19: return "SERIAL_HEAD_CONNECTED";
+            case 20: return "SERIAL_HEAD_REMOVED";
+            case 24: return "BLE_HR_PROFILE_ENABLED";
+            case 25: return "BLE_HR_PROFILE_DISABLED";
+            case 31: return "EXIT_VIRGIN_MODE";
+            case 37: return "SHIP_MODE_ENABLED";
+            case 38: return "SHIP_MODE_DISABLED";
+            case 39: return "SHIP_MODE_BOOT";
+            case 56: return "STRAP_DRIVEN_ALARM_SET";
+            case 57: return "STRAP_DRIVEN_ALARM_EXECUTED";
+            case 58: return "APP_DRIVEN_ALARM_EXECUTED";
+            case 59: return "STRAP_DRIVEN_ALARM_DISABLED";
+            case 21: return "BATTERY_PACK_CONNECTED";      // 0.106.0: confirmed (was ..._21 guess)
+            case 22: return "BATTERY_PACK_REMOVED";
+            case 100: return "HAPTICS_TERMINATED";         // 0.106.0: confirmed (was HAPTICS_ENDED? guess)
+            case 109: return "BATTERY_PACK_INFO";          // 0.106.0: confirmed (was BATTERY_PACK_IDENTITY guess)
             case 117: return "CHARGER_STATE_117";
             case 60: return "HAPTICS_FIRED";
             case 63: return "EXTENDED_BATTERY_INFORMATION";
