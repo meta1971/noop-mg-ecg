@@ -124,7 +124,7 @@ final class SimDirect {
             else if (tr.mode == 'D') v = toneValue(t);
             else if (tr.mode == 'N' || LabParts.is(tr.mode)) v = LabParts.value(tr.mode, t);
             else { double p = t * FS; int j = (int) p; double f = p - j; float[] e = tr.ecg; int L = e.length; if (j + 2 >= L) v = 0; else { double p0 = e[Math.max(0, j - 1)], p1 = e[j], p2 = e[j + 1], p3 = e[j + 2]; v = 0.5 * (2 * p1 + (-p0 + p2) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (-p0 + 3 * p1 - 3 * p2 + p3) * f * f * f) * FS_PER_MV; } }
-            if (tr.mode != 'M' && tr.mode != 'N') { double cap = tr.mode == LabRhythm.OVERDRIVE ? LabRhythm.MAX_FS_OVERDRIVE : (tr.mode == LabQuick.FRQ2 || tr.mode == LabQuick.AMP) ? MAX_FS_RESP : MAX_STRAP_FS; if (v > cap) v = cap; else if (v < -cap) v = -cap; v += (rng.nextDouble() - rng.nextDouble()) / 32768.0; }
+            if (tr.mode != 'M' && tr.mode != 'N') { double cap = tr.mode == LabRhythm.OVERDRIVE ? LabRhythm.MAX_FS_OVERDRIVE : (tr.mode == LabQuick.FRQ2 || tr.mode == LabQuick.AMP || tr.mode == LabQuick.ONE) ? MAX_FS_RESP : MAX_STRAP_FS; if (v > cap) v = cap; else if (v < -cap) v = -cap; v += (rng.nextDouble() - rng.nextDouble()) / 32768.0; }
             out[i] = (float) v;
         }
     }

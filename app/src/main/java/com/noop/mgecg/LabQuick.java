@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.105.0 (1 Dec 2026): ONE ('o'), the meter run of LabOne (gain, corner and ladder in one reading, file LabQ_ONE.wav): id, title, plan and audio flag only; its analysis is LabOne.analyse.
 // FILE VERSION 0.100.0 (29 Nov 2026): two response runs (blocks are whole cycles; SimDirect.MAX_FS_RESP lets them play the LabQ_FRQ.wav amplitudes), FRQ2 (frequency response 0.2 to 5 Hz, eleven blocks, the 5 Hz half-against-full ladder) and AMP (fifteen blocks: does the +3 % at 4 to 5 Hz follow amplitude, frequency or both; decode log 527). Scored on the phone against reference blocks of the same run (analyseResp), no meter number, no box ticked, saved as LabQ_FRQ2.wav and LabQ_AMP.wav.
 // FILE VERSION 0.69.1 (17 Nov 2026): the gate looks at 13-42 s only (the stop tail broke the contact test on the first real reading) and the contact-value limit is 200. FILE VERSION 0.69.0 (17 Nov 2026): QUICK TICKS for the scale lab: the rig GATE and the micro-tests G1-G3 (gain), C1-C3 (corner), L1-L2 (ladder) of decode log addendum 258.4, with the checks of 263. Pure Java (no Android): generator plan, analysis and tick rules, tested off the phone.
 //   GATE k  silent reading in the exact rig wiring (cable plugged into the old phone, no sound): must show an ordinary ECG before any tone test counts (260.5).
@@ -25,22 +26,22 @@ final class LabQuick {
 
     static final int FS = SimDirect.FS;
     static final double LEAD_S = LabParts.LEAD_S, TAIL_S = LabParts.TAIL_S, SETTLE_S = 13.0;
-    static final char G1 = 'a', G2 = 'b', G3 = 'c', C1 = 'd', C2 = 'e', L1 = 'f', L2 = 'g', C3 = 'h', GATE = 'k', ISO1 = 'p', ISO3 = 'q', FRQ2 = 'm', AMP = 'n';      // 0.100.0: FRQ2 = frequency response 0.2-5 Hz, AMP = amplitude x frequency map
+    static final char G1 = 'a', G2 = 'b', G3 = 'c', C1 = 'd', C2 = 'e', L1 = 'f', L2 = 'g', C3 = 'h', GATE = 'k', ISO1 = 'p', ISO3 = 'q', FRQ2 = 'm', AMP = 'n', ONE = 'o';      // 0.100.0: FRQ2 = frequency response 0.2-5 Hz, AMP = amplitude x frequency map
     static final char[] TESTS = { G1, G2, G3, C1, C2, L1, L2, C3, FRQ2, AMP };
     static final double MAINS_MAX_UV = 7.0, CONTACT_MIN = 0.95, I_MAX = 200, REL_MAX = 0.02, SAT_COUNTS = 120000, END_S = 42.0;      // 0.69.1: I_MAX 200 (an accepted reading of 17 Nov shows 92-127, an open electrode about 350); the gate looks at 13-42 s only (END_S)
 
-    static boolean is(char m) { return (m >= 'a' && m <= 'h') || m == GATE || m == ISO1 || m == ISO3 || m == FRQ2 || m == AMP; }
-    static boolean audio(char m) { return (m >= 'a' && m <= 'g') || m == ISO3 || m == FRQ2 || m == AMP; }
+    static boolean is(char m) { return (m >= 'a' && m <= 'h') || m == GATE || m == ISO1 || m == ISO3 || m == FRQ2 || m == AMP || m == ONE; }
+    static boolean audio(char m) { return (m >= 'a' && m <= 'g') || m == ISO3 || m == FRQ2 || m == AMP || m == ONE; }
     static boolean silent(char m) { return m == GATE || m == ISO1 || m == C3; }
     static boolean isGate(char m) { return m == GATE || m == ISO1 || m == ISO3; }
     static String id(char m) {
-        switch (m) { case 'a': return "G1"; case 'b': return "G2"; case 'c': return "G3"; case 'd': return "C1"; case 'e': return "C2"; case 'f': return "L1"; case 'g': return "L2"; case 'h': return "C3"; case 'k': return "GATE"; case 'p': return "ISO1"; case 'q': return "ISO3"; case 'm': return "FRQ2"; case 'n': return "AMP"; default: return "?"; }
+        switch (m) { case 'a': return "G1"; case 'b': return "G2"; case 'c': return "G3"; case 'd': return "C1"; case 'e': return "C2"; case 'f': return "L1"; case 'g': return "L2"; case 'h': return "C3"; case 'k': return "GATE"; case 'p': return "ISO1"; case 'q': return "ISO3"; case 'm': return "FRQ2"; case 'n': return "AMP"; case 'o': return "ONE"; default: return "?"; }
     }
     static String title(char m) {
         switch (m) {
             case 'a': return "G1 gain A (10 Hz)"; case 'b': return "G2 gain B (20 Hz)"; case 'c': return "G3 gain C (10 Hz, higher level)";
             case 'd': return "C1 corner A (5 and 2 Hz)"; case 'e': return "C2 corner B (1 and 0.5 Hz)"; case 'f': return "L1 ladder A (-66, -54)"; case 'g': return "L2 ladder B (-60, -48)";
-            case 'h': return "C3 lift test (no sound)"; case 'k': return "Rig gate (plugged in, silent)"; case 'p': return "Isolation 1 (not plugged in)"; case 'q': return "Isolation 3 (plugged in, lead-in tone)"; case 'm': return "FRQ2 response 0.2-5 Hz"; case 'n': return "AMP amplitude x frequency"; default: return "?";
+            case 'h': return "C3 lift test (no sound)"; case 'k': return "Rig gate (plugged in, silent)"; case 'p': return "Isolation 1 (not plugged in)"; case 'q': return "Isolation 3 (plugged in, lead-in tone)"; case 'm': return "FRQ2 response 0.2-5 Hz"; case 'n': return "AMP amplitude x frequency"; case 'o': return "Meter run (gain, corner, ladder in one)"; default: return "?";
         }
     }
     static String file(char m) { return m == ISO3 ? "LabQ_GATE_tone.wav" : "LabQ_" + id(m) + ".wav"; }
@@ -54,6 +55,7 @@ final class LabQuick {
         List<LabParts.Part> l = new ArrayList<>(); double t = LEAD_S;
         if (silent(m)) return l;
         if (m == ISO3) { l.add(new LabParts.Part("lead", 10, -54, t, 40)); return l; }
+        if (m == ONE) return LabOne.plan();      // 0.105.0
         if (m == FRQ2 || m == AMP) {                                  // 0.100.0: blocks of one frequency and one source amplitude (mV at the phone's output), 2 s apart
             l.add(new LabParts.Part("lead", 10, -54, t, 6)); t += 8;
             double[][] bl = m == FRQ2 ? FRQ2_BLOCKS : AMP_BLOCKS;

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.104.0 (1 Dec 2026, review fixes): afterDue() / AFTER_MAX_MS: a cuff reading is an ECG's "after" reading only within 20 minutes of the ECG's start.
+// FILE VERSION 0.104.0 (1 Dec 2026): the cuff reading offered before and after every ECG: beforeDue() (nothing logged in the last 10 minutes), beforeOf(), isPhase(), noteVal() (reading notes bp_before / bp_after as sys/dia/pulse@unix) and cuffLine() (the report line).
 // FILE VERSION 0.99.0 (28 Nov 2026): owed(), extraMs() (a free reading runs a minute longer while a cuff reading is owed), noneSince() (Today says so), nudgeDue() (the notification after a reading).
 // FILE VERSION 0.98.0 (28 Nov 2026): NEW. The blood pressure CARD of Today and the ECG tab (boards 16 and 19): the last cuff reading, the median of the readings of one sitting, and the last seven as two thin lines,
 // plus the "cuff reading for this ECG?" prompt after a saved reading. A cuff LOG only (BpCapture holds the numbers): nothing is estimated from the strap, no colour or word judges a value. Pure helpers, no Android
@@ -23,6 +25,55 @@ final class BpLog {
     static final long CUFF_EXTRA_MS = 60000L;           // 0.99.0: a cuff reading takes about a minute (inflate, measure, read, type), so a reading that is still owed one runs this much longer
     static final long NUDGE_GAP_MS = 3L * 3600000L;     // 0.99.0: at most one "cuff reading?" notification in this time
     static final long NUDGE_AFTER_MS = 3L * 60000L;     // 0.99.0: the notification comes this long after a reading ends
+
+    static final long ASK_AGAIN_MS = 3L * 60000L;       // 0.104.0: after "Start without" the question is not asked again for this long (the countdown, then a tap on START)
+
+    static final long AFTER_MAX_MS = 20L * 60000L;      // 0.104.0: "Cuff reading now?" belongs to a reading only this long after its START (a reading finalised late does not ask; a cuff reading typed later is not its "after")
+
+    /** 0.104.0: whether a cuff reading at nowMs can still be the "after" reading of the ECG that started at ecgStartSec (phone-clock seconds): from its start to AFTER_MAX_MS after it. */
+    static boolean afterDue(long nowMs, long ecgStartSec) { return ecgStartSec > 0L && nowMs >= ecgStartSec * 1000L && nowMs - ecgStartSec * 1000L <= AFTER_MAX_MS; }
+
+    /** 0.104.0: whether "Cuff reading first?" is shown at a tap that starts an ECG: the switch is on, the question was not answered in the last ASK_AGAIN_MS, and no cuff reading was logged in the last PROMPT_BEFORE_MS. */
+    static boolean beforeDue(boolean on, long nowMs, long askedMs, List<BpCapture.Cap> caps) {
+        if (!on) return false;
+        if (askedMs > 0L && nowMs >= askedMs && nowMs - askedMs < ASK_AGAIN_MS) return false;
+        return beforeOf(caps, nowMs) == null;
+    }
+
+    /** 0.104.0: the newest cuff reading from PROMPT_BEFORE_MS before startMs up to startMs (the "before" reading of an ECG that starts at startMs), or null. */
+    static BpCapture.Cap beforeOf(List<BpCapture.Cap> caps, long startMs) {
+        BpCapture.Cap best = null;
+        if (caps != null) for (BpCapture.Cap c : caps) if (c.ms >= startMs - PROMPT_BEFORE_MS && c.ms <= startMs && (best == null || c.ms >= best.ms)) best = c;
+        return best;
+    }
+
+    static boolean isPhase(String s) { return "before".equals(s) || "after".equals(s); }
+
+    /** 0.104.0: the value of the reading notes bp_before and bp_after: sys/dia/pulse@unix seconds (pulse 0 = not typed). */
+    static String noteVal(BpCapture.Cap c) { return c.sys + "/" + c.dia + "/" + c.pulse + "@" + (c.ms / 1000L); }
+
+    /** {sys, dia, pulse, unix s} of a bp_before / bp_after note, or null. */
+    static long[] parseNote(String v) {
+        try {
+            if (v == null) return null;
+            int at = v.indexOf('@'); String[] p = (at < 0 ? v : v.substring(0, at)).trim().split("/");
+            if (at < 0 || p.length < 2) return null;
+            long[] o = { Long.parseLong(p[0].trim()), Long.parseLong(p[1].trim()), p.length > 2 ? Long.parseLong(p[2].trim()) : 0L, Long.parseLong(v.substring(at + 1).trim()) };
+            return o[0] > 0 && o[1] > 0 && o[3] > 0 ? o : null;
+        } catch (Exception e) { return null; }
+    }
+
+    static String minutes(long sec) { long m = Math.round(Math.max(0L, sec) / 60.0); return m < 1 ? "under 1 min" : m + " min"; }
+
+    /** 0.104.0: the report line "Cuff before 128/82 (2 min before) · after 124/80 (1 min after)" from the notes bp_before / bp_after; before counts back from the ECG start, after from its end. "" when there is neither. */
+    static String cuffLine(String beforeNote, String afterNote, long startSec, long endSec) {
+        long[] b = parseNote(beforeNote), a = parseNote(afterNote);
+        if (b == null && a == null) return "";
+        StringBuilder s = new StringBuilder("Cuff ");
+        if (b != null) s.append("before ").append(b[0]).append('/').append(b[1]).append(" (").append(minutes(startSec - b[3])).append(" before)");
+        if (a != null) s.append(b != null ? " \u00b7 " : "").append("after ").append(a[0]).append('/').append(a[1]).append(" (").append(minutes(a[3] - Math.max(endSec, startSec))).append(" after)");
+        return s.toString();
+    }
 
     /** 0.99.0: true when no cuff reading was logged from PROMPT_BEFORE_MS before the reading's start until now. */
     static boolean owed(long startMs, long nowMs, List<BpCapture.Cap> caps) {

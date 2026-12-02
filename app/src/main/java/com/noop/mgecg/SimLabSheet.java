@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// 0.105.0 (1 Dec 2026): the METER RUN (LabQuick.ONE, LabOne, LabOneSheet): its rows under the quick block, its cue, the meter form before the analysis, its own result card; startOne() and gateFor() are the two doors LabOneSheet uses.
 // 0.100.0 (29 Nov 2026): Response runs row (LabQuick.FRQ2 and AMP) under THE BOXES; the sound export saves ten WAV files (LabQ_FRQ2.wav and LabQ_AMP.wav are new); the quick tick box text is not written for the two response runs.
 // 0.71.2 (19 Nov 2026): QUICK TICKS cut to ONE ROUTE of four short runs that need no meter number: 1 rig gate, 2 L1, 3 G3, 4 C2 (about 3 minutes of reading in all). The route shows the next run, every run opens a numbered list of what to do before Start, and each result has a Next run button. GAIN is parked (it needs an AC millivolt meter; the DT832 has none, as far as known) and the old text that sent the owner to V~ 200 mV is corrected everywhere. The old tests stay under ALL TESTS.
 // 0.69.0 (17 Nov 2026): QUICK TICKS at the top of the chooser (LabQuick): the rig gate, then the micro-tests G1-G3 gain, C1-C3 corner, L1-L2 ladder, each alone, each ticking a box (decode log 258.4, 263).
@@ -52,6 +53,7 @@ final class SimLabSheet {
         in.setLineSpacing(0, 1.2f); box.addView(in, new LinearLayout.LayoutParams(-1, -2));
         final Dialog[] d = new Dialog[1];
         quickBlock(box, d);      // 0.69.0
+        one().rows(box, d);      // 0.105.0: the meter run and the per-strap board
         // 0.64.0: STEP BY STEP, short parts, one action and one number each
         TextView gh = p.t("STEP BY STEP (START HERE)", 11, 0xFF6EC3FF, 600); gh.setLetterSpacing(0.12f); box.addView(gh, p.lp(-1, -2, 14));
         TextView gi = p.t("Seven short steps, one action and one number each. The old phone plays the sounds, this phone records. Do them in order; each step shows its last result. Nothing is applied to the app.", 12, HealthViews.MUT, 400);
@@ -148,6 +150,7 @@ final class SimLabSheet {
         if (!active) return false;
         startMs = readingStartMs;
         int s = (int) (elMs / 1000);
+        if (mode == LabQuick.ONE) { p.simCue(LabOne.cue(s, planMs)); return elMs >= planMs; }      // 0.105.0
         if (LabQuick.is(mode) && !oldPhone) { p.simCue(LabQuick.cue(mode, s, planMs)); return elMs >= planMs; }      // 0.69.0: gate (silent), isolation 1, C3 lift test
         if (SimDirect.isDirect(mode)) {      // 0.52.1
             if (!oldPhone && track == null && !stopAudio && dtrack != null && elMs >= (long) (SimDirect.AUDIO_AT_S * 1000)) playDirect(dtrack, true);
@@ -211,6 +214,7 @@ final class SimLabSheet {
     void finished(final long startSec, final File dir) {
         if (!active) return; active = false; stopAudio();
         final char m = mode;
+        if (m == LabQuick.ONE) { one().afterRun(startSec, () -> analyseDirect(startSec, dir, m)); return; }      // 0.105.0: the four meter numbers first
         if (SimDirect.isDirect(m)) { analyseDirect(startSec, dir, m); return; }      // 0.52.1
         if (m == 'C') { analyse(startSec, dir, m, null); return; }
         LinearLayout box = new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL);
@@ -481,6 +485,7 @@ final class SimLabSheet {
             final SimDirect.Result fr2 = R; final String fe = err;
             a.runOnUiThread(new Runnable() { @Override public void run() {
                 try {
+                    if (m == LabQuick.ONE && fe == null) { one().show(fr2); return; }      // 0.105.0: its own card with the two Apply buttons
                     StringBuilder s = new StringBuilder(); if (fe != null) s.append(fe); else for (String l : fr2.card) s.append(l).append("\n\n");
                     android.app.AlertDialog.Builder rb = new android.app.AlertDialog.Builder(a).setTitle("Direct run: " + SimDirect.title(m)).setMessage(s.toString().trim() + (fe == null ? "\n\nThe numbers are in the reading's notes; send the Full pull as usual." : "")).setPositiveButton("OK", null);
                     if (LabQuick.is(m)) { final char nx = routeNext(); rb.setMessage(s.toString().trim() + (fe == null ? "\n\n" + routeNextLine(nx) + "\nThe numbers are in the reading's notes; send the Full pull as usual." : "")); if (nx != 0) rb.setNeutralButton(nx == LabQuick.GATE ? "Gate (next)" : "Next run", (x, y) -> routeStart(nx)); }
@@ -492,10 +497,19 @@ final class SimLabSheet {
 
     // ------------------------------------------------------------------ 0.69.0: QUICK TICKS (LabQuick)
     private String gateAtStart = "UNGATED";
+    // 0.105.0: the meter run (LabOneSheet)
+    private LabOneSheet oneSheet;
+    private LabOneSheet one() { if (oneSheet == null) oneSheet = new LabOneSheet(p, a, this); return oneSheet; }
+    /** "PASS" or "CHECK" when the rig gate passed in the last 4 hours, else "". */
+    String gateFor(char m) { return gateStateFor(m); }
+    void startGate() { startQuickGate(LabQuick.GATE); }
+    /** Starts the meter run as an old-phone run; gated = "PASS", "CHECK" or "UNGATED". */
+    void startOne(String gated) { if (p.isRunning()) { a.toast("A reading is running."); return; } try { oldPhone = true; internalAudio = false; dtrack = SimDirect.track(LabQuick.ONE); gateAtStart = gated; start(LabQuick.ONE, LabQuick.planMs(LabQuick.ONE)); } catch (Throwable e) { a.toast("The run could not start: " + e.getClass().getSimpleName()); } }
     private static final long GATE_FRESH_MS = 4L * 3600_000L;
 
     private SimDirect.Result quickResult(char m, List<byte[]> fr, double vfs) {
         double app = ProAnalysis.uv();
+        if (m == LabQuick.ONE) return one().analyse(fr, gateAtStart);      // 0.105.0
         if (LabQuick.isGate(m)) return LabQuick.analyseGate(m, fr, app);
         if (m == LabQuick.C3) return LabQuick.analyseLift(fr, app);
         return LabQuick.analyseTest(m, fr, vfs, app);
@@ -506,7 +520,8 @@ final class SimLabSheet {
         String gated = LabQuick.isGate(m) ? "GATE" : gateAtStart; R.notes.put("labq_gated", gated);
         String first = R.card.isEmpty() ? "" : R.card.get(0); if (first.length() > 120) first = first.substring(0, 120); R.notes.put("labq_line", first.replace(';', ',').replace('=', ' '));
         ctl().edit().putString("labq_" + LabQuick.id(m), LabQuick.encode(R.notes, System.currentTimeMillis(), gated)).apply();
-        if (!LabQuick.isGate(m) && m != LabQuick.FRQ2 && m != LabQuick.AMP) { LabQuick.Tick[] tk = LabQuick.ticks(quickStore(), ProAnalysis.uv()); R.card.add(tickText(tk)); }
+        if (m == LabQuick.ONE) one().stored();      // 0.105.0: the board and the other copies
+        if (!LabQuick.isGate(m) && m != LabQuick.FRQ2 && m != LabQuick.AMP && m != LabQuick.ONE) { LabQuick.Tick[] tk = LabQuick.ticks(quickStore(), ProAnalysis.uv()); R.card.add(tickText(tk)); }
     }
     private static String tickText(LabQuick.Tick[] tk) {
         StringBuilder sb = new StringBuilder("THE BOXES NOW:");

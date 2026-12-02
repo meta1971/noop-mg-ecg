@@ -1,0 +1,352 @@
+package com.noop.mgecg;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.lang.ref.WeakReference;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+// FILE VERSION 0.104.0 (1 Dec 2026): NEW. The lead-run screens:
+//  attach()      the pill "3-lead and 6-lead run" above START on the ECG page;
+//  openMenu()    its sheet (the page's own sheet style): four runs with, per strap, where it goes and which fingertip touches its clasp, Start = the existing TRI-GO with the run tag (through the Lab's leadStart, so the
+//                cuff question is the same), the chest runs through the 12-lead screen, and this copy's latest runs with Result and Send again;
+//  openResult()  the result card: the packets present, "Waiting for strap B / C", and with two or more packets SixLead.join: the averaged beats on one scale, R of I / II / III, axis, matched beats, clock offsets,
+//                closure and gain ratios, every sentence of Result.problems. It redraws when another copy's packet arrives.
+//  tagRow()      a line under a reading in All reports (when this copy holds its own packet of that reading) that opens the result card of the run.
+// 0.104.0 (review fixes): the result card reads its packets and runs SixLead.join on a worker thread (Loaded) and draws on the main thread, only while its dialog shows and its activity lives; LeadLink.onChange
+// holds the card weakly (Redraw) and is cleared on dismiss; openResult() takes a Runnable for its dismiss ("Cuff reading now?" after a lead run) and says whether it opened; the lists of this copy's runs (the sheet,
+// All reports) are read off the main thread too.
+// Research display, no diagnosis. NOT RUN ON A DEVICE: the sheet, the card and the panels were compiled only.
+final class LeadSheet {
+    private LeadSheet() { }
+
+    private static final int INK = HealthViews.INK, MUT = HealthViews.MUT, BLUE = HealthViews.BLUE, GOLD = HealthViews.GOLD, TEAL = HealthViews.TEAL, ROSE = HealthViews.ROSE, DARK = 0xFF05131E;
+
+    private static int dp(Context c, float v) { return Math.round(HealthViews.dp(c, v)); }
+    private static TextView t(Context c, String s, float sp, int color, int weight) { TextView x = HeartGraph.label(c, s, sp, color, weight); x.setIncludeFontPadding(false); x.setLineSpacing(0, 1.2f); return x; }
+    private static LinearLayout.LayoutParams lp(Context c, int w, int h, float top) { return HeartGraph.lp(c, w, h, top); }
+    private static LinearLayout card(Context c) { LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL); l.setBackground(HealthViews.glass(c, 16)); l.setPadding(dp(c, 16), dp(c, 12), dp(c, 14), dp(c, 12)); return l; }
+    private static TextView button(Context c, String s, boolean strong) {
+        TextView x = HeartGraph.pill(c, s, strong ? BLUE : 0x1AFFFFFF, strong ? DARK : INK); x.setTextSize(14); x.setTypeface(HealthViews.font(c, 600)); x.setPadding(dp(c, 18), 0, dp(c, 18), 0); x.setMinHeight(dp(c, 42)); return x;
+    }
+
+    // ------------------------------------------------------------------ the pill above START
+    /** Adds the pill to the pinned bar, just above the START button, and gives the page room for it. Returns the pill (the page hides it while a reading runs). */
+    static View attach(final EcgPage p, final NewLookActivity a, LinearLayout bar, Button start, LinearLayout col) {
+        if (bar == null) return null;
+        LeadLink.attach(a);
+        TextView pill = HeartGraph.pill(a, "3-lead and 6-lead run  ›", 0x1A2FA8F0, BLUE);
+        pill.setTextSize(14); pill.setContentDescription("3-lead and 6-lead run: choose a run with two or three straps");
+        pill.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!p.isRunning()) openMenu(p, a); } });
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, dp(a, 40)); l.bottomMargin = dp(a, 10);
+        int at = start == null ? -1 : bar.indexOfChild(start);
+        if (at >= 0) bar.addView(pill, at, l); else bar.addView(pill, l);
+        if (col != null) col.setPadding(col.getPaddingLeft(), col.getPaddingTop(), col.getPaddingRight(), col.getPaddingBottom() + dp(a, 50));
+        return pill;
+    }
+
+    // ------------------------------------------------------------------ the run sheet
+    static void openMenu(final EcgPage p, final NewLookActivity a) {
+        try {
+            LinearLayout box = new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL);
+            box.addView(t(a, "Two or three straps record different leads of the same heart beats. Each strap has its own copy of the app on this phone; start from the copy you are in and it starts the others. "
+                    + LeadText.lengthLine(TriGo.STOP_S) + " Each copy needs its strap connected. Research, not a diagnosis.", 12, MUT, 400), new LinearLayout.LayoutParams(-1, -2));
+            final Dialog[] dd = new Dialog[1];
+            for (final String code : LeadText.MENU) {
+                LinearLayout c = card(a);
+                c.addView(t(a, LeadText.menuTitle(code), 15, INK, 500));
+                c.addView(t(a, LeadText.menuWhy(code), 12, MUT, 400), lp(a, -1, -2, 4));
+                final boolean chest = "12".equals(code);
+                if (!chest) {
+                    for (String s : LeadText.straps(code)) c.addView(t(a, s, 12.5f, s.endsWith("not used") ? MUT : INK, 400), lp(a, -1, -2, 6));
+                    final TextView more = t(a, TriGo.runHow(code), 12, MUT, 400); more.setVisibility(View.GONE); c.addView(more, lp(a, -1, -2, 8));
+                    LinearLayout row = new LinearLayout(a); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+                    final TextView how = t(a, "How to sit  ▾", 12.5f, BLUE, 500); how.setPadding(0, dp(a, 10), dp(a, 10), dp(a, 10));
+                    how.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { boolean open = more.getVisibility() == View.VISIBLE; more.setVisibility(open ? View.GONE : View.VISIBLE); how.setText(open ? "How to sit  ▾" : "How to sit  ▴"); } });
+                    row.addView(how, new LinearLayout.LayoutParams(0, -2, 1f));
+                    TextView go = button(a, "Start", true); go.setContentDescription("Start " + LeadText.menuTitle(code));
+                    go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (dd[0] != null) dd[0].dismiss(); p.leadStart(code); } });
+                    row.addView(go, new LinearLayout.LayoutParams(-2, dp(a, 42)));
+                    c.addView(row, lp(a, -1, -2, 8));
+                } else {
+                    TextView go = button(a, "Open", false);
+                    go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (dd[0] != null) dd[0].dismiss(); try { a.startActivity(new Intent(a, TwelveLeadActivity.class)); } catch (Throwable e) { a.toast("Could not open the 12-lead session: " + e); } } });
+                    LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, dp(a, 42)); gl.topMargin = dp(a, 8); gl.gravity = Gravity.END; c.addView(go, gl);
+                }
+                box.addView(c, lp(a, -1, -2, 8));
+            }
+            // this copy's own runs: the result card and Send again
+            dd[0] = p.sheet("3-lead and 6-lead run", box); dd[0].show();
+            final String me = LeadLink.letter(a); final File dir = LeadLink.dir(a); final WeakReference<LinearLayout> boxRef = new WeakReference<>(box); final WeakReference<NewLookActivity> actRef = new WeakReference<>(a); final WeakReference<Dialog> dlgRef = new WeakReference<>(dd[0]);
+            new Thread(new Runnable() { @Override public void run() {      // review fix: the packet files are read off the main thread; the rows are added when they are in
+                try {
+                    final List<LeadPacket> own = LeadStore.ofLetter(dir, me, 6); final List<String> waits = new ArrayList<>();
+                    for (LeadPacket q : own) waits.add(LeadStore.waiting(q.run, LeadStore.forKey(dir, q.key())));
+                    if (own.isEmpty()) return;
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() { @Override public void run() {
+                        try { NewLookActivity act = actRef.get(); LinearLayout bx = boxRef.get(); Dialog dl = dlgRef.get(); if (act == null || bx == null || dl == null || !dl.isShowing() || act.isFinishing() || act.isDestroyed()) return; ownRows(act, bx, dl, me, own, waits); } catch (Throwable ignored) { }
+                    } });
+                } catch (Throwable ignored) { }
+            } }, "lead-runs").start();
+        } catch (Throwable e) { a.toast("Could not open the lead runs: " + e); }
+    }
+
+    /** This copy's own runs in the sheet: the result card and Send again (main thread; the packets were read by the caller's worker thread). */
+    private static void ownRows(final NewLookActivity a, LinearLayout box, final Dialog dlg, String me, List<LeadPacket> own, List<String> waits) {
+            { TextView cap = t(a, "YOUR LAST RUNS IN THIS COPY (STRAP " + me + ")", 11, MUT, 400); cap.setLetterSpacing(0.12f); box.addView(cap, lp(a, -1, -2, 16)); }
+            for (int i = 0; i < own.size(); i++) {
+                final LeadPacket q = own.get(i);
+                LinearLayout c = card(a);
+                c.addView(t(a, TriGo.base(q.run) + (TriGo.site(q.run).isEmpty() ? "" : " " + TriGo.site(q.run)) + "  ·  " + new SimpleDateFormat("d MMM HH:mm", Locale.UK).format(new Date(q.startMs)) + "  ·  " + LeadText.leadName(q.role), 14, INK, 500));
+                String wait = waits.get(i);
+                c.addView(t(a, q.cleanBeats + " clean beats here  ·  " + (wait.isEmpty() ? "all straps are in" : wait), 12, wait.isEmpty() ? TEAL : GOLD, 400), lp(a, -1, -2, 4));
+                LinearLayout row = new LinearLayout(a); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+                TextView again = button(a, "Send again", false);
+                again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sendAgain(a, q.key()); } });
+                row.addView(again, new LinearLayout.LayoutParams(-2, dp(a, 42)));
+                TextView res = button(a, "Result", true);
+                res.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { try { dlg.dismiss(); } catch (Throwable ignored) { } openResult(a, q.key()); } });
+                LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, dp(a, 42)); rl.leftMargin = dp(a, 8); row.addView(res, rl);
+                c.addView(row, lp(a, -1, -2, 8));
+                box.addView(c, lp(a, -1, -2, 8));
+            }
+    }
+
+    /** Sends this copy's stored packet of a run to the other copies again. */
+    static void sendAgain(Activity a, final String key) {
+        try {
+            final Context app = a.getApplicationContext(); final File dir = LeadLink.dir(a); final String me = LeadLink.letter(a);
+            new Thread(new Runnable() { @Override public void run() {      // review fix: the packet file is read off the main thread
+                String msg;
+                try {
+                    LeadPacket p = LeadStore.one(dir, key, me);
+                    if (p == null) msg = "This copy holds no packet of its own for that run.";
+                    else { String to = LeadLink.send(app, p); msg = to.isEmpty() ? "No other copy is installed." : "Sent again to strap " + to.replace(",", " and ") + "."; }
+                } catch (Throwable e) { msg = "Could not send: " + e; }
+                final String m = msg;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() { @Override public void run() { say(app, m); } });
+            } }, "lead-send").start();
+        } catch (Throwable e) { say(a, "Could not send: " + e); }
+    }
+
+    private static void say(Context a, String s) { try { android.widget.Toast.makeText(a, s, android.widget.Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { } }
+
+    // ------------------------------------------------------------------ the result card
+    /** The result card of one run (key = LeadPacket.key()). Works from any screen of the app; it redraws when a packet arrives while it is open. */
+    static void openResult(final Activity a, final String key) { openResult(a, key, null); }
+
+    /** What the card shows, read and worked out on a worker thread (the packet files, SixLead.join, the lines). */
+    private static final class Loaded { List<LeadPacket> have = new ArrayList<>(); boolean own; LeadPacket[] ps; SixLead.Result r; List<String> lines; String error; }
+
+    private static Loaded load(File dir, String key, String me) {
+        Loaded l = new Loaded();
+        l.have = LeadStore.forKey(dir, key);
+        for (LeadPacket p : l.have) if (p.letter.equals(me)) l.own = true;
+        if (l.have.size() < 2) return l;
+        l.ps = l.have.toArray(new LeadPacket[0]);
+        l.r = SixLead.join(l.ps);
+        l.lines = LeadText.resultLines(l.ps, l.r);
+        return l;
+    }
+
+    /** LeadLink.onChange while a card is open: it holds the dialog and its fill weakly, so a card whose activity died without a dismiss keeps nothing alive; it takes itself out when they are gone. */
+    private static final class Redraw implements Runnable {
+        private final WeakReference<Dialog> d; private final WeakReference<Runnable> fill;
+        Redraw(Dialog d, Runnable fill) { this.d = new WeakReference<>(d); this.fill = new WeakReference<>(fill); }
+        @Override public void run() {
+            Dialog x = d.get(); Runnable f = fill.get();
+            if (x == null || f == null) { if (LeadLink.onChange == this) LeadLink.onChange = null; return; }
+            if (x.isShowing()) f.run();
+        }
+    }
+
+    /** The same card; onDismiss (null = none) runs once when it closes. True when the card is showing (false: it could not open, onDismiss will not run). */
+    static boolean openResult(final Activity a, final String key, final Runnable onDismiss) {
+        try {
+            final Dialog d = new Dialog(a);
+            d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout box = new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL); box.setBackground(HealthViews.glass(a, 26)); box.setPadding(dp(a, 18), dp(a, 18), dp(a, 18), dp(a, 18));
+            LinearLayout head = new LinearLayout(a); head.setOrientation(LinearLayout.HORIZONTAL); head.setGravity(Gravity.CENTER_VERTICAL);
+            head.addView(t(a, "Lead run result", 22, INK, 400), new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView done = t(a, "Done", 15, BLUE, 600); done.setPadding(dp(a, 12), dp(a, 8), dp(a, 4), dp(a, 8)); done.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } }); head.addView(done);
+            box.addView(head, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout col = new LinearLayout(a); col.setOrientation(LinearLayout.VERTICAL);
+            ScrollView sv = new ScrollView(a); sv.setVerticalScrollBarEnabled(false); sv.addView(col, new FrameLayout.LayoutParams(-1, -2));
+            box.addView(sv, lp(a, -1, -2, 10));
+            d.setContentView(box);
+            col.addView(t(a, "Working out the result…", 13, MUT, 400));
+            final boolean[] logged = { false }; final int[] seen = { -1 }; final int[] gen = { 0 };
+            final WeakReference<Activity> actRef = new WeakReference<>(a); final WeakReference<Dialog> dlgRef = new WeakReference<>(d); final WeakReference<LinearLayout> colRef = new WeakReference<>(col);
+            final Context app = a.getApplicationContext(); final File dir = LeadLink.dir(a); final String me = LeadLink.letter(a);
+            final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+            // review fix: the files and the join off the main thread; the drawing back on it, only for the newest request, a showing dialog and a living activity. Nothing here holds the activity strongly.
+            final Runnable fill = new Runnable() { @Override public void run() {
+                final int g = ++gen[0];
+                new Thread(new Runnable() { @Override public void run() {
+                    Loaded got;
+                    try {
+                        got = load(dir, key, me);
+                        if (got.r != null) synchronized (logged) { if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, LeadText.joinLog(key, got.ps.length, got.r)); } }
+                    } catch (Throwable e) { got = new Loaded(); got.error = String.valueOf(e); }
+                    final Loaded l = got;
+                    ui.post(new Runnable() { @Override public void run() {
+                        Activity act = actRef.get(); Dialog dl = dlgRef.get(); LinearLayout c = colRef.get();
+                        if (act == null || dl == null || c == null || g != gen[0] || !dl.isShowing() || act.isFinishing() || act.isDestroyed()) return;
+                        try { if (l.error != null) throw new IllegalStateException(l.error); drawResult(act, c, key, me, l); } catch (Throwable e) { try { c.removeAllViews(); c.addView(t(act, "Could not draw the result: " + e, 13, MUT, 400)); } catch (Throwable ignored) { } }
+                    } });
+                } }, "lead-result").start();
+            } };
+            col.setTag(fill);      // the card itself keeps its fill alive; LeadLink holds it only weakly
+            final Redraw listener = new Redraw(d, fill);
+            LeadLink.onChange = listener;
+            d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { @Override public void onDismiss(android.content.DialogInterface x) {
+                if (LeadLink.onChange == listener) LeadLink.onChange = null;
+                gen[0]++;      // a result still being worked out is dropped
+                if (onDismiss != null) { try { onDismiss.run(); } catch (Throwable ignored) { } }
+            } });
+            Window w = d.getWindow();
+            if (w != null) { w.setBackgroundDrawable(new ColorDrawable(0)); w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); }
+            d.show();
+            fill.run();
+            return true;
+        } catch (Throwable e) { say(a, "Could not open the result: " + e); return false; }
+    }
+
+    /** Draws what load() found (main thread). */
+    private static void drawResult(final Activity a, LinearLayout col, final String key, String me, Loaded l) {
+        col.removeAllViews();
+        List<LeadPacket> have = l.have;
+        if (have.isEmpty()) { col.addView(t(a, "No packet of this run is stored in this copy.", 13, MUT, 400)); return; }
+        LeadPacket first = have.get(0); String run = first.run;
+        String title = LeadText.menuTitle(TriGo.base(run)); if (title.isEmpty()) title = TriGo.runTitle(run);
+        col.addView(t(a, title + (TriGo.site(run).isEmpty() ? "" : ", chest at " + TriGo.site(run)), 15, INK, 500));
+        col.addView(t(a, new SimpleDateFormat("EEE d MMM, HH:mm:ss", Locale.UK).format(new Date(first.triAt > 0L ? first.triAt : first.startMs)) + "  ·  run " + run, 12, MUT, 400), lp(a, -1, -2, 3));
+        String wait = LeadStore.waiting(run, have);
+        if (!wait.isEmpty()) {
+            LinearLayout c = card(a);
+            c.addView(t(a, wait, 14, GOLD, 600));
+            c.addView(t(a, "A strap's packet arrives when its copy has stopped and worked out its beats, a few seconds after the stop. If it stays away, open that copy, tap “3-lead and 6-lead run” and then Send again in the row of this run.", 12, MUT, 400), lp(a, -1, -2, 4));
+            col.addView(c, lp(a, -1, -2, 10));
+        }
+        for (LeadPacket p : have) col.addView(t(a, LeadText.packetLine(p), 12.5f, INK, 400), lp(a, -1, -2, 8));
+        if (l.own) {
+            TextView again = button(a, "Send strap " + me + " again", false);
+            again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sendAgain(a, key); } });
+            LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-2, dp(a, 42)); al.topMargin = dp(a, 10); col.addView(again, al);
+        }
+        if (l.r == null) return;
+        SixLead.Result r = l.r;
+        if (r.leads != null && !r.leads.isEmpty()) {
+            List<String> names = new ArrayList<>(); List<float[]> beats = new ArrayList<>(); List<Boolean> measured = new ArrayList<>();
+            for (Map.Entry<String, float[]> e : r.leads.entrySet()) { names.add(e.getKey()); beats.add(e.getValue()); measured.add("measured".equals(r.kind == null ? null : r.kind.get(e.getKey()))); }
+            Panels pv = new Panels(a, names, beats, measured, r.pre);
+            int rows = (names.size() + 2) / 3;
+            col.addView(pv, lp(a, -1, dp(a, 26 + 118 * rows), 12));
+            col.addView(t(a, "Averaged beats, one scale for all panels. Solid line: measured by a strap. Dotted line: worked out from the measured ones. " + ScaleSetting.status(), 11, MUT, 400), lp(a, -1, -2, 4));
+        }
+        for (String s : l.lines) col.addView(t(a, s, 13, INK, 400), lp(a, -1, -2, 8));
+        if (r.problems != null && !r.problems.isEmpty()) {
+            LinearLayout c = card(a);
+            TextView cap = t(a, "CHECK", 11, GOLD, 600); cap.setLetterSpacing(0.12f); c.addView(cap);
+            for (String s : r.problems) c.addView(t(a, s, 12.5f, INK, 400), lp(a, -1, -2, 6));
+            col.addView(c, lp(a, -1, -2, 12));
+        }
+        col.addView(t(a, "Research display from wrist straps, not a 12-lead ECG and not a diagnosis.", 11, MUT, 400), lp(a, -1, -2, 12));
+    }
+
+    // ------------------------------------------------------------------ All reports: the line under a lead run's reading
+    private static List<LeadPacket> ownCache; private static long ownCacheMs; private static boolean ownLoading;      // the list is filled row by row: this copy's packets are read once for it, not once a row
+    private static final List<Object[]> ownWait = new ArrayList<>();      // main thread only: the rows that wait for that read { weak activity, weak row, reading start }
+    static void tagRow(final NewLookActivity a, LinearLayout mid, long unix) {
+        long now = System.currentTimeMillis();
+        if (ownCache != null && now - ownCacheMs <= 3000L && now >= ownCacheMs) { addTag(a, mid, unix, ownCache); return; }
+        ownWait.add(new Object[] { new WeakReference<>(a), new WeakReference<>(mid), unix });
+        if (ownLoading) return;
+        ownLoading = true;
+        final File dir = LeadLink.dir(a); final String me = LeadLink.letter(a);
+        new Thread(new Runnable() { @Override public void run() {      // review fix: the packet files are read off the main thread; the rows get their line when the list is in
+            List<LeadPacket> l; try { l = LeadStore.ofLetter(dir, me, LeadStore.KEEP); } catch (Throwable e) { l = new ArrayList<>(); }
+            final List<LeadPacket> got = l;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() { @Override @SuppressWarnings("unchecked") public void run() {
+                ownCache = got; ownCacheMs = System.currentTimeMillis(); ownLoading = false;
+                List<Object[]> w = new ArrayList<>(ownWait); ownWait.clear();
+                for (Object[] o : w) {
+                    try { NewLookActivity act = ((WeakReference<NewLookActivity>) o[0]).get(); LinearLayout row = ((WeakReference<LinearLayout>) o[1]).get(); if (act != null && row != null && !act.isFinishing() && !act.isDestroyed()) addTag(act, row, (Long) o[2], got); } catch (Throwable ignored) { }
+                }
+            } });
+        } }, "lead-rows").start();
+    }
+
+    private static void addTag(final NewLookActivity a, LinearLayout mid, long unix, List<LeadPacket> own) {
+        LeadPacket hit = null;
+        for (LeadPacket p : own) if (Math.abs(p.startMs - unix * 1000L) <= 30000L) { hit = p; break; }
+        if (hit == null) return;
+        final String key = hit.key();
+        TextView x = t(a, "Lead run " + hit.run + "  ·  " + LeadText.leadName(hit.role) + "  ·  result  ›", 13, BLUE, 500);
+        x.setPadding(0, dp(a, 6), dp(a, 8), dp(a, 2));
+        x.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openResult(a, key); } });
+        mid.addView(x, new LinearLayout.LayoutParams(-2, -2));
+    }
+
+    // ------------------------------------------------------------------ the panels
+    /** Small averaged-beat panels, three in a row, all on ONE microvolt scale (the scale bar in the first panel), 300 ms before to 500 ms after the lead-I apex. */
+    static final class Panels extends View {
+        private final List<String> names; private final List<float[]> beats; private final List<Boolean> measured; private final int pre;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); private final Path path = new Path();
+        private static final int BEFORE = 150, AFTER = 250;      // samples at 500 Hz
+        Panels(Context c, List<String> names, List<float[]> beats, List<Boolean> measured, int pre) {
+            super(c); this.names = names; this.beats = beats; this.measured = measured; this.pre = pre;
+            StringBuilder sb = new StringBuilder("Averaged beats of the leads "); for (String s : names) sb.append(s).append(", "); setContentDescription(sb.append("on one scale.").toString());
+        }
+        private float d(float v) { return HealthViews.dp(getContext(), v); }
+        @Override protected void onDraw(Canvas cv) {
+            int n = names.size(); if (n == 0) return;
+            float lo = 0, hi = 0;
+            for (float[] b : beats) for (int i = Math.max(0, pre - BEFORE); i < Math.min(b.length, pre + AFTER); i++) { if (b[i] < lo) lo = b[i]; if (b[i] > hi) hi = b[i]; }
+            if (hi - lo < 50f) { hi += 25f; lo -= 25f; }
+            float padV = (hi - lo) * 0.08f; lo -= padV; hi += padV;
+            int rows = (n + 2) / 3; float w = getWidth(), top0 = d(4), gap = d(8), cw = (w - 2 * gap) / 3f, ch = (getHeight() - top0 - d(22) - (rows - 1) * gap) / rows;
+            p.setTypeface(HealthViews.font(getContext(), 400));
+            for (int k = 0; k < n; k++) {
+                float x0 = (k % 3) * (cw + gap), y0 = top0 + (k / 3) * (ch + gap); float[] b = beats.get(k);
+                p.setPathEffect(null); p.setStyle(Paint.Style.FILL); p.setColor(0xFF0D1015); cv.drawRoundRect(x0, y0, x0 + cw, y0 + ch, d(10), d(10), p);
+                float padX = d(6), pt = y0 + d(18), pb = y0 + ch - d(6), pw = cw - 2 * padX, ph = pb - pt;
+                float yz = pb - (0 - lo) / (hi - lo) * ph, xr = x0 + padX + BEFORE * pw / (BEFORE + AFTER);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(1f, d(0.6f))); p.setColor(0x33FFFFFF); cv.drawLine(x0 + padX, yz, x0 + cw - padX, yz, p);
+                p.setColor(0x14FFFFFF); cv.drawLine(xr, pt, xr, pb, p);
+                path.reset(); boolean pen = false;
+                for (int i = -BEFORE; i < AFTER; i++) { int ix = pre + i; if (ix < 0 || ix >= b.length) { pen = false; continue; } float x = x0 + padX + (i + BEFORE) * pw / (BEFORE + AFTER), y = pb - (b[ix] - lo) / (hi - lo) * ph; if (pen) path.lineTo(x, y); else { path.moveTo(x, y); pen = true; } }
+                boolean meas = measured.get(k);
+                p.setStrokeWidth(d(1.6f)); p.setStrokeJoin(Paint.Join.ROUND); p.setColor(meas ? GOLD : TEAL); p.setPathEffect(meas ? null : new android.graphics.DashPathEffect(new float[] { d(1.5f), d(2.5f) }, 0)); cv.drawPath(path, p); p.setPathEffect(null);
+                p.setStyle(Paint.Style.FILL); p.setTextAlign(Paint.Align.LEFT); p.setTextSize(d(12)); p.setColor(INK); cv.drawText(names.get(k), x0 + padX, y0 + d(14), p);
+                if (k == 0) {      // the one scale bar
+                    float bar = LeadText.barUv(hi - lo), bh = bar / (hi - lo) * ph, bx = x0 + cw - padX - d(2);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(d(1.4f)); p.setColor(MUT); cv.drawLine(bx, pt, bx, pt + bh, p);
+                    p.setStyle(Paint.Style.FILL); p.setTextAlign(Paint.Align.RIGHT); p.setTextSize(d(9.5f)); cv.drawText(bar >= 1000 ? String.format(Locale.UK, "%.0f mV", bar / 1000f) : String.format(Locale.UK, "%.0f uV", bar), bx - d(4), pt + d(9), p);
+                }
+            }
+            p.setStyle(Paint.Style.FILL); p.setColor(MUT); p.setTextAlign(Paint.Align.LEFT); p.setTextSize(d(10));
+            cv.drawText("Each panel: 300 ms before to 500 ms after the peak of lead I (the upright line).", 0, getHeight() - d(6), p);
+        }
+    }
+}

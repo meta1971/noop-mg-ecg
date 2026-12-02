@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.105.0 (1 Dec 2026): BUILD 0.105.0 only (the meter run is in LabOne, LabOneSheet, LabLink).
+// FILE VERSION 0.104.0 (1 Dec 2026, review fixes): refreshCuff() and saveReportFile() write under one lock (EcgReport.class); refreshCuff writes a temporary file and renames it, and is called off the main thread; the writer reads the cuff line again under the lock (withCuff).
+// FILE VERSION 0.104.0 (1 Dec 2026): BUILD 0.104.0; one line under the heading with the cuff readings typed before and after the ECG (notes bp_before / bp_after, BpLog.cuffLine; nothing when there is none); refreshCuff() puts it into a report that was written before the cuff reading was typed.
 // FILE VERSION 0.103.0 (1 Dec 2026): BUILD 0.103.0 only (the AF screen change is in AfScreen). 0.102.0 (1 Dec 2026): BUILD 0.102.0; the strap-model caption says the segment table undoes the same corner as the headline. 0.101.0 (29 Nov 2026, later): BUILD constant and ownTags(): five meta tags in the head of every new report (ecg-ver, ecg-uv, ecg-qt, ecg-rr, ecg-beat) so the usual-beat card, the QT-RR line, the PDF page and the H10 check can use the whole history; nothing already in a report changed.
 // FILE VERSION 0.101.0 (29 Nov 2026): the 'Heart beat, segment by segment' card in the research part is now a clinical beat panel (beatPanel, beatPanelChart): the averaged beat on 1 mm / 5 mm paper at 25 mm/s with P, Q, R, S, J and T marks and the onset and end of QRS and T, then three tables (heights in microvolts, times in milliseconds, whole reading) each with its own check column. Same measurements as before, nothing re-measured; readings saved earlier keep their old layout.
 // FILE VERSION 0.100.0 (29 Nov 2026): the Poincare plot also shows SD1 (gap-to-gap change) and SD2 (slower swing) with the one-SD ellipse and its two axes (sdOverlay), and a caption that says what they are. No other report figure changed.
@@ -27,7 +30,47 @@ public final class EcgReport {
     /** Where saved reports go (set by the app at start-up). Null = do not save. */
     public static volatile java.io.File reportDir;
     /** 0.101.0: the build that wrote the report (meta ecg-ver); kept with the FILE VERSION lines. */
-    static final String BUILD = "0.103.0";
+    static final String BUILD = "0.105.0";
+    /** 0.104.0: the cuff line of the heading sits between these two marks, so it can be filled in later (refreshCuff). */
+    static final String CUFF_A = "<!--cuff-->", CUFF_B = "<!--/cuff-->";
+
+    /** 0.104.0: "Cuff before 128/82 (2 min before) &middot; after 124/80 (1 min after)" from the notes of the reading that started within 30 s of startSec; "" when no cuff reading belongs to it. secs = the recorded length, used when the notes hold no dur_s. */
+    static String cuffHtml(java.io.File dir, long startSec, long secs) {
+        try {
+            if (dir == null || startSec <= 0) return "";
+            java.util.Map<String, String> n = ReadingNotes.forReading(dir, startSec);
+            long dur = secs; try { dur = Math.round(Double.parseDouble(n.get("dur_s"))); } catch (Exception ignored) { }
+            String s = BpLog.cuffLine(n.get("bp_before"), n.get("bp_after"), startSec, startSec + Math.max(0L, dur));
+            return s.isEmpty() ? "" : "<p class=\"sub\">" + esc(s).replace("\u00b7", "&middot;") + "</p>";
+        } catch (Throwable t) { return ""; }
+    }
+
+    /** 0.104.0: a cuff reading typed after the report was written: the cuff line of the saved report(s) of that reading is written again. Reports from before 0.104.0 (no marks) are left alone. */
+    static void refreshCuff(java.io.File dir, long startSec) {
+        java.io.File[] fs = dir == null ? null : dir.listFiles();
+        if (fs == null) return;
+        for (java.io.File f : fs) {
+            String nm = f.getName(); if (!nm.startsWith("ecg_report_") || !nm.endsWith(".html")) continue;
+            try {
+                long t = Long.parseLong(nm.substring(11, nm.length() - 5)); if (Math.abs(t - startSec) > 30L) continue;
+                synchronized (EcgReport.class) {      // the lock saveReportFile writes under: the read, the change and the swap are one step against the report writer
+                    String h = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+                    String now = withCuff(h, cuffHtml(dir, t, 0L));
+                    if (now == null || now.equals(h)) continue;
+                    java.io.File tmp = new java.io.File(dir, nm + ".cuff.tmp"); byte[] b = now.getBytes("UTF-8");
+                    java.io.FileOutputStream o = new java.io.FileOutputStream(tmp);
+                    try { o.write(b); o.getFD().sync(); } finally { o.close(); }
+                    if (tmp.length() != b.length || !tmp.renameTo(f)) tmp.delete();      // whole file or nothing: the report is never left cut
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    /** 0.104.0: the page with this cuff line between the two marks; null when the page has no marks (a report from before 0.104.0). Pure. */
+    static String withCuff(String h, String cuff) {
+        int i = h == null ? -1 : h.indexOf(CUFF_A), j = h == null ? -1 : h.indexOf(CUFF_B);
+        return i < 0 || j < i ? null : h.substring(0, i + CUFF_A.length()) + (cuff == null ? "" : cuff) + h.substring(j);
+    }
     /** 0.39.0: application context, for the strap events and the settling switch. Null = the strap card says it cannot read the events. */
     public static volatile android.content.Context appCtx;
 
@@ -82,11 +125,14 @@ public final class EcgReport {
             String html;
             try { html = html(r, s, null); } finally { excludeName = null; }
             java.io.File f = new java.io.File(dir, "ecg_report_" + t + ".html");
-            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
-            try {
-                out.write(html.getBytes("UTF-8"));
-            } finally {
-                out.close();
+            synchronized (EcgReport.class) {      // 0.104.0: one lock with refreshCuff; the cuff line is read again here, so a cuff reading typed while this page was being built is not lost
+                try { String c = withCuff(html, cuffHtml(dir, s.startUnix, r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn))      /* the same start and length as html() */; if (c != null) html = c; } catch (Throwable ignored) { }
+                java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+                try {
+                    out.write(html.getBytes("UTF-8"));
+                } finally {
+                    out.close();
+                }
             }
             try { EcgWidget.refreshAll(appCtx); } catch (Throwable ignored) { }      // 0.42.0: the widget shows the newest reading
             return true;
@@ -235,7 +281,7 @@ public final class EcgReport {
         int secs = r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn;
         String when = start == 0 ? "" : new SimpleDateFormat("EEE d MMM, HH:mm", Locale.UK).format(new Date(start * 1000L)) + " &middot; ";
         b.append("<header><h1>Your reading</h1><p class=\"sub\">").append(when).append(formatDuration(secs)).append(" &middot; ")
-                .append(esc(meta.device)).append("</p></header>");
+                .append(esc(meta.device)).append("</p>").append(CUFF_A).append(cuffHtml(reportDir, start, secs)).append(CUFF_B).append("</header>");      // 0.104.0: the cuff readings before and after
 
         final StringBuilder main = b;      // 0.43.0: summary on top, folds below
         StringBuilder fFound = new StringBuilder(), fHr = new StringBuilder(), fQt = new StringBuilder(), fGraph = new StringBuilder(), fRel = new StringBuilder(), fRes = new StringBuilder();

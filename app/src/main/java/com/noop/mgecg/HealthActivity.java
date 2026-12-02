@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.104.0 (1 Dec 2026): Settings > ECG readings: 'Offer a cuff reading before and after an ECG' (cuff_offer, default on).
 // FILE VERSION 0.101.0 (29 Nov 2026): the gain row of the graph settings reads 'Graph gain (live and strips)' because the saved strips now follow it. New button Your data > 'Add beat data to earlier readings' (rebuildReadings: ReportRebuild adds the new meta tags to old reports from their raw files, with a Start / Stop dialog). Nothing else changed.
 // FILE VERSION 0.100.0 (29 Nov 2026): Health > Data and tools has three rows for the live graph: gain (Auto, 5, 10, 20, 40 mm/mV), low-pass (off, 40, 30, 20 Hz) and baseline stabiliser (off, 0.5 Hz), with a note that they change the picture only.
 // FILE VERSION 0.98.0 (28 Nov 2026): a BLOOD PRESSURE card (last cuff reading, median of one sitting, last seven) on Today and the ECG tab with a 'cuff reading for this ECG?' prompt after a saved reading; a 12-lead session link (TwelveLeadActivity). Cuff log only: nothing is estimated from the strap.
@@ -3220,6 +3221,7 @@ public class HealthActivity extends Activity {
         for (NavG g : sg) col.addView(g.card, lp(-1, -2, 8));
         final SharedPreferences ctl = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);
         gE.body.addView(toggleRow("Start the ECG reading by itself after a 5 second countdown", ctl, "ecg_autostart"), lp(-1, dpi(52), 6));
+        gE.body.addView(toggleRow("Offer a cuff reading before and after an ECG", ctl, "cuff_offer"), lp(-1, dpi(52), 0));      // 0.104.0
         gE.body.addView(toggleRow("Show the packet counters on the screen during a reading", ctl, "ecg_packets_open"), lp(-1, dpi(52), 0));
         gE.body.addView(toggleRow("Record the H10 with each ECG reading (adds a PDF page)", ctl, "h10_with_reading", false), lp(-1, dpi(52), 0));
         gE.body.addView(toggleRow("Research: averaged beat, QT and HRV from 12.8 s (leave out the strap's settling)", ctl, "ecg_settle128", false), lp(-1, -2, 0));      // 0.39.0

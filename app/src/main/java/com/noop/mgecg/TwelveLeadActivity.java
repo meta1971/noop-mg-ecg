@@ -61,7 +61,7 @@ public class TwelveLeadActivity extends Activity {
         bar.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
         col.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         col.addView(text("12-lead session", 26, INK, false), lp(10));
-        col.addView(text("Three straps, seven runs of about 3 minutes: six limb leads first, then the chest strap at V1 to V6 with the same two limb straps as the time anchor. Start from copy A: it starts B and C with it. Research, not a diagnosis.", 13, MUT, false), lp(6));
+        col.addView(text("Three straps, seven runs of " + TriGo.lenText(TriGo.STOP_S) + " each (every copy stops by itself): six limb leads first, then the chest strap at V1 to V6 with the same two limb straps as the time anchor. Start from copy A: it starts B and C with it. Research, not a diagnosis.", 13, MUT, false), lp(6));
 
         col.addView(cuffCard("BEFORE", "Three cuff readings a minute apart, seated after 5 minutes' rest, cuff on the right upper arm. Type each one in as you take it."), lp(14));
 

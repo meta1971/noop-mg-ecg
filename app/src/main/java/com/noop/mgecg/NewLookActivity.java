@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.104.0 (1 Dec 2026, review fixes): onDestroy cancels a lead run's timers and lets the page go (LeadRun.detach); the Stand test's arming stamp (run_armed_ms) is set again inside the cuff question's callback (beginCountdown), so the cuff dialog cannot use up the arming window.
+// FILE VERSION 0.104.0 (1 Dec 2026): multi-lead: tri_tap accepts every lead run (TriGo.isRun), the run length travels with the shared start (LeadRun.arm, extra TriGo.X_STOP), LeadRun.fired at TRI_GO_FIRE; a copy armed by another copy sets triRecv AND LeadRun.arm. Cuff: the cuff question (BpCapture.before) before the 5 s countdown of a reading opened from Today, the widget, the shortcut or the reminder, and before a lead run opened from the 12-lead session; never in a copy whose start came from another copy's TRI-GO (triRecv, takeTriRecv).
 // FILE VERSION 0.98.0 (28 Nov 2026): launch extra tri_tap (the 12-lead session opens the ECG page and starts a lead run). Earlier notes follow.
 // FILE VERSION 0.71.3 (20 Nov 2026): the posture tag is remembered for 45 minutes only (reading_tag_ms); an older tag is cleared at Start and the 0.39.0 auto-apply of the last tag no longer applies it (324.3); 0.42.0 (5 Nov 2026): Home shows this week and the streak, a Reminders button (own times for work days and days off), app shortcuts (Take an ECG, Pull now), the widget refresh. 0.41.0 (5 Nov 2026): the reading page is built by EcgPage (dropdown setup, pinned START / STOP, live noise, averaged beat, guided runs, result card); the posChips line that crashed the restyle since 0.39.0 is fixed; Pull now on Home. 0.39.0 (3 Nov): posture tag remembered (a reading is never saved untagged once a tag was used), position chip "H10 in hands". 0.2.1 (3 Oct): restyled ECG screen
 
@@ -231,12 +233,12 @@ public class NewLookActivity extends Activity {
         final String tapRun = in.getStringExtra("tri_tap");      // 0.98.0: the 12-lead session asks this copy to open the ECG page and start a lead run (TRI-GO with a tag)
         if (tapRun != null) {
             in.removeExtra("tri_tap");
-            if (TriGo.isRun(tapRun) && !TriGo.site(tapRun).isEmpty() || "L4".equals(tapRun) || "L5".equals(tapRun)) {
+            if (TriGo.isRun(tapRun)) {      // 0.104.0: every lead run (L1 to L6, LS, L6V1 to L6V6)
                 ui.postDelayed(() -> {
                     try {
                         if (!isConnected()) { toast("Connect this strap first."); return; }
-                        if (state != ST_ECG) openEcgScreen();
-                        ui.postDelayed(() -> triGo(tapRun), 1500L);
+                        if (state != ST_ECG) { boolean fn = fromNew; fromNew = false; try { openEcgScreen(); } finally { fromNew = fn; } }      // 0.104.0 (merge): no 5 s countdown here (the shared start replaces it), so its cuff question cannot come up as a second one
+                        ui.postDelayed(() -> BpCapture.before(this, () -> triGo(tapRun)), 1500L);      // 0.104.0: the cuff question once, in the tapped copy, BEFORE triGo fixes the shared start time (now + 30 s) and launches the chain
                     } catch (Throwable e) { toast("Could not start the lead run: " + e); }
                 }, 900L);
             }
@@ -255,7 +257,8 @@ public class NewLookActivity extends Activity {
             if (triAt > 0L) {
                 long tn = System.currentTimeMillis();
                 if (TriGo.acceptable(triAt, tn) && TriGo.isCopy(triHm)) {
-                    triAtMs = triAt; triHome = triHm; counting = false; triLead = TriGo.isRun(triRn) ? triRn : "";
+                    triAtMs = triAt; triHome = triHm; counting = false; triLead = TriGo.isRun(triRn) ? triRn : ""; triRecv = true;
+                    LeadRun.arm(triAt, in.getIntExtra(TriGo.X_STOP, TriGo.STOP_S), triHm); in.removeExtra(TriGo.X_STOP);      // 0.104.0: the run length travels with the shared start
                     triLog("TRI_GO_ARMED at_ms=" + triAt + " in_ms=" + (triAt - tn) + " copy=" + TriGo.suffix(getPackageName()) + " rest=" + triCh);
                     ui.postDelayed(() -> triForward(triCh, triHm, triAt), TriGo.FORWARD_MS);
                 } else triLog("TRI_GO_REFUSED at_ms=" + triAt + " now_ms=" + tn);
@@ -288,7 +291,7 @@ public class NewLookActivity extends Activity {
     /** 0.88.0: the same shared start, tagged as a lead run (TriGo.RUNS); every copy writes lead_run and lead_role into the notes of its reading. */
     void triGo(String run) {
         try {
-            triLead = TriGo.isRun(run) ? run : "";
+            triLead = TriGo.isRun(run) ? run : ""; triRecv = false;
             if (ecgStartBtn != null && ecgStartBtn.getText().toString().startsWith("STOP")) { toast("A reading is already running here."); return; }
             if (state != ST_ECG || ecgStartBtn == null) { toast("Open the ECG page first."); return; }
             final long at = System.currentTimeMillis() + TriGo.LEAD_MS;
@@ -298,6 +301,7 @@ public class NewLookActivity extends Activity {
             final String chain = TriGo.chain(self, inst);
             counting = false;                                          // the 5 s countdown must not also start it
             triAtMs = at; triHome = self;
+            LeadRun.arm(at, TriGo.STOP_S, self);      // 0.104.0: one fixed length for every copy of a lead run
             triLog("TRI_GO_TAP at_ms=" + at + " copy=" + TriGo.suffix(self) + " chain=" + chain + " run=" + triLead);
             toast(chain.isEmpty() ? "TRI-GO: no other copy is installed; this strap only." : "TRI-GO: opening the other copies; all start together at the time shown.");
             ui.removeCallbacks(triRun); ui.post(triRun);
@@ -307,6 +311,9 @@ public class NewLookActivity extends Activity {
 
     /** 0.88.0: the lead run of the reading that is starting now ("" for an ordinary reading); read once by the ECG page when it writes the notes. A run tag older than the TRI-GO give-up time is dropped. */
     private long triRunFiredMs;
+    private boolean triRecv;      // 0.104.0: the armed shared start came from another copy (this copy was not tapped)
+    /** 0.104.0: true once for a reading whose start was fired by another copy's TRI-GO: the ECG page does not ask for a cuff reading after it (the copy that was tapped does). */
+    boolean takeTriRecv() { boolean r = triRecv && System.currentTimeMillis() - triRunFiredMs < 90000L; triRecv = false; return r; }
     String takeLeadRun() { String r = triLead; triLead = ""; return r != null && TriGo.isRun(r) && System.currentTimeMillis() - triRunFiredMs < 90000L ? r : ""; }
 
     /** Launches the next copy of the chain with the shared start time (explicit intent, the widget's flags), or, when the chain is empty, brings the copy that was tapped back to the front. */
@@ -319,7 +326,7 @@ public class NewLookActivity extends Activity {
                 if (!TriGo.isCopy(home) || home.equals(getPackageName())) return;
                 triLog("TRI_GO_HOME to=" + TriGo.suffix(home));
             } else {
-                it.putExtra("stay", true).putExtra("start_ecg", true).putExtra(TriGo.X_AT, at).putExtra(TriGo.X_CHAIN, TriGo.rest(chain)).putExtra(TriGo.X_HOME, home).putExtra(TriGo.X_RUN, triLead);
+                it.putExtra("stay", true).putExtra("start_ecg", true).putExtra(TriGo.X_AT, at).putExtra(TriGo.X_CHAIN, TriGo.rest(chain)).putExtra(TriGo.X_HOME, home).putExtra(TriGo.X_RUN, triLead).putExtra(TriGo.X_STOP, LeadRun.armedStopS());
                 triLog("TRI_GO_LAUNCH to=" + TriGo.suffix(next) + " at_ms=" + at);
             }
             startActivity(it);
@@ -337,7 +344,7 @@ public class NewLookActivity extends Activity {
         if (left <= 0L) {
             long at = triAtMs; triAtMs = 0L; counting = false; hideCountdown();
             triLog("TRI_GO_FIRE at_ms=" + at + " now_ms=" + now + " late_ms=" + (now - at) + " run=" + triLead);
-            triRunFiredMs = now;
+            triRunFiredMs = now; LeadRun.fired(now);
             ecgStartBtn.performClick();
             return;
         }
@@ -346,8 +353,10 @@ public class NewLookActivity extends Activity {
     }
 
     /** 0.54.0: arms run G (lying to standing, 3 min) for the reading that starts after the strap is ready. The arming stamp is set 4 minutes ahead so the connect wait and the 5 s countdown do not expire it (a run is valid 90 s after its stamp); it is one-shot and cleared when the reading ends. */
+    private long standArmMs;      // 0.104.0: when the Stand test action armed run G in this screen (0 = it did not); beginCountdown stamps it again when the cuff question has been answered
     private void armStand() {
         try {
+            standArmMs = System.currentTimeMillis();
             getSharedPreferences("labrador_ecg_control", MODE_PRIVATE).edit().putString("run_id", "G").putLong("run_armed_ms", System.currentTimeMillis() + 240000L).putString("reading_tag", "Lying").putString("reading_tag_last", "Lying").putLong("reading_tag_ms", System.currentTimeMillis()).putString("position_tag", "").apply();
             readingTag = "Lying"; positionTag = "";
         } catch (Throwable ignored) { }
@@ -408,6 +417,7 @@ public class NewLookActivity extends Activity {
         counting = false;                                   // 0.22.1: a countdown must never start a reading on a screen that is gone
         maybeStopH10();
         ui.removeCallbacksAndMessages(null);
+        try { LeadRun.detach(); } catch (Throwable ignored) { }      // 0.104.0: a lead run's timers must not outlive the screen, and the page is let go
         super.onDestroy();
     }
 
@@ -683,10 +693,15 @@ public class NewLookActivity extends Activity {
     private void beginCountdown() {
         if (triAtMs > 0L) { counting = false; sawRunning = false; ui.removeCallbacks(triRun); ui.post(triRun); return; }      // 0.78.0 TRI-GO: the shared start time replaces the 5 s countdown
         if (!getSharedPreferences("labrador_ecg_control", MODE_PRIVATE).getBoolean("ecg_autostart", true)) return;
-        counting = true;
-        countLeft = 5;
-        sawRunning = false;
-        ui.post(this::tickCountdown);
+        final boolean stand = standArmMs > 0L && System.currentTimeMillis() - standArmMs < 330000L; standArmMs = 0L;      // 0.104.0: the Stand test armed run G for this start (its 240 s + 90 s had not run out when the question came up)
+        BpCapture.before(this, () -> {      // 0.104.0: the cuff question first; straight on when the switch is off or a cuff reading was logged in the last 10 minutes
+            if (triAtMs > 0L || state != ST_ECG || isFinishing() || isDestroyed()) return;
+            if (stand) { armStand(); standArmMs = 0L; }      // 0.104.0: the arming stamp is set again HERE, so the time the cuff dialog and the cuff sheet were open does not use up the arming window
+            counting = true;
+            countLeft = 5;
+            sawRunning = false;
+            ui.post(this::tickCountdown);
+        });
     }
 
     /** 0.43.2: the 5 s countdown is a slim pill inside the reading page (EcgPage.setCountdown), no longer a card laid over the bottom of the screen, which covered START and the Send buttons. */
@@ -698,7 +713,7 @@ public class NewLookActivity extends Activity {
     /** 0.43.0: the Lab starts a test with its own get-ready pill, so the 5 s auto-start must not also press START. */
     void cancelAutoCountdown() {
         counting = false;
-        triAtMs = 0L; triLead = "";                          // 0.78.0: a tap on the pill, or a guided run, also cancels a TRI-GO start in this copy
+        triAtMs = 0L; triLead = ""; triRecv = false;         // 0.78.0: a tap on the pill, or a guided run, also cancels a TRI-GO start in this copy
         hideCountdown();
     }
 
@@ -1490,6 +1505,7 @@ public class NewLookActivity extends Activity {
             mid.setPadding(dp(14), 0, dp(8), 0);
             mid.addView(tv(r.dateText, 16, TEXT, true), new LinearLayout.LayoutParams(-2, -2));
             mid.addView(tv(r.summary(), 13, MUTED, false), new LinearLayout.LayoutParams(-2, -2));
+            try { LeadSheet.tagRow(this, mid, ProReportMaker.unixOf(r.file)); } catch (Throwable ignored) { }      // 0.104.0: a lead run's row opens its result card
             row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
             Button sb = pillButton("Send", 0x22FFFFFF, TEXT);      // 0.43.0: ONE Send per reading
             sb.setTextSize(13);

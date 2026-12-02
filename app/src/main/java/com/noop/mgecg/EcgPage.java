@@ -6,6 +6,8 @@ package com.noop.mgecg;
 // 0.61.0 (15 Nov 2026): BEFORE YOU START card in the ready state (strap link and whether calls can ring; the arm is a reminder, not a measurement; nothing blocks the start), a one-line verdict after a reading from the end rule (ReadingEnd: 60 s of best-quality seconds, 64 clean beats) with buzz and movement counts, a Take another reading pill, and phone-buzz / arm-movement bands on the replay (reading notes ring_episodes and motion_moving_times_s). Acquisition code is unchanged.
 // 0.51.0 (10 Nov 2026): silent research notes after each reading (console catalogue, spectrum block, R17 / R16 and event 118 cross-checks, strap settings scan stats) and the Lab S scale lab (SimLabSheet), behind You > Settings > Research.
 
+// FILE VERSION 0.104.0 (1 Dec 2026, review fixes): an ordinary reading clears a left-over lead run (LeadRun.clear in onRunning); a lead run's fixed end has its own stop reason 4 (note stop=lead, "Stopped at the end of the lead run"; 0 to 3 unchanged); after a lead run the home copy opens the result card first and "Cuff reading now?" comes from its dismiss (LeadRun.end); a guided run armed for a tap on START is stamped again when the cuff question has been answered.
+// FILE VERSION 0.104.0 (1 Dec 2026): multi-lead: the pill "3-lead and 6-lead run" above START (LeadSheet.attach), leadStop() (LeadRun's fixed 2-minute end), leadBuzz(), LeadRun.begin / tick / end; a lead run has no auto-stop and no cuff minute (cuffExtra returns 0 while LeadRun.active()); its cuff question comes once in the tapped copy through leadStart > cuffThen > BpCapture.before, before triGo fixes the shared start time. Cuff: a cuff reading is offered BEFORE an ECG (a tap on START, a Lab test, the TRI-GO row and the lead runs, all on one rule: nothing logged in the last 10 minutes; BpCapture.before) and AFTER it (finishReading; BpCapture.after), with the notes bp_before / bp_after. Not for Lab S runs; not in a copy whose start came from another copy's TRI-GO. Switch cuff_offer (Settings); off = as 0.103.0.
 // FILE VERSION 0.99.0 (28 Nov 2026): a free reading runs a minute longer while a cuff reading is owed for it (a cuff reading takes about a minute); the live title says so for the first 2.5 minutes. cuff_extra = false in labrador_ecg_control switches it off.
 // FILE VERSION 0.98.0 (28 Nov 2026): the Lab's lead rows L4, L5 and L6 (chest site V1 to V6) and a cuff-reading check before every lead run (decode log 508). Earlier notes follow.
 // FILE VERSION 0.43.4 (6 Nov 2026): the reading page rebuilt from the screenshot of the "Hi, Ame" page (HealthActivity): greeting + big title + LIVE chip, ONE status card like "Synced 17 min ago / Sync now" with a green pill, the same three rings
@@ -88,7 +90,7 @@ final class EcgPage {
     private String endRuleUsed = "";
     private long cueUntil, standCueMs; private String lastCue = "";      // 0.54.0: standCueMs = when the "Stand up now" cue of run G fired
     private LiveMeasure.Out lastOut; private double[] lastBands;
-    private int stopReason;           // 0 by hand, 1 auto-stop, 2 guided run, 3 fingers lifted (0.45.0)
+    private int stopReason;           // 0 by hand, 1 auto-stop, 2 guided run, 3 fingers lifted (0.45.0), 4 the fixed end of a lead run (0.104.0)
     private String failures = "";
     private double lastDur;
 
@@ -123,6 +125,8 @@ final class EcgPage {
     // ------------------------------------------------------------------ 0.51.0: scale lab (Lab S) and the silent research notes
     private SimLabSheet sim; private boolean simRun, simAutoBefore = true; private int simLiveRawBefore = -1;      // 0.69.0: Lab S needs the live raw stream (command 126) for the WHOLE run: mode 1 is forced for the run and restored at its end
     boolean isRunning() { return running; }
+    /** 0.104.0: the start of the reading on this page (LeadRun acts only for the reading it belongs to). */
+    long readingStartMs() { return startMs; }
     /** A free reading for the scale lab: Auto-stop off for the run (restored at its end), no guided run, then START. */
     void startSimReading() {
         try {
@@ -193,7 +197,25 @@ final class EcgPage {
         start = startBtn; waveCardRef = waveCard; colRef = col;
         // 0.45.0 (n): while a reading runs a tap on STOP does not stop at once: it starts a 3 s "Stopping, tap to cancel" bar (a thumb brushing the button while scrolling stopped the 22:00 reading on 5 Nov; the 1 s hold of 0.42.3 is gone). Timed, guided and auto stops click the button directly.
         start.setOnTouchListener(new View.OnTouchListener() { @Override public boolean onTouch(final View v, MotionEvent e) {
-            if (!start.getText().toString().startsWith("STOP")) return false;
+            if (!start.getText().toString().startsWith("STOP")) {      // 0.104.0: a tap on START asks for a cuff reading first when none was logged in the last 10 minutes; otherwise (and with the switch off) the tap is the plain click it always was. Timed and shared starts click the button directly and are never asked.
+                int a0 = e.getActionMasked();
+                if (a0 == MotionEvent.ACTION_DOWN) cuffTap = cuffDue();
+                if (!cuffTap) return false;
+                if (a0 == MotionEvent.ACTION_DOWN) { v.setPressed(true); return true; }
+                if (a0 == MotionEvent.ACTION_UP || a0 == MotionEvent.ACTION_CANCEL) {
+                    v.setPressed(false); cuffTap = false;
+                    boolean in0 = e.getX() >= 0 && e.getX() <= v.getWidth() && e.getY() >= 0 && e.getY() <= v.getHeight();
+                    if (a0 == MotionEvent.ACTION_UP && in0) {
+                        final String armed = pr.getLong("run_armed_ms", 0L) + 90000L >= System.currentTimeMillis() ? pref("run_id", "") : "";      // 0.104.0: a guided run armed for this tap (the Stand test with the countdown off)
+                        BpCapture.before(a, new Runnable() { @Override public void run() {
+                            if (start == null || start.getText().toString().startsWith("STOP")) return;
+                            if (!armed.isEmpty()) pr.edit().putString("run_id", armed).putLong("run_armed_ms", System.currentTimeMillis()).apply();      // 0.104.0: the cuff dialog must not use up the arming window
+                            start.performClick();
+                        } });
+                    }
+                }
+                return true;
+            }
             int act = e.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) { v.setPressed(true); return true; }
             if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
@@ -237,6 +259,7 @@ final class EcgPage {
         try { buildRunning(col, waveCard); } catch (Throwable e) { fail("live trace", e); }
         try { buildDetails(col); } catch (Throwable e) { fail("details", e); }
         try { buildCards(col); } catch (Throwable e) { fail("next test and setup", e); }
+        try { leadPill = LeadSheet.attach(this, a, bar, start, col); } catch (Throwable e) { fail("lead run pill", e); }      // 0.104.0
         try {
             footer = t("", 11, GOLD, 400); footer.setGravity(Gravity.CENTER); footer.setVisibility(View.GONE);
             col.addView(footer, lp(-1, -2, 12));
@@ -528,6 +551,7 @@ final class EcgPage {
             if (liveCard != null) liveCard.setVisibility(run ? View.VISIBLE : View.GONE);
             if (avgCard != null) avgCard.setVisibility(run || (done && lastOut != null) ? View.VISIBLE : View.GONE);
             if (setupCard != null) setupCard.setVisibility(run ? View.GONE : View.VISIBLE);
+            if (leadPill != null) leadPill.setVisibility(run ? View.GONE : View.VISIBLE);
             if (planView != null) planView.setVisibility(run ? View.GONE : View.VISIBLE);
             if (noteView != null) noteView.setVisibility(run ? View.GONE : View.VISIBLE);
             if (sendNote != null) sendNote.setVisibility(done ? View.VISIBLE : View.GONE);
@@ -649,6 +673,14 @@ final class EcgPage {
         }
         try { CharSequence bn = bankNote.getText(); if (bn.toString().contains(" uV")) bankNote.setText(bn + ScaleSetting.tag()); } catch (Throwable ignored) { }
     }
+
+    /** 0.104.0: the fixed end of a lead run (LeadRun's timer): its own stop reason 4 (note stop=lead); 0 to 3 mean what they always did. */
+    void leadStop(int seconds) {
+        try { if (!running || autoStopped || start == null || !start.getText().toString().startsWith("STOP")) return; autoStopped = true; stopReason = 4; a.toast("Lead run: " + TriGo.lenText(seconds) + " recorded, stopped."); start.performClick(); } catch (Throwable e) { fail("lead stop", e); }
+    }
+    /** 0.104.0: the lead-run check found something: the cue pill may take three lines and the phone gives one long buzz. */
+    void leadBuzz() { try { if (cueView != null) cueView.setMaxLines(3); if (start != null) start.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) { } }
+    private View leadPill;      // 0.104.0: "3-lead and 6-lead run", above START (LeadSheet)
 
     /** 0.45.0 (b): true while a lift of the fingers would end the reading (free reading, auto-stop on, at least 60 s and LIFT_MIN_CLEAN clean beats in). */
     boolean liftStopArmed() {
@@ -787,7 +819,7 @@ final class EcgPage {
                 TextView pl = t("Starts the reading in copies A, B and C at one shared time, 30 s after the tap, so both hands can be on the clasps. The other copies open one after the other and this one comes back. Each copy needs its strap connected.", 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView go = pill("Start", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
-                go.setOnClickListener(v -> { if (dd[0] != null) dd[0].dismiss(); a.triGo(); });
+                go.setOnClickListener(v -> { if (dd[0] != null) dd[0].dismiss(); BpCapture.before(a, () -> a.triGo()); });      // 0.104.0: the cuff question comes before the shared start time is fixed
                 LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, dp(42)); gp.leftMargin = dp(10); row.addView(go, gp);
                 box.addView(row, lp(-1, -2, 8));
             }
@@ -832,6 +864,7 @@ final class EcgPage {
 
     /** 0.98.0: runs go() at once when a cuff reading was typed in the last 20 minutes; otherwise offers to type one first. */
     private void cuffThen(final Runnable go) {
+        if (BpCapture.offerOn(a)) { BpCapture.before(a, go); return; }      // 0.104.0: the lead runs ask on the same rule as every other ECG (10 minutes); with the switch off, the 0.98.0 question below
         try {
             java.util.List<BpCapture.Cap> caps = BpCapture.load(a.getExternalFilesDir(null));
             long now = System.currentTimeMillis();
@@ -846,6 +879,12 @@ final class EcgPage {
 
     /** ONE tap: arms the test (posture Table, strap position Wrist, the place stays as it was), cancels the 5 s auto-start and runs its own 5 s get-ready pill, then presses START. */
     void startRun(final String id) {
+        if (running) return;
+        BpCapture.before(a, new Runnable() { @Override public void run() { startRunNow(id); } });      // 0.104.0: the cuff question first (straight on when the switch is off or a cuff reading is fresh)
+    }
+    private boolean cuffTap, cuffRecv;      // 0.104.0: this touch on START is being asked; this reading's start came from another copy's TRI-GO (no question after it)
+    private boolean cuffDue() { try { return BpLog.beforeDue(BpCapture.offerOn(a), System.currentTimeMillis(), BpCapture.askedMs, BpCapture.load(dir())); } catch (Throwable e) { return false; } }
+    private void startRunNow(final String id) {
         try {
             if (running) return;
             GuidedRun.Def d = GuidedRun.byId(id); if (d.id.isEmpty()) return;
@@ -943,10 +982,14 @@ final class EcgPage {
                 } catch (Throwable ignored) { }
                 try { String lr = a.takeLeadRun(); if (!lr.isEmpty()) {                          // 0.88.0: lead runs L1 / L2 / L3 (TRI-GO with a tag)
                     String letter = TriGo.suffix(a.getPackageName());
-                    ReadingNotes.put(dir(), startMs / 1000L, "lead_run", lr); ReadingNotes.put(dir(), startMs / 1000L, "lead_copy", letter); ReadingNotes.put(dir(), startMs / 1000L, "lead_role", TriGo.role(lr, letter)); if (!TriGo.site(lr).isEmpty()) ReadingNotes.put(dir(), startMs / 1000L, "lead_site", TriGo.site(lr)); } } catch (Throwable ignored) { }
+                    ReadingNotes.put(dir(), startMs / 1000L, "lead_run", lr); ReadingNotes.put(dir(), startMs / 1000L, "lead_copy", letter); ReadingNotes.put(dir(), startMs / 1000L, "lead_role", TriGo.role(lr, letter)); if (!TriGo.site(lr).isEmpty()) ReadingNotes.put(dir(), startMs / 1000L, "lead_site", TriGo.site(lr)); LeadRun.begin(a, this, lr, startMs); } else LeadRun.clear(); } catch (Throwable ignored) { }      // 0.104.0: an ordinary reading never inherits a lead run (one whose page was destroyed before its end)
                 ReadingNotes.put(dir(), startMs / 1000L, "strap_hp_fc_hz", EcgScenario.note());      // 0.79.0: the strap model the headline QT of this reading uses
                 ReadingNotes.put(dir(), startMs / 1000L, "uv_per_count", String.format(Locale.US, "%.5f", ScaleSetting.uv()));      // 0.53.0: the scale every microvolt note of this reading uses (earlier readings: 0.0621)
                 try { ConsoleCatalog.begin(dir(), startMs / 1000L); } catch (Throwable ignored) { }      // 0.51.0: new console templates are counted per reading
+                try {                                                                          // 0.104.0: the cuff reading of the last 10 minutes is this ECG's "before" reading (not for Lab S runs)
+                    cuffRecv = a.takeTriRecv();
+                    if (!simRun && BpCapture.offerOn(a)) { BpCapture.Cap cb = BpCapture.claimBefore(dir(), startMs); if (cb != null) ReadingNotes.put(dir(), startMs / 1000L, "bp_before", BpLog.noteVal(cb)); }
+                } catch (Throwable ignored) { }
                 if (simRun && sim != null) ReadingNotes.put(dir(), startMs / 1000L, "run", "S" + sim.mode);
                 ReadingNotes.put(dir(), startMs / 1000L, "where", pref("where_tag", ""));
                 ReadingNotes.put(dir(), startMs / 1000L, "pos", a.positionTag);
@@ -967,7 +1010,7 @@ final class EcgPage {
     private long cuffCapsAt; private java.util.List<BpCapture.Cap> cuffCaps;
     private long cuffExtra(long now) {
         try {
-            if (!pr.getBoolean("cuff_extra", true) || guide.active() || Live500.startMs <= 0L) return 0L;
+            if (!pr.getBoolean("cuff_extra", true) || guide.active() || LeadRun.active() || Live500.startMs <= 0L) return 0L;
             if (cuffCaps == null || now - cuffCapsAt > 10000L) { cuffCaps = BpCapture.load(a.getExternalFilesDir(null)); cuffCapsAt = now; }
             return BpLog.extraMs(true, Live500.startMs, now, cuffCaps);
         } catch (Throwable e) { return 0L; }
@@ -1029,7 +1072,8 @@ final class EcgPage {
             if (o != null && o != lastOut) { lastOut = o; avgView.set(o); avgCard.setVisibility(View.VISIBLE); avgText.setText(avgLine(o)); }
             if (guide.active() && runStopSec > 0 && cueLine != null) cueLine.set(el / (runStopSec * 1000f));
             // auto-stop (not during a guided run)
-            boolean auto = pr.getBoolean("auto_stop", true) && !guide.active();
+            LeadRun.tick(a, this, now, live);      // 0.104.0: a lead run has one fixed length (its own timer), no cuff minute and no auto-stop; the lift-stop below is unchanged
+            boolean auto = pr.getBoolean("auto_stop", true) && !guide.active() && !LeadRun.active();
             int clean = Live500.cleanBeats();
             boolean enough = "enough".equals(pref("end_rule", "quality"));      // 0.54.0 idea 1: end when the data is banked
             long cuffX = cuffExtra(now);      // 0.99.0: a cuff reading takes about a minute: while one is owed the clock below runs a minute behind, so the reading runs a minute longer
@@ -1268,17 +1312,20 @@ final class EcgPage {
 
     // ------------------------------------------------------------------ the end of a reading
     private void finishReading() {
-        long endMs = System.currentTimeMillis(); long startSec = startMs / 1000L; File d = dir();
+        long endMs = System.currentTimeMillis(); final long startSec = startMs / 1000L; File d = dir();
         double dur = (endMs - startMs) / 1000.0; lastDur = dur;
+        final boolean cuffAsk = !simRun && !cuffRecv;      // 0.104.0: read before simRun is cleared below
         // FIRST: the one-button pull. Own guard, before anything that could throw (the 20:30 reading of 6 Nov never got its refresh notes).
         try { SendFlow.begin(a.getApplicationContext(), d, startSec, endMs, (long) dur, new Runnable() { @Override public void run() { pullSoon(); } }, new Runnable() { @Override public void run() { a.toast("Report updated with the strap's own beat counts."); } }); }
         catch (Throwable e) { fail("send prepare", e); }
+        boolean leadAsks = false;      // 0.104.0: after a lead run the home copy opens the six-lead result first; "Cuff reading now?" then comes from its dismiss (LeadRun.end), not on top of it
+        try { leadAsks = LeadRun.end(a, d, startSec, cuffAsk && BpCapture.offerOn(a) ? new Runnable() { @Override public void run() { BpCapture.after(a, startSec); } } : null); } catch (Throwable e) { fail("lead packet", e); }      // 0.104.0: the packet of a lead run (built off the main thread from the live raw file)
         LiveMeasure.Out o = null; double[] b = null; int vc = 0;
         try {
             o = LiveMeasure.last(); if (o == null) { try { o = LiveMeasure.compute(Live500.windowsCopy(), Live500.medianRrS()); } catch (Throwable ignored) { } }
             lastOut = o; b = lastBands != null ? lastBands : LiveBands.rms();
             ReadingNotes.put(d, startSec, "dur_s", String.format(Locale.US, "%.0f", dur));
-            ReadingNotes.put(d, startSec, "stop", stopReason == 1 ? "auto" : stopReason == 2 ? "run" : stopReason == 3 ? "lift" : "hand");
+            ReadingNotes.put(d, startSec, "stop", stopReason == 1 ? "auto" : stopReason == 2 ? "run" : stopReason == 3 ? "lift" : stopReason == 4 ? "lead" : "hand");
             ReadingNotes.put(d, startSec, "clean_beats_live", String.valueOf(Live500.cleanBeats()));
             ReadingNotes.put(d, startSec, "q3_s_live", String.valueOf(Live500.q3Sec()));      // 0.54.0: the strap's best-quality seconds banked
             if (stopReason == 1 && !endRuleUsed.isEmpty()) ReadingNotes.put(d, startSec, "end_rule", endRuleUsed);
@@ -1329,7 +1376,7 @@ final class EcgPage {
             drawRings();
             if (o != null && o.avg != null) { t.append(t.length() > 0 ? "\n" : "").append(String.format(Locale.UK, "R %.0f uV", o.rUv)); if (!Double.isNaN(o.qrsMs)) t.append(String.format(Locale.UK, "  \u00b7  QRS %.0f ms", o.qrsMs)); if (!Double.isNaN(o.postDipUv)) t.append(String.format(Locale.UK, "  \u00b7  S/ST dip %.0f uV", o.postDipUv)); if (!Double.isNaN(o.qtMs)) t.append(String.format(Locale.UK, "  \u00b7  QT %.0f ms", o.qtMs)); t.append(ScaleSetting.tag()); }
             if (haveNoise) t.append("\n").append(String.format(Locale.UK, "Noise in the QRS band %.0f uV (usual 15-27): %s", b[1], lvl));
-            t.append("\nStopped ").append(stopReason == 1 ? "by auto-stop" : stopReason == 2 ? "by the guided run" : stopReason == 3 ? "when your fingers lifted" : "by you").append(String.format(Locale.UK, " after %.0f s.", dur));
+            t.append("\nStopped ").append(stopReason == 1 ? "by auto-stop" : stopReason == 2 ? "by the guided run" : stopReason == 3 ? "when your fingers lifted" : stopReason == 4 ? "at the end of the lead run" : "by you").append(String.format(Locale.UK, " after %.0f s.", dur));
             resultBody.setText(t.toString());
             boolean noisy = haveNoise && b[1] > 27;
             whyHint.setVisibility(noisy ? View.VISIBLE : View.GONE); whyRow.setVisibility(noisy ? View.VISIBLE : View.GONE);
@@ -1350,6 +1397,7 @@ final class EcgPage {
             if (stopReason == 2 && !wasStand) { try { SendFlow.autoSend(a, startSec); a.toast("Done: sending"); } catch (Throwable e) { fail("auto send", e); } }
         }
         applyMode(DONE);
+        if (cuffAsk && !leadAsks) BpCapture.after(a, startSec);      // 0.104.0: the result is on the screen: "Cuff reading now?" (every stop reason; nothing when the switch is off; after a lead run from the dismiss of its result card)
     }
 
     /** 0.54.0 idea 4: the lying-to-standing numbers from the reading's accepted beats and the cue time. Notes + the result card; nothing is sent. No clinical limits are quoted. */

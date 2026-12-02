@@ -1,6 +1,6 @@
 package com.noop.mgecg;
 
-// FILE VERSION 0.102.0 (1 Dec 2026): setTemplate() turns the personal template R up (the veto turns every candidate R up). 0.71.3 (20 Nov 2026): per-beat QRS correlation of the accepted beats is kept for the BREATH shape gate (acceptedCq); 0.52.0 (10 Nov 2026): smoothing AUTO in mode 2 (NoiseTier), busy flag for the graph. FILE VERSION 0.44.0 (7 Nov 2026): strap quality byte kept per sample (snapshotQ, quality colouring of the live trace), clean view (slow Gaussian 20 ms), newestBeatDue (heart-rate pulse); 0.41.0 (5 Nov 2026): pro display (PR-point spline baseline, beat windows, averaged beat, live noise by band, verdict timing, contact value); 0.18.0 (27 Oct): the 500 Hz live graph data, with QRS-aware smoothing. Pure Java (no Android), tested off the phone against a scipy reference.
+// FILE VERSION 0.104.0 (1 Dec 2026): rPolarity() (lead-run check; read-only). 0.102.0 (1 Dec 2026): setTemplate() turns the personal template R up (the veto turns every candidate R up). 0.71.3 (20 Nov 2026): per-beat QRS correlation of the accepted beats is kept for the BREATH shape gate (acceptedCq); 0.52.0 (10 Nov 2026): smoothing AUTO in mode 2 (NoiseTier), busy flag for the graph. FILE VERSION 0.44.0 (7 Nov 2026): strap quality byte kept per sample (snapshotQ, quality colouring of the live trace), clean view (slow Gaussian 20 ms), newestBeatDue (heart-rate pulse); 0.41.0 (5 Nov 2026): pro display (PR-point spline baseline, beat windows, averaged beat, live noise by band, verdict timing, contact value); 0.18.0 (27 Oct): the 500 Hz live graph data, with QRS-aware smoothing. Pure Java (no Android), tested off the phone against a scipy reference.
 
 /**
  * Turns the live raw ECG frames (type 43, layout 16, command 126) into a display trace.
@@ -189,6 +189,23 @@ final class Live500 {
     static double delaySeconds() { synchronized (LOCK) { return haveOffset ? (offsetMs + 1010.0 + bufferMs) / 1000.0 : 0.0; } }
     static int lastInvalid() { synchronized (LOCK) { return invalidInFrame; } }
     static int beatsSeen() { synchronized (LOCK) { return pkCount; } }
+    /** 0.104.0 (lead runs): the polarity of the R wave as recorded, from the last 5 detected beats: the sign of the largest deflection from the window's median, 60 ms either side of the detector's own apex estimate (peak - 18 samples), on the front-end output. +1 up, -1 down, 0 when fewer than 3 beats can be read or they do not agree 4 to 1. Read-only: the detector and its state are not touched. */
+    static int rPolarity() {
+        synchronized (LOCK) {
+            int up = 0, down = 0, n = Math.min(pkCount, 5);
+            for (int j = 0; j < n; j++) {
+                long q = pk[(pkCount - 1 - j) & 63] - 18;
+                if (q - 30 < 0 || q + 30 >= nAbs || nAbs - (q - 30) > CAP - 64) continue;
+                double[] w = new double[61]; boolean ok = true;
+                for (int k = 0; k <= 60; k++) { double v = xin[p(q - 30 + k)]; if (Double.isNaN(v)) { ok = false; break; } w[k] = v; }
+                if (!ok) continue;
+                double m = med(w), best = 0;
+                for (int k = 0; k <= 60; k++) if (Math.abs(w[k] - m) > Math.abs(best)) best = w[k] - m;
+                if (best > 0) up++; else if (best < 0) down++;
+            }
+            return up + down < 3 ? 0 : up >= 4 * down && up > down ? 1 : down >= 4 * up && down > up ? -1 : 0;
+        }
+    }
 
     static volatile java.util.function.DoubleConsumer testSink;      // off-phone tests only: every final output sample
     static volatile java.util.List<double[]> testCandSink;           // off-phone tests only: every beat candidate (time s, height, signed height)

@@ -1,0 +1,482 @@
+package com.noop.mgecg;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+// FILE VERSION 0.104.0 (1 Dec 2026): joins the LeadPackets of two or three copies of one lead run into the six limb leads (and a Wilson chest lead). Pure Java 8, no Android classes (tested off the phone).
+// A strap reads (skin under the strap) minus (what touches the clasp). I = LA - RA, II = LL - RA, III = LL - LA, II = I + III, aVR = -(I + II) / 2, aVL = (I - III) / 2, aVF = (II + III) / 2,
+// Wilson V = (V - LA) + (I - III) / 3.
+// WHAT THE BEAT TIMES CAN AND CANNOT DO. Each strap has its own clock. The constant offset found from the beat times (offsetMs) is clock offset PLUS the true apex-time difference between the two leads; the two
+// cannot be separated by beat times. The offset therefore only proves that the packets hold the SAME heart beats (matchedBeats). How the median beats are laid over each other (apexShiftMs) comes from the SHAPES:
+//   three limb leads measured: the two shifts that minimise the closure residual I + III - II over the QRS (gain-corrected once by the total-least-squares gains);
+//   two limb leads (and any chest packet): ASSUMPTION, a common QRS energy centre (centroid of |x| over -60..+60 ms). Derived leads can be off by 10-30 ms when shapes differ;
+//   twin (I and minus I): best correlation of the two shapes.
+public final class SixLead {
+    static final int FS = 500, MIN_BEATS = 20;
+    static final double MATCH_S = 0.025, SEARCH_S = 3.0, BIN_S = 0.002, MAX_SHIFT_MS = 40.0;
+    static final String NOTE_ENERGY = "aligned by QRS energy: derived leads can be off by 10-30 ms when shapes differ";
+
+    private SixLead() { }
+
+    /** "I", "II", "III", "-III", "-I", "V-LA", or "" if unknown. The role text starts with the lead name (TriGo.role); what follows a colon or " at " is ignored. */
+    public static String leadOf(String role) {
+        if (role == null) return "";
+        String s = role;
+        int k = s.indexOf(':');
+        if (k >= 0) s = s.substring(0, k);
+        s = s.trim().replaceAll("\\s+", " ");
+        if (s.equals("V minus LA") || s.startsWith("V minus LA ") || s.equals("V-LA")) return "V-LA";
+        if (s.equals("minus III") || s.equals("-III")) return "-III";
+        if (s.equals("minus I") || s.equals("-I")) return "-I";
+        if (s.equals("III")) return "III";
+        if (s.equals("II")) return "II";
+        if (s.equals("I")) return "I";
+        return "";
+    }
+
+    /** Expected R sign AS RECORDED for this user: I +1, II +1, III -1 (his lead III R is negative, frontal axis about -3 to -25 degrees), minus III +1, minus I -1, chest and unknown 0 (no expectation). */
+    public static int expectedSignForRole(String role) {
+        String l = leadOf(role);
+        if (l.equals("I") || l.equals("II") || l.equals("-III")) return 1;
+        if (l.equals("III") || l.equals("-I")) return -1;
+        return 0;
+    }
+
+    public static int expectedSign(String run, String letter) { return expectedSignForRole(TriGo.role(run, letter)); }
+
+    public static final class Result {
+        public boolean ok; public java.util.List<String> problems;        // plain sentences
+        public java.util.Map<String, float[]> leads;   // "I","II","III","aVR","aVL","aVF" (and the chest lead, see chestName), microvolts, 500 Hz, pre samples before the anchor (lead I) apex
+        public java.util.Map<String, String> kind;     // "measured" / "derived" per lead
+        public int pre; public int matchedBeats; public double offsetMs[]; // strap-clock offset (plus apex-time difference) of each packet against the anchor, from the beat times; 0 for the anchor, NaN when not found
+        public double apexShiftMs[];                    // apex time of each packet's median beat minus the anchor's, from the SHAPES (see the header); 0 for the anchor
+        public double axisDeg;                          // frontal QRS axis from net QRS areas of I and aVF
+        public boolean closure; public double closureRmsUv; public double closureRelPct; // I + III - II over the cycle when three limb leads were measured
+        public double gainII_I, gainIII_I;              // total-least-squares gain ratios from the closure (NaN when not available)
+        public double rI, rII, rIII;                    // R (largest |deflection| in -60..+60 ms) per limb lead, signed
+        // extra fields (0.104.0)
+        public int anchor = -1;                         // index of the anchor packet in the array given to join
+        public String[] packetLead;                     // true lead of each packet after the sign conversion: "I", "II", "III", "V", or "" (not used)
+        public int[] matched;                           // matched beats of each packet against the anchor (anchor: its own beat count)
+        public double[] matchSdMs;                      // SD (about the median) of the matched beat-time differences per packet, ms
+        public String chestName = "";                   // key of the chest lead in leads: the site ("V1" .. "V6") when the role or run names one, else "V"; "" without a chest packet
+        public boolean energyAligned;                   // true when a template was placed by the QRS energy centre (the assumption)
+        public double axisPqDeg = Double.NaN;           // the same axis with the baseline taken just before the QRS (median of -80..-60 ms) instead of -150..-100 ms, where this user's P wave sits (1 Dec: -26 against -8 degrees)
+        public boolean twin; public double twinCorr = Double.NaN, twinGain = Double.NaN, twinRmsUv = Double.NaN; // I and minus I: correlation, gain of the second strap against the first, rms of the difference
+    }
+
+    public static Result join(LeadPacket[] packets) {
+        Result r = new Result();
+        r.problems = new ArrayList<String>();
+        r.leads = new LinkedHashMap<String, float[]>();
+        r.kind = new LinkedHashMap<String, String>();
+        r.axisDeg = r.closureRmsUv = r.closureRelPct = r.gainII_I = r.gainIII_I = r.rI = r.rII = r.rIII = Double.NaN;
+        int n = packets == null ? 0 : packets.length;
+        r.offsetMs = new double[n]; r.apexShiftMs = new double[n]; r.matchSdMs = new double[n]; r.matched = new int[n]; r.packetLead = new String[n];
+        Arrays.fill(r.offsetMs, Double.NaN); Arrays.fill(r.apexShiftMs, Double.NaN); Arrays.fill(r.matchSdMs, Double.NaN); Arrays.fill(r.packetLead, "");
+        try { joinInto(r, packets, n); }
+        catch (RuntimeException e) { r.ok = false; r.leads.clear(); r.kind.clear(); r.problems.add("The readings could not be joined (" + e.getClass().getSimpleName() + ")."); }
+        return r;
+    }
+
+    // ---------------------------------------------------------------- the join
+
+    private static void joinInto(Result r, LeadPacket[] packets, int n) {
+        // 1. validate
+        int present = 0; String key = null; boolean keyClash = false;
+        double[][] x = new double[n][]; double[][] beats = new double[n][];
+        int iI = -1, iII = -1, iIII = -1, iV = -1, iTwin = -1;
+        for (int k = 0; k < n; k++) {
+            LeadPacket p = packets[k];
+            if (p == null) continue;
+            present++;
+            String who = "Copy " + (p.letter == null || p.letter.isEmpty() ? "?" : p.letter);
+            if (key == null) key = p.key(); else if (!key.equals(p.key())) keyClash = true;
+            String lead = leadOf(p.role);
+            if (lead.isEmpty()) { r.problems.add(who + " has no known lead role (\"" + (p.role == null ? "" : p.role) + "\"), it is left out."); continue; }
+            if (p.fs != FS) { r.problems.add(who + " is sampled at " + p.fs + " Hz, not 500 Hz, it is left out."); continue; }
+            if (p.avgUv == null || p.pre < 100 || p.avgUv.length < p.pre + 150 || p.avgUv.length > LeadPacket.MAX_SAMPLES) { r.problems.add(who + " has no usable median beat, it is left out."); continue; }
+            double[] b = cleanTimes(p.beatS);
+            if (b.length < MIN_BEATS) { r.problems.add(who + " has only " + b.length + " clean beats (" + MIN_BEATS + " are needed), it is left out."); continue; }
+            // 2. true lead sign
+            double sg = lead.startsWith("-") ? -1.0 : 1.0;
+            double[] t = new double[p.avgUv.length];
+            boolean bad = false;
+            for (int i = 0; i < t.length; i++) { t[i] = sg * p.avgUv[i]; if (Double.isNaN(t[i]) || Double.isInfinite(t[i])) bad = true; }
+            if (bad) { r.problems.add(who + " has a damaged median beat, it is left out."); continue; }
+            removeBaseline(t, p.pre);
+            int exp = expectedSignForRole(p.role);
+            int got = p.rSign != 0 ? p.rSign : (peak(t, p.pre) * sg >= 0 ? 1 : -1);
+            if (exp != 0 && got != 0 && got != exp)
+                r.problems.add(who + " (" + lead + ") shows its R " + (got > 0 ? "upward" : "downward") + " where " + (exp > 0 ? "upward" : "downward") + " is expected for this lead: check which strap is where and which hand touches the clasp.");
+            String tl = lead.equals("-III") ? "III" : lead.equals("-I") ? "I" : lead.equals("V-LA") ? "V" : lead;
+            int slot = tl.equals("I") ? iI : tl.equals("II") ? iII : tl.equals("III") ? iIII : iV;
+            if (slot >= 0) {
+                if (tl.equals("I") && iTwin < 0 && !lead.equals(leadOf(packets[iI].role))) { iTwin = k; r.packetLead[k] = "I"; x[k] = t; beats[k] = b; }
+                else r.problems.add(who + " measures lead " + tl + " a second time, it is left out.");
+                continue;
+            }
+            if (tl.equals("I")) iI = k; else if (tl.equals("II")) iII = k; else if (tl.equals("III")) iIII = k; else iV = k;
+            r.packetLead[k] = tl; x[k] = t; beats[k] = b;
+        }
+        if (present < 2) r.problems.add("At least two readings are needed, " + present + " arrived.");
+        if (keyClash) { r.problems.add("The readings do not belong to the same run (different run code or start time)."); r.ok = false; return; }
+        // 3. anchor
+        int a = iI >= 0 ? iI : iII >= 0 ? iII : iIII;
+        if (a < 0) { if (present >= 2) r.problems.add("No limb lead (I, II or III) among the readings."); r.ok = false; return; }
+        r.anchor = a;
+        LeadPacket pa = packets[a];
+        int pre = pa.pre, len = pa.avgUv.length;
+        r.pre = pre;
+        // 4. clock offsets from the beat times
+        r.offsetMs[a] = 0; r.apexShiftMs[a] = 0; r.matched[a] = beats[a].length; r.matchSdMs[a] = 0;
+        int minMatched = Integer.MAX_VALUE; boolean any = false;
+        for (int k = 0; k < n; k++) {
+            if (k == a || x[k] == null) continue;
+            double[] m = matchClocks(beats[a], pa.strapStart, beats[k], packets[k].strapStart);
+            int cnt = (int) m[0];
+            r.matched[k] = cnt; any = true;
+            if (cnt > 0) { r.offsetMs[k] = m[1]; r.matchSdMs[k] = m[2]; }
+            minMatched = Math.min(minMatched, cnt);
+            int smaller = Math.min(beats[a].length, beats[k].length);
+            if (cnt < 0.6 * smaller)
+                r.problems.add("Copy " + packets[k].letter + " and copy " + pa.letter + " share only " + cnt + " of " + smaller + " beats: the two readings may not be of the same minute, treat the joined leads with care.");
+        }
+        r.matchedBeats = any ? minMatched : 0;
+        int limb = (iI >= 0 ? 1 : 0) + (iII >= 0 ? 1 : 0) + (iIII >= 0 ? 1 : 0);
+        // twin: the same lead twice
+        if (iTwin >= 0) {
+            r.twin = true;
+            double d = bestCorrShift(x[a], pre, x[iTwin], packets[iTwin].pre);
+            r.apexShiftMs[iTwin] = d;
+            double[] tw = place(x[iTwin], packets[iTwin].pre, d, pre, len);
+            int lo = Math.max(0, pre - 125), hi = Math.min(len, pre + 226);
+            double sab = 0, saa = 0, sbb = 0, sd = 0;
+            for (int i = lo; i < hi; i++) { sab += x[a][i] * tw[i]; saa += x[a][i] * x[a][i]; sbb += tw[i] * tw[i]; sd += (x[a][i] - tw[i]) * (x[a][i] - tw[i]); }
+            r.twinCorr = saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : Double.NaN;
+            r.twinGain = saa > 0 ? Math.sqrt(sbb / saa) : Double.NaN;
+            r.twinRmsUv = Math.sqrt(sd / Math.max(1, hi - lo));
+            if (limb < 2) {
+                r.leads.put("I", toFloat(x[a])); r.kind.put("I", "measured");
+                r.leads.put("I twin", toFloat(tw)); r.kind.put("I twin", "measured");
+                r.rI = peak(x[a], pre);
+                r.problems.add("Twin run: both straps measure lead I, so only lead I can be shown, not six leads.");
+                r.ok = false; return;
+            }
+        }
+        if (limb < 2) { if (present >= 2) r.problems.add("Two different limb leads (of I, II, III) are needed for six leads."); r.ok = false; return; }
+        // 5. apex shifts from the shapes, 6. the leads on the anchor's time base
+        double[] L1 = iI >= 0 ? x[iI] : null, L2 = null, L3 = null;
+        if (limb == 3) {
+            double g2 = 1, g3 = 1; double[] sh = null;
+            for (int pass = 0; pass < 3; pass++) {
+                sh = closureShifts(L1, pre, x[iII], packets[iII].pre, g2, x[iIII], packets[iIII].pre, g3);
+                L2 = place(x[iII], packets[iII].pre, sh[0], pre, len);
+                L3 = place(x[iIII], packets[iIII].pre, sh[1], pre, len);
+                double[] g = tlsGains(L1, L2, L3, pre);
+                if (pass < 2 && g[2] > 0.02 && g[0] > 0.5 && g[0] < 2.0 && g[1] > 0.5 && g[1] < 2.0) { g2 = g[0]; g3 = g[1]; } else break;
+            }
+            r.apexShiftMs[iII] = sh[0]; r.apexShiftMs[iIII] = sh[1];
+            double[] g = tlsGains(L1, L2, L3, pre);
+            r.gainII_I = g[0]; r.gainIII_I = g[1];
+            if (!(g[2] > 0.02)) r.problems.add("Leads I and III are too alike in shape for the gain ratios to be trusted.");
+            double ss = 0, s2 = 0;
+            for (int i = 0; i < len; i++) { double e = L1[i] + L3[i] - L2[i]; ss += e * e; s2 += L2[i] * L2[i]; }
+            r.closure = true;
+            r.closureRmsUv = Math.sqrt(ss / len);
+            r.closureRelPct = s2 > 0 ? 100.0 * Math.sqrt(ss / s2) : Double.NaN;
+            if (r.closureRelPct > 50.0) r.problems.add("I + III does not add up to II (residual " + Math.round(r.closureRelPct) + " % of II): a strap is probably not where its role says.");
+            r.kind.put("I", "measured"); r.kind.put("II", "measured"); r.kind.put("III", "measured");
+        } else {
+            int o = a == iI ? (iII >= 0 ? iII : iIII) : iIII;       // the other limb packet
+            double d = energyShift(x[a], pre, x[o], packets[o].pre);
+            r.apexShiftMs[o] = d; r.energyAligned = true;
+            double[] other = place(x[o], packets[o].pre, d, pre, len);
+            if (a == iI && o == iII) { L2 = other; L3 = sub(L2, L1); }
+            else if (a == iI) { L3 = other; L2 = add(L1, L3); }
+            else { L2 = x[a]; L3 = other; L1 = sub(L2, L3); }
+            r.kind.put("I", iI >= 0 ? "measured" : "derived"); r.kind.put("II", iII >= 0 ? "measured" : "derived"); r.kind.put("III", iIII >= 0 ? "measured" : "derived");
+        }
+        double[] aVR = new double[len], aVL = new double[len], aVF = new double[len];
+        for (int i = 0; i < len; i++) { aVR[i] = -(L1[i] + L2[i]) / 2; aVL[i] = (L1[i] - L3[i]) / 2; aVF[i] = (L2[i] + L3[i]) / 2; }
+        r.leads.put("I", toFloat(L1)); r.leads.put("II", toFloat(L2)); r.leads.put("III", toFloat(L3));
+        r.leads.put("aVR", toFloat(aVR)); r.leads.put("aVL", toFloat(aVL)); r.leads.put("aVF", toFloat(aVF));
+        r.kind.put("aVR", "derived"); r.kind.put("aVL", "derived"); r.kind.put("aVF", "derived");
+        if (iV >= 0) {
+            double d = energyShift(x[a], pre, x[iV], packets[iV].pre);
+            r.apexShiftMs[iV] = d; r.energyAligned = true;
+            double[] v = place(x[iV], packets[iV].pre, d, pre, len);
+            for (int i = 0; i < len; i++) v[i] += (L1[i] - L3[i]) / 3;
+            String site = chestSite(packets[iV]);
+            r.chestName = site.isEmpty() ? "V" : site;
+            r.leads.put(r.chestName, toFloat(v)); r.kind.put(r.chestName, "derived");
+        }
+        if (r.energyAligned) r.problems.add(NOTE_ENERGY);
+        // 7. axis
+        double aI = netArea(L1, pre), aF = netArea(aVF, pre);
+        r.axisDeg = Math.toDegrees(Math.atan2(aF * 2.0 / Math.sqrt(3.0), aI));
+        r.axisPqDeg = Math.toDegrees(Math.atan2(netArea(aVF, pre, 40, 30) * 2.0 / Math.sqrt(3.0), netArea(L1, pre, 40, 30)));
+        // 9. R
+        r.rI = peak(L1, pre); r.rII = peak(L2, pre); r.rIII = peak(L3, pre);
+        r.ok = true;
+    }
+
+    // ---------------------------------------------------------------- beat times
+
+    private static double[] cleanTimes(double[] b) {
+        if (b == null) return new double[0];
+        double[] t = new double[Math.min(b.length, LeadPacket.MAX_BEATS)]; int m = 0;
+        for (int i = 0; i < b.length && m < t.length; i++) if (!Double.isNaN(b[i]) && !Double.isInfinite(b[i])) t[m++] = b[i];
+        t = Arrays.copyOf(t, m);
+        Arrays.sort(t);
+        return t;
+    }
+
+    /** {matched, offset ms (other minus anchor, median of the matched pairs), SD ms}. Both arrays sorted, seconds from their strap starts. */
+    static double[] matchClocks(double[] a, double startA, double[] b, double startB) {
+        double d0 = startB - startA;                                  // the starts are subtracted first: unix seconds would cost precision
+        int bins = (int) Math.round(2 * SEARCH_S / BIN_S) + 1;
+        int[] h = new int[bins];
+        int j0 = 0;
+        for (int i = 0; i < a.length; i++) {
+            while (j0 < b.length && b[j0] + d0 - a[i] < -SEARCH_S) j0++;
+            for (int j = j0; j < b.length; j++) {
+                double d = b[j] + d0 - a[i];
+                if (d > SEARCH_S) break;
+                int q = (int) Math.round((d + SEARCH_S) / BIN_S);
+                if (q >= 0 && q < bins) h[q]++;
+            }
+        }
+        int w = (int) Math.round(MATCH_S / BIN_S);                    // coarse score: pairs within +-25 ms of the bin
+        int[] s = new int[bins]; int run = 0;
+        for (int q = 0; q < bins + w; q++) {
+            if (q < bins) run += h[q];
+            if (q - 2 * w - 1 >= 0) run -= h[q - 2 * w - 1];
+            int c = q - w;
+            if (c >= 0 && c < bins) s[c] = run;
+        }
+        double[] best = { 0, Double.NaN, Double.NaN };
+        List<double[]> cand = new ArrayList<double[]>();
+        boolean[] used = new boolean[bins];
+        int guard = 50;                                               // 100 ms each side of a taken candidate
+        for (int c = 0; c < 16; c++) {
+            int top = -1;
+            for (int q = 0; q < bins; q++) if (!used[q] && s[q] > 0 && (top < 0 || s[q] > s[top] || (s[q] == s[top] && Math.abs(q - bins / 2) < Math.abs(top - bins / 2)))) top = q;
+            if (top < 0) break;
+            for (int q = Math.max(0, top - guard); q <= Math.min(bins - 1, top + guard); q++) used[q] = true;
+            double off = top * BIN_S - SEARCH_S;
+            double[] m = null;
+            for (int it = 0; it < 3; it++) { m = pairUp(a, b, d0, off); if (m[0] == 0) break; off = m[1]; }
+            if (m != null && m[0] > 0) cand.add(m);
+        }
+        int maxN = 0;
+        for (double[] m : cand) maxN = Math.max(maxN, (int) m[0]);
+        int slack = Math.max(2, (int) Math.round(0.03 * maxN));      // a wrong whole-beat lag of a steady rhythm matches almost as many beats: the tightest of the near-best wins
+        for (double[] m : cand) {
+            if (m[0] < maxN - slack) continue;
+            if (best[0] == 0 || m[2] < best[2] - 1e-9 || (Math.abs(m[2] - best[2]) <= 1e-9 && Math.abs(m[1]) < Math.abs(best[1]))) best = m;
+        }
+        return new double[] { best[0], best[1] * 1000.0, best[2] * 1000.0 };
+    }
+
+    /** One-to-one pairs within 25 ms at this offset: {count, median difference s, SD s}. */
+    private static double[] pairUp(double[] a, double[] b, double d0, double off) {
+        double[] d = new double[Math.min(a.length, b.length)]; int m = 0, i = 0, j = 0;
+        while (i < a.length && j < b.length) {
+            double e = b[j] + d0 - off - a[i];
+            if (Math.abs(e) <= MATCH_S) {
+                if (j + 1 < b.length && Math.abs(b[j + 1] + d0 - off - a[i]) < Math.abs(e)) { j++; continue; }
+                d[m++] = e + off; i++; j++;
+            } else if (e < 0) j++; else i++;
+        }
+        if (m == 0) return new double[] { 0, off, Double.NaN };
+        double[] v = Arrays.copyOf(d, m);
+        double med = median(v), ss = 0;
+        for (int q = 0; q < m; q++) ss += (v[q] - med) * (v[q] - med);
+        return new double[] { m, med, Math.sqrt(ss / m) };            // SD about the median (a MAD reads 0 on times quantised to 2 ms)
+    }
+
+    // ---------------------------------------------------------------- templates
+
+    /** The template x (apex at preX) on a time base with its apex at pre, moved later by shiftMs; linear interpolation, the ends are held. */
+    static double[] place(double[] x, int preX, double shiftMs, int pre, int len) {
+        double[] y = new double[len];
+        double ds = shiftMs * FS / 1000.0;
+        for (int i = 0; i < len; i++) y[i] = at(x, (i - pre) - ds + preX);
+        return y;
+    }
+
+    private static double at(double[] x, double p) {
+        if (p <= 0) return x[0];
+        if (p >= x.length - 1) return x[x.length - 1];
+        int q = (int) Math.floor(p); double f = p - q;
+        return x[q] * (1 - f) + x[q + 1] * f;
+    }
+
+    /** Baseline = median of -150..-100 ms before the apex. */
+    private static void removeBaseline(double[] x, int pre) {
+        int lo = Math.max(0, pre - 75), hi = Math.max(lo + 1, pre - 50 + 1);
+        double b = median(Arrays.copyOfRange(x, lo, Math.min(x.length, hi)));
+        for (int i = 0; i < x.length; i++) x[i] -= b;
+    }
+
+    /** Largest |deflection| in -60..+60 ms about the apex index, signed. */
+    private static double peak(double[] x, int pre) {
+        double m = 0;
+        for (int i = Math.max(0, pre - 30); i <= Math.min(x.length - 1, pre + 30); i++) if (Math.abs(x[i]) > Math.abs(m)) m = x[i];
+        return m;
+    }
+
+    /** Net QRS area (uV * s) over -50..+50 ms, baseline = median of -150..-100 ms. */
+    private static double netArea(double[] x, int pre) { return netArea(x, pre, 75, 50); }
+
+    /** The same with the baseline = median of -2 * from .. -2 * to ms (from, to in samples before the apex). */
+    private static double netArea(double[] x, int pre, int from, int to) {
+        int lo = Math.max(0, pre - from), hi = Math.max(lo + 1, pre - to + 1);
+        double b = median(Arrays.copyOfRange(x, lo, Math.min(x.length, hi))), s = 0;
+        for (int i = Math.max(0, pre - 25); i <= Math.min(x.length - 1, pre + 25); i++) s += x[i] - b;
+        return s / FS;
+    }
+
+    /** Centroid of |x| over -60..+60 ms about the template's own apex, ms. */
+    private static double centroidMs(double[] x, int pre) {
+        double sw = 0, st = 0;
+        for (int i = Math.max(0, pre - 30); i <= Math.min(x.length - 1, pre + 30); i++) { double w = Math.abs(x[i]); sw += w; st += w * (i - pre); }
+        return sw > 0 ? st / sw * 1000.0 / FS : 0;
+    }
+
+    /** ASSUMPTION: the two leads share their QRS energy centre. Shift (ms) of x so that its centroid lands on the anchor's. */
+    private static double energyShift(double[] anchor, int preA, double[] x, int preX) {
+        double d = centroidMs(anchor, preA) - centroidMs(x, preX);
+        return Math.max(-MAX_SHIFT_MS, Math.min(MAX_SHIFT_MS, d));
+    }
+
+    /** Twin: the shift (ms, 2 ms steps and a parabola) of x with the largest |correlation| to the anchor over -250..+450 ms. */
+    private static double bestCorrShift(double[] anchor, int preA, double[] x, int preX) {
+        int steps = (int) Math.round(MAX_SHIFT_MS / 2.0);
+        double[] c = new double[2 * steps + 1]; int bi = 0;
+        int lo = Math.max(0, preA - 125), hi = Math.min(anchor.length, preA + 226);
+        for (int s = -steps; s <= steps; s++) {
+            double[] y = place(x, preX, 2.0 * s, preA, anchor.length);
+            double sab = 0, sbb = 0;
+            for (int i = lo; i < hi; i++) { sab += anchor[i] * y[i]; sbb += y[i] * y[i]; }
+            c[s + steps] = sbb > 0 ? sab / Math.sqrt(sbb) : 0;
+            c[s + steps] = Math.abs(c[s + steps]);                      // an upside-down twin is laid over its mirror image, its correlation then reads about -1
+            if (c[s + steps] > c[bi]) bi = s + steps;
+        }
+        return 2.0 * (bi - steps + parabola(-c[Math.max(0, bi - 1)], -c[bi], -c[Math.min(c.length - 1, bi + 1)], bi > 0 && bi < c.length - 1));
+    }
+
+    /** {shift of II, shift of III} in ms minimising sum (I + III / g3 - II / g2)^2 over -60..+60 ms about the lead I apex: 2 ms grid over -40..+40 ms each, then a 0.25 ms grid +-2 ms about the best
+     *  (the two shifts are searched together: their errors are coupled, one parabola per axis is not enough). */
+    private static double[] closureShifts(double[] l1, int pre, double[] x2, int pre2, double g2, double[] x3, int pre3, double g3) {
+        int lo = pre - 30, w = 61;
+        double[] ref = new double[w];
+        for (int i = 0; i < w; i++) { int k = lo + i; ref[i] = k < 0 ? l1[0] : k >= l1.length ? l1[l1.length - 1] : l1[k]; }
+        double c2 = 0, c3 = 0, span = MAX_SHIFT_MS, step = 2.0;
+        for (int level = 0; level < 2; level++) {
+            int steps = (int) Math.round(span / step), ns = 2 * steps + 1;
+            double[][] s2 = new double[ns][w], s3 = new double[ns][w];
+            for (int s = 0; s < ns; s++) {
+                double d2 = (c2 + (s - steps) * step) * FS / 1000.0, d3 = (c3 + (s - steps) * step) * FS / 1000.0;
+                for (int i = 0; i < w; i++) { s2[s][i] = at(x2, (lo + i - pre) - d2 + pre2) / g2; s3[s][i] = at(x3, (lo + i - pre) - d3 + pre3) / g3; }
+            }
+            int b2 = steps, b3 = steps; double best = Double.MAX_VALUE;
+            for (int p = 0; p < ns; p++) for (int q = 0; q < ns; q++) {
+                double ss = 0;
+                for (int i = 0; i < w; i++) { double v = ref[i] + s3[q][i] - s2[p][i]; ss += v * v; }
+                if (ss < best) { best = ss; b2 = p; b3 = q; }
+            }
+            c2 += (b2 - steps) * step; c3 += (b3 - steps) * step;
+            span = 2.0; step = 0.25;
+        }
+        return new double[] { Math.max(-MAX_SHIFT_MS, Math.min(MAX_SHIFT_MS, c2)), Math.max(-MAX_SHIFT_MS, Math.min(MAX_SHIFT_MS, c3)) };
+    }
+
+    /** Sub-step position (-0.5..0.5) of the minimum of a parabola through three equally spaced values. */
+    private static double parabola(double ym, double y0, double yp, boolean inside) {
+        if (!inside) return 0;
+        double den = ym - 2 * y0 + yp;
+        if (!(den > 1e-12)) return 0;
+        double f = 0.5 * (ym - yp) / den;
+        return f < -0.5 ? -0.5 : f > 0.5 ? 0.5 : f;
+    }
+
+    // ---------------------------------------------------------------- closure gains
+
+    /** Recorded m1 = g1 I, m2 = g2 II, m3 = g3 III and II = I + III give m1 / g1 + m3 / g3 - m2 / g2 = 0 at every sample: the right singular vector w of [m1 m3 -m2] with the smallest singular value is
+     *  (1 / g1, 1 / g3, 1 / g2) up to scale, so g2 / g1 = w[0] / w[2] and g3 / g1 = w[0] / w[1]. Samples -250..+450 ms. Returns {gainII_I, gainIII_I, condition}; condition = (second smallest / largest
+     *  eigenvalue of the 3 x 3 moment matrix): near 0 when two leads have the same shape and the ratios are not defined. */
+    static double[] tlsGains(double[] m1, double[] m2, double[] m3, int pre) {
+        int lo = Math.max(0, pre - 125), hi = Math.min(m1.length, pre + 226);
+        double[][] c = new double[3][3];
+        for (int i = lo; i < hi; i++) {
+            double[] v = { m1[i], m3[i], -m2[i] };
+            for (int p = 0; p < 3; p++) for (int q = 0; q < 3; q++) c[p][q] += v[p] * v[q];
+        }
+        double[] ev = new double[3]; double[][] vec = new double[3][3];
+        jacobi3(c, ev, vec);
+        int s = 0, l = 0;
+        for (int k = 1; k < 3; k++) { if (ev[k] < ev[s]) s = k; if (ev[k] > ev[l]) l = k; }
+        int mid = 3 - s - l;
+        if (s == l) return new double[] { Double.NaN, Double.NaN, 0 };
+        double w0 = vec[0][s], w1 = vec[1][s], w2 = vec[2][s];
+        double cond = ev[l] > 0 ? ev[mid] / ev[l] : 0;
+        double g2 = w2 != 0 ? w0 / w2 : Double.NaN, g3 = w1 != 0 ? w0 / w1 : Double.NaN;
+        return new double[] { g2, g3, cond };
+    }
+
+    /** Cyclic Jacobi for a symmetric 3 x 3 matrix: eigenvalues into ev, eigenvectors into the COLUMNS of vec. */
+    static void jacobi3(double[][] in, double[] ev, double[][] vec) {
+        double[][] a = new double[3][3];
+        for (int i = 0; i < 3; i++) { for (int j = 0; j < 3; j++) { a[i][j] = in[i][j]; vec[i][j] = i == j ? 1 : 0; } }
+        for (int sweep = 0; sweep < 60; sweep++) {
+            double off = Math.abs(a[0][1]) + Math.abs(a[0][2]) + Math.abs(a[1][2]);
+            double diag = Math.abs(a[0][0]) + Math.abs(a[1][1]) + Math.abs(a[2][2]);
+            if (off <= 1e-15 * diag || off == 0) break;
+            for (int p = 0; p < 2; p++) for (int q = p + 1; q < 3; q++) {
+                if (a[p][q] == 0) continue;
+                double theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+                double t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+                double cs = 1 / Math.sqrt(t * t + 1), sn = t * cs;
+                for (int k = 0; k < 3; k++) { double akp = a[k][p], akq = a[k][q]; a[k][p] = cs * akp - sn * akq; a[k][q] = sn * akp + cs * akq; }
+                for (int k = 0; k < 3; k++) { double apk = a[p][k], aqk = a[q][k]; a[p][k] = cs * apk - sn * aqk; a[q][k] = sn * apk + cs * aqk; }
+                for (int k = 0; k < 3; k++) { double vkp = vec[k][p], vkq = vec[k][q]; vec[k][p] = cs * vkp - sn * vkq; vec[k][q] = sn * vkp + cs * vkq; }
+            }
+        }
+        for (int i = 0; i < 3; i++) ev[i] = a[i][i];
+    }
+
+    // ---------------------------------------------------------------- small helpers
+
+    private static String chestSite(LeadPacket p) {
+        String s = TriGo.site(p.run);
+        if (!s.isEmpty()) return s;
+        String role = p.role == null ? "" : p.role;
+        int k = role.indexOf(" at V");
+        if (k >= 0 && k + 6 <= role.length()) { char c = role.charAt(k + 5); if (c >= '1' && c <= '6' && (k + 6 == role.length() || !Character.isLetterOrDigit(role.charAt(k + 6)))) return "V" + c; }
+        return "";
+    }
+
+    private static double median(double[] v) {
+        if (v.length == 0) return 0;
+        double[] s = v.clone();
+        Arrays.sort(s);
+        return (s.length & 1) == 1 ? s[s.length / 2] : 0.5 * (s[s.length / 2 - 1] + s[s.length / 2]);
+    }
+
+    private static double[] add(double[] p, double[] q) { double[] y = new double[p.length]; for (int i = 0; i < y.length; i++) y[i] = p[i] + q[i]; return y; }
+    private static double[] sub(double[] p, double[] q) { double[] y = new double[p.length]; for (int i = 0; i < y.length; i++) y[i] = p[i] - q[i]; return y; }
+    private static float[] toFloat(double[] x) { float[] y = new float[x.length]; for (int i = 0; i < y.length; i++) y[i] = (float) x[i]; return y; }
+
+    /** One line for a log or a test print. */
+    public static String summary(Result r) {
+        if (r == null) return "";
+        return String.format(Locale.UK, "ok=%b matched=%d axis=%.1f rI=%.0f rII=%.0f rIII=%.0f closure=%b rel=%.1f%% gII/I=%.3f gIII/I=%.3f problems=%d",
+                r.ok, r.matchedBeats, r.axisDeg, r.rI, r.rII, r.rIII, r.closure, r.closureRelPct, r.gainII_I, r.gainIII_I, r.problems == null ? 0 : r.problems.size());
+    }
+}
