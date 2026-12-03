@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.2 (3 Dec 2026): HeroView (the last nights, one beat per night, teal at the goal and amber under it, the hours written outside the limb, the white spark on the latest night) and MiniRingView are spheres (SphereRing); the dot fields stay as the fallback.
 // FILE VERSION 0.95.0 (28 Nov 2026): HeroView and MiniRingView are dot fields (DotRing).
 // FILE VERSION 0.71.3 (20 Nov 2026): the page, the Today brief card and the wake map read RhythmData.Bundle.nights (the nights as the Today header and the Rest page find them) instead of sri.nights.
 // 0.64.0 (16 Nov 2026): mood and energy two-tap check with YOUR OWN PATTERN (Mind64), calm minute log with before / after RMSSD from the strap's live beats, if-then plan, week on one page, preview cards WORK-DAY LOAD and OVERNIGHT GAP (Pair64, opt-in).
@@ -1121,18 +1122,65 @@ public class WellbeingActivity extends Activity {
         }
     }
 
-    /** The 270-degree ring: one segment per night, teal at 7 h or more and amber under, the hours written on each, the word in the middle. */
+    /**
+     * The last nights as a sphere (0.108.2): one beat of the heart trace per night, oldest at the top, clockwise; teal at the goal or more, amber under; height = the hours slept; the hours written
+     * outside the limb at each beat; the white spark on the latest night; the word in the middle. If the sphere fails the 270-degree dot ring of 0.95.0 is drawn (drawDots).
+     */
     static final class HeroView extends View {
         private final double[] hrs;
         private final String word, sub;
         HeroView(Context c, double[] hrs, String word, String sub) { super(c); this.hrs = hrs; this.word = word; this.sub = sub; }
-        private Bitmap bm; private int bmPx;                         // 0.95.0: the nights as a dot field (DotRing)
+        private Bitmap bm; private int bmPx;                         // 0.95.0: the nights as a dot field (DotRing): the fallback
+        private final SphereRing.UnitTrace unitTrace = new SphereRing.UnitTrace(); private final SphereRing.Trace plainTrace = new SphereRing.Trace();
+        private SphereRing.Beats beats; private boolean beatsMade, sphereFailed;
         @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); bm = null; bmPx = 0; }
         @Override protected void onMeasure(int w, int h) {
             int s = MeasureSpec.getSize(w);
-            setMeasuredDimension(s, Math.round(s * 0.88f));
+            setMeasuredDimension(s, sphereFailed ? Math.round(s * 0.88f) : Math.min(s, Math.round(HealthViews.dp(getContext(), 320f))));
+        }
+        private SphereRing.Beats beats() {
+            if (!beatsMade) {
+                beatsMade = true;
+                try {
+                    int n = hrs.length;
+                    RingUnits.Units u = new RingUnits.Units(n);
+                    for (int i = 0; i < n; i++) u.set(i, (float) Math.min(1.0, Math.max(0.0, hrs[i] / (WellbeingModel.GOAL_H + 2.0))), hrs[i] >= WellbeingModel.GOAL_H ? TEAL : GOLD, 1f);
+                    u.ring = n - 1;
+                    beats = SphereRing.beatsOf(u);
+                } catch (Throwable e) { beats = null; }
+            }
+            return beats;
         }
         @Override protected void onDraw(Canvas cv) {
+            Context c = getContext();
+            int n = hrs.length;
+            float W = getWidth(), H = getHeight(), cx = W / 2f, cy = H / 2f, R = Math.min(W, H) / 2f * 0.74f;      // the hours are written outside the limb
+            boolean sphere = false;
+            if (!sphereFailed && n > 0 && R >= 6f) {
+                try { sphere = SphereRing.drawUnits(cv, getResources().getDisplayMetrics().density, cx, cy, R, 1f, TEAL, 0x3E11B0L, beats(), unitTrace, plainTrace); }
+                catch (Throwable e) { sphereFailed = true; sphere = false; requestLayout(); }
+            }
+            if (!sphere) { drawDots(cv); return; }
+            Paint tx = new Paint(Paint.ANTI_ALIAS_FLAG);
+            tx.setTextAlign(Paint.Align.CENTER); tx.setTypeface(HealthViews.font(c, 600)); tx.setTextSize(HealthViews.dp(c, 10)); tx.setLetterSpacing(0.08f); tx.setColor(0xFF7B8696);
+            float lr = R + HealthViews.dp(c, 16);
+            int g = SphereRing.groupSize(n);
+            for (int i = 0; i < n; i += g) {
+                int hi = Math.min(n, i + g); double sum = 0; for (int k = i; k < hi; k++) sum += hrs[k];
+                double a = Math.toRadians(-90.0 + 360.0 * ((i / g) + SphereRing.R_PEAK_U) / ((n + g - 1) / g));
+                cv.drawText(String.format(Locale.UK, "%.1f", sum / (hi - i)), cx + (float) (lr * Math.cos(a)), cy + (float) (lr * Math.sin(a)) + HealthViews.dp(c, 3.5f), tx);
+            }
+            Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+            t.setTextAlign(Paint.Align.CENTER); t.setColor(0xFFFFFFFF); t.setTypeface(HealthViews.font(c, 200));
+            float ts = R * 0.46f;
+            t.setTextSize(ts);
+            while (t.measureText(word) > R * 1.28f && ts > 14) { ts -= 2; t.setTextSize(ts); }
+            cv.drawText(word, cx, cy + ts * 0.28f, t);
+            t.setTypeface(HealthViews.font(c, 600)); t.setTextSize(HealthViews.dp(c, 11.5f)); t.setLetterSpacing(0.26f); t.setColor(MUT);
+            cv.drawText(sub, cx, cy + ts * 0.28f + HealthViews.dp(c, 26), t);
+        }
+        /** The 270-degree dot ring of 0.95.0 (the fallback): one segment per night, the hours written on each, the word in the middle. */
+        private void drawDots(Canvas cv) {
             Context c = getContext();
             float size = getWidth(), cx = size / 2f, cy = size / 2f, r = size * 0.38f, sw = HealthViews.dp(c, 15f);
             RectF box = new RectF(cx - r, cy - r, cx + r, cy + r);
@@ -1243,13 +1291,19 @@ public class WellbeingActivity extends Activity {
     static final class MiniRingView extends View {
         private final float frac; private final int color; private final String big;
         MiniRingView(Context c, float frac, int color, String big) { super(c); this.frac = Math.max(0f, Math.min(1f, frac)); this.color = color; this.big = big; }
-        private Bitmap bm; private int bmPx;                         // 0.95.0: a dot field (DotRing)
+        private Bitmap bm; private int bmPx;                         // 0.95.0: a dot field (DotRing); 0.108.2: a sphere (SphereRing), the dot field is the fallback
+        private final SphereRing.Trace sphereTrace = new SphereRing.Trace(); private boolean sphereFailed;
         @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); bm = null; bmPx = 0; }
         @Override protected void onDraw(Canvas cv) {
             Context c = getContext();
             float size = getWidth(), cx = size / 2f, cy = size / 2f;
             int px = Math.round(size);
-            if (px >= 8) {
+            boolean sphere = false;
+            if (px >= 8 && !sphereFailed) {
+                try { sphere = SphereRing.draw(cv, getResources().getDisplayMetrics().density, cx, cy, size * 0.9f, frac, color, 0x31A100L + (color & 0xFF), sphereTrace); }
+                catch (Throwable e) { sphereFailed = true; sphere = false; }
+            }
+            if (!sphere && px >= 8) {
                 if (bm == null || bmPx != px) { bm = DotRing.scoreBitmap(px, frac, color, 0x31A100L + (color & 0xFF), 135f, 270f); bmPx = px; }
                 cv.drawBitmap(bm, 0, 0, null);
             }

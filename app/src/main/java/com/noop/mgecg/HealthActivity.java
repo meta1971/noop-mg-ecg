@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.2 (3 Dec 2026): the night ring on Rest and on Today's LAST NIGHT card and the avatar ring on You are spheres like every other ring (SphereRing / DotRing.UnitRingView): the night as one beat of the heart trace per five minutes of sleep, coloured by stage, lit to your need; the Rest page puts the chip under the sphere and adds the legend line. The old 270-degree dot ring (HealthViews.StageRingView) is no longer used.
 // FILE VERSION 0.108.0 (2 Dec 2026): follower mode, stage 1 (FollowerLink, FollowerCard). Copy A's copy card: a line per other installed copy (version, strap link, battery, settings as A, seen N s ago, from a
 // ping / pong when the settings screen opens and every 30 s while it shows) and the switch "Keep copies B and C on the same settings as this copy" (follow_sync, default on). Copies B and C: a banner at the top of
 // Settings ("Copy C follows copy A: these settings come from A") and the synced rows of Everyday, ECG readings, ECG graph and Research greyed and read-only while A has the switch on; a slim card at the very top
@@ -2709,10 +2710,12 @@ public class HealthActivity extends Activity {
         if (tot <= 0) return null;
         LinearLayout c = card(16);
         c.addView(caps("LAST NIGHT"));
-        c.addView(tv("The night in time order from when you went to bed, a dot for each stretch, coloured by stage.", 13, INK, 400), lp(-2, -2, 6));
+        c.addView(tv("The night in time order from when you went to bed: one beat of the trace for each stretch, coloured by stage.", 13, INK, 400), lp(-2, -2, 6));
         LinearLayout row = hrow();
-        int rs = Math.min(dpi(170), screenW() / 2);
-        View ring = new StageRingView(this, ringSegments(d, Math.min(1.0, n.tstH / goal())), HealthModel.hm(n.tstH).replace(" ", ""), "ASLEEP");
+        int rs = Math.min(dpi(190), screenW() / 2);
+        RingUnits.Units nightU = null;
+        try { nightU = RingUnits.sleep(d.binStage, d.binSure); if (nightU != null && nightU.n <= 0) nightU = null; } catch (Throwable ignored) { }      // 0.108.2
+        View ring = new DotRing.UnitRingView(this, HealthModel.hm(n.tstH).replace(" ", ""), "ASLEEP", "", (float) Math.min(1.0, n.tstH / goal()), DailyViews.RING_SLEEP, nightU);
         row.addView(ring, new LinearLayout.LayoutParams(rs, rs));
         LinearLayout lg = new LinearLayout(this); lg.setOrientation(LinearLayout.VERTICAL); lg.setPadding(dpi(14), 0, 0, 0);
         int[] order = {HealthModel.DEEP, HealthModel.REM, HealthModel.LIGHT, HealthModel.WAKE};
@@ -3164,22 +3167,25 @@ public class HealthActivity extends Activity {
                 rangeC = rangeCard(n.tstH, rT, q.hrLow5, rH, rm, rV);
             }
         } catch (Throwable ignored) { }
-        int rs = Math.min(screenW(), dpi(290));
+        int rs = Math.min(screenW(), dpi(340));
         double need = Math.min(1.0, n.tstH / goal);
-        View ring = new StageRingView(this, ringSegments(d, need), HealthModel.hm(n.tstH).replace(" ", ""), "ASLEEP");
+        RingUnits.Units sleepU = null;
+        try { sleepU = RingUnits.sleep(d.binStage, d.binSure); if (sleepU != null && sleepU.n <= 0) sleepU = null; } catch (Throwable ignored) { }      // 0.108.2: the night as beats of the sphere's trace (as the Sleep ring page)
+        View ring = new DotRing.UnitRingView(this, HealthModel.hm(n.tstH).replace(" ", ""), "ASLEEP", "", (float) need, DailyViews.RING_SLEEP, sleepU);
         LinearLayout.LayoutParams rp = lp(rs, rs, 0);
         rp.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(ring, rp);
         double diff = n.tstH - goal;
         TextView chipT = chip((diff < 0 ? HealthModel.hm(-diff) + " under" : HealthModel.hm(diff) + " over"), 0);
         chipT.setTextColor(0xFFBFE6FF);
-        LinearLayout.LayoutParams cp = lp(-2, -2, -64);
+        LinearLayout.LayoutParams cp = lp(-2, -2, -8);
         cp.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(chipT, cp);
-        TextView capt = tv("the ring closes at your need \u00b7 " + HealthModel.hm(goal), 12, MUT, 400);
+        TextView capt = tv("the sphere lights up to your need \u00b7 " + HealthModel.hm(goal), 12, MUT, 400);
         capt.setGravity(Gravity.CENTER);
-        col.addView(capt, lp(-1, -2, d.day.napH > 0 ? 4 : 28));
-        if (d.day.napH > 0) { TextView napT = tv("Nap " + HealthModel.hmShort((long) (d.day.napH * 3600)), 13, BLUE, 600); napT.setGravity(Gravity.CENTER); col.addView(napT, lp(-1, -2, 20)); }
+        col.addView(capt, lp(-1, -2, 8));
+        if (sleepU != null && sleepU.legend.length() > 0) { TextView slg = tv(latest ? sleepU.legend : sleepU.legend.replace("of last night", "of this night"), 11.5f, MUT, 400); slg.setLineSpacing(0, 1.2f); slg.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(slg, lp(-1, -2, 8)); }
+        if (d.day.napH > 0) { TextView napT = tv("Nap " + HealthModel.hmShort((long) (d.day.napH * 3600)), 13, BLUE, 600); napT.setGravity(Gravity.CENTER); col.addView(napT, lp(-1, -2, 12)); }
         if (rangeC != null) col.addView(rangeC, lp(-1, -2, 12));
         long tot = 0;
         for (long s : d.stageSecs) tot += s;
@@ -3696,14 +3702,20 @@ public class HealthActivity extends Activity {
     private View avatar(final float frac) {
         final String letter = name().isEmpty() ? "A" : name().substring(0, 1).toUpperCase(Locale.UK);
         return new View(this) {
-            private Bitmap bm; private int bmPx;                    // 0.95.0: the avatar ring is a dot field (DotRing), gold to rose
+            private Bitmap bm; private int bmPx;                    // 0.95.0: the avatar ring was a dot field (DotRing), gold to rose; 0.108.2: a sphere, the dot field stays as the fallback
+            private final SphereRing.Trace sphereTrace = new SphereRing.Trace(); private boolean sphereFailed;
             @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); bm = null; bmPx = 0; }
             @Override protected void onDraw(Canvas cv) {
                 Context c = getContext();
                 float size = getWidth(), cx = size / 2f, cy = size / 2f, k = size / 170f;      // 0.67.0: scales with its size
                 int px = Math.round(size);
-                if (px >= 8 && (bm == null || bmPx != px)) { bm = DotRing.gradientBitmap(px, frac, 0xFFF2B35B, 0xFFFF8CA2, 0xA7A700L, -90f, 360f); bmPx = px; }
-                if (bm != null) cv.drawBitmap(bm, 0, 0, null);
+                boolean sphere = false;
+                if (px >= 8 && !sphereFailed) {
+                    try { sphere = SphereRing.draw(cv, getResources().getDisplayMetrics().density, cx, cy, size * 0.9f, frac, 0xFFF2B35B, 0xA7A700L, sphereTrace); }
+                    catch (Throwable e) { sphereFailed = true; sphere = false; }
+                }
+                if (!sphere && px >= 8 && (bm == null || bmPx != px)) { bm = DotRing.gradientBitmap(px, frac, 0xFFF2B35B, 0xFFFF8CA2, 0xA7A700L, -90f, 360f); bmPx = px; }
+                if (!sphere && bm != null) cv.drawBitmap(bm, 0, 0, null);
                 Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
                 t.setColor(INK); t.setTextAlign(Paint.Align.CENTER); t.setTypeface(font(c, 200)); t.setTextSize(dp(c, 62) * k);
                 cv.drawText(letter, cx, cy + dp(c, 22) * k, t);

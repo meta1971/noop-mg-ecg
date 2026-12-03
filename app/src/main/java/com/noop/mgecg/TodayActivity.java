@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.2 (3 Dec 2026): RingView is a sphere (SphereRing), the dot field stays as the fallback.
 // FILE VERSION 0.95.0 (28 Nov 2026): RingView is a dot field (DotRing).
 // FILE VERSION 0.8.0 (22 Oct): the all-day health screen. Research only.
 
@@ -426,14 +427,20 @@ public class TodayActivity extends Activity {
             this.color = color;
             this.big = big;
         }
-        private Bitmap bm; private int bmPx;                         // 0.95.0: a dot field (DotRing)
+        private Bitmap bm; private int bmPx;                         // 0.95.0: a dot field (DotRing); 0.108.2: a sphere (SphereRing), the dot field is the fallback
+        private final SphereRing.Trace sphereTrace = new SphereRing.Trace(); private boolean sphereFailed;
         @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); bm = null; bmPx = 0; }
         @Override protected void onDraw(Canvas cv) {
             float d = getResources().getDisplayMetrics().density;
             float s = Math.min(getWidth(), getHeight());
             int px = Math.round(s);
-            if (px >= 8 && (bm == null || bmPx != px)) { bm = DotRing.scoreBitmap(px, frac > 0.003f ? frac : 0f, color, 0x7D4701L + (color & 0xFF), -90f, 360f); bmPx = px; }
-            if (bm != null) cv.drawBitmap(bm, 0, 0, null);
+            boolean sphere = false;
+            if (px >= 8 && !sphereFailed) {
+                try { sphere = SphereRing.draw(cv, d, s / 2f, s / 2f, s * 0.9f, frac, color, 0x7D4701L + (color & 0xFF), sphereTrace); }
+                catch (Throwable e) { sphereFailed = true; sphere = false; }
+            }
+            if (!sphere && px >= 8 && (bm == null || bmPx != px)) { bm = DotRing.scoreBitmap(px, frac > 0.003f ? frac : 0f, color, 0x7D4701L + (color & 0xFF), -90f, 360f); bmPx = px; }
+            if (!sphere && bm != null) cv.drawBitmap(bm, 0, 0, null);
             Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
             t.setColor(TEXT);
             t.setTypeface(Typeface.DEFAULT_BOLD);
