@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.1 (3 Dec 2026): staleStop(): when the button says STOP but the strap is no longer recording (MainActivity.readingRunning false for 3 s, or a STOP press then) the button goes back to START ECG and the page ends the reading; no reading is started. If the pull watchdog had cleared the flag without stopping the strap, MainActivity.stopLeftOn runs the full stop first.
+
 // FILE VERSION 0.108.0 (2 Dec 2026): lead-run parts only. The watching copy's limit is LeadRun.watchMs() (a contact-timed run may record up to its 4-minute cap) and its top line says so (LeadCue.watchHead).
 // leadWait(): the home copy whose own part of a contact-timed run stopped while another strap still records shows the same watch pill ("A stopped with 2:00 of contact · waiting for C"), then runs the
 // result opener when every strap it waits for says done or dropped, at the cap + 15 s, or on a tap (LEAD_WAIT_END why=all_done | time | tap | cut | busy). The "Full pulls: A ✓ C …" line of LeadPull sits on the
@@ -1257,10 +1259,28 @@ public class NewLookActivity extends Activity {
     }
 
     /** Keeps the restyled screen in step with the old one: tips only when idle, button colour, the report line. */
+    private long staleSinceMs;
+    /** 0.108.1: the strap is no longer recording while the button still says STOP: put the button back to START ECG (as the engine's own stop does) so the page ends this reading; never sends anything. */
+    void staleStop(String why) { staleStop(why, true); }
+    void staleStop(String why, boolean refresh) {
+        try {
+            staleSinceMs = 0L;
+            if (ecgStartBtn == null || !ecgStartBtn.getText().toString().startsWith("STOP")) return;
+            if (MainActivity.stopLeftOn(why)) { triLog("ECG_UI_STALE_STOP why=" + why + " (reading flag cleared without a strap stop: full stop sent)"); if (refresh) updateEcgExtras(); return; }
+            triLog("ECG_UI_STALE_STOP why=" + why + " (the strap had stopped; the page ends the reading, nothing sent)");
+            try { String qe = QuietPhone.end(this); if (!qe.isEmpty()) triLog("QUIET_PHONE end " + qe + " (stale stop)"); } catch (Throwable ignored) { }
+            ecgStartBtn.setText("START ECG"); ecgStartBtn.setTextColor(0xFF0A0E14);      // as the engine's own stop
+            if (refresh) updateEcgExtras();
+        } catch (Throwable ignored) { }
+    }
     private void updateEcgExtras() {
         if (state == ST_ECG) fontAll(ecgContainer());          // 0.15.2: late-added texts get the app font too
         if (!ecgStyled || ecgStartBtn == null) return;
         boolean running = ecgStartBtn.getText().toString().startsWith("STOP");
+        try {                                                                                  // 0.108.1: the button says STOP but the strap stopped recording (any path): after 3 s the page ends the reading
+            if (running && MainActivity.instance != null && !MainActivity.readingRunning()) { if (staleSinceMs == 0L) staleSinceMs = System.currentTimeMillis(); else if (System.currentTimeMillis() - staleSinceMs >= 3000L) { staleStop("watch", false); running = false; } }
+            else staleSinceMs = 0L;
+        } catch (Throwable ignored) { }
         if (running) sawRunning = true;
         if (!running && ecgPage != null) ecgPage.tickRest();      // 0.43.0: the Next test chip follows the clock
         int rs = running ? 1 : 0;

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.1 (3 Dec 2026): ecgStopSent + stopLeftOn(): when the page still says STOP after the pull watchdog cleared the reading flag without stopping the strap, the page's stale-stop runs the full stop (0x7C, toggles off, Do Not Disturb back) instead of only ending the page.
+
 // FILE VERSION 0.108.0 (2 Dec 2026): noteDataRange hands the whole command-34 reply to DataRange (Strap data > STORAGE, addendum 592); readingRunning() getter for FollowerLink. Nothing sent differs.
 
 // FILE VERSION 0.107.0 (2 Dec 2026): safety gate (coverage audit 587.3). isForbiddenOpcode also blocks 29 REBOOT_STRAP, 83 VERIFY_FIRMWARE_IMAGE, 99 and any value below 0; refuseOpcode() is called first in send, sendWithCallback, sendNamed, sendPuffinPayload, sendZeroArg, sendManualCommand, sendPullAckGenerationChecked, sendClockGuess and the console custom-frame and clock-guess boxes (log line SEND_REFUSED op=<n> path=<method>, a toast in the console boxes). Allowed opcodes send exactly what and when they did.
@@ -64,6 +66,18 @@ public class MainActivity extends NewLookActivity {
     private Button ecgStartStopButton;
     private boolean ecgScreenActive = false;
     private boolean ecgSessionRunning = false;
+    private boolean ecgStopSent = true;      // 0.108.1: the strap was sent its ECG stop since the last start (false only between a start and its stop)
+    /** 0.108.1: the page still says STOP but the engine's reading flag is off. If the flag was cleared WITHOUT the strap being stopped (the pull watchdog, MainActivity ~11244 / ~11248), run the full stop now (0x7C and toggles off, Do Not Disturb back, START ECG) and return true. False = the strap was already sent its stop, or not connected: the caller only ends the page. */
+    static boolean stopLeftOn(String why) {
+        try {
+            MainActivity m = instance;
+            if (m == null || m.ecgSessionRunning || m.ecgStopSent) return false;
+            if (m.gatt == null || m.cmdWrite == null) { m.logRaw("ECG_STALE_STRAP_STOP why=" + why + " not connected: page ends, strap not reached"); return false; }
+            m.logRaw("ECG_STALE_STRAP_STOP why=" + why + " (reading flag cleared without a strap stop): full stop sent now");
+            m.stopEcgScreenSession();
+            return true;
+        } catch (Throwable e) { return false; }
+    }
     /** 0.108.0: read-only, for FollowerLink (a settings sync from copy A waits while a reading runs). */
     static boolean readingRunning() { try { MainActivity m = instance != null ? instance : headless; return m != null && m.ecgSessionRunning; } catch (Throwable e) { return false; } }
     private boolean imuGuardDone = false;                                           // 0.50.0: the stale-stream guard runs once per connection
@@ -11498,7 +11512,7 @@ public class MainActivity extends NewLookActivity {
 
     private void startEcgScreenSession() {
 
-        ecgSessionRunning = true;
+        ecgSessionRunning = true; ecgStopSent = false;      // 0.108.1
         synchronized (frameCensus) { frameCensus.clear(); }
         resetEcgSessionRules();
         try { logRaw("QUIET_PHONE begin " + QuietPhone.begin(this, getSharedPreferences("labrador_ecg_control", MODE_PRIVATE))); } catch (Throwable ignored) { }      // 0.57.0: optional Do Not Disturb (Alarms only) for the reading
@@ -11611,7 +11625,7 @@ public class MainActivity extends NewLookActivity {
 
     private void stopEcgBecauseScreenClosed() {
         if (!ecgSessionRunning) return;
-        ecgSessionRunning = false;
+        ecgSessionRunning = false; ecgStopSent = true;      // 0.108.1
         try { QuietPhone.end(this); } catch (Throwable ignored) { }
         try { if (ecgElapsedTicker != null) ecgUiHandler.removeCallbacks(ecgElapsedTicker); } catch (Throwable ignored) { }
         logRaw("ECG_STOP_SCREEN_CLOSED elapsedS=" + (System.currentTimeMillis() - ecgSessionStartMs) / 1000 + " (no screen; auto-restart would have kept it running)");
@@ -11624,7 +11638,7 @@ public class MainActivity extends NewLookActivity {
 
     private void stopEcgScreenSession() {
 
-        ecgSessionRunning = false;
+        ecgSessionRunning = false; ecgStopSent = true;      // 0.108.1
         try { String qe = QuietPhone.end(this); if (!qe.isEmpty()) logRaw("QUIET_PHONE end " + qe); } catch (Throwable ignored) { }
         logCensus("stop");
         logRaw("ECG_SESSION_BATTERY phase=stop pct=" + lastBatteryPct

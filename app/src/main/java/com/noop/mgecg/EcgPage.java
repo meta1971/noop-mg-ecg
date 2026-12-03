@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.1 (3 Dec 2026): update() returns when this tick stopped the reading (a contact-timed lead run, auto-stop or lift-stop) instead of writing "STOP \u00b7 m:ss" back over the engine's START ECG: on 3 Dec 00:04 both copies stopped the strap at 124 s but the page kept running, a STOP tap then STARTED a new reading and the two were saved as one. stopStep(): a STOP press while the strap is no longer recording ends the page (NewLookActivity.staleStop) instead of starting a reading.
+
 // FILE VERSION 0.108.0 (2 Dec 2026): lead-run parts only. leadStop(seconds) now says whether it stopped (same toast, same stop reason 4); leadStopSay(text) is the same stop with LeadRun's own words (contact-timed
 // run: "2:00 of contact recorded", the cap, no contact in the first minute). The lift-stop is not armed while a contact-timed lead run records (LeadRun.holdsLift): such a run waits for contact up to its cap.
 // A reading that starts takes the "Full pulls" pill off the page (NewLookActivity.leadPullPillOff). The TRI-GO run rows say how long a run lasts and that the pulls are automatic (LeadCue.sheetLine).
@@ -776,6 +778,7 @@ final class EcgPage {
         long el = android.os.SystemClock.elapsedRealtime() - stopT0;
         if (el >= STOP_DELAY_MS) {
             stopPending = false; hideStopBar(); stopReason = 0;
+            try { if (MainActivity.instance != null && !MainActivity.readingRunning()) { a.staleStop("hand"); return; } } catch (Throwable ignored) { }      // 0.108.1: the strap already stopped: end the page, never start a new reading
             start.performClick();
             return;
         }
@@ -1165,6 +1168,7 @@ final class EcgPage {
                 a.toast(String.format(Locale.UK, "Stopped: fingers lifted (%d clean beats)", clean));
                 if (start != null && start.getText().toString().startsWith("STOP")) start.performClick();
             }
+            if (start == null || !start.getText().toString().startsWith("STOP")) return;      // 0.108.1: this tick stopped the reading (lead run, auto-stop, lift-stop; the engine set START ECG): never write STOP back
             if (start != null && running) { start.setText(String.format(Locale.UK, "STOP  \u00b7  %d:%02d", el / 60000, (el / 1000) % 60)); start.setContentDescription(String.format(Locale.UK, "Stop the reading. Tap once; it stops after 3 seconds unless you tap Stopping to cancel. %d minutes %d seconds so far.", el / 60000, (el / 1000) % 60)); }
             try {                                                                      // a spoken summary of the live graph for a screen reader
                 String say = txt.replace("\u25cf  ", "");

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.108.1 (3 Dec 2026): contact time stops counting once the run has asked to stop (3 Dec 00:04: 124.6 and 133.8 s were noted for a 120 s run because the page ran on after the strap stopped).
+
 import android.os.Handler;
 import android.os.Looper;
 
@@ -122,7 +124,7 @@ final class LeadRun {
         try {
             long el = now - firedMs;
             boolean cNow = false;                                                      // 0.108.0: the time WITH contact, counted once a tick (at most COUNT_STEP_MS: a late tick never counts more)
-            try { cNow = live && Live500.everOn && Live500.openRun == 0; if (cNow && lastCountMs > 0L) contactMs += Math.min(Math.max(0L, now - lastCountMs), COUNT_STEP_MS); lastCountMs = now; } catch (Throwable ignored) { }
+            try { cNow = live && Live500.everOn && Live500.openRun == 0; if (cNow && lastCountMs > 0L && stopWhy.isEmpty()) contactMs += Math.min(Math.max(0L, now - lastCountMs), COUNT_STEP_MS); lastCountMs = now; } catch (Throwable ignored) { }
             if (LeadText.used(role) && ((checks == 0 && el >= CHECK_MS) || (checks == 1 && el >= RECHECK_MS && !problem.isEmpty()))) {
                 checks++;
                 boolean contact = live && Live500.everOn && Live500.openRun < 1;
