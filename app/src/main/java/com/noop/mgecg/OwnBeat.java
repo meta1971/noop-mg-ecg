@@ -148,7 +148,9 @@ final class OwnBeat {
         List<double[]> grids = new ArrayList<double[]>(); List<Double> qs = new ArrayList<Double>(), rs = new ArrayList<Double>();
         for (long[] o : order) {
             String head = readHead(files.get((int) o[1]), 9000); String g = OwnRange.meta(head, "ecg-grade"); if (g == null || g.equals("D") || g.equals("-")) continue;
-            double q = num(OwnRange.meta(head, "ecg-qt")), r = num(OwnRange.meta(head, "ecg-rr")); if (!Double.isNaN(q) && !Double.isNaN(r)) { qs.add(q); rs.add(r); }
+            double q = num(OwnRange.meta(head, "ecg-qt")), r = num(OwnRange.meta(head, "ecg-rr"));
+            String qm = OwnRange.meta(head, "ecg-qtm"); if (qm == null || qm.equals("-")) qm = W1Port.METHOD_TAG_0108;      // 0.109.0 (X7b-3): the personal QT-RR line never mixes QT methods
+            if (!Double.isNaN(q) && !Double.isNaN(r) && qm.equals(EcgIntervals.W1_QT ? W1Port.METHOD_TAG : W1Port.METHOD_TAG_0108)) { qs.add(q); rs.add(r); }
             Beat b = parse(OwnRange.meta(head, "ecg-beat")); if (b == null) continue; double uv = num(OwnRange.meta(head, "ecg-uv")); double[] gr = toGrid(b, Double.isNaN(uv) || uv <= 0 ? 1.0 : uvNow / uv); if (gr != null) grids.add(gr);
         }
         h.qt = new double[qs.size()]; h.rr = new double[qs.size()]; for (int i = 0; i < qs.size(); i++) { h.qt[i] = qs.get(i); h.rr[i] = rs.get(i); }

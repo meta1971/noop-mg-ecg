@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7; round 3 X7d): r21Samples(): an R21 frame holding 99 samples (byte 24, the 100th all zero) is read as 99, for the report's motion trace (EcgAux) only;
+//   motion() (DayLog saving) stays exactly 0.108.2 (100 samples), as do the live LiveMotion / RingGuard.
 /**
  * One-second summaries of the two records the strap banks beside the stored ECG: R21 (1244 B, wrist motion at 100 Hz) and
  * R20 (2140 B, optical deep buffer at 50 Hz). Pure Java. The full samples stay in the raw history files; these few numbers per
@@ -16,6 +18,17 @@ final class AuxSummary {
     private AuxSummary() {}
 
     static final int R20_LEN = 2140, R21_LEN = 1244;
+
+    /** 0.109.0 (X7-5, D2 fix 12, A603.8 / K7): the samples an R21 frame really holds. Byte 24 is the sample count: 99 in the first live frames of a reading, whose 100th sample is all zero
+     *  (OBSERVED LabD: byte 24 = 99 with the last sample zero in 94 of 3,457 frames, 100 with no zero sample in the other 3,363); the zero sample read as a 1 g jolt and marked a false
+     *  "moving" second at 15-19 s in 109 of 110 readings. Used only when 1..99 AND every missing sample is zero on all three accelerometer axes, else 100 (a frame that does not fit keeps the 0.108 reading). */
+    static int r21Samples(byte[] f) {
+        if (f == null || f.length != R21_LEN) return 100;
+        int ns = f[24] & 0xff;
+        if (ns < 1 || ns >= 100) return 100;
+        for (int k = ns; k < 100; k++) if (i16(f, 28 + 2 * k) != 0 || i16(f, 228 + 2 * k) != 0 || i16(f, 428 + 2 * k) != 0) return 100;
+        return ns;
+    }
     static final int[] R20_BLOCK = {26, 448, 870, 1292, 1714};
 
     static final class Motion { double accSdG, accMeanG, gyroDps; int n; }

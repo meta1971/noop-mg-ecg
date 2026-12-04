@@ -38,14 +38,19 @@ final class ReportRebuild {
     }
 
     /** Pure: html with the five tags inserted after the last ecg- meta tag of the head (or before </head>). Null when it already has ecg-beat or has no head. */
-    static String insertTags(String html, String ver, String uv, String qt, String rr, String beat) {
+    static String insertTags(String html, String ver, String uv, String qt, String rr, String beat) { return insertTags(html, ver, uv, qt, rr, beat, null); }
+
+    /** 0.109.0 (X7b-3): qtm = the QT / T method tag (ecg-qtm), or null for the five 0.101.0 tags only. */
+    static String insertTags(String html, String ver, String uv, String qt, String rr, String beat, String qtm) {
         if (html == null) return null;
         int he = html.indexOf("</head>"); if (he < 0 || he > 20000) return null;
         String head = html.substring(0, he); if (head.contains("name=\"ecg-beat\"")) return null;
         int at = -1, from = 0;
         while (true) { int m = head.indexOf("<meta name=\"ecg-", from); if (m < 0) break; int e = head.indexOf('>', m); if (e < 0) break; at = e + 1; from = e + 1; }
         if (at < 0) at = he;
-        String blk = "<meta name=\"ecg-ver\" content=\"" + ver + "\"><meta name=\"ecg-uv\" content=\"" + uv + "\"><meta name=\"ecg-qt\" content=\"" + qt + "\"><meta name=\"ecg-rr\" content=\"" + rr + "\"><meta name=\"ecg-beat\" content=\"" + beat + "\">";
+        String blk = "<meta name=\"ecg-ver\" content=\"" + ver + "\"><meta name=\"ecg-uv\" content=\"" + uv + "\"><meta name=\"ecg-qt\" content=\"" + qt + "\">"
+                + (qtm == null ? "" : "<meta name=\"ecg-qtm\" content=\"" + qtm + "\">")      // 0.109.0 round 3 (X7d, R2 S1): ver, uv, qt, qtm, rr, beat = saveReportFile's order, so withoutTags() cuts the whole block
+                + "<meta name=\"ecg-rr\" content=\"" + rr + "\"><meta name=\"ecg-beat\" content=\"" + beat + "\">";
         return html.substring(0, at) + blk + html.substring(at);
     }
 
@@ -54,6 +59,16 @@ final class ReportRebuild {
         int a = html.indexOf("<meta name=\"ecg-ver\""); if (a < 0) return html;
         int b = html.indexOf("<meta name=\"ecg-beat\"", a); if (b < 0) return html; int e = html.indexOf('>', b); if (e < 0) return html;
         return html.substring(0, a) + html.substring(e + 1);
+    }
+
+    /** 0.109.0 round 4 (X7e-3, R1 S3): true = a back-filled report's ecg-qtm says 0108, because its body (QT, QTc, T, Tp-Te shown in the page) was measured by the old build;
+     *  "-" (reading not usable) stays "-". false = today's method tag (X7d round 3), which put old-body values on the W1 trend line. */
+    static final boolean BACKFILL_TAG_0108 = true;
+
+    /** 0.109.0 round 4 (X7e-3): the ecg-qtm written into an old report. Pure. */
+    static String backfillQtm(String today) {
+        if (!BACKFILL_TAG_0108) return today;
+        return today == null || today.equals("-") ? today : W1Port.METHOD_TAG_0108;
     }
 
     /** 0 added, 1 already had them, 2 raw file missing or too short, 3 reading not usable (tags written as "-", so it is not tried again), 4 failed. */
@@ -65,10 +80,11 @@ final class ReportRebuild {
             for (byte[] f : ProAnalysis.frames(raw)) if (f.length == 1584 && (f[9] & 0xFF) == 16 && ProAnalysis.crcOk(f)) mine.add(f);
             if (mine.size() < 5) return 2;
             EcgR16Analyzer.Result res = EcgR16Analyzer.analyse(mine); if (res == null) return 4;
+            res.sqiReading = null;      // 0.109.0 round 4 (X7e-2, R1 S2): not used here; lastResult no longer holds it
             boolean usable = EcgReport.grade(res).letter != 'D';
             String[] t = EcgReport.ownTags(res, usable);
             String old = new String(Files.readAllBytes(report.toPath()), UTF8);
-            String nw = insertTags(old, EcgReport.BUILD, String.format(Locale.US, "%.5f", ScaleSetting.uv()), t[0], t[1], t[2]); if (nw == null) return 1;
+            String nw = insertTags(old, EcgReport.BUILD, String.format(Locale.US, "%.5f", ScaleSetting.uv()), t[0], t[1], t[2], backfillQtm(t[3])); if (nw == null) return 1;
             if (!withoutTags(nw).equals(old)) return 4;                       // the only change must be the block
             File tmp = new File(report.getParentFile(), report.getName() + ".tmp"); FileOutputStream o = new FileOutputStream(tmp);
             try { o.write(nw.getBytes(UTF8)); o.getFD().sync(); } finally { o.close(); }

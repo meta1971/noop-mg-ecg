@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): compute() also measures our beats in the strap's window on its lead-on clock (StrapDecode.window, A604.5); the amplitude window and our n1 anchor on it (n1 = our beats from B to 30289 ms, was B + 5.49 s to 36.21 s); result names for 3 / 4 / 5 (seen in the corpus, A603.2); the N / n1 / n2, E / C / D and HRV rows say what is now decoded (A604.6, A605.1, A605.5) instead of OPEN.
 // FILE VERSION 0.39.0 (3 Nov 2026): the strap's own beat analysis (events 118 / 119, R16 bytes 23 and 29-30) beside our numbers, and the verdict check
 // (SNR, max-amplitude ratio, dominant-template share). Decode log sections 102.1-102.3. The maths is pure Java so it can be tested off the phone.
 
@@ -32,6 +33,8 @@ final class StrapBeatCheck {
         double maxRatio = Double.NaN;              // max per-beat amplitude / median
         double templateShare = Double.NaN;         // beats correlating > 0.9 with the median beat
         double snrDb = Double.NaN;                 // 5-25 Hz over 40-100 Hz, RMS ratio in dB
+        /** 0.109.0 (X7-7): our beats and measures in the strap's own window, on its lead-on clock (StrapDecode); null before compute(). */
+        StrapDecode.Win win;
     }
 
     // ------------------------------------------------------------------ events (pure parse)
@@ -57,6 +60,12 @@ final class StrapBeatCheck {
     // ------------------------------------------------------------------ entry (reads the events; never throws)
 
     static Result compute(Context c, EcgR16Analyzer.Strip s) {
+        EcgR16Analyzer.Result a = EcgR16Analyzer.lastResult;
+        return compute(c, s, a != null && a.inverted);
+    }
+
+    /** 0.109.0 (X7-7): inverted = the lead's R points down (the strap's fiducial sits after the apex instead of before it). */
+    static Result compute(Context c, EcgR16Analyzer.Strip s, boolean inverted) {
         Result r = new Result();
         if (s == null) return r;
         r.strapRmssd = s.strapRmssd; r.strapResult = s.strapResult;
@@ -72,6 +81,7 @@ final class StrapBeatCheck {
                 }
             }
         } catch (Throwable ignored) { }
+        try { r.win = StrapDecode.window(s, r.e118, inverted); } catch (Throwable ignored) { }      // 0.109.0 (X7-7): before measure(), which anchors on it
         try { measure(r, s); } catch (Throwable ignored) { }
         return r;
     }
@@ -84,11 +94,11 @@ final class StrapBeatCheck {
         if (n < FS || s.beats.length == 0) return;
         int w0 = 0, w1 = n;
         if (r.e118 != null && !r.e118.noBeats && r.e118.b < 120000L) {
-            w0 = s.firstSampleIdx + ANCHOR_SAMPLES + (int) (r.e118.b / 2);
+            int wb = r.win != null && r.win.c >= 1 ? StrapDecode.stripIdx(s, Math.round(StrapDecode.streamAt(r.e118.b, r.win.c))) : -1;      // 0.109.0 (X7-7): B on the strap's lead-on clock (A604.5)
+            w0 = wb >= 0 ? wb : s.firstSampleIdx + ANCHOR_SAMPLES + (int) (r.e118.b / 2);
             w1 = Math.min(n, w0 + (int) Math.round(WINDOW_S * FS));
             r.windowFromB = true;
-            int n1a = s.firstSampleIdx + (int) (r.e118.b / 2) + (int) Math.round(5.49 * FS), n1z = s.firstSampleIdx + (int) Math.round(36.21 * FS);
-            if (n >= n1z) { int c = 0; for (int b : s.beats) if (b >= n1a && b < n1z) c++; r.ourN1 = c; }
+            if (r.win != null && r.win.ok) r.ourN1 = r.win.n1;      // 0.109.0: our beats in [B, 30289) on its clock (was B + 5.49 s to 36.21 s, decode log 111.2)
         }
         double[] wide = runs(raw, ProDsp.bandPass(0.5, 100, FS), null);
         double[] sig = runs(raw, ProDsp.bandPass(5, 25, FS), null);
@@ -151,7 +161,9 @@ final class StrapBeatCheck {
             case 1: return "1 sinus rhythm";
             case 2: return "2 unreadable";
             case 6: return "6 inconclusive";
-            case 3: case 4: case 5: return code + " (never seen; HeartKey classes 3 / 4 / 5 = bradycardia / AF / tachycardia, INFERRED)";
+            case 3: return "3 low heart rate (under 50 bpm; never seen on his heart)";
+            case 4: return "4 possible AFib (seen on AF replays and irregular runs)";
+            case 5: return "5 high heart rate, no AFib (100 bpm or more)";
             default: return String.valueOf(code);
         }
     }
@@ -162,26 +174,26 @@ final class StrapBeatCheck {
     }
 
     /** Rows {label, value} for the report. */
-    static List<String[]> rows(Result r) {
+    static List<String[]> rows(Result r) { return rows(r, null); }
+
+    /** 0.109.0 (X7b-6, B4 step 6b): tv = the reading's StrapTrust verdict (may be null): the strap HRV row says 'less reliable' when tv.showOurHrv. */
+    static final boolean HRV_LESS_RELIABLE_NOTE = true;
+
+    static List<String[]> rows(Result r, StrapTrust.Verdict tv) {
         List<String[]> o = new ArrayList<>();
         Locale L = Locale.UK;
         o.add(new String[] { "Strap result (byte 23)", resultName(r.strapResult) });
         if (r.e118 == null) o.add(new String[] { "Event 118", "not received (reading shorter than the strap's 30 s window, or the app was not connected when it arrived)" });
         else if (r.e118.noBeats) o.add(new String[] { "Event 118", "strap found no beats (A = B = FFFFFFFF, N = " + r.e118.n + ")" });
         else {
-            o.add(new String[] { "Strap beats N / n1 / n2", r.e118.n + " / " + r.e118.n1 + " / " + r.e118.n2 + "  (n1, n2 acceptance rule OPEN)" });
-            if (r.ourN1 >= 0) {
-                long d = r.e118.n1 - r.ourN1;
-                o.add(new String[] { "d = strap n1 - our beats", String.format(L, "%+d  (strap n1 %d, ours %d between B + 5.49 s and 36.21 s). Result 1 readings sat at -1 to +1 (11 of 16 at 0); result 6 or 2 at +2, +1, +2, -7 (OBSERVED, 20 readings, decode log 111 / 113.5). They overlap at +1, so d is not a verdict.", d, r.e118.n1, r.ourN1) });
-            }
-            o.add(new String[] { "First accepted beat B", String.format(L, "%.2f s after the first sample (next A %.2f s)", r.e118.b / 1000.0, r.e118.a / 1000.0) });
-            o.add(new String[] { "Strap amplitude E / C / D", r.e118.e + " / " + r.e118.c + " / " + r.e118.d + "  (E follows the median per-beat QRS, D a high percentile, C the minimum in 23 of 34 readings and about 0.45 E in the rest, OPEN)" + (r.e118.e > 0 ? String.format(L, "  C / E = %.2f%s", r.e118.c / (double) r.e118.e, r.e118.c < 0.55 * r.e118.e ? ": C / E under 0.55 agreed with extra strap detections in 44 of 47 readings (decode log 111.3)" : "") : "") });
+            o.add(new String[] { "Strap beats N / n1 / n2", r.e118.n + " / " + r.e118.n1 + " / " + r.e118.n2 + "  (N = 30000 / the median of about 15 early beat gaps, n1 = its beats from B to 30.3 s; n2 = the intervals it accepted, a drop rule)" });
+            o.add(new String[] { "Strap amplitude E / C / D", r.e118.e + " / " + r.e118.c + " / " + r.e118.d + " uV  (mean / smallest / largest beat)" + (r.e118.e > 0 ? String.format(L, "  C / E = %.2f%s", r.e118.c / (double) r.e118.e, r.e118.c < StrapTrust.CE_EXTRA * r.e118.e ? ": C / E under 0.85 = extra or misplaced strap detections (23 of 30, false 2 of 19)" : "") : "") });
         }
         if (!Double.isNaN(r.ourMedianUv))
             o.add(new String[] { "Ours, 0.5-100 Hz, -40..+30 ms", String.format(L, "median %.0f uV, min %.0f, max %.0f (%d beats, %s)%s", r.ourMedianUv, r.ourMinUv, r.ourMaxUv, r.beats,
                     r.windowFromB ? "B to B + 29.1 s" : "whole reading",
                     r.e118 != null && !r.e118.noBeats && r.e118.e > 0 ? String.format(L, "; E / ours = %.2f (1.02-1.03 on 34 readings)", r.e118.e / r.ourMedianUv) : "") });
-        o.add(new String[] { "Strap HRV (bytes 29-30, RMSSD)", r.strapRmssd > 0 ? r.strapRmssd + " ms" : "not released (65535; it comes about 40 beats in)" });
+        o.add(new String[] { "Strap HRV (bytes 29-30, RMSSD)", r.strapRmssd > 0 ? r.strapRmssd + " ms" + (HRV_LESS_RELIABLE_NOTE && tv != null && tv.showOurHrv ? " (less reliable on this reading: see the trust check)" : "") : "not released (65535; why: see below)" });
         if (r.e119 != null) o.add(new String[] { "Event 119 quality 3 share", String.format(L, "%.1f %% of the first 30 s (normal about 67-73 %%)", r.e119.q3) });
         return o;
     }

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): the QTcF box uses the report's QT gate (EcgReport.qtReliable); a rejected QT reads "not reliable".
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -91,13 +92,13 @@ final class DoctorPage {
         b.append("<div class=\"dpn\"><span>Name:</span><span>Date of birth:</span></div>");
         double hr = EcgReport.reportHr(r);
         EcgIntervals.Result q = r.qt;
-        boolean qtOk = q != null && q.status == EcgIntervals.Status.OK && !Double.isNaN(q.qtcFMs);
+        boolean qtOk = EcgReport.qtReliable(q) && !Double.isNaN(q.qtcFMs);      // 0.109.0 (X7-3): the report's QT gate
         String[] rt = EcgReport.rhythmTile(r);
         int secs = r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn;
         b.append("<div class=\"dps\"><div>Heart rate<br><b>").append(usable && !Double.isNaN(hr) ? Math.round(hr) + " bpm" : "not measured").append("</b></div>")
                 .append("<div>Beat-timing screen<br><b>").append(rt[0]).append("</b></div>")
                 .append("<div>Reading quality<br><b>").append(g.word).append("</b> (").append(r.usableSeconds).append(" of ").append(Math.max(secs, r.usableSeconds)).append(" s clean)</div>")
-                .append("<div>QTcF, Fridericia<br><b>").append(qtOk && usable ? String.format(Locale.US, "%.0f ms", q.qtcFMs) : "not measured").append("</b> experimental</div></div>");
+                .append("<div>QTcF, Fridericia<br><b>").append(qtOk && usable ? String.format(Locale.US, "%.0f ms", q.qtcFMs) : EcgReport.qtVetoed(q) && usable ? "not reliable" : "not measured").append("</b> experimental</div></div>");
         int[] ws = usable ? windows(strip) : new int[0];
         if (ws.length == 0) {
             b.append("<p class=\"dpl\">No clean 6 second stretch was found in this reading, so no strip is shown.</p>");

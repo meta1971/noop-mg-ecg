@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): earlyBeats() takes its pause margin from EARLY_PAUSE (1.00 = the 0.108 rule; the 1.05 margin ships only inside RhythmRule, build plan). Every caller (report, Rhythm screen, MainActivity) uses this one constant.
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -84,9 +86,14 @@ public final class AfScreen {
 
     /**
      * Premature beats: an interval shorter than 80% of the median of the
-     * previous 4, followed by an interval longer than that median
+     * previous 4, followed by an interval longer than EARLY_PAUSE x that median
      * (the compensatory pause).
      */
+    /** 0.109.0 (X7-2): the interval after an early beat must be longer than this x the median. Kept at 1.00 (the 0.108 rule): the build plan ships the pause margin only inside
+     *  X11's rhythm rule R1 (RhythmRule), not alone (X3: 1.05 alone neutral on heart, DEV 47 -> 46 of 49, the real PAC of 1794780054 lost). Java corpus check of 1.05 alone: 10 firings
+     *  dropped in 10 heart pulls, (short + next) / median 1.37-1.80 each (X7/early_heart.csv). */
+    public static final double EARLY_PAUSE = 1.00;
+
     public static int earlyBeats(List<Integer> rr) {
         int n = 0;
         for (int i = 2; i < rr.size() - 1; i++) {
@@ -96,7 +103,7 @@ public final class AfScreen {
             Arrays.sort(prev);
             double med = prev.length % 2 == 1 ? prev[prev.length / 2]
                     : (prev[prev.length / 2 - 1] + prev[prev.length / 2]) / 2.0;
-            if (rr.get(i) < 0.8 * med && rr.get(i + 1) > med) n++;
+            if (rr.get(i) < 0.8 * med && rr.get(i + 1) > EARLY_PAUSE * med) n++;      // 0.109.0 (X7-2): pause margin
         }
         return n;
     }

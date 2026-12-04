@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): computeHrv() takes SDNN / pNN50 from the analyser's NN set (X11 H1). The QT item and the impression use the report's QT gate (EcgReport.qtReliable): a QT the averaged-beat table rejected is "not reliable" here too and no corrected QT is stated (A603.8 / K7: the impression leaked it in 14 of 33 such reports; D2 fix 4).
 // FILE VERSION 0.84.0 (24 Nov 2026): rhythm item says "inconclusive" when a shape-blocked reading also has uneven beat gaps (426); 0.71.3 (20 Nov 2026): rhythm item says "signal not clean enough" when the shape gate withheld the rhythm word; 0.5.11 (12 Oct): rhythm-timing sentence prints the AF screen's own three measures against its own limits (was sample entropy against the Shannon limit); 0.2.7 (3 Oct): research-only reading; heart-rate trend and banded QT
 
 import java.util.ArrayList;
@@ -160,7 +161,7 @@ public final class EcgOpinion {
             java.util.Collections.sort(f);
             qtcHead = f.get(f.size() / 2);
             spread = hi - lo;
-        } else if (q != null && q.status == EcgIntervals.Status.OK) {
+        } else if (EcgReport.qtReliable(q)) {      // 0.109.0 (X7-3): the same QT gate as the tile, the QT card and the own-range card (was status OK alone)
             qtcHead = q.qtcFMs;
             qtHead = q.qtMs;
         }
@@ -187,6 +188,9 @@ public final class EcgOpinion {
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT of ").append(Math.round(qtc)).append(" ms, at the low end, which this single-lead method cannot call short or normal");
                 o.ask.add("If you want the QT question settled, ask for a 12-lead ECG with a measured QT.");
             }
+        } else if (EcgReport.qtVetoed(q)) {      // 0.109.0 (X7-3): QT not reliable -> no corrected QT in the impression (K7: 14 of 33 such reports still stated one)
+            o.items.add(new Item("Corrected QT (Fridericia)", "not reliable", LIMITED,
+                    "The averaged-beat table did not accept this reading's QT (" + EcgReport.qtVetoWhyText(q.seg) + "), so no corrected QT is given or compared with the limits. A stiller, longer hold usually gives a measurable T wave."));
         } else if (q != null) {
             o.items.add(new Item("Corrected QT (Fridericia)", "not measured", LIMITED, q.reason.isEmpty()
                     ? "Not enough clean beats or a clear T wave." : "Not measured: " + q.reason + "."));
@@ -234,6 +238,11 @@ public final class EcgOpinion {
 
     /** SDNN and pNN50 from the clean intervals (those not touching an odd-shaped beat and within 30% of the median). */
     static void computeHrv(EcgR16Analyzer.Result r, Result o) {
+        if (EcgR16Analyzer.USE_X11_RULES) {      // 0.109.0 (X7-13, X11 H1): the report's one NN set (was a third set: within 30 % of the median); the 30-interval minimum of this card kept
+            if (r.nn == null || r.nn.kept < 30) return;
+            o.sdnnMs = r.nn.sdnn; o.pnn50 = r.nn.pnn50;
+            return;
+        }
         double[] rr = EcgReport.cleanRr(r);
         if (rr.length < 30) return;
         double med = EcgReport.median(rr);

@@ -22,6 +22,7 @@ final class TrendSeries {
     static final class Series {
         String name, unit, group, key; int dec, color, good;          // good: +1 higher is better, -1 lower is better, 0 neither
         double minSpread, slopeUnit;
+        String stepNote;      // 0.109.0 (X7b-3): set when readings of an older QT / T method were left out (TrendSeries.sameMethod)
         double[] day = new double[0], v = new double[0]; long[] ts = new long[0]; int[] bucket = new int[0];     // day = unix days; ts = unix seconds; bucket only for ECG (-1 for nights)
         int[] pos = new int[0];        // 0.94.0: ECG only: where the strap was worn for each point: 0 wrist, 1 ankle, -1 anywhere else or not noted
         boolean ecg;
@@ -36,7 +37,7 @@ final class TrendSeries {
         }
     }
 
-    static final class EcgPoint { final EcgSeg.Pt s = new EcgSeg.Pt(); double qtMs = Double.NaN, rrMs = Double.NaN, uvThen = Double.NaN; String beatTag;      // 0.101.0: from the report's meta tags (readings made with 0.101.0 or later)
+    static final class EcgPoint { final EcgSeg.Pt s = new EcgSeg.Pt(); double qtMs = Double.NaN, rrMs = Double.NaN, uvThen = Double.NaN; String beatTag; String qtMethod = W1Port.METHOD_TAG_0108;      // 0.109.0 (X7b-3): ecg-qtm (absent = 0108)   // 0.101.0: from the report's meta tags (readings made with 0.101.0 or later)
          double qtAny = Double.NaN, beats = Double.NaN, durS = Double.NaN; String bpBefore, bpAfter;      // 0.108.0: QT as the report shows it, clean beats, and the reading notes bp_before / bp_after ("124/78/61@unix") and dur_s
          long ts; String grade = "-"; double hr = Double.NaN, rmssd = Double.NaN, R = Double.NaN, QRS = Double.NaN, QTcF = Double.NaN, noise = Double.NaN; int bucket, pos = -1; boolean good() { return grade.startsWith("A") || grade.startsWith("B"); } }
 
@@ -96,7 +97,7 @@ final class TrendSeries {
             Map<String, String> nt = null; long bd = 31; for (Long k : keys) { long dd = Math.abs(k - ts); if (dd < bd) { bd = dd; nt = notes.get(k); } }
             double fct = ScaleSetting.factorFrom(nt == null ? null : nt.get("uv_per_count")); if (Math.abs(fct - 1.0) > 1e-9 && !Double.isNaN(r.R)) r.R *= fct;      // 0.72.0: the same re-base as the readings table, so a change of scale is not read as a change of heart
             EcgPoint p = new EcgPoint();
-            try { String head = OwnBeat.readHead(rd.file, 9000); p.qtMs = OwnBeat.num(OwnRange.meta(head, "ecg-qt")); p.rrMs = OwnBeat.num(OwnRange.meta(head, "ecg-rr")); p.uvThen = OwnBeat.num(OwnRange.meta(head, "ecg-uv")); p.beatTag = OwnRange.meta(head, "ecg-beat"); } catch (Throwable ignored) { }
+            try { String head = OwnBeat.readHead(rd.file, 9000); p.qtMs = OwnBeat.num(OwnRange.meta(head, "ecg-qt")); { String qm = OwnRange.meta(head, "ecg-qtm"); if (qm != null && !qm.equals("-")) p.qtMethod = qm; } p.rrMs = OwnBeat.num(OwnRange.meta(head, "ecg-rr")); p.uvThen = OwnBeat.num(OwnRange.meta(head, "ecg-uv")); p.beatTag = OwnRange.meta(head, "ecg-beat"); } catch (Throwable ignored) { }
             p.ts = ts; p.grade = r.grade; p.hr = r.hr; p.rmssd = r.rmssd; p.R = r.R; p.QRS = r.QRS; p.QTcF = r.QTcF; p.bucket = bucketOf(ts);
             EcgSeg.fromText(p.s, txt); EcgSeg.rebase(p.s, fct);
             if (nt != null) {
@@ -131,6 +132,8 @@ final class TrendSeries {
             Series s = new Series((String) def[m][0], (String) def[m][1], "ECG READINGS", (Integer) def[m][2], (Integer) def[m][3], (Integer) def[m][4], (Double) def[m][5], (Double) def[m][6], true);
             List<EcgPoint> use = new ArrayList<>();
             for (EcgPoint p : pts) { double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9))) continue; if (m != 5 && m != 12 && !p.good()) continue; use.add(p); }      // measures need a grade A or B reading; the noise and the clean beats (signal quality) of any reading count
+            String nm = (String) def[m][0];
+            if (nm.equals("QT") || nm.equals("QTc") || nm.equals("T wave") || nm.equals("Tp-Te")) s.stepNote = sameMethod(use);      // 0.109.0 (X7b-3)
             int n = use.size(); s.day = new double[n]; s.v = new double[n]; s.ts = new long[n]; s.bucket = new int[n]; s.pos = new int[n];
             for (int i = 0; i < n; i++) { EcgPoint p = use.get(i); s.day[i] = p.ts / 86400.0; s.v[i] = valueOf(p, m); s.ts[i] = p.ts; s.bucket[i] = p.bucket; s.pos[i] = p.pos; }
             out.add(s);
@@ -138,6 +141,16 @@ final class TrendSeries {
         final List<String> order = java.util.Arrays.asList(ORDER);      // 0.108.0: the owner's order of the ECG measures; the rest keep theirs
         java.util.Collections.sort(out, new java.util.Comparator<Series>() { @Override public int compare(Series a, Series b) { int x = order.indexOf(a.name), y = order.indexOf(b.name); return Integer.compare(x < 0 ? 99 : x, y < 0 ? 99 : y); } });
         return out;
+    }
+
+    /** 0.109.0 (X7b-3, W1): QT, QTc, T and Tp-Te keep only the readings measured with the newest reading's QT / T method (ecg-qtm), so the 0.109.0 step
+     *  (QT about +25 ms vs the 0.108 tile, T about +19 uV) is not joined to the older points or judged against their usual; returns the note, or null when nothing was left out. */
+    static String sameMethod(List<EcgPoint> use) {
+        if (use.isEmpty()) return null;
+        String want = use.get(use.size() - 1).qtMethod; int before = use.size();
+        for (java.util.Iterator<EcgPoint> it = use.iterator(); it.hasNext(); ) if (!want.equals(it.next().qtMethod)) it.remove();
+        int gone = before - use.size();
+        return gone == 0 ? null : "QT / T method changed in 0.109.0 (QT about 25 ms longer than the earlier tile): " + gone + " earlier reading" + (gone == 1 ? "" : "s") + " left out of this line";
     }
 
     static final String[] ORDER = { "ECG heart rate", "ECG HRV", "QTc", "QT", "QRS", "R height", "Clean beats" };

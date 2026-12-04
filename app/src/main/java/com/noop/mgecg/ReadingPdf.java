@@ -36,6 +36,7 @@ final class ReadingPdf {
                     if (mine.size() < 20) msg = "The raw file holds too few records (" + mine.size() + ") for a page.";
                     else {
                         EcgR16Analyzer.Result res = EcgR16Analyzer.analyse(mine); EcgR16Analyzer.Strip strip = EcgR16Analyzer.stripQuiet(mine);
+                        if (res != null) res.sqiReading = null;      // 0.109.0 round 4 (X7e-2, R1 S2): not used for the page; lastResult no longer holds it
                         if (res == null || strip == null || strip.mv.length < 5000) msg = "Not enough clean signal for a page.";
                         else {
                             OnePage.Data d = OnePage.from(res, strip, dir, ScaleSetting.uv());

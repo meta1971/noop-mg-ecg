@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): fid() finds T before P; the T-end search stops at the next QRS onset - 20 ms and the P search starts after the previous T end (X9 step 1, STEP1_WINDOWS).
+
 // FILE VERSION 0.7.2 (20 Oct): P wave in 10-beat blocks and PR drift (the PP question); 0.7.1 (20 Oct): every wave and segment of the averaged beat, with 95% ranges and accuracy gates; U wave (0.7.0); TP segment, ST vs TP, ST shape and area, Tp-Te, QTp and more QTc formulas (0.7.1)
 
 import java.util.ArrayList;
@@ -45,6 +47,8 @@ public final class EcgSegments {
         public double qtMs = Double.NaN, qtHwMs = Double.NaN, qtcFMs = Double.NaN, qtcFHwMs = Double.NaN, qtcBMs = Double.NaN;
         public double noiseUv = Double.NaN, tToNoise = Double.NaN;
         public boolean qrsOk, prOk, qtOk;
+        /** 0.109.0 (X7b-4): the signal-quality gate's reason when it turned qtOk (and on R-negative leads qrsOk) off; null otherwise. */
+        public String sqiWhy;
         /** U wave: a small same-polarity bump after the T wave. uPresent only when it passes the peak, size and split-half checks. */
         public boolean uPresent;
         public double uAmpUv = Double.NaN, uPeakMs = Double.NaN, uAfterTEndMs = Double.NaN, uPromUv = Double.NaN;
@@ -120,7 +124,10 @@ public final class EcgSegments {
     // ---------------------------------------------------------------- one beat
 
     /** b = mean beat (R positive), i0 = index of the R peak. Returns null if the QRS cannot be delineated. */
-    static Fid fid(double[] b, int i0, double rrMs) {
+    static Fid fid(double[] b, int i0, double rrMs) { return fid(b, i0, rrMs, STEP1_WINDOWS); }
+
+    /** s1 = the X9 step 1 windows (false for the live path: LiveMeasure keeps the 0.108.2 notes, X7b-7). */
+    static Fid fid(double[] b, int i0, double rrMs, boolean s1) {
         int n = b.length;
         double[] bs = smooth(b, 3);
         double[] d = gradient(bs, DT);
@@ -159,13 +166,33 @@ public final class EcgSegments {
         f.st60 = at(b, f.base, i0, f.qrsOff + 60);
         f.st80 = at(b, f.base, i0, f.qrsOff + 80);
         f.stSlope = (f.st80 - at(b, f.base, i0, f.qrsOff + 20)) / 60.0;
+        // T wave
+        int lo = (int) Math.rint((f.qrsOff + 40) / DT) + i0;
+        int hi = Math.min((int) Math.rint(Math.min(f.qrsOff + 420, 0.62 * rrMs) / DT) + i0, n - 5);
+        if (hi - lo > 20) {
+            double[] y = smooth(b, 5);
+            for (int i = 0; i < n; i++) y[i] -= f.base;
+            int ta = lo;
+            for (int i = lo; i < hi; i++) if (Math.abs(y[i]) > Math.abs(y[ta])) ta = i;
+            double tp = y[ta] < 0 ? -1 : 1;
+            double[] yy = new double[n];
+            for (int i = 0; i < n; i++) yy[i] = y[i] * tp;
+            double[] dy = gradient(yy, DT);
+            int zEnd = tEndSearchEnd(ta, n, i0, rrMs, f.qrsOn, s1), dd = ta;      // 0.109.0 (X7-15, X9 step 1): not past the next QRS onset - 20 ms
+            for (int i = ta; i < zEnd; i++) if (dy[i] < dy[dd]) dd = i;
+            double tend = dy[dd] < 0 ? (dd - i0) * DT + yy[dd] / (-dy[dd]) + TEND_OFF_MS : Double.NaN;
+            f.hasT = true;
+            f.tAmp = y[ta]; f.tPeak = (ta - i0) * DT; f.tEnd = tend;
+            f.qt = tend - f.qrsOn;
+            f.tRel = f.r != 0 ? y[ta] / f.r : Double.NaN;
+        }
         // P wave
-        int a = Math.max(onset - 160, 0), z = onset - 10;
+        int a = pSearchStart(onset, i0, f.tEnd, rrMs, s1), z = onset - 10;      // 0.109.0 (X7-15, X9 step 1): after the previous beat's T end (T is now found first)
         if (z - a > 20) {
             int len = z - a + 1;
-            double lo = median(bs, a, a + 8), hi = median(bs, z + 1 - 8, z + 1);
+            double pLo = median(bs, a, a + 8), pHi = median(bs, z + 1 - 8, z + 1);
             double[] p = new double[len];
-            for (int k = 0; k < len; k++) p[k] = bs[a + k] - (lo + (hi - lo) * k / (len - 1.0));
+            for (int k = 0; k < len; k++) p[k] = bs[a + k] - (pLo + (pHi - pLo) * k / (len - 1.0));
             int pk = 0;
             for (int k = 0; k < len; k++) if (Math.abs(p[k]) > Math.abs(p[pk])) pk = k;
             double pa = Math.abs(p[pk]);
@@ -181,27 +208,25 @@ public final class EcgSegments {
             f.pr = f.qrsOn - f.pOn; f.prSeg = f.qrsOn - f.pOff;
             f.pEdge = (l == 0 || rr == len - 1);
         }
-        // T wave
-        int lo = (int) Math.rint((f.qrsOff + 40) / DT) + i0;
-        int hi = Math.min((int) Math.rint(Math.min(f.qrsOff + 420, 0.62 * rrMs) / DT) + i0, n - 5);
-        if (hi - lo > 20) {
-            double[] y = smooth(b, 5);
-            for (int i = 0; i < n; i++) y[i] -= f.base;
-            int ta = lo;
-            for (int i = lo; i < hi; i++) if (Math.abs(y[i]) > Math.abs(y[ta])) ta = i;
-            double tp = y[ta] < 0 ? -1 : 1;
-            double[] yy = new double[n];
-            for (int i = 0; i < n; i++) yy[i] = y[i] * tp;
-            double[] dy = gradient(yy, DT);
-            int zEnd = Math.min(ta + 150, n - 2), dd = ta;
-            for (int i = ta; i < zEnd; i++) if (dy[i] < dy[dd]) dd = i;
-            double tend = dy[dd] < 0 ? (dd - i0) * DT + yy[dd] / (-dy[dd]) + TEND_OFF_MS : Double.NaN;
-            f.hasT = true;
-            f.tAmp = y[ta]; f.tPeak = (ta - i0) * DT; f.tEnd = tend;
-            f.qt = tend - f.qrsOn;
-            f.tRel = f.r != 0 ? y[ta] / f.r : Double.NaN;
-        }
         return f;
+    }
+
+    /** 0.109.0 (X7-15, X9 step 1 = X3 M2): window fixes only. X9 R-X9-1 (registered, LabD TEST) with the rest of N2; step 1 alone has no precision cost (X9/method.txt);
+     *  X3 SKIN SIM: QT at 120 bpm 588 -> 343 ms (envelope 342), PR within 15 ms 30 -> 36 of 38; on his heart (no reading at 79 bpm or more, K7) no change. false = 0.108 windows. */
+    static final boolean STEP1_WINDOWS = true;
+
+    /** End (exclusive) of the T-end tangent search: ta + 150 samples, the window end, and (STEP1) the next beat's QRS onset - 20 ms = i0 + (RR + qrsOn - 20) / DT. */
+    static int tEndSearchEnd(int ta, int n, int i0, double rrMs, double qrsOnMs, boolean s1) {
+        int z = Math.min(ta + 150, n - 2);
+        if (s1 && rrMs > 0 && !Double.isNaN(qrsOnMs)) z = Math.min(z, i0 + (int) Math.rint((rrMs + qrsOnMs - 20) / DT));
+        return Math.max(z, ta + 1);
+    }
+
+    /** Start of the P search: onset - 160 samples and (STEP1) 10 ms after the previous beat's T end = i0 + (tEnd - RR) / DT + 5. */
+    static int pSearchStart(int onset, int i0, double tEndMs, double rrMs, boolean s1) {
+        int a = Math.max(onset - 160, 0);
+        if (s1 && rrMs > 0 && !Double.isNaN(tEndMs)) a = Math.max(a, i0 + (int) Math.rint((tEndMs - rrMs) / DT) + 5);
+        return a;
     }
 
     static double at(double[] b, double base, int i0, double ms) {
@@ -223,7 +248,9 @@ public final class EcgSegments {
     }
 
     /** beats = the beats that passed the shape gate (R positive, R at index pre); rrS = median RR in seconds; noiseUv from the odd/even split. */
-    public static Result measure(List<double[]> beats, double rrS, double noiseUv, int pre) {
+    public static Result measure(List<double[]> beats, double rrS, double noiseUv, int pre) { return measure(beats, rrS, noiseUv, pre, STEP1_WINDOWS); }
+
+    public static Result measure(List<double[]> beats, double rrS, double noiseUv, int pre, boolean s1) {
         Result r = new Result();
         if (beats == null || beats.size() < 10 || !(rrS > 0.3)) { r.note = "too few beats"; return r; }
         r.beats = beats.size();
@@ -232,7 +259,7 @@ public final class EcgSegments {
         int ri = pre;
         for (int i = Math.max(pre - 12, 0); i <= Math.min(pre + 12, avg.length - 1); i++) if (avg[i] > avg[ri]) ri = i;
         r.avg = avg; r.rIdx = ri;
-        Fid f = fid(avg, ri, r.rrMs);
+        Fid f = fid(avg, ri, r.rrMs, s1);
         if (f == null) { r.note = "QRS not delineated"; return r; }
         r.valid = true;
         r.rUv = f.r; r.qUv = f.q; r.sUv = f.s;
@@ -256,7 +283,7 @@ public final class EcgSegments {
         for (int b = 0; b < BOOTSTRAPS; b++) {
             for (int i = 0; i < pick.length; i++) pick[i] = rng.nextInt(beats.size());
             double[] ba = meanOf(beats, pick);
-            Fid g = fid(ba, ri, r.rrMs);
+            Fid g = fid(ba, ri, r.rrMs, s1);
             if (g == null) continue;
             qrs[nq++] = g.qrsMs;
             st[ns++] = g.st60;

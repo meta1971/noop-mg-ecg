@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): the QT bar and the QT / QTc rows use the report's QT gate (EcgReport.qtReliable).
 // FILE VERSION 0.101.0 (29 Nov 2026): NEW. The one-page reading report (A4 landscape, clinical-printout style): a 10 s strip on 25 mm/s paper, the averaged beat over your own usual beat, a measurement table whose last column says how far each
 // number can be trusted, the quality statement, the beat-timing screen, the comparison with your own history and the H10, a limits box and the version line. Drawn on ProPdf.Pen, so the phone (ProPdfAndroid) and the off-phone test (an SVG pen) run the same code.
 // Pure Java: no Android types. The strap serial is never printed.
@@ -140,7 +141,7 @@ final class OnePage {
         for (int j = 0; j < 5; j++) { int i = peakAt(avg, win[j][0], win[j][1], mx[j]); if (i >= avg.length || Double.isNaN(avg[i])) continue; p.text(L[j], ax.X((i - PRE) * step), ax.Y(avg[i] / 1000.0) + dy[j], 8.5, j == 2 ? RED : j == 4 ? BLUE : j == 0 ? GREEN : INK, true, 1); }
         // QT and PR bars
         double yb = ylo + 0.08 * (yhi - ylo);
-        if (d.q.status == EcgIntervals.Status.OK && !Double.isNaN(d.q.qtMs)) bar(p, ax, d.q.qrsOnsetMs, d.q.tEndMs, yb, "QT " + Math.round(d.q.qtMs) + " ms", BLUE);
+        if (EcgReport.qtReliable(d.q)) bar(p, ax, d.q.qrsOnsetMs, d.q.tEndMs, yb, "QT " + Math.round(d.q.qtMs) + " ms", BLUE);
         if (d.seg != null && d.seg.valid && d.seg.prOk) bar(p, ax, d.seg.pOnMs, d.seg.qrsOnMs, ylo + 0.17 * (yhi - ylo), "PR " + Math.round(d.seg.prMs) + " ms", GREEN);
         p.text("black: this reading (" + d.beatsUsed + " beats)" + (haveUsual ? "  |  teal: your usual, median of " + d.hist.n + ", middle half shaded" : "") + "  |  squares: 40 ms and 0.1 mV (enlarged)", x, y + h - 1, 6.3, GREY, false, 0);
     }
@@ -163,7 +164,7 @@ final class OnePage {
         r.add(new String[] { "Early beats", String.valueOf(d.early), "counted by the timing and shape screen; not checked" });
         r.add(new String[] { "PR interval", sv && s.prOk ? f0(s.prMs) + " ±" + f0(s.prHwMs) + " ms" : "not reliable", "typical error 10 ms vs annotated ECGs; about 1 in 4 is off by over 20 ms" });
         r.add(new String[] { "QRS duration", sv && s.qrsOk ? f0(s.qrsMs) + " ±" + f0(s.qrsHwMs) + " ms" : "not reliable", "checked vs 104 annotated ECGs: typical error 8 ms" });
-        boolean qok = q != null && q.status == EcgIntervals.Status.OK && !Double.isNaN(q.qtMs);
+        boolean qok = EcgReport.qtReliable(q);      // 0.109.0 (X7-3): the report's QT gate (status OK and accepted by the averaged-beat table)
         r.add(new String[] { "QT interval", qok ? f0(q.qtMs) + " ±" + f0(q.halfWidthMs()) + " ms" : "not reliable", "checked vs 104 annotated ECGs: typical error 12 ms; ± is the spread of 300 resamples" });
         r.add(new String[] { "QTc Fridericia", qok ? f0(q.qtcFMs) + " ms" : "-", "best across heart rates (22,000 healthy people); 51 healthy adults here: median 400, middle half 390 to 412" });
         r.add(new String[] { "R wave height", sv ? String.format(Locale.UK, "%.2f mV", s.rUv / 1000.0) : "-", d.scaleVerified ? "not checked; depends on the lead and on contact" : "not checked; also rests on the strap's own scale (" + d.scale + " µV/count), not verified with a calibrator" });

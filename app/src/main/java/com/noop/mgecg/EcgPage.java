@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): note contact_weak_s (X12 I6; the 'Contact weak' status line is in place but HELD off, Live500.WEAK_CONTACT_LINE). finishReading() takes the live counters and the strap verdict from Live500.snapFor(startMs) (the reading's own session, also after a reset in the middle of the page; note live_counts_from), notes strap_reason_mask and live_counts_rule, and the status card explains a result-2 verdict in words (StrapDecode.verdictWhy). The screen and the stop rules keep the 0.108 clean count (Live500.cleanBeats); the notes get every clean beat (cleanBeatsAll).
 // FILE VERSION 0.108.1 (3 Dec 2026): update() returns when this tick stopped the reading (a contact-timed lead run, auto-stop or lift-stop) instead of writing "STOP \u00b7 m:ss" back over the engine's START ECG: on 3 Dec 00:04 both copies stopped the strap at 124 s but the page kept running, a STOP tap then STARTED a new reading and the two were saved as one. stopStep(): a STOP press while the strap is no longer recording ends the page (NewLookActivity.staleStop) instead of starting a reading.
 
 // FILE VERSION 0.108.0 (2 Dec 2026): lead-run parts only. leadStop(seconds) now says whether it stopped (same toast, same stop reason 4); leadStopSay(text) is the same stop with LeadRun's own words (contact-timed
@@ -1399,12 +1400,15 @@ final class EcgPage {
         boolean leadAsks = false;      // 0.104.0: after a lead run the home copy opens the six-lead result first; "Cuff reading now?" then comes from its dismiss (LeadRun.end), not on top of it
         try { leadAsks = LeadRun.end(a, d, startSec, cuffAsk && BpCapture.offerOn(a) ? new Runnable() { @Override public void run() { BpCapture.after(a, startSec); } } : null); } catch (Throwable e) { fail("lead packet", e); }      // 0.104.0: the packet of a lead run (built off the main thread from the live raw file)
         LiveMeasure.Out o = null; double[] b = null; int vc = 0;
+        final Live500.Snap ls = Live500.snapFor(startMs);      // 0.109.0 (X7-6): this reading's own counters and verdict, also after a reset in the middle of the page
         try {
             o = LiveMeasure.last(); if (o == null) { try { o = LiveMeasure.compute(Live500.windowsCopy(), Live500.medianRrS()); } catch (Throwable ignored) { } }
             lastOut = o; b = lastBands != null ? lastBands : LiveBands.rms();
             ReadingNotes.put(d, startSec, "dur_s", String.format(Locale.US, "%.0f", dur));
             ReadingNotes.put(d, startSec, "stop", stopReason == 1 ? "auto" : stopReason == 2 ? "run" : stopReason == 3 ? "lift" : stopReason == 4 ? "lead" : "hand");
-            ReadingNotes.put(d, startSec, "clean_beats_live", String.valueOf(Live500.cleanBeats()));
+            ReadingNotes.put(d, startSec, "clean_beats_live", String.valueOf(ls.clean));
+            ReadingNotes.put(d, startSec, "live_counts_rule", Live500.RETRO_FIRST ? "from_first_beat_v0.109" : "after_level_v0.108");      // 0.109.0 (X7-4): beats_live / clean_beats_live now count the first 7 / 8 beats too
+            if (ls.previous) ReadingNotes.put(d, startSec, "live_counts_from", "session_before_reset");
             ReadingNotes.put(d, startSec, "q3_s_live", String.valueOf(Live500.q3Sec()));      // 0.54.0: the strap's best-quality seconds banked
             if (stopReason == 1 && !endRuleUsed.isEmpty()) ReadingNotes.put(d, startSec, "end_rule", endRuleUsed);
             boolean imuTest = pr.getBoolean("imu_live_test", false); int imuFr = LiveMotion.frames();
@@ -1419,16 +1423,17 @@ final class EcgPage {
             String qpr = QuietPhone.lastResult(); if (qpr.length() > 0 && !qpr.startsWith("off")) ReadingNotes.put(d, startSec, "quiet_phone", qpr);
             if (imuTest && MainActivity.imuRev > 0) ReadingNotes.put(d, startSec, "raw_start", "rev" + MainActivity.imuRev + "_ms" + MainActivity.imuRawMs + "_resp" + MainActivity.imuRawResp + "_frames" + imuFr);      // 0.46.0 TEST: the live IMU request was on for this reading; 0.46.1: frames seen and seconds above the movement thresholds
             ReadingNotes.put(d, startSec, "live_template_beats", String.valueOf(Live500.tplBeats));      // 0.46.0: beats behind the live template veto (0 = none)
-            ReadingNotes.put(d, startSec, "peaks_raw_live", String.valueOf(Live500.beatsSeen()));      // 0.46.0: raw detector peaks (accepted beats are beats_live); a large gap means a noisy reading
+            ReadingNotes.put(d, startSec, "peaks_raw_live", String.valueOf(ls.peaks));      // 0.46.0: raw detector peaks (accepted beats are beats_live); a large gap means a noisy reading
             if (autoCleanSec > 0) ReadingNotes.put(d, startSec, "autoclean_s", String.valueOf(autoCleanSec));
             if (stopReason == 0 && stopTapMs > 0L) ReadingNotes.put(d, startSec, "stop_tap_s", String.format(Locale.US, "%.1f", (stopTapMs - startMs) / 1000.0));      // 0.45.0 (n): the tap; the reading ends 3 s later
             String[] bn = { "noise_0p5_5", "noise_8_25", "noise_25_48", "noise_mains", "noise_52_100" };
             for (int i = 0; i < 5; i++) if (!Double.isNaN(b[i])) ReadingNotes.put(d, startSec, bn[i], String.format(Locale.US, "%.1f", b[i]));
             double z = Live500.medianZ(); if (!Double.isNaN(z)) ReadingNotes.put(d, startSec, "contact_z", String.format(Locale.US, "%.1f", z));
+            { int[] wc = Live500.weakContact(); if (wc[0] > 0) ReadingNotes.put(d, startSec, "contact_weak_s", wc[1] + "/" + wc[0]); }      // 0.109.0 (X7-11, X12 I6): seconds with lead-off I >= 110 / full-contact seconds
             double[] ziq = Live500.medianIQ(); if (!Double.isNaN(ziq[0])) { ReadingNotes.put(d, startSec, "contact_i", String.format(Locale.US, "%.1f", ziq[0])); ReadingNotes.put(d, startSec, "contact_q", String.format(Locale.US, "%.1f", ziq[1])); }      // 0.80.0
-            ReadingNotes.put(d, startSec, "beats_live", String.valueOf(Live500.beatCount()));
-            vc = Live500.verdictCode; if (vc != 0) { ReadingNotes.put(d, startSec, "result", String.valueOf(vc)); ReadingNotes.put(d, startSec, "strap_hr", String.valueOf(Live500.verdictHr)); ReadingNotes.put(d, startSec, "verdict_s", String.format(Locale.US, "%.0f", (Live500.verdictMs - Live500.sessionMs) / 1000.0)); }
-            if (Live500.hrvMs != 0) { ReadingNotes.put(d, startSec, "hrv_first_s", String.format(Locale.US, "%.0f", (Live500.hrvMs - Live500.sessionMs) / 1000.0)); ReadingNotes.put(d, startSec, "hrv_first_ms", String.valueOf(Live500.hrvVal)); }
+            ReadingNotes.put(d, startSec, "beats_live", String.valueOf(ls.beats));
+            vc = ls.verdictCode; if (vc != 0) { ReadingNotes.put(d, startSec, "result", String.valueOf(vc)); ReadingNotes.put(d, startSec, "strap_hr", String.valueOf(ls.verdictHr)); ReadingNotes.put(d, startSec, "verdict_s", String.format(Locale.US, "%.0f", (ls.verdictMs - ls.sessionMs) / 1000.0)); if (ls.verdictMask != 0) ReadingNotes.put(d, startSec, "strap_reason_mask", String.valueOf(ls.verdictMask)); }
+            if (ls.hrvMs != 0) { ReadingNotes.put(d, startSec, "hrv_first_s", String.format(Locale.US, "%.0f", (ls.hrvMs - ls.sessionMs) / 1000.0)); ReadingNotes.put(d, startSec, "hrv_first_ms", String.valueOf(ls.hrvVal)); }
             if (o != null && o.avg != null) {
                 ReadingNotes.put(d, startSec, "live_R_uV", String.format(Locale.US, "%.0f", o.rUv)); if (!Double.isNaN(o.qrsMs)) ReadingNotes.put(d, startSec, "live_QRS_ms", String.format(Locale.US, "%.0f", o.qrsMs));
                 if (!Double.isNaN(o.postDipUv)) ReadingNotes.put(d, startSec, "live_dip_uV", String.format(Locale.US, "%.0f", o.postDipUv)); if (!Double.isNaN(o.qtMs)) ReadingNotes.put(d, startSec, "live_QT_ms", String.format(Locale.US, "%.0f", o.qtMs));
@@ -1437,19 +1442,21 @@ final class EcgPage {
         // the status card: the strap verdict and Send; the rings: heart rate, strap HRV, noise; every other line under "More about this"
         try {
             if (b == null) b = new double[] { Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN };
-            String verdict = vc != 0 ? "Strap verdict: " + StrapVerdict.describe(vc, Live500.verdictHr, Live500.lastMask) : (dur < 42 ? "No strap verdict yet: the reading was " + String.format(Locale.UK, "%.0f", dur) + " s (the strap needs about 41 s from Start, 37 s of it in unbroken contact)" : "No strap verdict (contact was broken before it finished, or it was stopped too early)");
+            String verdict = vc != 0 ? "Strap verdict: " + StrapVerdict.describe(vc, ls.verdictHr, ls.verdictMask) : (dur < 42 ? "No strap verdict yet: the reading was " + String.format(Locale.UK, "%.0f", dur) + " s (the strap needs about 41 s from Start, 37 s of it in unbroken contact)" : "No strap verdict (contact was broken before it finished, or it was stopped too early)");
             double rr = Live500.medianRrS();
             String hrTxt = Double.isNaN(rr) ? "--" : String.valueOf(Math.round(60.0 / rr));
             if (!Double.isNaN(rr)) lastHr = hrTxt;
             StringBuilder t = new StringBuilder();
-            if (!Double.isNaN(rr)) { t.append(String.format(Locale.UK, "HR %.0f", 60.0 / rr)); if (vc != 0) t.append(String.format(Locale.UK, " (strap %d)", Live500.verdictHr)); }
-            if (Live500.hrvMs != 0) t.append(String.format(Locale.UK, "  \u00b7  strap HRV %d ms (from %.0f s)", Live500.hrvVal, (Live500.hrvMs - Live500.sessionMs) / 1000.0));
+            if (!Double.isNaN(rr)) { t.append(String.format(Locale.UK, "HR %.0f", 60.0 / rr)); if (vc != 0) t.append(String.format(Locale.UK, " (strap %d)", ls.verdictHr)); }
+            if (ls.hrvMs != 0) t.append(String.format(Locale.UK, "  \u00b7  strap HRV %d ms (from %.0f s)", ls.hrvVal, (ls.hrvMs - ls.sessionMs) / 1000.0));
+            { String why = StrapDecode.verdictWhy(vc, ls.verdictMask); if (!why.isEmpty()) t.append(t.length() > 0 ? "\n" : "").append(why); }      // 0.109.0 (X7-7a): result 2 explained in words
+            if (Live500.WEAK_CONTACT_LINE && Live500.contactWeak()) { int[] wc = Live500.weakContact(); t.append(t.length() > 0 ? "\n" : "").append(String.format(Locale.UK, "Contact weak in %d of %d s: press the fingertip flat on the sensor and keep it still (the strap's own quality drops in half of such seconds).", wc[1], wc[0])); }      // 0.109.0 (X7-11, X12 I6)
             String line1 = t.toString();
             stTitle.setText(verdict); stTitle.setTextColor(INK); stSub.setText(line1); stSub.setVisibility(line1.isEmpty() ? View.GONE : View.VISIBLE);
             boolean haveNoise = !Double.isNaN(b[1]);
             String lvl = !haveNoise ? "" : b[1] <= 27 ? "good" : b[1] <= 40 ? "fair" : "noisy";
-            setRing(0, hrFrac(hrTxt), ROSE, hrTxt, "HEART RATE", vc != 0 ? "strap " + Live500.verdictHr : "median beat gap");
-            setRing(1, Live500.hrvMs != 0 ? clamp01(Live500.hrvVal / 100.0) : 0f, BLUE, Live500.hrvMs != 0 ? String.valueOf(Live500.hrvVal) : "--", "STRAP HRV", Live500.hrvMs != 0 ? String.format(Locale.UK, "ms, from %.0f s", (Live500.hrvMs - Live500.sessionMs) / 1000.0) : "not released");
+            setRing(0, hrFrac(hrTxt), ROSE, hrTxt, "HEART RATE", vc != 0 ? "strap " + ls.verdictHr : "median beat gap");
+            setRing(1, ls.hrvMs != 0 ? clamp01(ls.hrvVal / 100.0) : 0f, BLUE, ls.hrvMs != 0 ? String.valueOf(ls.hrvVal) : "--", "STRAP HRV", ls.hrvMs != 0 ? String.format(Locale.UK, "ms, from %.0f s", (ls.hrvMs - ls.sessionMs) / 1000.0) : "not released");
             setRing(2, haveNoise ? clamp01(1.0 - b[1] / 60.0) : 0f, !haveNoise ? MUT : b[1] <= 27 ? GREEN : b[1] <= 40 ? GOLD : ROSE, haveNoise ? String.format(Locale.UK, "%.0f", b[1]) : "--", "NOISE", haveNoise ? "uV, " + lvl : "uV");
             drawRings();
             if (o != null && o.avg != null) { t.append(t.length() > 0 ? "\n" : "").append(String.format(Locale.UK, "R %.0f uV", o.rUv)); if (!Double.isNaN(o.qrsMs)) t.append(String.format(Locale.UK, "  \u00b7  QRS %.0f ms", o.qrsMs)); if (!Double.isNaN(o.postDipUv)) t.append(String.format(Locale.UK, "  \u00b7  S/ST dip %.0f uV", o.postDipUv)); if (!Double.isNaN(o.qtMs)) t.append(String.format(Locale.UK, "  \u00b7  QT %.0f ms", o.qtMs)); t.append(ScaleSetting.tag()); }

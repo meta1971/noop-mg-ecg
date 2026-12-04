@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): the early-beat marks use the report's rule, RhythmRule E1 (X11), on runs broken where a gap was left out (adj false); 0.108 loop kept for USE_X11_RULES false.
 // FILE VERSION 0.94.0 (26 Nov 2026): NEW, pure Java. Beat timing for the Rhythm screen, from the beats marked on the strip (EcgR16Analyzer.Strip.beats): the gaps between neighbouring beats (300 to 2000 ms, as StripViewport),
 // their median and middle 80 %, the longest run of beats whose gaps are within 20 % of the median, and the early beats by the SAME rule the report uses (AfScreen.earlyBeats: a gap under 80 % of the median of the up to four before it,
 // followed by a gap longer than that median) but with the positions kept so the plot can mark them. Timing only: no rhythm verdict is made here, the report's own word is shown next to these numbers.
@@ -48,6 +49,10 @@ final class RhythmLogic {
         double[] s = g.ms.clone(); Arrays.sort(s);
         g.med = pct(s, 0.5); g.p10 = pct(s, 0.10); g.p90 = pct(s, 0.90); g.min = s[0]; g.max = s[n - 1];
         // early beats: the report's rule on the series of whole-millisecond gaps
+        if (EcgR16Analyzer.USE_X11_RULES) {      // 0.109.0 (X7-14, X11 E1 registered): the report's early-beat rule (RhythmRule), runs broken where adj is false
+            boolean[] ef = RhythmRule.earlyFlags(g.ms, RhythmRule.boundsFromAdj(g.adj));
+            for (int k = 0; k < n && k < ef.length; k++) if (ef[k]) { g.early[k] = true; g.earlyCount++; }
+        } else {
         int[] rr = new int[n]; for (int k = 0; k < n; k++) rr[k] = (int) Math.round(g.ms[k]);
         for (int i = 2; i < n - 1; i++) {
             int from = Math.max(0, i - 4);
@@ -55,7 +60,8 @@ final class RhythmLogic {
             for (int k = from; k < i; k++) prev[k - from] = rr[k];
             Arrays.sort(prev);
             double m = prev.length % 2 == 1 ? prev[prev.length / 2] : (prev[prev.length / 2 - 1] + prev[prev.length / 2]) / 2.0;
-            if (rr[i] < 0.8 * m && rr[i + 1] > m) { g.early[i] = true; g.earlyCount++; }
+            if (rr[i] < 0.8 * m && rr[i + 1] > AfScreen.EARLY_PAUSE * m) { g.early[i] = true; g.earlyCount++; }      // 0.109.0 (X7-2): the same pause margin as the report
+        }
         }
         // longest unbroken run of even gaps
         int run = 0, best = 0;

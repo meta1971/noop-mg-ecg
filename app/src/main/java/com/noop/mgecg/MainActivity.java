@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): the session rhythm text counts early beats with RhythmRule (X11 E1). captureStoredEcgRecord() hands R18 (124 B) to bankR18(): a preallocated 1,800-record ring, no allocation, never throws; runStoredEcgAnalysis copies this reading's R18 out on the analysis thread (EcgAux.attach -> StrapDecode.attachR18). The ECG history keeps qtMs / qtcF only for a QT the report's gate accepts (EcgReport.qtReliable), so a rejected QT no longer enters the between-reading spread (ReadingRules).
 // FILE VERSION 0.108.1 (3 Dec 2026): ecgStopSent + stopLeftOn(): when the page still says STOP after the pull watchdog cleared the reading flag without stopping the strap, the page's stale-stop runs the full stop (0x7C, toggles off, Do Not Disturb back) instead of only ending the page.
 
 // FILE VERSION 0.108.0 (2 Dec 2026): noteDataRange hands the whole command-34 reply to DataRange (Strap data > STORAGE, addendum 592); readingRunning() getter for FollowerLink. Nothing sent differs.
@@ -4222,12 +4223,20 @@ public class MainActivity extends NewLookActivity {
                 if (stored.shapeBlocked) r.put("shapeBlocked", true);
                 if (stored.blockedUneven) r.put("blockedUneven", true);              // 0.84.0
                 if (stored.notHeart != null) r.put("notHeart", stored.notHeart);      // 0.80.0
+                if (stored.sqi != null && stored.sqi.valid) {      // 0.109.0 (X7b-4, B2 5a): X12 signal quality of the reading (notes / history only)
+                    r.put("sqi", stored.sqi.sqi); r.put("sqi_hr_trust", stored.sqi.hrTrust); r.put("sqi_rmssd_trust", stored.sqi.rmssdTrust);
+                    if (stored.sqi.qtTrust != null) r.put("sqi_qt_trust", stored.sqi.qtTrust);
+                    r.put("sqi_reasons", String.join("|", stored.sqi.reasons)); r.put("sqi_repeat", stored.sqi.repeat);
+                    r.put("sqi_used", stored.sqi.nUsed); r.put("sqi_rr", stored.sqi.nRr); r.put("sqi_searchback_inserted", stored.sqi.insertedCount);
+                    r.put("sqi_inverted", stored.sqi.inverted); if (stored.searchBackRuns) r.put("searchBackRuns", true);
+                }
                 if (!Double.isNaN(stored.startTauS)) { r.put("startTauS", stored.startTauS); r.put("startStepCounts", stored.startStepCounts); }      // 0.83.0
-                if (stored.qt != null && stored.qt.status == EcgIntervals.Status.OK && stored.qt.qtMs > 0) {      // 0.80.0: the between-reading table keeps the AS-RECORDED QT so readings before and after 0.79.0 compare; the model value is stored beside it
+                if (EcgReport.qtReliable(stored.qt) && stored.qt.qtMs > 0) {      // 0.109.0 (X7-3): only a QT the averaged-beat table accepted enters the between-reading spread. 0.80.0: the between-reading table keeps the AS-RECORDED QT so readings before and after 0.79.0 compare; the model value is stored beside it
                     boolean asRec = !Double.isNaN(stored.qt.qtAsRecordedMs) && stored.qt.qtAsRecordedMs > 0;
                     double qtT = asRec ? stored.qt.qtAsRecordedMs : stored.qt.qtMs;
                     r.put("qtMs", qtT); r.put("qtcF", stored.qt.qtcFMs * qtT / stored.qt.qtMs);
                     r.put("qtModelMs", stored.qt.qtMs); r.put("strapHpFcHz", stored.qt.headlineFcHz);
+                    r.put("qtMethod", stored.qt.qtMethod); r.put("tMethod", stored.qt.tMethod);      // 0.109.0 (X7b-3): W1-PC.PA-1 or 0108 ("qtMs" stays the as-recorded 0.108.2 value)
                 }      // 0.71.3: for the between-reading spread (ReadingRules)
                 e.put("stored", r);
             }
@@ -11965,7 +11974,9 @@ public class MainActivity extends NewLookActivity {
             dashLog = " dash=not_run beats=" + n + " " + oc.toLog();
         }
 
-        int early = AfScreen.earlyBeats(rawRr);
+        int early;      // 0.109.0 (X7-14, X11 E1): the report's early-beat rule on this one list
+        if (EcgR16Analyzer.USE_X11_RULES) { double[] rawArr = new double[rawRr.size()]; for (int i = 0; i < rawArr.length; i++) rawArr[i] = rawRr.get(i); early = RhythmRule.earlyCount(rawArr, null); }
+        else early = AfScreen.earlyBeats(rawRr);
 
         String result = String.format(Locale.US,
                 "%s<br><br>" +
@@ -12453,6 +12464,24 @@ public class MainActivity extends NewLookActivity {
         }, 3000);
     }
 
+    /** 0.109.0 (X7-8): R18 per-second records (optical heart rate and intervals, wrist accel step) of this reading for the strap card (StrapDecode.attachR18). A preallocated
+     *  ring (R18_CAP records, 30 min): no allocation while the pull runs, oldest overwritten, nothing sent, saved or reordered; any failure is swallowed here. */
+    private static final int R18_CAP = 1800;
+    private final byte[][] r18Ring = new byte[R18_CAP][124];
+    private int r18Head = 0, r18Count = 0;      // guarded by r18Ring
+    private void bankR18(byte[] value) {
+        try {
+            if (!R18Codec.isR18(value) || R18Codec.ts(value) < ecgSessionStartUnix - 60) return;
+            synchronized (r18Ring) { System.arraycopy(value, 0, r18Ring[r18Head], 0, 124); r18Head = (r18Head + 1) % R18_CAP; if (r18Count < R18_CAP) r18Count++; }
+        } catch (Throwable ignored) { }
+    }
+    /** Copies of the banked R18 records with time stamps in [lo, hi] (analysis thread). */
+    private java.util.List<byte[]> r18Between(long lo, long hi) {
+        java.util.List<byte[]> out = new java.util.ArrayList<>();
+        try { synchronized (r18Ring) { for (int k = 0; k < r18Count; k++) { byte[] f = r18Ring[(r18Head - 1 - k + R18_CAP) % R18_CAP]; long t = R18Codec.ts(f); if (t >= lo && t <= hi) out.add(f.clone()); } } } catch (Throwable ignored) { }
+        return out;
+    }
+
     private void captureStoredEcgRecord(byte[] value) {
         if (!pendingEcgStoredAnalysis || value.length < 12) return;
         int ver = value[9] & 0xff;
@@ -12461,6 +12490,8 @@ public class MainActivity extends NewLookActivity {
         } else if ((value.length == 2140 && ver == 20) || (value.length == 1244 && ver == 21)) {
             // optical pulse (R20) and motion (R21), banked once a second beside the ECG
             synchronized (pulledR16) { pulledAux.add(value.clone()); }
+        } else if (value.length == 124) {
+            bankR18(value);      // 0.109.0 (X7-8): bounded, preallocated, never throws
         }
     }
 
@@ -12721,12 +12752,20 @@ public class MainActivity extends NewLookActivity {
                 pulledAux.removeAll(mineAux);
             }
         }
+        mineAux.addAll(r18Between(startUnix - 15, stopUnix + 30));      // 0.109.0 (X7-8): R18 for the strap card (analysis thread only)
         logRaw("STORED_ECG_ANALYSIS start=" + startUnix + " stop=" + stopUnix + " records=" + mine.size() + " aux=" + mineAux.size() + (clearAll ? " final" : " segment"));
         EcgReport.appCtx = getApplicationContext();                    // 0.39.0: strap beat-analysis block and settling switch
         new Thread(() -> {
-            EcgR16Analyzer.Result r = EcgR16Analyzer.analyse(mine);
-            saveEcgHistoryEntry(r);
-            logRaw(r.toLog());
+            EcgR16Analyzer.Result r0;      // 0.109.0 round 4 (X7e-1, R1 S1): nothing in this thread may end the app or lose the history entry
+            try { r0 = EcgR16Analyzer.analyse(mine); } catch (Throwable t) { r0 = null; logRaw("R16_ANALYSIS_FAILED " + t); }
+            final EcgR16Analyzer.Result r = r0;
+            try { saveEcgHistoryEntry(r); }      // r null = the strap's verdict only (what is left)
+            catch (Throwable t) { logRaw("ECG_HISTORY_SAVE_FAILED " + t); try { saveEcgHistoryEntry(null); } catch (Throwable t2) { logRaw("ECG_HISTORY_SAVE_FAILED " + t2); } }
+            if (r == null) {
+                runOnUiThread(() -> { if (ecgStoredResultText != null) ecgStoredResultText.setText("Stored 500 Hz ECG: the analysis could not run on this phone. The strap's verdict is saved in the history."); });
+                return;
+            }
+            try { logRaw(r.toLog()); } catch (Throwable t) { logRaw("R16_ANALYSIS_LOG_FAILED " + t); }
             try {
                 EcgR16Analyzer.Strip strip = EcgR16Analyzer.strip(mine);
                 EcgAux.attach(strip, mineAux);
@@ -12748,9 +12787,16 @@ public class MainActivity extends NewLookActivity {
             } catch (Throwable t) {
                 logRaw("ECG_STRIP_PNG_FAILED " + t);
             }
-            final String html = r.toHtml() + (r.recordsIn == 0 ?
-                    "<br><small>No stored ECG records were dated inside this session. " +
-                            "If the strap clock was wrong, this will be empty.</small>" : "");
+            String html0;
+            try {
+                html0 = r.toHtml() + (r.recordsIn == 0 ?
+                        "<br><small>No stored ECG records were dated inside this session. " +
+                                "If the strap clock was wrong, this will be empty.</small>" : "");
+            } catch (Throwable t) {      // 0.109.0 round 4 (X7e-1): the entry is already saved; say so instead of ending the app
+                logRaw("R16_ANALYSIS_HTML_FAILED " + t);
+                html0 = "<b>Stored 500 Hz ECG (from the strap's memory)</b><br><small>The result could not be shown on this screen. It is saved in the history.</small>";
+            }
+            final String html = html0;
             runOnUiThread(() -> {
                 if (ecgStoredResultText != null) ecgStoredResultText.setText(
                         android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_LEGACY));

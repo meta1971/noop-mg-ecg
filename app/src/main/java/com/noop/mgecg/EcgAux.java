@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): the wrist-motion trace of the report reads only the samples an R21 record holds (AuxSummary.r21Samples); attach() also lays the R18 per-second records on the strip (StrapDecode.attachR18) and rewrites the report when any were found.
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -47,6 +48,16 @@ final class EcgAux {
 
     /** Fills pulse, pulseStats, pulseShow and motionMg on the strip from stored R20/R21 records (any order). */
     static void attach(EcgR16Analyzer.Strip s, List<byte[]> recs) {
+        try { attach0(s, recs); } finally { releaseSqi(s); }      // 0.109.0 round 4 (X7e-2): on every way out, also with no aux records (attach0 returns early then)
+    }
+
+    /** 0.109.0 round 4 (X7e-2, R1 S2): attach is the only user of lastResult's whole-reading SQI data: drop it, so lastResult / EcgReport.lastRes no longer hold it. */
+    private static void releaseSqi(EcgR16Analyzer.Strip s) {
+        EcgR16Analyzer.Result r = EcgR16Analyzer.lastResult;
+        if (EcgR16Analyzer.SQI_LENGTH_FIRST && r != null && (!SAME_READING_ONLY || sameReading(r, s))) r.sqiReading = null;
+    }
+
+    private static void attach0(EcgR16Analyzer.Strip s, List<byte[]> recs) {
         int nRec = s.mv.length / EcgR16Analyzer.FS;
         if (nRec <= 0 || recs == null || recs.isEmpty()) return;
         int nc = PULSE_OFFS.length;
@@ -86,15 +97,16 @@ final class EcgAux {
             } else if (f.length == R21_LEN && ver == 21) {
                 double[] mean = new double[3];
                 short[][] a = new short[3][MOTION_FS];
+                final int ns = Math.min(MOTION_FS, AuxSummary.r21Samples(f));      // 0.109.0 (X7-5): an empty 100th slot is not a sample (it stays NaN on the grid)
                 for (int ax = 0; ax < 3; ax++) {
-                    for (int k = 0; k < MOTION_FS; k++) {
+                    for (int k = 0; k < ns; k++) {
                         int o = R21_ACC_AT + 2 * (ax * MOTION_FS + k);
                         a[ax][k] = (short) ((f[o] & 0xff) | (f[o + 1] << 8));
                         mean[ax] += a[ax][k];
                     }
-                    mean[ax] /= MOTION_FS;
+                    mean[ax] /= ns;
                 }
-                for (int k = 0; k < MOTION_FS; k++) {
+                for (int k = 0; k < ns; k++) {
                     double d0 = a[0][k] - mean[0], d1 = a[1][k] - mean[1], d2 = a[2][k] - mean[2];
                     m[(int) idx * MOTION_FS + k] = Math.sqrt(d0 * d0 + d1 * d1 + d2 * d2) / ACC_COUNTS_PER_G * 1000.0;
                 }
@@ -111,16 +123,37 @@ final class EcgAux {
             s.pulseShow = best(s.pulseStats, 2);
         }
         if (anyM) s.motionMg = m;
+        boolean anyO = false;
+        try { anyO = StrapDecode.attachR18(s, recs); } catch (Throwable ignored) { }      // 0.109.0 (X7-8): optical pulse rate and wrist movement per second (R18) for the strap card
+        final EcgR16Analyzer.Result rr = EcgR16Analyzer.lastResult;
+        final boolean same = !SAME_READING_ONLY || sameReading(rr, s);      // 0.109.0 round 4 (X7e-6, R1 N3): another analyse() (send-prep, reading-pdf, rebuild) may have replaced lastResult
+        try {      // 0.109.0 (X7b-4, B2 2a): SQI again with the wrist accel (X12: MOVEMENT also from R18 accel); analysis thread, report path only (not in SendFlow / capture / pulls)
+            EcgR16Analyzer.Result r0 = rr;
+            if (same && anyO && r0 != null && r0.sqi != null && r0.sqiReading != null && s.r18StepG != null && s.r18StepG.length > 0) {
+                SignalQuality.setAccelFromStrip(r0.sqiReading, s.startUnix, s.r18StepG);
+                SignalQuality.Result q = SignalQuality.analyse(r0.sqiReading, r0.sqi.detected);
+                if (r0.sqiSegQt != null) q.setSegmentQt(r0.sqiSegQt);
+                r0.sqi = q;
+            }
+        } catch (Throwable ignored) { }
         // The HTML report is written inside EcgR16Analyzer.strip(), before this runs, so it never held the pulse or the movement. Write it
         // again now that both are on the strip. Same file name (strap start time), so this replaces the first copy. Never throws.
-        if (anyP || anyM) {
+        if (same && (anyP || anyM || anyO)) {      // round 4 (X7e-6): never a Result and a Strip of different readings in one report (strip()'s first copy stays)
             try {
-                EcgR16Analyzer.Result r0 = EcgR16Analyzer.lastResult;
+                EcgR16Analyzer.Result r0 = rr;
                 if (r0 != null) EcgReport.saveReportFile(r0, s);
             } catch (Throwable ignored) {
                 // the report is optional
             }
         }
+    }
+
+    /** 0.109.0 round 4 (X7e-6): true = the SQI re-run and the report rewrite only when lastResult and the strip are the same reading (first record's sequence number and time stamp). false = as before. */
+    static final boolean SAME_READING_ONLY = true;
+
+    /** 0.109.0 round 4 (X7e-6): Result and Strip come from the same records (EcgR16Analyzer.readingId = Strip.firstSeq / startUnix). Pure. */
+    static boolean sameReading(EcgR16Analyzer.Result r, EcgR16Analyzer.Strip s) {
+        return r != null && s != null && r.readingSeq == s.firstSeq && r.readingStart == s.startUnix;
     }
 
     /** Up to n channels that are clearly heartbeat-locked (swing >= 1 and >= 2x the random control), best first. */

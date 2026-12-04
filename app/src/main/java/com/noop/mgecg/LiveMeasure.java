@@ -9,7 +9,9 @@ import java.util.List;
 final class LiveMeasure {
     private LiveMeasure() {}
 
-    static final double GATE = EcgIntervals.SHAPE_GATE;        // the report's shape gate
+    static final double GATE = EcgIntervals.SHAPE_GATE;
+    /** 0.109.0 (X7b-7): X9 step 1 windows in the live R / QRS / QT notes. false = 0.108.2 notes (X7-15 changed the live QT note on D11 589.7 -> 328.4, 1795729081 612.6 -> 392.3 ms). */
+    static final boolean LIVE_STEP1 = false;        // the report's shape gate
     static final int PRE = Live500.PRE_W, LEN = Live500.PRE_W + Live500.POST_W;
 
     static final class Out {
@@ -77,7 +79,7 @@ final class LiveMeasure {
         if (rrS > 0.3) {
             o.hr = 60.0 / rrS;
             try {
-                EcgSegments.Result r = EcgSegments.measure(kept, rrS, o.noiseUv, PRE);
+                EcgSegments.Result r = EcgSegments.measure(kept, rrS, o.noiseUv, PRE, LIVE_STEP1);      // 0.109.0 (X7b-7): live notes keep the 0.108.2 windows
                 if (r != null && r.valid) {
                     o.valid = true; o.qrsMs = r.qrsMs; o.qrsHwMs = r.qrsHwMs; o.qrsOnMs = r.qrsOnMs; o.qrsOffMs = r.qrsOffMs; o.qrsOk = r.qrsOk;
                     o.st60Uv = r.st60Uv; o.qtMs = r.qtMs; o.qtOk = r.qtOk; o.tAmpUv = r.tAmpUv; o.tPeakMs = r.tPeakMs;

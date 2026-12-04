@@ -1,5 +1,12 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, B3): averaged-beat accuracy, each step behind its own switch (measured on the LabD exact waveforms and his heart readings, B3/notes.txt).
+//   ON in 0.109.0: SKIP_PREMATURE, and the detail-card heights; OFF until W1 decides the body-reading method: BASELINE_FIX, HEADLINE_TABLE, RQS_WIDE. All off = 0.108.2 exactly.
+//   BASELINE_FIX (X3 M1b): the strap pole is undone ONCE on the continuous run (zero-phase 0.30 Hz high-pass first) and a line through the PR level of every beat is
+//     subtracted, instead of integrating each window and levelling it on its last 80 ms (which hold the next P wave from about 65 bpm); per measure (FIX_QT, FIX_T,
+//     FIX_ST, FIX_PQRS) the table takes the restored beat or the 0.108.2 one; HEADLINE_TABLE (X3 M3): the QT tile / headline is the table's own delineation
+//     (EcgSegments.fid), not a second method that read 17 ms shorter on his heart; SKIP_PREMATURE (X3 M4): a window whose next beat comes early is left out of the
+//     average; RQS_WIDE (X8 P3): R, Q and S heights from the 0.5-150 Hz beat with the strap roll-off undone; detail-card heights against the PR baseline (X3 M5).
 // FILE VERSION 0.102.0 (1 Dec 2026): the waves-and-segments table (Result.seg) undoes the same strap high-pass corner as the headline (STRAP_HP_FC_HZ; 0 = as recorded, then nothing changes). 0.7.0 (23 Nov): (1) SCENARIOS: every reading measures the same averaged beat under each candidate strap high-pass model (Result.scen); the headline model is a setting
 //   (EcgScenario, default as recorded); (2) the 0.5-150 Hz detail beat is corrected for the strap's measured roll-off above 40 Hz (addenda 413, 414)
 // FILE VERSION 0.6.0 (20 Oct): segments (EcgSegments) computed on the same kept beats; step-test claim about the strap high-pass withdrawn
@@ -7,10 +14,13 @@ package com.noop.mgecg;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * EXPERIMENTAL single-lead QT measurement from the AVERAGED heartbeat of a stored 500 Hz recording.
@@ -118,6 +128,44 @@ public final class EcgIntervals {
     public static volatile boolean HF_COMP = true;
     public static final double HF_COMP_S_HZ = 213.0, HF_COMP_MAX_HZ = 100.0;
 
+    // ---------------------------------------------------------------- 0.109.0 (B3): switchable steps, each scored on its own (B3/notes.txt)
+    /** X3 M1b: undo the strap pole once on the continuous run + PR-knot line (true), or per window as in 0.108.2 (false). Only when STRAP_HP_FC_HZ > 0.
+     *  OFF in 0.109.0 until W1 (W1/decision.txt) settles the body-reading T/ST/QT method. Measured (B3/notes.txt): exact skin sims table QT 17 -> 31/38, T 20 -> 38/38,
+     *  ST60 8 -> 38/38; his heart readings move little (QT -1 ms, T -1 uV, ST60 +4 uV) and ST60 precision TEST x1.40 (DEV x0.78). */
+    public static final boolean BASELINE_FIX = true;      // 0.109.0 (X7b-2): ON for T only (FIX_T), the X3 M1b chain for W1's T = PA
+    /** Which table measures take the restored beat when BASELINE_FIX is on (false = that measure stays on the 0.108.2 per-window chain).
+     *  QT = QRS onset to T end, T peak time, QTc, U wave; T = T amplitude; ST = ST J/60/80, slope, TP level; PQRS = QRS edges, R/Q/S, P wave, PR. */
+    public static final boolean FIX_QT = false, FIX_T = true, FIX_ST = false, FIX_PQRS = false;      // 0.109.0 (X7b-2): T only (W1: QT = PC, ST60/P/PR/QRS stay 0.108.2)
+    /** X3 M3: the QT tile / headline (and its 95% range) come from the table's delineation (EcgSegments.fid on the same beats); false = EcgIntervals.measure as in 0.108.2.
+     *  OFF in 0.109.0 until W1 decides the body QT method. Measured: skin sims tile QT 0 -> 17/38 within 10 ms (33/38 with BASELINE_FIX); his heart tile QT +23 ms
+     *  (tile and table now 121 of 122 readings > 10 ms apart -> 0), tile QT precision x1.27 (the table's own). */
+    public static final boolean HEADLINE_TABLE = true;      // 0.109.0 (X7b-2): ON (W1 T8 CONFIRMED: tile T 19.7 uV below the table T on the same beats)
+    /** X3 M4: leave out a window whose NEXT beat comes before PREMATURE_NEXT x the run's median gap (its T end and TP are overrun by the early beat).
+     *  ON: skin sims premature items 20-22 table QT 642-648 -> 430-462 ms (truth 432); his heart readings: no value moves (median shift 0), precision unchanged. */
+    public static final boolean SKIP_PREMATURE = false;      // 0.109.0 (X7b-2): OFF, X3 M4 is not in X3/registered.txt (no frozen TEST)
+    public static final double PREMATURE_NEXT = 0.80;
+    /** 0.109.0 (W1 via X7c): SHIP QT = PC (W1Beats: X9 level chain + X9 N2 on the kept beats) and SHIP T = PA (W1Port.tPA: B3's BASELINE_FIX restored beats +
+     *  X9 N3 T height). Tile, headline, table, trend, PDF and stored meta then carry these values with Result.qtMethod / tMethod = W1Port.METHOD_TAG.
+     *  W1/decision.txt (T1 / T4 CONFIRMED on TEST); per-reading Java = w1lib.py: QT 113/113 bit-exact, T 113/113 within 2e-11 uV (X7c/verify.csv).
+     *  W1_T needs BASELINE_FIX (else T stays the 0.108.2 table T, tag 0108). Off = 0.108.2 / B3 path unchanged. */
+    public static final boolean W1_QT = true, W1_T = true;      // 0.109.0 (X7b-3): static final like the B3 switches
+    /** 0.109.0 (X7b-3, main): the table's qtOk ('QT reliable') = the 0.108.2 table bootstrap gate AND PC's own bootstrap gate (never reliable where either is unstable);
+     *  false = PC's gate alone (X7c). */
+    public static final boolean QT_GATE_BOTH = true;
+    /** X8 P3: R, Q and S heights from the 0.5-150 Hz beat (strap roll-off undone) against the PR baseline; false = from the 40 Hz table beat.
+     *  OFF in 0.109.0 until W1. Measured: skin sims R median error -13.9 -> +0.9 uV; his heart R +55 uV, R precision x1.42. */
+    public static final boolean RQS_WIDE = false;
+    /** Zero-phase high-pass ahead of the run-level undo (X3 M1b; 0.67 Hz kept a step after T on the real beats, 0.30 Hz did not). */
+    public static final double CHAIN_HP_HZ = 0.30;
+    /** PR knot of each detected beat: placed at R - KNOT_POS samples, value = median of R - KNOT_A .. R - KNOT_B samples (R-110..R-76 ms). */
+    static final int KNOT_POS = 46, KNOT_A = 55, KNOT_B = 37;
+
+    /** The restored copy of a window (BASELINE_FIX), keyed by the identity of the as-recorded window that windows() returned, so the callers pass one list as before.
+     *  Weak keys: an entry goes when the window list is dropped. fc = the corner the copy was restored with (used only if it still equals STRAP_HP_FC_HZ). */
+    private static final class Rest { final double fc; final double[] w; Rest(double fc, double[] w) { this.fc = fc; this.w = w; } }
+    private static final Map<double[], Rest> RESTORED = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<double[], Rest> RESTORED_WIDE = Collections.synchronizedMap(new WeakHashMap<>());
+
     public enum Status { OK, TOO_FEW_BEATS, NO_CLEAR_T_WAVE, UNCERTAIN, RATE_OUT_OF_RANGE, FAILED }
 
     public static final class Result {
@@ -127,6 +175,8 @@ public final class EcgIntervals {
         public double rrS = Double.NaN;
         public double qtMs = Double.NaN, ciLoMs = Double.NaN, ciHiMs = Double.NaN, qtcFMs = Double.NaN;
         public double qtAsRecordedMs = Double.NaN;   // same beat and T-end method, strap high-pass NOT undone
+        /** 0.109.0 (X7b-4): why the signal-quality gate withholds this QT (EcgR16Analyzer.sqiQtGate), or null. */
+        public String sqiVeto;
         /** Scenario table: one row per strap high-pass model, {cornerHz, qtMs, qtcFMs, |T| uV, ST uV, R uV}; NaN where the beat has no measurable T wave under that model. Null if not computed. */
         public double[][] scen;
         /** The corner the headline numbers of this result used (STRAP_HP_FC_HZ at the time). */
@@ -144,6 +194,15 @@ public final class EcgIntervals {
         public double[] avg;
         /** The same beats averaged with a 0.5-150 Hz band (fine detail of the QRS). Null if not computed. */
         public double[] avgWide;
+        /** 0.109.0 (X3 M5): the fine-detail card's R height and S dip against the PR baseline of the measured beat (median of QRS onset -40..-10 ms),
+         *  standard band (the table beat, 40 Hz) and detail band (0.5-150 Hz). NaN if not computed. Replaces peak minus median(R-200..R-120 ms), which sat on the P wave. */
+        public double detailRStdUv = Double.NaN, detailSStdUv = Double.NaN, detailRWideUv = Double.NaN, detailSWideUv = Double.NaN;
+        /** 0.109.0: which steps this result used (for the log and the report footnote). */
+        public boolean usedBaselineFix, usedHeadlineTable, usedRqsWide;
+        /** 0.109.0 (W1 via X7c): method of the QT / T shown (W1Port.METHOD_TAG or W1Port.METHOD_TAG_0108); store it with every stored QT / T so the trend can mark the step. */
+        public String qtMethod = W1Port.METHOD_TAG_0108, tMethod = W1Port.METHOD_TAG_0108;
+        /** The W1 values as computed (signed T), NaN if not computed; for logs and checks. */
+        public double w1QtMs = Double.NaN, w1TUv = Double.NaN;
 
         public double halfWidthMs() { return (ciHiMs - ciLoMs) / 2.0; }
 
@@ -231,6 +290,56 @@ public final class EcgIntervals {
         return EcgR16Analyzer.reverse(EcgR16Analyzer.biquad(EcgR16Analyzer.reverse(y), b, a));
     }
 
+    /** 0.109.0 (X3 M1b): clean() with the high-pass at CHAIN_HP_HZ (wide = false: 40 Hz low-pass; wide = true: 150 Hz low-pass and the strap roll-off undone). */
+    static double[] cleanChain(double[] uv, boolean wide) {
+        double[][] hp = EcgR16Analyzer.coeffs(false, CHAIN_HP_HZ);
+        double[][] lp = EcgR16Analyzer.coeffs(true, wide ? 150.0 : 40.0);
+        double[] y = zeroPhase(uv, hp[0], hp[1]);
+        y = zeroPhase(y, lp[0], lp[1]);
+        double[][] nt = notch(50.0, 30.0);
+        y = zeroPhase(y, nt[0], nt[1]);
+        return wide && HF_COMP ? hfCompensate(y) : y;
+    }
+
+    /** 0.109.0 (X3 M1b): undoes a first-order high-pass of corner fc once over a whole run: u[i] = u[i-1] + z[i]/a - z[i-1], a = RC / (RC + dt). The integration
+     *  leaves a slow drift, which the PR-knot line removes. */
+    static double[] undoRun(double[] z, double fc) {
+        double rc = 1.0 / (2 * Math.PI * fc), a = rc / (rc + 1.0 / FS);
+        double[] u = new double[z.length];
+        if (z.length == 0) return u;
+        u[0] = z[0];
+        for (int i = 1; i < z.length; i++) u[i] = u[i - 1] + z[i] / a - z[i - 1];
+        return u;
+    }
+
+    /** PR-knot line of a run: knot k at kp[k] with value kv[k]; linear between knots, flat outside. Fills out[0..len) for run samples from..from+len-1. */
+    static void knotLine(double[] kp, double[] kv, int from, double[] out) {
+        int k = Arrays.binarySearch(kp, from);
+        int seg = k >= 0 ? k : -k - 2;                       // last knot at or before 'from'
+        for (int j = 0; j < out.length; j++) {
+            double x = from + j;
+            while (seg + 1 < kp.length && kp[seg + 1] <= x) seg++;
+            if (seg < 0) out[j] = kv[0];
+            else if (seg >= kp.length - 1) out[j] = kv[kp.length - 1];
+            else out[j] = kv[seg] + (kv[seg + 1] - kv[seg]) * (x - kp[seg]) / (kp[seg + 1] - kp[seg]);
+        }
+    }
+
+    /** Knot positions and values of one restored run at every detected beat (bad ones too: their PR level is still the baseline). Null with no usable beat. */
+    static double[][] knots(double[] u, List<Integer> pk) {
+        List<double[]> k = new ArrayList<>();
+        double last = Double.NEGATIVE_INFINITY;
+        for (int p : pk) {
+            if (p - KNOT_A < 0 || p - KNOT_B > u.length || p - KNOT_POS <= last) continue;
+            k.add(new double[]{p - KNOT_POS, median(u, p - KNOT_A, p - KNOT_B)});
+            last = p - KNOT_POS;
+        }
+        if (k.isEmpty()) return null;
+        double[] kp = new double[k.size()], kv = new double[k.size()];
+        for (int i = 0; i < kp.length; i++) { kp[i] = k.get(i)[0]; kv[i] = k.get(i)[1]; }
+        return new double[][]{kp, kv};
+    }
+
     /**
      * Cuts beat windows out of one run. uv = the run in microvolts (counts x uV/count), pk = R-peak
      * sample indices in that run, bad = peaks that failed the shape check, inv = run polarity is inverted.
@@ -252,17 +361,55 @@ public final class EcgIntervals {
         double[] z = clean(uv);
         double[] zw = wideOut == null ? null : cleanWide(uv);
         double sign = inv ? -1.0 : 1.0;
+        // 0.109.0 (X3 M1b): the restored run (strap pole undone once, PR-knot line removed), kept beside each as-recorded window
+        final double fc = STRAP_HP_FC_HZ;
+        double[] u = null, uw = null, kp = null, kv = null, kvw = null;
+        if (BASELINE_FIX && fc > 0) {
+            try {
+                u = undoRun(cleanChain(uv, false), fc);
+                double[][] k = knots(u, pk);
+                if (k == null) u = null; else { kp = k[0]; kv = k[1]; }
+                if (u != null && zw != null) {
+                    uw = undoRun(cleanChain(uv, true), fc);
+                    kvw = new double[kp.length];
+                    for (int i = 0; i < kp.length; i++) { int p = (int) kp[i] + KNOT_POS; kvw[i] = median(uw, p - KNOT_A, p - KNOT_B); }
+                }
+            } catch (RuntimeException e) { u = null; uw = null; }
+        }
+        // 0.109.0 (X3 M4): the run's median gap, for leaving out windows whose next beat is premature
+        double medGap = Double.NaN;
+        if (SKIP_PREMATURE && pk.size() >= 3) {
+            double[] g = new double[pk.size() - 1];
+            for (int i = 1; i < pk.size(); i++) g[i - 1] = pk.get(i) - pk.get(i - 1);
+            Arrays.sort(g);
+            medGap = g.length % 2 == 1 ? g[g.length / 2] : (g[g.length / 2 - 1] + g[g.length / 2]) / 2.0;
+        }
+        double[] line = new double[PRE + POST];
         for (int i = 0; i < pk.size(); i++) {
             int p = pk.get(i);
             if (bad != null && bad.contains(p)) continue;
             if (p < EDGE_START || p > z.length - EDGE_END || p - PRE < 0 || p + POST > z.length) continue;
+            if (medGap > 0 && i + 1 < pk.size() && pk.get(i + 1) - p < PREMATURE_NEXT * medGap) continue;
             double[] w = new double[PRE + POST];
             for (int j = 0; j < w.length; j++) w[j] = sign * z[p - PRE + j];
             out.add(w);
+            double[] ww = null;
             if (zw != null) {
-                double[] ww = new double[PRE + POST];
+                ww = new double[PRE + POST];
                 for (int j = 0; j < ww.length; j++) ww[j] = sign * zw[p - PRE + j];
                 wideOut.add(ww);
+            }
+            if (u != null) {
+                knotLine(kp, kv, p - PRE, line);
+                double[] wr = new double[PRE + POST];
+                for (int j = 0; j < wr.length; j++) wr[j] = sign * (u[p - PRE + j] - line[j]);
+                RESTORED.put(w, new Rest(fc, wr));
+                if (uw != null && ww != null) {
+                    knotLine(kp, kvw, p - PRE, line);
+                    double[] wwr = new double[PRE + POST];
+                    for (int j = 0; j < wwr.length; j++) wwr[j] = sign * (uw[p - PRE + j] - line[j]);
+                    RESTORED_WIDE.put(ww, new Rest(fc, wwr));
+                }
             }
             if (rrOut != null) rrOut.add(i > 0 ? (p - pk.get(i - 1)) / (double) FS : Double.NaN);
         }
@@ -311,7 +458,7 @@ public final class EcgIntervals {
             Band bd = new Band();
             bd.rrS = med;
             bd.hr = 60.0 / med;
-            bd.res = analyse(gw, med);
+            bd.res = analyse(gw, med, null, null, false);      // 0.109.0 (X7b-3, main): bands keep QT and T on 0.108.2 (W1 never tested bands); their tags stay "0108"
             out.add(bd);
         }
         return out;
@@ -325,6 +472,14 @@ public final class EcgIntervals {
 
     /** wide (optional) holds the same beats filtered 0.5-150 Hz, in the same order as wins. */
     public static Result analyse(List<double[]> wins, double rrMedianS, List<double[]> wide) {
+        return analyse(wins, rrMedianS, wide, null);
+    }
+
+    /** 0.109.0 (W1 via X7c): w1 = the W1Beats collector filled beside EcgIntervals.windows for the same runs (same windows, same order), or null (QT stays 0.108.2 / B3). */
+    public static Result analyse(List<double[]> wins, double rrMedianS, List<double[]> wide, W1Beats w1) { return analyse(wins, rrMedianS, wide, w1, true); }
+
+    /** allowW1 false = no W1 T or QT at all (heart-rate bands). */
+    static Result analyse(List<double[]> wins, double rrMedianS, List<double[]> wide, W1Beats w1, boolean allowW1) {
         Result r = new Result();
         r.beatsOffered = wins == null ? 0 : wins.size();
         r.rrS = rrMedianS;
@@ -347,9 +502,11 @@ public final class EcgIntervals {
         List<double[]> kept = new ArrayList<>();
         List<double[]> keptWide = new ArrayList<>();
         boolean haveWide = wide != null && wide.size() == wins.size();
+        boolean[] keepMask = new boolean[wins.size()];      // 0.109.0 (W1 via X7c): which windows the gate kept, for W1Beats
         for (int wi = 0; wi < wins.size(); wi++) {
             double[] w = wins.get(wi);
             if (corr(w, tmpl, PRE - 50, PRE + 225) >= SHAPE_GATE) {
+                keepMask[wi] = true;
                 kept.add(w);
                 if (haveWide) keptWide.add(wide.get(wi));
             }
@@ -376,50 +533,94 @@ public final class EcgIntervals {
         for (int j = 0; j < len; j++) diff[j] = a1[j] / n1 - a2[j] / n2;
         r.noiseUv = sd(diff) / 2.0;
         // 0.102.0: the segment table undoes the same strap high-pass as the headline (STRAP_HP_FC_HZ; 0 = as recorded), so QT, PR, ST and the T amplitude are not biased by it (decode log 497, 555.5)
-        try {
-            List<double[]> segBeats = kept;
-            if (STRAP_HP_FC_HZ > 0) { segBeats = new ArrayList<>(kept.size()); for (double[] w : kept) segBeats.add(undoHighPass(w, STRAP_HP_FC_HZ)); }
-            r.seg = EcgSegments.measure(segBeats, rrMedianS, r.noiseUv, PRE);
-        } catch (Throwable t) { r.seg = null; }
-
-        double[] m = measure(avg, rrMedianS);
-        if (m == null) {
-            r.status = Status.FAILED;
-            r.reason = "could not find the T wave";
-            return r;
+        // 0.109.0 (B3): with BASELINE_FIX the undo is done once on the continuous run (windows()); FIX_* choose per measure which beat the table takes
+        final double fcH = STRAP_HP_FC_HZ;
+        List<double[]> rest = fcH > 0 && BASELINE_FIX ? restoredOf(RESTORED, kept, fcH) : null;
+        List<double[]> restWide = rest != null && haveWide && keptWide.size() == kept.size() ? restoredOf(RESTORED_WIDE, keptWide, fcH) : null;
+        boolean allNew = FIX_QT && FIX_T && FIX_ST && FIX_PQRS;
+        List<double[]> oldBeats = kept;
+        if (fcH > 0 && (rest == null || !allNew)) { oldBeats = new ArrayList<>(kept.size()); for (double[] w : kept) oldBeats.add(undoHighPass(w, fcH)); }
+        EcgSegments.Result segOld = null, segNew = null;
+        if (rest == null || !allNew) {
+            try { segOld = EcgSegments.measure(oldBeats, rrMedianS, r.noiseUv, PRE); } catch (Throwable t) { segOld = null; }
         }
-        fill(r, m);
+        if (rest != null) {
+            try { segNew = EcgSegments.measure(rest, rrMedianS, r.noiseUv, PRE); } catch (Throwable t) { segNew = null; }
+        }
+        r.seg = mergeSeg(segOld, segNew);
+        r.usedBaselineFix = segNew != null && segNew.valid && r.seg != null && (FIX_QT || FIX_T || FIX_ST || FIX_PQRS || segOld == null || !segOld.valid);
+        List<double[]> qtBeats = segNew != null && segNew.valid && (FIX_QT || segOld == null || !segOld.valid) ? rest : oldBeats;
+        try { rqsAndDetail(r, restWide != null ? restWide : (haveWide && keptWide.size() == kept.size() ? undoAll(keptWide, fcH) : null)); } catch (Throwable t) { /* detail values stay NaN */ }
+
         double[] m0 = measure(avg, rrMedianS, 0, TEND_METHOD);
         if (m0 != null) r.qtAsRecordedMs = m0[3];
-        r.headlineFcHz = STRAP_HP_FC_HZ;
-        try {
-            double[] fcs = scenarioFcs();
-            r.scen = new double[fcs.length][];
-            for (int si = 0; si < fcs.length; si++) {
-                double[] ms = measure(avg, rrMedianS, fcs[si], TEND_METHOD);
-                boolean okQt = ms != null && ms[3] > 150 && ms[3] < 600;
-                r.scen[si] = ms == null ? new double[]{fcs[si], Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN}
-                        : new double[]{fcs[si], okQt ? ms[3] : Double.NaN, okQt ? ms[3] / Math.cbrt(rrMedianS) : Double.NaN, Math.abs(ms[7]), ms[9], ms[8]};
-            }
-        } catch (Throwable t) { r.scen = null; }
-        r.rAmpUv = m[8];
-        r.tAmpUv = Math.abs(m[7]);
-        r.stUv = m[9];
-        r.qtcFMs = r.qtMs / Math.cbrt(rrMedianS);
-
-        // bootstrap
-        Random rng = new Random(12345L);
+        r.headlineFcHz = fcH;
         double[] qts = new double[BOOTSTRAPS];
         double[] sts = new double[BOOTSTRAPS];
         int nv = 0, ns = 0;
-        int[] pick = new int[kept.size()];
-        for (int b = 0; b < BOOTSTRAPS; b++) {
-            for (int i = 0; i < pick.length; i++) pick[i] = rng.nextInt(kept.size());
-            double[] ba = mean(kept, pick);
-            double[] mb = measure(ba, rrMedianS);
-            if (mb != null) {
-                if (mb[3] > 150 && mb[3] < 600) qts[nv++] = mb[3];
-                sts[ns++] = mb[9];
+        if (HEADLINE_TABLE) {
+            // 0.109.0 (X3 M3): one delineator. The tile is the table's QRS onset, T end, QT, T amplitude and ST60, and its 95% range comes from the same
+            // bootstrap of the same beats (EcgSegments.fid). EcgIntervals.measure read 17 ms below the table on his heart (70 of 76 readings > 10 ms apart).
+            EcgSegments.Result s = r.seg;
+            if (s == null || !s.valid || Double.isNaN(s.qtMs) || Double.isNaN(s.tAmpUv)) {
+                r.status = Status.FAILED;
+                r.reason = "could not find the T wave";
+                return r;
+            }
+            r.usedHeadlineTable = true;
+            r.qrsOnsetMs = s.qrsOnMs; r.tApexMs = s.tPeakMs; r.tEndMs = s.tEndMs; r.qtMs = s.qtMs;
+            r.qrsOffMs = s.qrsOffMs; r.qrsDurMs = s.qrsMs;
+            r.qDepthUv = Math.max(0, -s.qUv); r.sDepthUv = Math.max(0, -s.sUv);
+            double[] mr = measure(mean(qtBeats, null), rrMedianS, 0, TEND_METHOD);
+            if (mr != null) { r.rHalfWidthMs = mr[10]; r.qsSpanMs = mr[11]; }
+            r.rAmpUv = s.rUv; r.tAmpUv = Math.abs(s.tAmpUv); r.stUv = s.st60Uv;
+            r.qtcFMs = r.qtMs / Math.cbrt(rrMedianS);
+            Random rng = new Random(12345L);
+            int[] pick = new int[qtBeats.size()];
+            double rrMs = rrMedianS * 1000.0;
+            for (int b = 0; b < BOOTSTRAPS; b++) {
+                for (int i = 0; i < pick.length; i++) pick[i] = rng.nextInt(qtBeats.size());
+                EcgSegments.Fid g;
+                try { g = EcgSegments.fid(mean(qtBeats, pick), s.rIdx, rrMs); } catch (RuntimeException e) { g = null; }
+                if (g == null) continue;
+                if (g.hasT && g.qt > 150 && g.qt < 600) qts[nv++] = g.qt;
+                if (!Double.isNaN(g.st60)) sts[ns++] = g.st60;
+            }
+            try { r.scen = scenariosTable(r, avg, rrMedianS); } catch (Throwable t) { r.scen = null; }
+        } else {
+            double[] m = measure(avg, rrMedianS);
+            if (m == null) {
+                r.status = Status.FAILED;
+                r.reason = "could not find the T wave";
+                return r;
+            }
+            fill(r, m);
+            try {
+                double[] fcs = scenarioFcs();
+                r.scen = new double[fcs.length][];
+                for (int si = 0; si < fcs.length; si++) {
+                    double[] ms = measure(avg, rrMedianS, fcs[si], TEND_METHOD);
+                    boolean okQt = ms != null && ms[3] > 150 && ms[3] < 600;
+                    r.scen[si] = ms == null ? new double[]{fcs[si], Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN}
+                            : new double[]{fcs[si], okQt ? ms[3] : Double.NaN, okQt ? ms[3] / Math.cbrt(rrMedianS) : Double.NaN, Math.abs(ms[7]), ms[9], ms[8]};
+                }
+            } catch (Throwable t) { r.scen = null; }
+            r.rAmpUv = m[8];
+            r.tAmpUv = Math.abs(m[7]);
+            r.stUv = m[9];
+            r.qtcFMs = r.qtMs / Math.cbrt(rrMedianS);
+            if (r.usedRqsWide && r.seg != null) r.rAmpUv = r.seg.rUv;
+            // bootstrap
+            Random rng = new Random(12345L);
+            int[] pick = new int[kept.size()];
+            for (int b = 0; b < BOOTSTRAPS; b++) {
+                for (int i = 0; i < pick.length; i++) pick[i] = rng.nextInt(kept.size());
+                double[] ba = mean(kept, pick);
+                double[] mb = measure(ba, rrMedianS);
+                if (mb != null) {
+                    if (mb[3] > 150 && mb[3] < 600) qts[nv++] = mb[3];
+                    sts[ns++] = mb[9];
+                }
             }
         }
         r.validBootstraps = nv;
@@ -430,6 +631,52 @@ public final class EcgIntervals {
             r.ciHiMs = q[(int) Math.ceil(0.975 * (nv - 1))];
         }
         if (ns >= 20) r.stSdUv = sd(Arrays.copyOf(sts, ns));
+
+        // 0.109.0 (W1 via X7c): SHIP T = PA, then SHIP QT = PC, into the tile / headline fields AND the table (r.seg), so every reader shows one QT and one T.
+        // P, QRS, PR, ST60, R stay as they are (0.108.2 table; HEADLINE_TABLE copies them to the tile). qtAsRecordedMs stays 0.108.2 (between-reading spread).
+        if (W1_T && allowW1) {
+            W1Port.Fid pa = W1Port.tPA(fcH > 0 && BASELINE_FIX ? rest : null, kept, rrMedianS);
+            r.w1TUv = pa.tUv;
+            if (!Double.isNaN(pa.tUv)) {
+                r.tAmpUv = Math.abs(pa.tUv); r.tMethod = W1Port.METHOD_TAG;
+                EcgSegments.Result s = r.seg;
+                if (s != null && s.valid) {
+                    s.tAmpUv = pa.tUv; s.tToNoise = s.noiseUv > 0 ? Math.abs(pa.tUv) / s.noiseUv : Double.NaN;
+                    s.tOverR = s.rUv != 0 ? s.tAmpUv / s.rUv : Double.NaN;
+                }
+            }
+        }
+        if (W1_QT && allowW1 && w1 != null) {
+            W1Beats.Qt pc = w1.measureKept(keepMask, rrMedianS, true);
+            r.w1QtMs = pc.qtMs;
+            if (Double.isNaN(pc.qtMs)) {
+                r.status = Status.FAILED;
+                r.reason = "could not find the T wave";
+                r.qtMethod = W1Port.METHOD_TAG;
+                return r;
+            }
+            r.qtMs = pc.qtMs; r.qrsOnsetMs = pc.qrsOnMs; r.tEndMs = pc.tEndMs; r.tApexMs = pc.tPeakMs; r.qtcFMs = pc.qtcFMs;
+            r.ciLoMs = pc.ciLoMs; r.ciHiMs = pc.ciHiMs; nv = pc.validBootstraps; r.validBootstraps = nv;
+            r.qtMethod = W1Port.METHOD_TAG;
+            EcgSegments.Result s = r.seg;
+            if (s != null && s.valid) {
+                double rrMs = rrMedianS * 1000.0, hr = 60000.0 / rrMs;
+                s.qtMs = pc.qtMs; s.tEndMs = pc.tEndMs; s.tPeakMs = pc.tPeakMs; s.qtHwMs = pc.hwMs;
+                s.qtcFMs = pc.qtMs / Math.cbrt(rrMedianS); s.qtcFHwMs = pc.hwMs / Math.cbrt(rrMedianS); s.qtcBMs = pc.qtMs / Math.sqrt(rrMedianS);
+                s.qtpMs = pc.tPeakMs - pc.qrsOnMs; s.tpeMs = pc.tEndMs - pc.tPeakMs; s.tpeOverQt = s.tpeMs / pc.qtMs; s.qtOverRr = pc.qtMs / rrMs;
+                s.qtcFraminghamMs = pc.qtMs + 154.0 * (1.0 - rrMs / 1000.0); s.qtcHodgesMs = pc.qtMs + 1.75 * (hr - 60.0); s.qtcRautaharjuMs = pc.qtMs * (120.0 + hr) / 180.0;
+                if (s.uPresent && !Double.isNaN(s.uPeakMs)) s.uAfterTEndMs = s.uPeakMs - pc.tEndMs;
+                boolean pcOk = pc.validBootstraps >= 0.9 * EcgSegments.BOOTSTRAPS && pc.hwMs <= EcgSegments.MAX_HALF_WIDTH_MS && s.tToNoise >= EcgSegments.MIN_T_TO_NOISE;
+                s.qtOk = QT_GATE_BOTH ? s.qtOk && pcOk : pcOk;      // 0.109.0 (X7b-3, main): both bootstrap gates
+            }
+        }
+        if (r.scen != null && (r.qtMethod.equals(W1Port.METHOD_TAG) || r.tMethod.equals(W1Port.METHOD_TAG))) {      // the headline corner's row is the headline itself
+            for (double[] row : r.scen) {
+                if (row == null || row.length < 4 || Math.abs(row[0] - r.headlineFcHz) > 1e-6) continue;
+                boolean ok = r.qtMs > 150 && r.qtMs < 600;
+                row[1] = ok ? r.qtMs : Double.NaN; row[2] = ok ? r.qtcFMs : Double.NaN; row[3] = r.tAmpUv;
+            }
+        }
 
         // gates, in the order a user should hear about them
         double hr = 60.0 / rrMedianS;
@@ -449,6 +696,126 @@ public final class EcgIntervals {
             r.status = Status.OK;
         }
         return r;
+    }
+
+    // ---------------------------------------------------------------- 0.109.0 (B3) helpers
+
+    /** The restored copies of these windows (BASELINE_FIX), or null unless every one has a copy made with corner fc. */
+    /** 0.109.0 (X7b-2): drop the restored copies of these windows once the analyser is done with them (the weak keys would otherwise keep the last reading's copies,
+     *  up to 2 x 4.6 kB per beat, in the map until its next use). Safe from any thread: only these keys are removed. */
+    static void forget(List<double[]> ws) {
+        if (ws == null) return;
+        for (double[] w : ws) { RESTORED.remove(w); RESTORED_WIDE.remove(w); }
+    }
+
+    static List<double[]> restoredOf(Map<double[], Rest> map, List<double[]> ws, double fc) {
+        List<double[]> out = new ArrayList<>(ws.size());
+        for (double[] w : ws) {
+            Rest e = map.get(w);
+            if (e == null || e.w == null || e.w.length != w.length || Math.abs(e.fc - fc) > 1e-9) return null;
+            out.add(e.w);
+        }
+        return out;
+    }
+
+    static List<double[]> undoAll(List<double[]> ws, double fc) {
+        if (!(fc > 0)) return ws;
+        List<double[]> out = new ArrayList<>(ws.size());
+        for (double[] w : ws) out.add(undoHighPass(w, fc));
+        return out;
+    }
+
+    /** The table from the 0.108.2 beat (o) with the measures switched on by FIX_* taken from the restored beat (n). Either may be null. */
+    static EcgSegments.Result mergeSeg(EcgSegments.Result o, EcgSegments.Result n) {
+        if (n == null || !n.valid) return o;
+        if (o == null || !o.valid) return n;
+        if (FIX_QT && FIX_T && FIX_ST && FIX_PQRS) return n;
+        if (!FIX_QT && !FIX_T && !FIX_ST && !FIX_PQRS) return o;
+        if (FIX_PQRS) {
+            o.rUv = n.rUv; o.qUv = n.qUv; o.sUv = n.sUv; o.qrsOnMs = n.qrsOnMs; o.qrsOffMs = n.qrsOffMs; o.qrsMs = n.qrsMs; o.qrsHwMs = n.qrsHwMs; o.qrsOk = n.qrsOk;
+            o.pPresent = n.pPresent; o.pAmpUv = n.pAmpUv; o.pOnMs = n.pOnMs; o.pPeakMs = n.pPeakMs; o.pOffMs = n.pOffMs;
+            o.prMs = n.prMs; o.prHwMs = n.prHwMs; o.prSegMs = n.prSegMs; o.prOk = n.prOk;
+            o.qrsAreaUvMs = n.qrsAreaUvMs; o.rPeakTimeMs = n.rPeakTimeMs; o.rsRatio = n.rsRatio;
+            o.pBlocksTotal = n.pBlocksTotal; o.pBlocksFound = n.pBlocksFound; o.pBlockLagSdMs = n.pBlockLagSdMs; o.ppDiffMs = n.ppDiffMs;
+        }
+        if (FIX_QT) {
+            o.tPeakMs = n.tPeakMs; o.tEndMs = n.tEndMs; o.qtMs = n.qtMs; o.qtHwMs = n.qtHwMs; o.qtcFMs = n.qtcFMs; o.qtcFHwMs = n.qtcFHwMs; o.qtcBMs = n.qtcBMs; o.qtOk = n.qtOk;
+            o.qtpMs = n.qtpMs; o.tpeMs = n.tpeMs; o.tpeOverQt = n.tpeOverQt; o.qtOverRr = n.qtOverRr;
+            o.qtcFraminghamMs = n.qtcFraminghamMs; o.qtcHodgesMs = n.qtcHodgesMs; o.qtcRautaharjuMs = n.qtcRautaharjuMs;
+            o.uPresent = n.uPresent; o.uAmpUv = n.uAmpUv; o.uPeakMs = n.uPeakMs; o.uAfterTEndMs = n.uAfterTEndMs; o.uPromUv = n.uPromUv;
+        }
+        if (FIX_T) { o.tAmpUv = n.tAmpUv; o.tToNoise = n.tToNoise; }
+        if (FIX_ST) {
+            o.stJUv = n.stJUv; o.st60Uv = n.st60Uv; o.st80Uv = n.st80Uv; o.stSlopeUvPerMs = n.stSlopeUvPerMs; o.st60SdUv = n.st60SdUv; o.stShape = n.stShape;
+            o.stAreaUvMs = n.stAreaUvMs; o.tpLevelUv = n.tpLevelUv; o.tpFlatSdUv = n.tpFlatSdUv; o.tpStartMs = n.tpStartMs; o.tpEndMs = n.tpEndMs; o.tpDurMs = n.tpDurMs;
+            o.st60TpUv = n.st60TpUv; o.st80TpUv = n.st80TpUv;
+        }
+        o.tOverR = o.rUv != 0 ? o.tAmpUv / o.rUv : Double.NaN;
+        if (FIX_QT || FIX_T || FIX_ST) { o.avg = n.avg; o.rIdx = n.rIdx; }
+        return o;
+    }
+
+    /** X8 P3 (RQS_WIDE): R, Q and S of the table from the 0.5-150 Hz beat; X3 M5: the detail card's heights against the PR baseline (median of QRS onset -40..-10 ms,
+     *  the table's own anchor) instead of R-200..R-120 ms (the P wave). wideBeats = the same kept beats in the wide band (restored like the table beat), or null. */
+    static void rqsAndDetail(Result r, List<double[]> wideBeats) {
+        EcgSegments.Result s = r.seg;
+        if (s == null || !s.valid || s.avg == null || Double.isNaN(s.qrsOnMs) || Double.isNaN(s.qrsOffMs)) return;
+        double[] a = s.avg;
+        int ri = s.rIdx, n = a.length;
+        int on = ri + (int) Math.round(s.qrsOnMs / EcgSegments.DT), jp = ri + (int) Math.round(s.qrsOffMs / EcgSegments.DT);
+        if (on - 20 < 0 || on - 5 <= on - 20 || ri + 40 >= n || jp >= n || jp < ri || on > ri) return;
+        double base = median(a, on - 20, on - 5);
+        r.detailRStdUv = a[ri] - base;
+        r.detailSStdUv = base - minOf(a, ri + 3, ri + 40);
+        if (wideBeats == null || wideBeats.isEmpty()) return;
+        double[] w = mean(wideBeats, null);
+        if (w.length != n) return;
+        double bw = median(w, on - 20, on - 5);
+        double rw = maxOf(w, ri - 3, ri + 3) - bw;
+        r.detailRWideUv = rw;
+        r.detailSWideUv = bw - minOf(w, ri + 3, ri + 40);
+        if (!RQS_WIDE) return;
+        s.rUv = rw;
+        s.qUv = minOf(w, on, ri) - bw;
+        s.sUv = minOf(w, ri, jp) - bw;
+        s.tOverR = s.rUv != 0 ? s.tAmpUv / s.rUv : Double.NaN;
+        s.rsRatio = Math.abs(s.sUv) >= 10.0 ? s.rUv / Math.abs(s.sUv) : Double.NaN;
+        r.usedRqsWide = true;
+    }
+
+    static double minOf(double[] a, int from, int to) {
+        double v = Double.MAX_VALUE;
+        for (int i = Math.max(0, from); i <= to && i < a.length; i++) v = Math.min(v, a[i]);
+        return v;
+    }
+
+    static double maxOf(double[] a, int from, int to) {
+        double v = -Double.MAX_VALUE;
+        for (int i = Math.max(0, from); i <= to && i < a.length; i++) v = Math.max(v, a[i]);
+        return v;
+    }
+
+    /** X3 M3: the scenario table with the table's delineator; the headline corner's row is the headline itself. Rows {cornerHz, qtMs, qtcFMs, |T| uV, ST60 uV, R uV}. */
+    static double[][] scenariosTable(Result r, double[] avg, double rrS) {
+        double[] fcs = scenarioFcs();
+        double[][] out = new double[fcs.length][];
+        for (int si = 0; si < fcs.length; si++) {
+            double fc = fcs[si];
+            if (Math.abs(fc - r.headlineFcHz) < 1e-6) {
+                boolean ok = r.qtMs > 150 && r.qtMs < 600;
+                out[si] = new double[]{fc, ok ? r.qtMs : Double.NaN, ok ? r.qtcFMs : Double.NaN, r.tAmpUv, r.stUv, r.rAmpUv};
+                continue;
+            }
+            double[] b = fc > 0 ? undoHighPass(avg, fc) : avg;
+            int ri = PRE;
+            for (int i = PRE - 12; i <= PRE + 12; i++) if (b[i] > b[ri]) ri = i;
+            EcgSegments.Fid g = null;
+            try { g = EcgSegments.fid(b, ri, rrS * 1000.0); } catch (RuntimeException e) { g = null; }
+            if (g == null || !g.hasT) { out[si] = new double[]{fc, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN}; continue; }
+            boolean ok = g.qt > 150 && g.qt < 600;
+            out[si] = new double[]{fc, ok ? g.qt : Double.NaN, ok ? g.qt / Math.cbrt(rrS) : Double.NaN, Math.abs(g.tAmp), g.st60, g.r};
+        }
+        return out;
     }
 
     private static void fill(Result r, double[] m) {

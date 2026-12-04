@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.109.0 (3 Dec 2026, X7): rebuildReport() lays the R18 per-second records on the strip (StrapDecode.attachR18) before the report is written again.
 // FILE VERSION 0.99.0 (28 Nov 2026): begin() also schedules the cuff-reading nudge (EcgReminder); attach() takes its own idle and "again" labels (Today's Full pull button); the Send button everywhere else is unchanged.
 // FILE VERSION 0.43.3 (6 Nov 2026): "ready" now needs a real report: on 6 Nov 22:43 the app analysed only 3 stored seconds right after Stop, wrote a 3-second fragment report (hidden from the list) and refresh said "ok" at 6 s, so Send went out without a report; now the report is rebuilt from the strap's history files (rebuildReport) when only a fragment exists. 0.43.0 (6 Nov 2026): ONE "Send" per reading (decode log 50.6 item 1a).
 // After Stop the app prepares the complete pull by itself: a strap pull at 12 s (and at 70 s), then every 2 s it checks that the strap's end events (118 and 119) of THIS reading are
@@ -103,7 +104,10 @@ final class SendFlow {
             EcgReport.reportDir = dir;
             EcgR16Analyzer.Result r = EcgR16Analyzer.analyse(mine);
             EcgR16Analyzer.Strip strip = EcgR16Analyzer.strip(mine);
-            return EcgReport.saveReportFile(r, strip) ? "rebuild_ok_" + mine.size() : "rebuild_not_written_" + mine.size();
+            try { StrapDecode.attachR18(strip, S.r18); } catch (Throwable ignored) { }      // 0.109.0 (X7-8): optical pulse rate and wrist movement for the strap card
+            boolean ok = EcgReport.saveReportFile(r, strip);
+            r.sqiReading = null;      // 0.109.0 round 4 (X7e-2, R1 S2): the report is written; lastResult / EcgReport.lastRes no longer hold the whole-reading SQI data
+            return ok ? "rebuild_ok_" + mine.size() : "rebuild_not_written_" + mine.size();
         } catch (Throwable t) { return "rebuild_error_" + t.getClass().getSimpleName(); }
     }
 
