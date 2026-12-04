@@ -1,4 +1,6 @@
 package com.noop.mgecg;
+// FILE VERSION 0.110.0 (4 Dec 2026): cardUsual() holds the card's choice of usual (the same time of day when the judge chose it, else every reading) and oldAfter() the card's "latest N days ago" rule, so the cards and the new Trends ring on Today (TrendsRing) use one rule; the cards are unchanged.
+//   show(a, d, true) (the Trends ring's tap) opens the screen with the big Trends ring on top (TrendsRing.BigView: the measures named round it, tap a dot for its line, the measures outside your usual listed, a legend).
 // FILE VERSION 0.108.0 (2 Dec 2026): personal trends. Every card is built round YOUR usual as the owner defined it: the middle half (25th to 75th percentile) of your own values in the 30 days before the newest one (TrendStats.usual), shaded,
 // with its middle dashed; the values as dots and your 7-day average as the line; the headline "today 62 bpm · usual 58–64 · up 3 on your usual" with the up / down word green (the better way), amber (the other way) or grey (no better
 // direction, or still inside your band) and the pill from the same band; tap for the detail (which uses the same band). Two more ECG measures (QT, Clean beats; TrendSeries), the ECG measures in the order heart rate, HRV, QTc, QT,
@@ -79,6 +81,20 @@ final class TrendsScreen {
         return TrendStats.usual(s.day, s.v, cutDay(s), TrendStats.USUAL_DAYS);
     }
 
+    /** 0.110.0: the usual a card is built round: ECG measures the usual of the same time of day when the judge chose it (TrendSeries.judge) and that time of day has enough values, otherwise every reading. One rule for the cards and the Trends ring. */
+    static final class CardUsual { TrendSeries.Series used; TrendStats.Usual u; String ctx = ""; }
+
+    static CardUsual cardUsual(TrendSeries.Series s, TrendSeries.Judged j) {
+        CardUsual c = new CardUsual(); c.used = j.used; c.ctx = j.ctx; c.u = usualOf(j.used);
+        if (!c.u.enough && j.used != s) { TrendStats.Usual u2 = usualOf(s); if (u2.enough) { c.u = u2; c.used = s; c.ctx = ""; } }
+        return c;
+    }
+
+    static CardUsual cardUsual(TrendSeries.Series s) { return cardUsual(s, TrendSeries.judge(s, TrendStats.USUAL_DAYS)); }      // the judge's choice of readings does not depend on the window
+
+    /** 0.110.0: the card says "latest N days ago" past this age (days) of the newest value: nights 3, ECG readings 10. */
+    static double oldAfter(TrendSeries.Series s) { return s.ecg ? 10 : 3; }
+
     /** "today" / "yesterday" / "Sat" / "29 Nov" for an ECG reading; "last night" / "Sat night" / "29 Nov" for a night (its bed time). */
     static String when(TrendSeries.Series s, double day) {
         long ms = (long) (day * 86400000.0), today0 = midnightMs(System.currentTimeMillis());
@@ -119,7 +135,10 @@ final class TrendsScreen {
     }
 
     // ------------------------------------------------------------------ screen
-    static void show(final Activity a, final HealthModel.Data d) {
+    static void show(final Activity a, final HealthModel.Data d) { show(a, d, false); }
+
+    /** 0.110.0: ring = true (the Trends ring on Today was tapped): the screen starts with the big Trends ring. */
+    static void show(final Activity a, final HealthModel.Data d, boolean ring) {
         final Dialog dlg = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ScrollView sv = new ScrollView(a); sv.setBackgroundColor(BG); sv.setVerticalScrollBarEnabled(false);
@@ -135,6 +154,20 @@ final class TrendsScreen {
         TextView close = HeartGraph.pill(a, "Close", 0x1AFFFFFF, INK);
         close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dlg.dismiss(); } });
         top.addView(close); col.addView(top);
+        final TrendsRing.BigView[] ringV = { null }; final TextView[] ringTxt = { null };
+        if (ring) {      // 0.110.0: the Trends ring at full width, its measures named round it
+            try {
+                LinearLayout rc = card(a);
+                int ow = Math.min(a.getResources().getDisplayMetrics().widthPixels - Math.round(dp(a, 72)), Math.round(dp(a, 340)));
+                TrendsRing.BigView bv = new TrendsRing.BigView(a);
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ow, ow); bp.gravity = Gravity.CENTER_HORIZONTAL; rc.addView(bv, bp);
+                final TextView pk = HeartGraph.label(a, "Tap a dot for its numbers.", 12.5f, MUT, 400); pk.setLineSpacing(0, 1.2f); rc.addView(pk, HeartGraph.lp(a, -1, -2, 6));
+                bv.setPick(new TrendsRing.Pick() { @Override public void onPick(String t) { pk.setText(t); pk.setTextColor(INK); } });
+                TextView ot = HeartGraph.label(a, "", 13, INK, 400); ot.setLineSpacing(0, 1.25f); rc.addView(ot, HeartGraph.lp(a, -1, -2, 8));
+                TextView lg = HeartGraph.label(a, TrendsRing.LEGEND, 11, MUT, 400); lg.setLineSpacing(0, 1.25f); rc.addView(lg, HeartGraph.lp(a, -1, -2, 8));
+                col.addView(rc, HeartGraph.lp(a, -1, -2, 16)); ringV[0] = bv; ringTxt[0] = ot;
+            } catch (Throwable e) { ringV[0] = null; ringTxt[0] = null; }
+        }
 
         final LinearLayout seg = new LinearLayout(a); seg.setOrientation(LinearLayout.HORIZONTAL); seg.setBackground(glass(a, 16)); seg.setPadding(Math.round(dp(a, 4)), Math.round(dp(a, 4)), Math.round(dp(a, 4)), Math.round(dp(a, 4)));
         col.addView(seg, HeartGraph.lp(a, -1, -2, 16));
@@ -176,6 +209,12 @@ final class TrendsScreen {
             double win = RANGE_D[range];
             List<TrendSeries.Series> all = new ArrayList<>(night); if (ecgHolder[0] != null) all.addAll(ecgHolder[0]);
             List<TrendSeries.Judged> js = new ArrayList<>(); for (TrendSeries.Series s : all) js.add(TrendSeries.judge(s, win));
+            if (ringV[0] != null) {      // 0.110.0: the ring from this screen's own measures (Today's ring until the ECG readings are read)
+                try {
+                    TrendsRing.Model rm = ecgHolder[0] == null && TrendsRing.peek() != null ? TrendsRing.peek() : TrendsRing.build(all, System.currentTimeMillis() / 86400000.0, ecgHolder[0] == null);
+                    ringV[0].set(rm); ringTxt[0].setText(TrendsRing.outsideLine(rm));
+                } catch (Throwable ignored) { }
+            }
             try {
                 android.text.SpannableStringBuilder wb = new android.text.SpannableStringBuilder();
                 for (TrendText.Part pt : TrendText.week(all, js)) {
@@ -248,9 +287,8 @@ final class TrendsScreen {
      * (TrendSeries.judge) and that time of day has enough values in the 30 days, otherwise every reading.
      */
     private static View card(final Activity a, final TrendSeries.Series s, final TrendSeries.Judged j, double win) {
-        TrendStats.Result r = j.r; TrendSeries.Series us = j.used; String ctx = j.ctx;
-        TrendStats.Usual u = usualOf(us);
-        if (!u.enough && us != s) { TrendStats.Usual u2 = usualOf(s); if (u2.enough) { u = u2; us = s; ctx = ""; r = TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit); } }      // review C: the trend line and count follow the readings the card now shows
+        CardUsual cu = cardUsual(s, j); TrendSeries.Series us = cu.used; String ctx = cu.ctx; TrendStats.Usual u = cu.u;      // 0.110.0: one rule with the Trends ring
+        TrendStats.Result r = us == j.used ? j.r : TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit);      // review C: the trend line and count follow the readings the card now shows
         final int bk = us != s && s.ecg && s.size() > 0 ? s.bucket[s.size() - 1] : -1;      // the detail opens on the same time of day as the card
         Object[] ch = TrendText.usualChip(s, u); final int cc = kindColour((Integer) ch[1]);
         LinearLayout c = card(a); c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { try { detail(a, s, bk); } catch (Throwable ignored) { } } });
@@ -265,7 +303,7 @@ final class TrendsScreen {
         TextView hl = HeartGraph.label(a, "", 14, INK, 400); hl.setText(headline(s, u, when(s, u.lastDay))); hl.setLineSpacing(0, 1.2f); c.addView(hl, HeartGraph.lp(a, -1, -2, 2));
         Spark sp = new Spark(a); sp.set(us, u, win, s.color, u.enough && u.side != 0 ? cc : s.color); c.addView(sp, HeartGraph.lp(a, -1, Math.round(dp(a, 64)), 8));
         String tx = trendText(s, r, win); if (!ctx.isEmpty()) tx += "  \u00b7  usual of your " + ctx;
-        double ageD = System.currentTimeMillis() / 86400000.0 - u.lastDay; if (ageD > (s.ecg ? 10 : 3)) tx += "  \u00b7  latest " + (int) ageD + " days ago";
+        double ageD = System.currentTimeMillis() / 86400000.0 - u.lastDay; if (ageD > oldAfter(s)) tx += "  \u00b7  latest " + (int) ageD + " days ago";
         TextView tr = HeartGraph.label(a, tx, 11, r.trend == 0 ? MUT : (favour(s, r.slopePerWeek) > 0 ? GREEN : favour(s, r.slopePerWeek) < 0 ? GOLD : GREY), 400); tr.setLineSpacing(0, 1.2f); c.addView(tr, HeartGraph.lp(a, -1, -2, 6));
         return c;
     }

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.110.0 (4 Dec 2026): RingsView.setTrends(i, model): ring i is the Trends ring; its number, caption and lit share come from the model (TrendsRing) and its dots are drawn over its sphere. Rings without it are drawn exactly as before.
 // FILE VERSION 0.107.0 (2 Dec 2026): RingsView draws every ring as a glowing particle sphere with a heart trace round its limb (SphereRing: lit and bright from 12 o'clock to the value, a white spark where it stops) instead of the track and value arcs; the number (with its live pulse), label and caption are as before. Falls back to the arcs if a sphere cannot be drawn.
 // FILE VERSION 0.99.0 (28 Nov 2026): StageStrip, the night as one bar per 5 minutes in its stage colours (the "You slept" card on Today).
 // FILE VERSION 0.96.0 (28 Nov 2026): RingsView (Today's seven rings, the ECG page's three) is back to the plain arcs of 0.94.0: at about 100 dp the dots were too small to read; the dot rings now open each ring's own page at full width (DotRing.BigRingView). Heart Watch usual is orange.
@@ -70,6 +71,13 @@ final class DailyViews {
             if (traces[i] == null) traces[i] = new SphereRing.Trace();
             return traces[i];
         }
+        // 0.110.0: the Trends ring (TrendsRing): one dot per measure over its sphere; -1 = none
+        private int trendsAt = -1; private TrendsRing.Model trends;
+        void setTrends(int i, TrendsRing.Model m) {
+            trendsAt = i; trends = m;
+            if (i >= 0 && i < frac.length) { frac[i] = TrendsRing.frac(m); if (i < big.length) big[i] = TrendsRing.big(m); if (i < cap.length) cap[i] = TrendsRing.cap(m); }
+            invalidate();
+        }
         // 0.44.0 (decode log 50.6 item 1, A2): the number of one ring pulses (about 120 ms, up to 16 % larger) when a new R marker of the live graph appears
         private static final long PULSE_MS = 120L;
         private int pulseRing = -1; private double lastPulseDue = Double.NaN; private long pulseStart;
@@ -138,6 +146,7 @@ final class DailyViews {
                         cv.drawArc(r, -90, 360f * f, false, pr);
                     }
                 }
+                if (i == trendsAt) { try { TrendsRing.drawDots(cv, density, cx, top + dia / 2f, dia / 2f * 0.94f, trends, false); } catch (Throwable ignored) { } }      // 0.110.0: the limb of SphereRing.draw
                 Paint t = paint(INK); t.setTextAlign(Paint.Align.CENTER); t.setTypeface(font(c, 300)); t.setTextSize(dp(c, g ? (big[i].length() > 3 ? 19 : 25) : (big[i].length() > 3 ? 22 : 28)) * (i == pulseRing && !"--".equals(big[i]) ? pulse : 1f));
                 cv.drawText(big[i], cx, top + dia / 2f + dp(c, g ? 8 : 9), t);
                 Paint l = paint(INK); l.setTextAlign(Paint.Align.CENTER); l.setTypeface(font(c, 400)); l.setTextSize(dp(c, g ? 10f : 11f)); l.setLetterSpacing(g ? 0.08f : 0.14f);

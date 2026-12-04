@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.110.0 (4 Dec 2026): Today's eighth ring, TRENDS (TrendsRing): one dot per measure against your own usual (the Trends cards' own verdicts), the count CLEARLY outside your usual (more than one band width) in the middle; built off the main thread and kept, the ring redrawn in place when it changes; tap it for the Trends screen, which then starts with the big Trends ring. The seven rings, their pages and data are unchanged.
 // FILE VERSION 0.108.2 (3 Dec 2026): the night ring on Rest and on Today's LAST NIGHT card and the avatar ring on You are spheres like every other ring (SphereRing / DotRing.UnitRingView): the night as one beat of the heart trace per five minutes of sleep, coloured by stage, lit to your need; the Rest page puts the chip under the sphere and adds the legend line. The old 270-degree dot ring (HealthViews.StageRingView) is no longer used.
 // FILE VERSION 0.108.0 (2 Dec 2026): follower mode, stage 1 (FollowerLink, FollowerCard). Copy A's copy card: a line per other installed copy (version, strap link, battery, settings as A, seen N s ago, from a
 // ping / pong when the settings screen opens and every 30 s while it shows) and the switch "Keep copies B and C on the same settings as this copy" (follow_sync, default on). Copies B and C: a banner at the top of
@@ -87,6 +88,7 @@ public class HealthActivity extends Activity {
     private volatile String syncSub = "";           // 0.20.0: the strap line of the sync strip (pages behind, battery), read off the main thread
     private TextView syncTitleTv, syncSubTv;
     private int ringPage = -1;                       // 0.71.0: which ring has its own page open on Today (0 recovery, 1 effort, 2 active, 3 sleep, 4 stress, 5 fatigue, 6 heart watch), -1 = the Today page itself
+    private DailyViews.RingsView todayRings;          // 0.110.0: Today's rings as drawn now (the Trends ring is updated in place)
     private int ringBackY;                            // 0.71.0: Today's scroll position, put back when the ring page closes
     private final String[] ringBig = new String[7], ringLab = new String[7], ringCapT = new String[7]; private final int[] ringCol = new int[7]; private final float[] ringFrac = new float[7];      // 0.71.0: what each ring shows, kept for its page
     private LinearLayout srBox; private long srBoxAt;      // 0.71.0: the SLEEP RESEARCH section of the Rest page, kept between redraws so the scroll position survives
@@ -1858,6 +1860,7 @@ public class HealthActivity extends Activity {
 
     private View todayTab() {
         LinearLayout col = screen();
+        col.setClipChildren(false);      // 0.110.0 (review T2 S1): the TRENDS ring's outward dots (up to 1.18 R + glow, < 10 dp) may draw into the column's 18 dp side padding instead of being cut at the right edge
         HealthModel.Data d = data;
         if (!loadedOnce) {
             col.addView(head("Hi, " + name(), "Today", null));
@@ -1924,14 +1927,26 @@ public class HealthActivity extends Activity {
         rl = java.util.Arrays.copyOf(rl, 7); rl[6] = "HEART WATCH";
         rcap = java.util.Arrays.copyOf(rcap, 7); rcap[6] = hw == null ? "not scored" : hw.caption();
         for (int q = 0; q < 7; q++) { ringBig[q] = q < rb.length ? rb[q] : null; ringLab[q] = q < rl.length ? rl[q] : null; ringCapT[q] = q < rcap.length ? rcap[q] : null; ringCol[q] = q < rc.length ? rc[q] : 0; ringFrac[q] = q < rf.length ? rf[q] : 0f; }      // 0.71.0: kept for the ring's own page
+        final TrendsRing.Model trm = TrendsRing.peek();      // 0.110.0: the eighth ring, TRENDS: one dot per measure against your own usual; the seven rings above are as before
+        rf = java.util.Arrays.copyOf(rf, 8); rf[7] = TrendsRing.frac(trm);
+        rc = java.util.Arrays.copyOf(rc, 8); rc[7] = TrendsRing.COLOR;
+        rb = java.util.Arrays.copyOf(rb, 8); rb[7] = TrendsRing.big(trm);
+        rl = java.util.Arrays.copyOf(rl, 8); rl[7] = "TRENDS";
+        rcap = java.util.Arrays.copyOf(rcap, 8); rcap[7] = TrendsRing.cap(trm);
         DailyViews.RingsView rings = new DailyViews.RingsView(this, rf, rc, rb, rl, rcap);
+        rings.setTrends(7, trm); todayRings = rings;
+        try {
+            TrendsRing.request(getApplicationContext(), d, trm, new TrendsRing.Done() { @Override public void onModel(final TrendsRing.Model m) {
+                ui.post(new Runnable() { @Override public void run() { try { if (todayRings != null) todayRings.setTrends(7, m); } catch (Throwable ignored) { } } });
+            } });
+        } catch (Throwable ignored) { }
         final android.view.GestureDetector ringTap = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onSingleTapUp(android.view.MotionEvent e) { return true; }
         });
         rings.setClickable(true);
         rings.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, android.view.MotionEvent e) {                // 0.20.0: tap a ring to open how it is worked out
-                if (ringTap.onTouchEvent(e) && e.getAction() == android.view.MotionEvent.ACTION_UP) { int hit = ((DailyViews.RingsView) v).ringAt(e.getX(), e.getY()); if (hit >= 0) openRingPage(hit); }      // 0.54.4: six rings, four to a row
+                if (ringTap.onTouchEvent(e) && e.getAction() == android.view.MotionEvent.ACTION_UP) { int hit = ((DailyViews.RingsView) v).ringAt(e.getX(), e.getY()); if (hit == 7) { if (data != null) TrendsScreen.show(HealthActivity.this, data, true); } else if (hit >= 0) openRingPage(hit); }      // 0.54.4: six rings, four to a row
                 return false;
             }
         });
