@@ -10,6 +10,8 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// FILE VERSION 0.110.1 (4 Dec 2026, F1): one name and one usual for the noise between beats (EcgReport.noiseQrsBandUv, tag ecg-noise): NOISE_NAME, noiseBand() and noiseSay() serve the
+// line under the grade (EcgReport.noiseLine), the PDF (OnePage) and this card alike, so the report no longer prints a fixed "usual 14 to 20 uV" beside his own usual. card() takes a loaded Hist.
 // FILE VERSION 0.94.0 (26 Nov 2026): noise (8 to 25 Hz, uV) and R wave (mV) join heart rate, HRV and QT: new reports carry the meta tags ecg-noise and ecg-r, the card shows a bar for each from 8 earlier readings that carry them, and qtSplit() gives the ECG card on the phone the QT of a reading and of the ones before it from the stored ECG history.
 // FILE VERSION 0.91.0 (25 Nov 2026): "your numbers against your usual". The range is built only from the person's own earlier readings (grade A or B), never from a population table.
 // Pure: no Android classes. HR and HRV come from the meta tags of the saved reports (ecg-hr, ecg-hrv, ecg-grade), QT from ReadingRules' stored list.
@@ -113,6 +115,21 @@ final class OwnRange {
         } catch (Exception e) { return null; }
     }
 
+    // ------------------------------------------------------------------ 0.110.1 (F1): the noise between beats, one name and one usual
+
+    /** The name of EcgReport.noiseQrsBandUv (meta tag ecg-noise) everywhere the report shows it. */
+    static final String NOISE_NAME = "Noise between beats, 8 to 25 Hz";
+
+    /** His usual of that same quantity: the ecg-noise tags of his earlier grade A / B reports, the band of the card below; null with fewer than MIN of them. */
+    static Band noiseBand(Hist h) { return h == null ? null : band(h.nz, false, 0.5); }
+
+    /** "20 uV, above your usual 5 to 9 uV (median 7, from 40 earlier readings)", or without a usual "20 uV (your usual shows after 8 earlier readings of grade A or B; so far 3)". */
+    static String noiseSay(double now, Band b, int have, String unit) {
+        String v = String.format(Locale.US, "%.0f", now) + " " + unit;
+        if (b == null) return v + " (your usual shows after " + MIN + " earlier readings of grade A or B; so far " + have + ")";
+        return v + ", " + where(now, b, unit, 0) + String.format(Locale.US, " (median %.0f, from %d earlier readings)", b.med, b.n);
+    }
+
     // ------------------------------------------------------------------ the card
 
     private static final int H = 58, L = 6, R = 6;
@@ -162,12 +179,17 @@ final class OwnRange {
 
     /** 0.94.0: with noise (uV, 8 to 25 Hz) and R wave (mV) of this reading; NaN = none. */
     static String card(double hrNow, double hrvNow, double qtNow, double nzNow, double rNow, File dir, String excludeName, List<Double> pastQt) {
-        Hist h = load(dir, excludeName);
-        Band bh = band(h.hr, false, 1.0), bv = band(h.hrv, true, 1.0), bq = band(trimOwn(pastQt, qtNow), false, 1.0), bn = band(h.nz, false, 0.5), br = band(h.rv, false, 0.02);
+        return card(hrNow, hrvNow, qtNow, nzNow, rNow, load(dir, excludeName), pastQt);
+    }
+
+    /** 0.110.1 (F1): with the history already loaded (EcgReport loads it once for the noise line and this card). */
+    static String card(double hrNow, double hrvNow, double qtNow, double nzNow, double rNow, Hist h, List<Double> pastQt) {
+        if (h == null) h = new Hist();
+        Band bh = band(h.hr, false, 1.0), bv = band(h.hrv, true, 1.0), bq = band(trimOwn(pastQt, qtNow), false, 1.0), bn = noiseBand(h), br = band(h.rv, false, 0.02);
         StringBuilder s = new StringBuilder("<section class=\"card\"><div class=\"k\">Your numbers vs your usual</div>");
         boolean any = false;
         StringBuilder rows = new StringBuilder();
-        if (bn != null && !Double.isNaN(nzNow)) { any = true; rows.append(item("Noise, 8 to 25 Hz", "&micro;V", nzNow, bn, 0)); }
+        if (bn != null && !Double.isNaN(nzNow)) { any = true; rows.append(item(NOISE_NAME, "&micro;V", nzNow, bn, 0)); }
         if (bh != null && !Double.isNaN(hrNow)) { any = true; rows.append(item("Heart rate", "bpm", hrNow, bh, 0)); }
         if (bv != null && !Double.isNaN(hrvNow)) { any = true; rows.append(item("HRV (RMSSD)", "ms", hrvNow, bv, 0)); }
         if (bq != null && !Double.isNaN(qtNow)) { any = true; rows.append(item("QT", "ms", qtNow, bq, 0)); }

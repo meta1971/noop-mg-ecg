@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.110.1 (4 Dec 2026, F1): the noise line is named and compared as in the report (OwnRange.NOISE_NAME / noiseSay: his own usual of his earlier ecg-noise tags), not "usual 14 to 20 uV".
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): the QT bar and the QT / QTc rows use the report's QT gate (EcgReport.qtReliable).
 // FILE VERSION 0.101.0 (29 Nov 2026): NEW. The one-page reading report (A4 landscape, clinical-printout style): a 10 s strip on 25 mm/s paper, the averaged beat over your own usual beat, a measurement table whose last column says how far each
 // number can be trusted, the quality statement, the beat-timing screen, the comparison with your own history and the H10, a limits box and the version line. Drawn on ProPdf.Pen, so the phone (ProPdfAndroid) and the off-phone test (an SVG pen) run the same code.
@@ -34,7 +35,11 @@ final class OnePage {
         EcgReport.Grade g = EcgReport.grade(res); d.grade = g.letter; d.gradeWord = g.word; d.reliability = plain(EcgReport.reliabilityLine(g, res));
         d.seconds = res.secondStates.length > 0 ? res.secondStates.length : res.recordsIn; d.usableSeconds = res.usableSeconds; d.early = res.early; d.hr = EcgReport.reportHr(res); d.rmssd = res.inconclusive ? Double.NaN : res.rmssd;
         String[] rt = EcgReport.rhythmTile(res); d.rhythmWord = plain(rt[0]); d.rhythmCaption = plain(rt[1]);
-        double nz = EcgReport.noiseQrsBandUv(strip); if (!Double.isNaN(nz)) d.noiseLine = String.format(Locale.UK, "Noise in the QRS band (8 to 25 Hz) between beats: %.0f µV, %s (usual 14 to 20 µV).", nz, nz <= 20 ? "low" : nz <= 28 ? "moderate" : "high");
+        double nz = EcgReport.noiseQrsBandUv(strip);
+        if (!Double.isNaN(nz)) {      // 0.110.1 (F1): the report's name and his own usual of the same quantity (OwnRange), not the fixed "usual 14 to 20 uV"
+            OwnRange.Hist oh = OwnRange.load(dir, strip != null && strip.startUnix > 0 ? "ecg_report_" + strip.startUnix + ".html" : "");
+            d.noiseLine = OwnRange.NOISE_NAME + ": " + OwnRange.noiseSay(nz, OwnRange.noiseBand(oh), oh.nz.size(), "µV") + ".";
+        }
         d.q = res.qt; d.seg = res.qt != null ? res.qt.seg : null; d.beatsUsed = res.qt != null ? res.qt.beatsUsed : 0;
         d.scale = String.format(Locale.UK, "%.5f", nowScale); d.scaleVerified = ScaleSetting.verified();
         if (strip != null) { d.mv = strip.mv; d.quality = strip.quality; d.beats = strip.beats; d.winStartS = bestWindow(strip.quality, strip.mv, strip.beats, 500, 10); if (strip.startUnix > 0) d.when = ProPdf.whenText(strip.startUnix); }

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.110.1 (4 Dec 2026, F1): with event 118 present the Z1 noise flag alone no longer sets the level, headline or 'less reliable' words (Z1_NEEDS_DIRECT: it needs a
+// direct sign, Verdict.direct); HRV-only direct sign (HRV_DIRECT, Verdict.hrvOff): strap HRV vs our RMSSD over its window (In.ourRmssdWin); its measure is named 'trust-check noise' (not the 'noise between beats' figure under the grade); 'Shown instead' names ours over the strap's window.
 // FILE VERSION 0.109.0 (3 Dec 2026, B4): NEW, pure Java 8 (no Android). How far to trust the strap's own per-reading fields (R16 bytes 23 / 26 / 27 / 29-30,
 // events 118 / 119) on this reading, with plain-English report lines. DISPLAY ONLY: nothing here is sent to the strap and no capture path changes.
 //   (1) Z1 I1 strap-field trust flag: verdict-run 8-25 Hz inter-beat noise > 26.56 uV OR second-D1-lobe share > 0.04186 (cuts frozen 21:11 UTC on DEV, TEST once:
@@ -48,6 +50,15 @@ final class StrapTrust {
     /** 0.109.0 round 3 (X7d, V1 K14 / crossref 25b): no trust headline ("Strap trust" row, reliability-card line) on a reading the app judges not a heartbeat (notHeart)
      *  or gives no heart rate (In.noHeart): the strap card shows its rows only. false = the headline on every reading. */
     static final boolean HEADLINE_NEEDS_HEART = true;
+    /** 0.110.1 (F1): with event 118 present (beats and B), the Z1 noise flag alone sets no level, headline or 'less reliable' words (a number row only); it acts only with a
+     *  DIRECT sign: 118 n2 < n1 - 1, C / E < 0.85, D / E >= 1.20, n1 >= ours + 2 (or above ours with C / E < 0.85), or the strap's HR byte more than HR_DIRECT_BPM off ours
+     *  over its window. Without event 118 it acts as in 0.110.0. false = as 0.110.0 (pull 1796366944: noise 34.9 alone, n2 25 = n1 - 1, C / E 0.88, D / E 1.16, n1 26 = ours, HR 66 = ours). */
+    static final boolean Z1_NEEDS_DIRECT = true;
+    static final double HR_DIRECT_BPM = 2.0;
+    /** 0.110.1 (F1): HRV-only direct sign: the strap's released HRV (bytes 29-30) differs from our RMSSD over its window B to B + 29 s (our NN set) by more than
+     *  max(HRV_DIRECT_MS, HRV_DIRECT_FRAC x ours). It marks only its HRV less reliable (its HR keeps the 2 bpm rule) and does not let the Z1 flag act. false = off. */
+    static final boolean HRV_DIRECT = false;      // 0.110.1 review F2 B1: OFF. It compared the strap's LAST released HRV (refreshed through the reading) with ours over B to B + 29 s, two different spans; on his own heart the strap agreed with the H10 over its own spans (5 of 5). Re-enable only with like-for-like spans (needs per-record HRV bytes).
+    static final double HRV_DIRECT_MS = 3.0, HRV_DIRECT_FRAC = 0.20;
     static final String[] TRUST_LABELS = { "Strap trust", "Noise and double peaks", "Strap beat heights", "Strap heart rate vs your pulse", "Beat count" };
 
     // ======================================================================== inputs and verdict
@@ -68,6 +79,9 @@ final class StrapTrust {
         // ours
         int ourN1 = -1;                         // our beats in [B, 30289) on the lead-on clock
         double ourHr = Double.NaN;              // our heart rate over [B, B + 29 s] (or the reading's)
+        boolean ourHrWindow;                    // 0.110.1 (F1): ourHr is ours over the strap's window (StrapDecode.Win), not the reading's
+        double ourRmssdWin = Double.NaN;        // 0.110.1 (F1): our RMSSD over the strap's window B to B + 29 s, our NN set (StrapDecode.windowRmssd)
+        int ourRmssdWinPairs = -1;
         double ourRmssd = Double.NaN;           // our RMSSD (NN set)
         double noiseUv = Double.NaN;            // windowNoise(): verdict-run 8-25 Hz noise between beats
         double lobeShare = Double.NaN;          // secondLobeShare()
@@ -82,6 +96,9 @@ final class StrapTrust {
     static final class Verdict {
         int level = TRUST_NA;
         boolean z1, z1Noise, z1Lobe;            // Z1 I1 as registered (noise OR lobe); only z1Noise acts alone (Y2: a second lobe alone is not sufficient)
+        boolean z1Acts;                         // 0.110.1 (F1): z1Noise that may act (no usable event 118, or a direct sign beside it; Z1_NEEDS_DIRECT)
+        boolean hrvOff;                         // 0.110.1 (F1): HRV-only direct sign: strap HRV vs ours over its window (HRV_DIRECT); sets 'less reliable' for its HRV, not its HR
+        boolean n2Short, n1Extra, hrOff, direct; // 0.110.1 (F1): direct signs: 118 n2 < n1 - 1, n1 above ours (EXTRA rule), HR byte off ours over its window; direct = any of them or C / E, D / E
         boolean ceExtra, deDrop;                // X4-R1, X4-R3
         boolean underCount;                     // X2 I1
         boolean opticalExtra;                   // X6 I4: strap above a regular optical pulse that our ECG matches
@@ -134,16 +151,23 @@ final class StrapTrust {
                 && (!regular || (!Double.isNaN(in.ourHr) && Math.abs(in.ourHr / in.optHr - 1) <= UNDER_OPT));
         boolean hrRel = in.hrByte > 0 && in.result != 2;
         boolean hrvRel = hrvReleased(in.hrvByte);
+        // 0.110.1 (F1): the direct signs in event 118 / our window; with a usable 118 the Z1 noise flag acts only beside one of them (Z1_NEEDS_DIRECT)
+        v.n2Short = in.ok118() && in.n1 > 0 && in.n2 >= 0 && in.n2 < in.n1 - 1;
+        v.n1Extra = in.ok118() && in.ourN1 >= 0 && (in.n1 >= in.ourN1 + 2 || (in.n1 > in.ourN1 && v.ceExtra));
+        v.hrOff = hrRel && in.ourHrWindow && !Double.isNaN(in.ourHr) && Math.abs(in.hrByte - in.ourHr) > HR_DIRECT_BPM;
+        v.direct = v.n2Short || v.ceExtra || v.deDrop || v.n1Extra || v.hrOff;
+        v.z1Acts = v.z1Noise && (!Z1_NEEDS_DIRECT || !in.ok118() || v.direct);
+        v.hrvOff = HRV_DIRECT && hrvRel && !Double.isNaN(in.ourRmssdWin) && Math.abs(in.hrvByte - in.ourRmssdWin) > Math.max(HRV_DIRECT_MS, HRV_DIRECT_FRAC * in.ourRmssdWin);
         // C / E is the extra-beat flag to rely on (X4-R1; X5: extras are not mainly near-QRS); the second-lobe share alone does not act (Y2), it only adds words
         final boolean uc = OPT_UNDER_ACT && v.underCount, oe = OPT_UNDER_ACT && v.opticalExtra;      // 0.109.0 (X7b-5a)
-        v.showOurHr = v.z1Noise || v.ceExtra || uc || oe;
-        v.showOurHrv = v.z1Noise || v.ceExtra || v.deDrop || uc;
+        v.showOurHr = v.z1Acts || v.ceExtra || uc || oe;
+        v.showOurHrv = v.z1Acts || v.ceExtra || v.deDrop || uc || v.hrvOff;
         v.strapHrOk = hrRel && !v.showOurHr;
         v.strapHrvOk = hrvRel && !v.showOurHrv;
         // "counted extra beats" only where the 118 record (C / E) or the optical pulse points to them AND its n1 is above our count (Y3: a 118 n2 deficit on clean
         // readings is a hidden interval drop with no detection change, 8 of 9), never against a matching pulse (1795902605)
         v.extraBeatsWords = !uc && !v.opticalAgrees && (v.ceExtra || oe) && moreThanOurs(in) && extraAllowed(in, v);
-        boolean any = v.z1Noise || v.ceExtra || v.deDrop || uc || oe;
+        boolean any = v.z1Acts || v.ceExtra || v.deDrop || uc || oe || v.hrvOff;
         v.checks = (Double.isNaN(in.noiseUv) && Double.isNaN(in.lobeShare) ? 0 : 1) + (Double.isNaN(v.ce) && Double.isNaN(v.de) ? 0 : 1)
                 + (Double.isNaN(v.optGap) ? 0 : 1) + (in.ok118() && in.n1 > 0 && in.ourN1 >= 0 ? 1 : 0);
         v.level = any ? TRUST_LOW : v.checks > 0 && (hrRel || hrvRel) ? TRUST_OK : TRUST_NA;
@@ -167,10 +191,11 @@ final class StrapTrust {
     static void text(In in, Verdict v) {
         Locale L = Locale.UK;
         List<String> why = new ArrayList<>();
-        if (v.z1Noise) why.add("noise between the beats");
-        if (v.z1Lobe && (v.z1Noise || v.ceExtra || v.deDrop)) why.add("a second sharp peak after the QRS on some beats");
+        if (v.z1Acts) why.add("trust-check noise over its limit");      // 0.110.1 (F1): its own name; not the 'noise between beats' figure under the grade
+        if (v.z1Lobe && (v.z1Acts || v.ceExtra || v.deDrop)) why.add("a second sharp peak after the QRS on some beats");
         if (v.ceExtra) why.add("its smallest beat far below its average (" + (moreThanOurs(in) && extraAllowed(in, v) ? "extra detections" : "a misplaced detection") + ")");
         if (v.deDrop) why.add("its largest beat far above its average (intervals left out of its rhythm check)");
+        if (v.hrvOff) why.add(String.format(L, "its HRV differs from ours over its window: %d vs %.0f ms", in.hrvByte, in.ourRmssdWin));      // 0.110.1 (F1)
         if (OPT_UNDER_ACT && v.opticalExtra) why.add("its heart rate above your wrist pulse");
         if (OPT_UNDER_ACT && v.underCount) why.add("it counted far fewer beats than we did");
         String ours = oursText(in);
@@ -181,8 +206,10 @@ final class StrapTrust {
             v.headline = "The strap said unreadable (2)" + (r.isEmpty() ? "" : ": " + r) + "." + (v.level == TRUST_LOW ? " Its fields are also less reliable here (" + join(why) + ")." : "");
         } else if (v.level == TRUST_LOW) {
             String lead = OPT_UNDER_ACT && v.underCount ? "The strap missed beats" : v.extraBeatsWords ? "The strap likely counted extra beats"
-                    : v.showOurHr ? "The strap's own heart rate and HRV are less reliable on this reading" : "The strap left some intervals out of its rhythm check, so its HRV is less reliable on this reading";
-            v.headline = lead + " (" + join(why) + ")." + (ours.isEmpty() ? " Our own values are not available." : " Shown instead: ours, " + ours + ".");
+                    : v.showOurHr ? "The strap's own heart rate and HRV are less reliable on this reading" : v.deDrop ? "The strap left some intervals out of its rhythm check, so its HRV is less reliable on this reading"
+                    : "The strap's own HRV is less reliable on this reading";      // 0.110.1 (F1): HRV-only sign (hrvOff)
+            if (!v.showOurHr && !v.deDrop && v.hrvOff) v.headline = lead + " (" + join(why) + ")." + (in.hrByte > 0 && in.result != 2 ? " Its heart rate, " + in.hrByte + " bpm, can be used." : "");
+            else v.headline = lead + " (" + join(why) + ")." + (ours.isEmpty() ? " Our own values are not available." : " Shown instead: " + ours + ".");
         } else if (v.level == TRUST_OK) {
             v.headline = "No sign that the strap's beat count went wrong on this reading" + strapValues(in) + ".";
         } else if (in.result != 0 || in.has118) {
@@ -194,10 +221,11 @@ final class StrapTrust {
         // (1) Z1
         if (!Double.isNaN(in.noiseUv) || !Double.isNaN(in.lobeShare)) {
             StringBuilder s = new StringBuilder();
-            if (!Double.isNaN(in.noiseUv)) s.append(String.format(L, "noise between beats in the strap's last 30 s run (8-25 Hz) %.1f uV (%s %.2f)", in.noiseUv, v.z1Noise ? "over" : "limit", NOISE_UV));
+            if (!Double.isNaN(in.noiseUv)) s.append(String.format(L, "trust-check noise (8-25 Hz RMS between beats over the strap's last 30 s run; not the 'noise between beats' figure under the grade) %.1f uV (%s %.2f)", in.noiseUv, v.z1Noise ? "over" : "limit", NOISE_UV));
             if (!Double.isNaN(in.lobeShare)) s.append(s.length() > 0 ? "; " : "").append(String.format(L, "beats with a second sharp peak 40-160 ms after the QRS %.2f %% (%s %.2f %%)", 100 * in.lobeShare, v.z1Lobe ? "over" : "limit", 100 * LOBE_SHARE));
-            if (v.z1Noise) s.append(". Either one over its limit goes with the strap leaving intervals out of its rhythm check: on earlier readings with this flag it had left some out 24 of 30 times (2 of 19 without); its heart rate was within 1 bpm of a chest strap 2 of 10 times (ours 10 of 10), its HRV within 2 ms 2 of 7 (ours 7 of 9).");
-            else if (v.z1Lobe) s.append(v.ceExtra || v.deDrop ? ". The second peaks fit the strap's own beat-height record below." : ". Noise under its limit: a second peak on its own does not show that the strap went wrong.");
+            if (v.z1Noise && !v.z1Acts) { String nd = noDirectText(in); s.append(". No direct sign beside it").append(nd.isEmpty() ? "" : " (" + nd + ")").append(", so on its own it sets no trust warning here."); }      // 0.110.1 (F1): a number row only
+            else if (v.z1Noise) s.append(". Either one over its limit goes with the strap leaving intervals out of its rhythm check: on earlier readings with this flag it had left some out 24 of 30 times (2 of 19 without); its heart rate was within 1 bpm of a chest strap 2 of 10 times (ours 10 of 10), its HRV within 2 ms 2 of 7 (ours 7 of 9).");
+            else if (v.z1Lobe) s.append(v.ceExtra || v.deDrop ? ". The second peaks fit the strap's own beat-height record below." : ". Trust-check noise under its limit: a second peak on its own does not show that the strap went wrong.");
             else s.append(". Both under their limits: on earlier unflagged readings the strap's heart rate and HRV were within 1 bpm / 2 ms of a chest strap 7 of 10 times.");
             v.rows.add(new String[] { "Noise and double peaks", cap(s.toString()) });
         }
@@ -246,9 +274,25 @@ final class StrapTrust {
 
     static String oursText(In in) {
         Locale L = Locale.UK;
+        if (in.ourHrWindow && !Double.isNaN(in.ourHr)) {      // 0.110.1 (F1): say which span, so it does not look like a second headline rate
+            String h = String.format(L, "ours over the strap's 30 s window, %.0f bpm", in.ourHr);
+            return Double.isNaN(in.ourRmssd) ? h : h + String.format(L, ", and the report's RMSSD, %.0f ms", in.ourRmssd);
+        }
         String h = Double.isNaN(in.ourHr) ? "" : String.format(L, "%.0f bpm", in.ourHr);
         String r = Double.isNaN(in.ourRmssd) ? "" : String.format(L, "RMSSD %.0f ms", in.ourRmssd);
-        return h.isEmpty() ? r : r.isEmpty() ? h : h + ", " + r;
+        String s = h.isEmpty() ? r : r.isEmpty() ? h : h + ", " + r;
+        return s.isEmpty() ? "" : "ours, " + s;
+    }
+
+    /** 0.110.1 (F1): the direct checks that were made and found nothing, for the Z1 row when Z1 alone does not act. */
+    static String noDirectText(In in) {
+        Locale L = Locale.UK;
+        List<String> o = new ArrayList<>();
+        if (in.n1 > 0 && in.n2 >= 0) o.add(String.format(L, "event 118 n2 %d of n1 %d: no interval left out", in.n2, in.n1));
+        if (in.e > 0 && in.e != 0xFFFF && in.c >= 0 && in.d >= 0) o.add("C / E and D / E inside their limits");
+        if (in.ourN1 >= 0) o.add(String.format(L, "its beat count %d, ours %d", in.n1, in.ourN1));
+        if (in.ourHrWindow && in.hrByte > 0 && in.result != 2 && !Double.isNaN(in.ourHr)) o.add(String.format(L, "its heart rate %d, ours %.0f over its window (within %.0f bpm)", in.hrByte, in.ourHr, HR_DIRECT_BPM));
+        return String.join("; ", o);
     }
 
     static String strapValues(In in) {
@@ -324,7 +368,8 @@ final class StrapTrust {
         long dd = d119(in);
         if (hrvReleased(in.hrvByte)) {
             String s = in.hrvByte + " ms: the RMSSD of 31 adjacent-pair differences of the intervals it accepted, first released at beat B + 32 + D119" + (dd >= 0 ? " (D119 = " + dd + ")" : "") + "";
-            if (v.showOurHrv) s += !Double.isNaN(in.ourRmssd) ? String.format(L, "; less reliable here, ours %.0f ms", in.ourRmssd) : "; less reliable here";
+            if (v.hrvOff) s += String.format(L, "; less reliable here: ours over its window %.0f ms (%d pairs)", in.ourRmssdWin, in.ourRmssdWinPairs);      // 0.110.1 (F1)
+            else if (v.showOurHrv) s += !Double.isNaN(in.ourRmssd) ? String.format(L, "; less reliable here, ours %.0f ms", in.ourRmssd) : "; less reliable here";
             return s + ".";
         }
         if (in.result == 2) return "not released (65535): a 2 always carries HRV 65535 in its verdict record (29 of 29).";

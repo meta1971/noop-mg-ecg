@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.110.1 (4 Dec 2026, F1): the noise line under the grade is named and compared as on the usual-range card ("Noise between beats, 8 to 25 Hz", his own usual of his
+// earlier ecg-noise tags, OwnRange.noiseSay), no longer the fixed "usual 14 to 20 uV, from 41 earlier readings"; the earlier reports are read once for both (OwnRange.Hist). BUILD stays 0.109.0 (no analysis change).
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): BUILD 0.109.0. ownTags() writes ecg-qt / ecg-rr only for a QT the gate accepts (qtReliable); qtVetoWhyText() for plain-text callers. The strap card gets "The strap's verdict, explained" (StrapDecode: result-2 reasons, result 6 on regular beats, B / A on the lead-on clock, E beside ours, HRV release, quality falls); the reliability card shows the strap's own verdict and reasons from its verdict record; the seconds card says how often the strap's quality fell from 3 and why (contact loss, with or without wrist movement from R18, or other); a result 6 also shows the wrist's optical pulse over the strap's window (R18).
 // FILE VERSION 0.107.0 (2 Dec 2026): QT gate (decode log 568.2). The headline QT tile (summaryTiles -> qtTile), the QT card, the QT row of the own-range card and the QT label on the average-beat chart show the number only when EcgIntervals is OK AND the averaged-beat table (EcgSegments qtOk) accepted it; otherwise "QT not reliable" with "about N ms" in small grey text. No analysis, meta tag or stored number changed.
 // FILE VERSION 0.105.1 (2 Dec 2026): BUILD 0.105.1 only (the sleep-night change is in SleepNight).
@@ -224,12 +226,13 @@ public final class EcgReport {
         } catch (Throwable t) { return Double.NaN; }
     }
 
-    /** 0.41.1: the line under the reading quality sentence. The grade counts clean seconds only; this says how noisy those seconds were. */
-    static String noiseLine(EcgR16Analyzer.Strip s) {
+    /** 0.41.1: the line under the reading quality sentence. The grade counts clean seconds only; this says how noisy those seconds were.
+     *  0.110.1 (F1): named and compared as in "Your numbers vs your usual" (OwnRange.NOISE_NAME / noiseSay): his usual is the band of his own earlier ecg-noise tags (the
+     *  same quantity), not the fixed "usual 14 to 20 uV, from 41 earlier readings" of 0.41.1 and its low / moderate / high cut-offs (20 / 28 uV) taken from them. */
+    static String noiseLine(EcgR16Analyzer.Strip s, OwnRange.Hist own) {
         double nz = noiseQrsBandUv(s);
         if (Double.isNaN(nz)) return "";
-        String word = nz <= 20 ? "low" : nz <= 28 ? "moderate" : "high";
-        return "<p class=\"cap\">Noise in the strap's QRS band (8 to 25 Hz, between beats): " + Math.round(nz) + " &micro;V, " + word + " (usual 14 to 20 &micro;V, from 41 earlier readings). The grade above counts clean seconds only, so a reading can grade A and still be noisy; relaxing the hand and resting the forearm lowers it.</p>";
+        return "<p class=\"cap\">" + OwnRange.NOISE_NAME + ": " + OwnRange.noiseSay(nz, OwnRange.noiseBand(own), own == null ? 0 : own.nz.size(), "&micro;V") + ". The grade above counts clean seconds only, so a reading can grade A and still be noisy; relaxing the hand and resting the forearm lowers it.</p>";
     }
 
     /** 0.40.0: segments from the average beat of all readings together (PooledSegments). Never throws. Research only. */
@@ -323,6 +326,8 @@ public final class EcgReport {
         b.append("<header><h1>Your reading</h1><p class=\"sub\">").append(when).append(formatDuration(secs)).append(" &middot; ")
                 .append(esc(meta.device)).append("</p>").append(CUFF_A).append(cuffHtml(reportDir, start, secs)).append(CUFF_B).append("</header>");      // 0.104.0: the cuff readings before and after
 
+        final String exName = excludeName != null ? excludeName : nameOf(strip, meta);
+        final OwnRange.Hist ownHist = OwnRange.load(reportDir, exName);      // 0.110.1 (F1): his earlier reports, read once for the noise line and the usual-range card
         final StringBuilder main = b;      // 0.43.0: summary on top, folds below
         StringBuilder fFound = new StringBuilder(), fHr = new StringBuilder(), fQt = new StringBuilder(), fGraph = new StringBuilder(), fRel = new StringBuilder(), fRes = new StringBuilder();
 
@@ -331,7 +336,7 @@ public final class EcgReport {
         // ---- the answer, then quality, the toggle, the averaged beat, the four numbers, own range, rhythm
         b.append("<section class=\"card ans\"><div class=\"k\">In short</div><p class=\"ans-t\">").append(foundSentence(r, g, usableReading)).append("</p></section>");
         b.append("<section class=\"card q\">").append(ring(g)).append("<div><div class=\"k\">Reading quality</div><div class=\"big\">")
-                .append(g.word).append("</div><p>").append(qualitySentence(r, g, secs, meta)).append("</p>").append(noiseLine(strip)).append("</div></section>");
+                .append(g.word).append("</div><p>").append(qualitySentence(r, g, secs, meta)).append("</p>").append(noiseLine(strip, ownHist)).append("</div></section>");
         b.append("<div class=\"tgl\"><label for=\"vE\">Everyday</label><label for=\"vR\">Research</label></div>");
         b.append(heroCard(r, usableReading));
         b.append(summaryTiles(r, usableReading));
@@ -340,8 +345,7 @@ public final class EcgReport {
             double hrN = usableReading && !Double.isNaN(reportHr(r)) ? Math.round(reportHr(r)) : Double.NaN;
             double hrvN = (usableReading && !r.inconclusive && !Double.isNaN(r.rmssd)) ? Math.round(r.rmssd) : Double.NaN;
             double qtN = usableReading && q0 != null && q0.status == EcgIntervals.Status.OK && !qtVetoed(q0) ? q0.qtMs : Double.NaN;      // 0.107.0: no QT row in the own-range card when the averaged-beat table did not accept it
-            String ex = excludeName != null ? excludeName : nameOf(strip, meta);
-            b.append(OwnRange.card(hrN, hrvN, qtN, nzUv > 0 ? nzUv : Double.NaN, rUv > 0 ? rUv / 1000.0 : Double.NaN, reportDir, ex, ReadingRules.pastQtList()));
+            b.append(OwnRange.card(hrN, hrvN, qtN, nzUv > 0 ? nzUv : Double.NaN, rUv > 0 ? rUv / 1000.0 : Double.NaN, ownHist, ReadingRules.pastQtList()));
         }
         b.append(rhythmCard(r, usableReading));
 

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.110.1 (4 Dec 2026, F1): trustIn() marks when the heart rate it passes is ours over the strap's window (StrapTrust.In.ourHrWindow) and passes our RMSSD over
+// that window from the analysis's NN set (windowRmssd, In.ourRmssdWin) for StrapTrust's HRV-only direct sign.
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): NEW, pure Java (no Android). What the strap decided at the end of its 30 s window, explained from the decodes settled in addenda 602-605.
 // Display and report only: nothing here is sent to the strap and no measurement of ours changes. Each feature is one method, so later items slot in beside them:
 //   (a) verdictWhy / reasonRows      result 2: the reason bits of R16 byte 26 in words (bit 0 low amplitude, 1 significant noise, 2 unstable signal, 3 not enough data; rev21 s100.1, A604.0 / A604.1)
@@ -522,7 +524,8 @@ final class StrapDecode {
             if (c != null && c.e119 != null) { in.has119 = true; in.n119 = c.e119.n; in.n1x119 = c.e119.n1; in.n2x119 = c.e119.n2; }
             Win w = c == null ? null : c.win;
             if (w != null) { in.optHr = w.optHr; in.optCv = w.optCv; in.optN = w.optN; }
-            if (w != null && w.ok) { in.ourN1 = w.n1; in.ourHr = w.hr; if (w.iB >= 0) in.ourBeatsAfterB = w.beatK.length - 1 - w.iB; }
+            if (w != null && w.ok) { in.ourN1 = w.n1; in.ourHr = w.hr; in.ourHrWindow = !Double.isNaN(w.hr); if (w.iB >= 0) in.ourBeatsAfterB = w.beatK.length - 1 - w.iB; }      // 0.110.1 (F1): ourHrWindow
+            if (w != null && w.ok && r != null) { double[] wr = windowRmssd(s, w, r); in.ourRmssdWin = wr[0]; in.ourRmssdWinPairs = (int) wr[1]; }      // 0.110.1 (F1): StrapTrust HRV sign
             if (Double.isNaN(in.ourHr) && r != null) in.ourHr = r.hr;
             if (r != null) in.noHeart = r.notHeart != null || Double.isNaN(EcgReport.reportHr(r));      // 0.109.0 round 3 (X7d, StrapTrust.HEADLINE_NEEDS_HEART)
             if (r != null) in.ourRmssd = r.rmssd;                  // the X11 H1 NN RMSSD (applyX11 sets r.rmssd = r.nn.rmssd); never a raw RMSSD
@@ -536,6 +539,38 @@ final class StrapDecode {
         } catch (Throwable ignored) { }
         return in;
     }
+    /** 0.110.1 (F1): pairs of our NN set needed for our RMSSD over the strap's window (the strap uses 31). */
+    static final int HRV_WIN_MIN_PAIRS = 10;
+    /** 0.110.1 (F1): slack (s) at both ends of the window for our beat times against the strap's B (its fiducial sits up to about 64 ms from our apex). */
+    static final double HRV_WIN_SLACK_S = 0.15;
+
+    /**
+     * 0.110.1 (F1): our RMSSD over the strap's window B to B + 29 s from the analysis's own NN set (r.rrMs, r.rrTimeS, r.nn.keep): adjacent kept intervals that both lie
+     * in the window. {rmssd, pairs}; rmssd NaN under HRV_WIN_MIN_PAIRS pairs or when B cannot be placed. r.rrTimeS counts seconds from the first ANALYSED record and the strip
+     * from its first record; they differ only by the records the settling switch leaves out at the start (strip records - r.secondStates.length). Pure, never throws.
+     */
+    static double[] windowRmssd(EcgR16Analyzer.Strip s, Win w, EcgR16Analyzer.Result r) {
+        double[] none = { Double.NaN, 0 };
+        try {
+            if (s == null || w == null || !w.ok || r == null || r.nn == null || r.nn.keep == null || r.rrMs == null || r.rrTimeS == null || Double.isNaN(w.bMs)) return none;
+            int iB = stripIdx(s, Math.round(streamAt(w.bMs, w.c)));
+            if (iB < 0) return none;
+            int stripRecs = s.rawUv == null ? 0 : s.rawUv.length / FS;
+            int off = r.settleDroppedS > 0 ? stripRecs - r.secondStates.length : 0;
+            if (off < 0) return none;
+            double t0 = iB / (double) FS - off - HRV_WIN_SLACK_S, t1 = iB / (double) FS - off + 29.0 + HRV_WIN_SLACK_S;
+            int n = Math.min(r.rrMs.length, Math.min(r.rrTimeS.length, r.nn.keep.length));
+            double ss = 0; int np = 0;
+            for (int i = 0; i + 1 < n; i++) {
+                if (!r.nn.keep[i] || !r.nn.keep[i + 1]) continue;
+                double e0 = r.rrTimeS[i], s0 = e0 - r.rrMs[i] / 1000.0, e1 = r.rrTimeS[i + 1], s1 = e1 - r.rrMs[i + 1] / 1000.0;
+                if (s0 < t0 || e1 > t1 || Math.abs(s1 - e0) > 0.02) continue;      // both in the window and adjacent (no run break between them)
+                double d = r.rrMs[i + 1] - r.rrMs[i]; ss += d * d; np++;
+            }
+            return new double[] { np >= HRV_WIN_MIN_PAIRS ? Math.sqrt(ss / np) : Double.NaN, np };
+        } catch (Throwable t) { return none; }
+    }
+
     /** EcgR16Analyzer.peaks on each stretch of the head free of NaN, at least 5 s long (rail and fast-recovery samples kept, as in M1's window). */
     static int[] headBeats(double[] x) {
         List<Integer> o = new ArrayList<>(); int n = x.length, i = 0;
