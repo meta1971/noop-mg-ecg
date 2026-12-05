@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.111.0 (4 Dec 2026): OpcodeReadProbe (read-only GET probe: 62 AFE parameters, 147 / 152 / 84 / 141 / 1 / 67 with documented bodies, 2 / 76 / 80 / 40 / 42 / 44 / 98 as expected-unsupported checks); requestOpcodeProbe(); isForbiddenOpcode lets 147 and 152 through only while that probe runs (146 and everything else >= 146 stays blocked).
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): the session rhythm text counts early beats with RhythmRule (X11 E1). captureStoredEcgRecord() hands R18 (124 B) to bankR18(): a preallocated 1,800-record ring, no allocation, never throws; runStoredEcgAnalysis copies this reading's R18 out on the analysis thread (EcgAux.attach -> StrapDecode.attachR18). The ECG history keeps qtMs / qtcF only for a QT the report's gate accepts (EcgReport.qtReliable), so a rejected QT no longer enters the between-reading spread (ReadingRules).
 // FILE VERSION 0.108.1 (3 Dec 2026): ecgStopSent + stopLeftOn(): when the page still says STOP after the pull watchdog cleared the reading flag without stopping the strap, the page's stale-stop runs the full stop (0x7C, toggles off, Do Not Disturb back) instead of only ending the page.
 
@@ -1399,6 +1400,7 @@ public class MainActivity extends NewLookActivity {
             censusNote(envType, value);                                                          // 0.16.0 TEST
             if (envType == 0x24) { try { StrapConfigScan.onReply(envCmd, value); } catch (Throwable ignored) { } }      // 0.51.0: read-only settings scan (no-op when none runs)
             if (envType == 0x24) { try { AfeReadProbe.onReply(envCmd, value); } catch (Throwable ignored) { } }         // 0.106.0: read-only AFE GET probe (no-op when none runs)
+            if (envType == 0x24) { try { OpcodeReadProbe.onReply(envCmd, value); } catch (Throwable ignored) { } }       // 0.111.0: read-only opcode probe (no-op when none runs)
 
             if (envType == 0x2F) {
                 /*
@@ -6452,6 +6454,7 @@ public class MainActivity extends NewLookActivity {
                 || op == 45 || op == 83 || op == 96 || op == 99 || op == 140) return true;
         if (op >= 129 && op <= 138) return true;
         if (op >= 142 && op <= 144) return true;
+        if (OpcodeReadProbe.passesGuard(op)) return false;       // 0.111.0: 147 and 152 (read-only GETs) only while the opcode probe runs
         return op >= 146;
     }
 
@@ -11003,11 +11006,28 @@ public class MainActivity extends NewLookActivity {
         final MainActivity m = instance != null ? instance : headless;
         if (m == null || m.gatt == null || m.cmdWrite == null) return 1;
         if (m.ecgSessionRunning) return 2;
-        if (AfeReadProbe.active()) return 3;
+        if (AfeReadProbe.active() || OpcodeReadProbe.active()) return 3;
         final java.io.File dir = m.getExternalFilesDir(null);
         m.mainH.post(new Runnable() { @Override public void run() {
             AfeReadProbe.start(dir, new AfeReadProbe.Io() {
                 @Override public void send(int cmd, byte[] body, String name) { if (cmd == 26 || cmd == 34 || cmd == 40 || cmd == 42 || cmd == 44 || cmd == 84 || cmd == 98) m.sendPuffinPayload(cmd, body, name); }      // read-only GET opcodes only
+                @Override public void later(Runnable r, long ms) { m.mainH.postDelayed(r, ms); }
+                @Override public void cancel(Runnable r) { m.mainH.removeCallbacks(r); }
+            });
+        } });
+        return 0;
+    }
+
+    /** 0.111.0: read-only opcode probe (OpcodeReadProbe: GETs 1, 2, 11, 26, 40, 42, 44, 62, 67, 76, 80, 84, 98, 141, 147, 152 with documented bodies; nothing is written). 0 = started, 1 = not connected, 2 = a reading runs, 3 = a probe runs. */
+    static int requestOpcodeProbe() {
+        final MainActivity m = instance != null ? instance : headless;
+        if (m == null || m.gatt == null || m.cmdWrite == null) return 1;
+        if (m.ecgSessionRunning) return 2;
+        if (AfeReadProbe.active() || OpcodeReadProbe.active()) return 3;
+        final java.io.File dir = m.getExternalFilesDir(null);
+        m.mainH.post(new Runnable() { @Override public void run() {
+            OpcodeReadProbe.start(dir, new OpcodeReadProbe.Io() {
+                @Override public void send(int cmd, byte[] body, String name) { if (m.ecgSessionRunning) throw new IllegalStateException("a reading started"); if (OpcodeReadProbe.allows(cmd)) m.sendPuffinPayload(cmd, body, name); }      // read-only GET opcodes only; stops at once when a reading starts
                 @Override public void later(Runnable r, long ms) { m.mainH.postDelayed(r, ms); }
                 @Override public void cancel(Runnable r) { m.mainH.removeCallbacks(r); }
             });

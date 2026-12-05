@@ -137,6 +137,7 @@ final class ReadingPull {
                 if (s > 0 && Math.abs(s - unix) <= 30 && f.length() < 200000) out.put(n.startsWith("console_new_") ? "console_new.txt" : n, Files.readAllBytes(f.toPath()));
             }
             File cf = new File(dir, StrapConfigScan.FILE); if (cf.exists() && cf.length() < 200000) out.put(cf.getName(), Files.readAllBytes(cf.toPath()));
+            File op = new File(dir, OpcodeReadProbe.FILE); if (op.exists() && op.length() < 200000) out.put(op.getName(), Files.readAllBytes(op.toPath()));
             File ct = new File(dir, ConsoleCatalog.FILE); if (ct.exists() && ct.length() < 150000) out.put(ct.getName(), Files.readAllBytes(ct.toPath()));
             File ar = new File(dir, ConsoleCatalog.REGS); if (ar.exists() && ar.length() < 200000) out.put(ar.getName(), Files.readAllBytes(ar.toPath()));
         } catch (Throwable ignored) { }
@@ -168,7 +169,8 @@ final class ReadingPull {
         + "unknown_frames_*.hex: raw copies of frames of kinds that are not decoded yet (console log type 50, the device-info channel); one frame per line: time ms, channel, length, hex.\n"
         + "ecg_psd_<start>.csv (0.51.0): Welch spectrum of the reading at 0.06358 uV per count (from app 0.53.0; earlier 0.0621), uV^2/Hz per 1 Hz bin (psd = after the mean beat is subtracted, psd_full = without); reading_notes psd_* hold the band densities in uV/rtHz.\n"
         + "console_templates.csv / console_new.txt / afe_regs.csv (0.51.0): firmware console lines as templates (numbers replaced by #), the templates first seen during this reading, and MAX86176 register lines (strap time, name, value).\n"
-        + "strap_config.csv (0.51.0): the newest read-only scan of the strap's setting names and values (115 / 116 / 121, 117 / 118 / 128), raw replies in hex.\n";
+        + "strap_config.csv (0.51.0): the newest read-only scan of the strap's setting names and values (115 / 116 / 121, 117 / 118 / 128), raw replies in hex.\n"
+        + "opcode_probe.txt (0.111.0): the newest read-only opcode probe (GETs 1, 2, 11, 26, 40, 42, 44, 62 x 132, 67, 76, 80, 84, 98, 141, 147, 152 with documented bodies): per step the opcode, label, result code and reply bytes; the 141 name is masked.\n";
 
     /** Newest saved zip (content Uri in this app's own Downloads entry), for the long-press share sheet. */
     static volatile Uri lastUri;

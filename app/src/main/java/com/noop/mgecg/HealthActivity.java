@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.111.0 (4 Dec 2026): Health > You > Research and tests > RESEARCH: button "Read opcodes (read-only)" under the AFE button (OpcodeReadProbe).
 // FILE VERSION 0.110.0 (4 Dec 2026): Today's eighth ring, TRENDS (TrendsRing): one dot per measure against your own usual (the Trends cards' own verdicts), the count CLEARLY outside your usual (more than one band width) in the middle; built off the main thread and kept, the ring redrawn in place when it changes; tap it for the Trends screen, which then starts with the big Trends ring. The seven rings, their pages and data are unchanged.
 // FILE VERSION 0.108.2 (3 Dec 2026): the night ring on Rest and on Today's LAST NIGHT card and the avatar ring on You are spheres like every other ring (SphereRing / DotRing.UnitRingView): the night as one beat of the heart trace per five minutes of sleep, coloured by stage, lit to your need; the Rest page puts the chip under the sphere and adds the legend line. The old 270-degree dot ring (HealthViews.StageRingView) is no longer used.
 // FILE VERSION 0.108.0 (2 Dec 2026): follower mode, stage 1 (FollowerLink, FollowerCard). Copy A's copy card: a line per other installed copy (version, strap link, battery, settings as A, seen N s ago, from a
@@ -3590,6 +3591,18 @@ public class HealthActivity extends Activity {
                 } }, 1500L);
             } }), lp(-1, dpi(44), 10));
             TextView an = tv("Sends seven read-only GET opcodes (26 battery, 34 data range, 40 LED drive, 42 TIA gain, 44 bias offset, 84 body location, 98 extended battery) and shows what the strap answers. Nothing is written. 26 is a control; the ECG INA/PGA gain (chip 0x91/0x92) may not appear.", 11.5f, MUT, 400); an.setLineSpacing(0, 1.2f); q.addView(an, lp(-1, -2, 6));
+            q.addView(pillButton("Read opcodes (read-only)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
+                int r = MainActivity.requestOpcodeProbe();
+                if (r != 0) { android.widget.Toast.makeText(HealthActivity.this, r == 1 ? "The strap is not connected." : r == 2 ? "A reading is running: try after it." : "A probe is already running.", android.widget.Toast.LENGTH_SHORT).show(); return; }
+                android.widget.Toast.makeText(HealthActivity.this, "Reading opcodes (read-only, about 1-3 minutes; keep the screen on)...", android.widget.Toast.LENGTH_LONG).show();
+                final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper()); final long t0 = System.currentTimeMillis();
+                hh.postDelayed(new Runnable() { @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!OpcodeReadProbe.lastDone && System.currentTimeMillis() - t0 < 300000L) { hh.postDelayed(this, 1000L); return; }
+                    new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Opcode probe").setMessage(OpcodeReadProbe.lastDone ? OpcodeReadProbe.lastSummary : "No result within 5 minutes.").setPositiveButton("OK", null).show();
+                } }, 1500L);
+            } }), lp(-1, dpi(44), 10));
+            TextView on = tv("Sends only read (GET) opcodes with the documented bodies: 26 battery (control), 11 and 147 clock, 1, 152 gyro status, 84, 141, 67, 2 / 76 / 80 and 40 / 42 / 44 / 98 with a revision body (expected unsupported) and 132 reads of 62 (AFE parameters: 6 channels x 22 settings). Nothing is written. Needs the strap connected and no reading running; the table goes into the Full pull as opcode_probe.txt.", 11.5f, MUT, 400); on.setLineSpacing(0, 1.2f); q.addView(on, lp(-1, -2, 6));
             q.addView(toggleRow("Scale lab (S) in the ECG Lab", ctl, "research_lab_s", false), lp(-1, dpi(52), 6));
             TextView ln = tv("Adds \"S: Scale and corner (needs the divider)\" to ECG > Lab. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3).", 11.5f, MUT, 400); ln.setLineSpacing(0, 1.2f); q.addView(ln, lp(-1, -2, 2));
         } }, "Open");
