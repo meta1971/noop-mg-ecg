@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.112.0 (5 Dec 2026): HeroView writes the hours past the reach of the heart trace's S dip (SphereRing.OUT_MAX): the trace is now the wearer's own beat, 16 % deep; nothing else changes (one beat per night).
 // FILE VERSION 0.108.2 (3 Dec 2026): HeroView (the last nights, one beat per night, teal at the goal and amber under it, the hours written outside the limb, the white spark on the latest night) and MiniRingView are spheres (SphereRing); the dot fields stay as the fallback.
 // FILE VERSION 0.95.0 (28 Nov 2026): HeroView and MiniRingView are dot fields (DotRing).
 // FILE VERSION 0.71.3 (20 Nov 2026): the page, the Today brief card and the wake map read RhythmData.Bundle.nights (the nights as the Today header and the Rest page find them) instead of sri.nights.
@@ -1163,7 +1164,7 @@ public class WellbeingActivity extends Activity {
             if (!sphere) { drawDots(cv); return; }
             Paint tx = new Paint(Paint.ANTI_ALIAS_FLAG);
             tx.setTextAlign(Paint.Align.CENTER); tx.setTypeface(HealthViews.font(c, 600)); tx.setTextSize(HealthViews.dp(c, 10)); tx.setLetterSpacing(0.08f); tx.setColor(0xFF7B8696);
-            float lr = R + HealthViews.dp(c, 16);
+            float lr = R * (1f + SphereRing.AMP_PAGE * SphereRing.OUT_MAX) + HealthViews.dp(c, 12);      // 0.112.0: the hours start past the S wave's outward reach (R + 10.6 %), as the beat's S dip is now 0.16 * 0.66 R deep
             int g = SphereRing.groupSize(n);
             for (int i = 0; i < n; i += g) {
                 int hi = Math.min(n, i + g); double sum = 0; for (int k = i; k < hi; k++) sum += hrs[k];

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.112.0 (5 Dec 2026): comments only (code unchanged): UnitRingView's beats are SphereRing.beatsOf (the 24-hour rings, effort, stress, Heart Watch and the Active day, at 12 beats of two hours; nights, days and five-minute bins one beat per unit).
 // FILE VERSION 0.107.0 (2 Dec 2026): full rings are spheres (SphereRing): scoreBitmap with a 360-degree sweep renders the particle sphere with its heart trace (open 270-degree gauges stay dot fields), so BigRingView
 //   and Today's RingView are spheres too. UnitRingView draws the big sphere lit by the score, its heart trace ONE BEAT PER UNIT (RingUnits; height and colour from the unit, the unit of today / now
 //   with the white spark; over 96 units consecutive units share a beat); the Active ring's day is 24 beats, one per hour. The old thin score arc and the circle of dots are gone (the lit limb is the score).
@@ -340,9 +341,10 @@ final class DotRing {
 
     // ------------------------------------------------------------------ 0.99.0: the ring page's ring; 0.107.0: a particle sphere, one heartbeat per real unit (RingUnits)
     /**
-     * Square view. 0.107.0: a big particle sphere (SphereRing) lit from 12 o'clock to the score, with a heart trace round its limb: one beat per night, hour, day or five minutes (oldest or first
-     * at the top, clockwise; over 96 units consecutive units share a beat), beat height 0.35 + 0.65 * the unit's size, beat colour the unit's colour (empty units faint white), the unit of today /
-     * now with the white spark. The Active ring: 24 beats, one per hour from the day start (height = the share of moving minutes; moving teal, asleep violet, still slate, to come faint) with
+     * Square view. 0.107.0: a big particle sphere (SphereRing) lit from 12 o'clock to the score, with a heart trace round its limb: one beat per night, day or five minutes (oldest or first
+     * at the top, clockwise; over 96 units consecutive units share a beat) and, 0.112.0, one beat per TWO hours on the 24-hour rings (effort, stress, Heart Watch: Units.maxBeats, the worst colour of the two), beat height
+     * 0.35 + 0.65 * the unit's size, beat colour the unit's colour (empty units faint white), the unit of today / now with the white spark. The Active ring: 12 beats of two hours from the day start
+     * (SphereRing.dayBeats; height = the share of moving minutes; moving teal, asleep violet, still slate, to come faint) with
      * the four hour labels and the now marker. The number, label and caption sit in the middle. units may be null (a plain score sphere). If the sphere fails the plain score arc is drawn.
      */
     static final class UnitRingView extends View {

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.112.0 (5 Dec 2026): finishReading() adds the notes opcode_probe_reading (yes | no) and opcode_probe_reading_steps (InReadingProbe.writeNotes), one try of its own; no other change.
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): note contact_weak_s (X12 I6; the 'Contact weak' status line is in place but HELD off, Live500.WEAK_CONTACT_LINE). finishReading() takes the live counters and the strap verdict from Live500.snapFor(startMs) (the reading's own session, also after a reset in the middle of the page; note live_counts_from), notes strap_reason_mask and live_counts_rule, and the status card explains a result-2 verdict in words (StrapDecode.verdictWhy). The screen and the stop rules keep the 0.108 clean count (Live500.cleanBeats); the notes get every clean beat (cleanBeatsAll).
 // FILE VERSION 0.108.1 (3 Dec 2026): update() returns when this tick stopped the reading (a contact-timed lead run, auto-stop or lift-stop) instead of writing "STOP \u00b7 m:ss" back over the engine's START ECG: on 3 Dec 00:04 both copies stopped the strap at 124 s but the page kept running, a STOP tap then STARTED a new reading and the two were saved as one. stopStep(): a STOP press while the strap is no longer recording ends the page (NewLookActivity.staleStop) instead of starting a reading.
 
@@ -1401,6 +1402,7 @@ final class EcgPage {
         try { leadAsks = LeadRun.end(a, d, startSec, cuffAsk && BpCapture.offerOn(a) ? new Runnable() { @Override public void run() { BpCapture.after(a, startSec); } } : null); } catch (Throwable e) { fail("lead packet", e); }      // 0.104.0: the packet of a lead run (built off the main thread from the live raw file)
         LiveMeasure.Out o = null; double[] b = null; int vc = 0;
         final Live500.Snap ls = Live500.snapFor(startMs);      // 0.109.0 (X7-6): this reading's own counters and verdict, also after a reset in the middle of the page
+        try { InReadingProbe.writeNotes(d, startSec, startMs); } catch (Throwable ignored) { }      // 0.112.0: opcode_probe_reading yes | no and its steps, so this reading can be compared with unarmed ones
         try {
             o = LiveMeasure.last(); if (o == null) { try { o = LiveMeasure.compute(Live500.windowsCopy(), Live500.medianRrS()); } catch (Throwable ignored) { } }
             lastOut = o; b = lastBands != null ? lastBands : LiveBands.rms();

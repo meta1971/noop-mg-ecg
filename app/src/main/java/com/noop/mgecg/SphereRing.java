@@ -1,9 +1,14 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.112.0 (5 Dec 2026): the heart trace round every sphere is the wearer's OWN median beat (66 clean beats of the 5 Dec 2026 reading, lead I, 0.67-40 Hz: BEAT_TABLE, P wave, QRS with its S dip, ST segment, T wave) in place of the
+//   generic sum-of-Gaussians PQRST; fewer, wider beats (BEATS_PAGE 24 to 12, BEATS_TODAY 8 to 6) and a bigger spike (AMP_PAGE 0.09 to 0.16, AMP_TODAY 0.13 to 0.18) so the P-QRS-T reads; 64 sample points per beat (was 21), every
+//   point of the QRS kept; the trace line 1.25 x thicker (LINE_*_DP). A ring page's units still map to beats by groupSize / beatsOf: the 24-hour rings (effort, stress, Heart Watch, Active) are drawn at BEATS_PAGE beats, TWO HOURS
+//   per beat (RingUnits.Units.maxBeats, dayBeats(hoursPerBeat)); a worst-first colour order keeps an irregular or red hour from being hidden by its neighbour (RingUnits.Units.order); rings with their own count (nights, days,
+//   five-minute sleep bins, the Trends ring) keep one beat per item. VER sph1 to sph2 (every cache key). Display only.
 // FILE VERSION 0.107.0 (2 Dec 2026): NEW. Every full ring is a glowing particle SPHERE (like the WHOOP "Healthspan" circle) with a HEART TRACE round its limb (design orb.py / sheet.png):
 //   a dark core for the number; fine specks on a sphere shell projected to 2D (denser and brighter towards the limb, the far side dimmer, about 20 % inside the disc, a few bright stars);
 //   a soft coloured limb glow and a faint halo; the specks near the limb and the heart trace are BRIGHT from 12 o'clock clockwise up to the value and FAINT after it, a white spark where it stops.
-//   The heart trace: PQRST beats (sums of Gaussians) round the limb at radius R, the R spike pointing INWARD: R * (1 - amp * h * beat(u)).
+//   The heart trace: beats of the wearer's own median beat round the limb at radius R, the R spike pointing INWARD: R * (1 - amp * h * beat(u)).
 // Performance: the sphere is baked ONCE per (radius px, colour, seed) into two cached bitmaps (base: core, body, halo, all specks dim; lit: bright limb specks and limb glow), from a fixed-seed
 // java.util.Random (never the clock: no shimmer). Specks: about px * px * 0.012 Gaussian sprites (250 to 3,500, filtered blits of 12 pre-made sprites) plus fine dust points (drawPoints) up to the
 // design's density; their glow is a blurred copy (BlurMaskFilter + extractAlpha, software bitmaps only). A frame draws the base bitmap, the lit bitmap clipped to the value's pie, a few cached paths
@@ -27,23 +32,92 @@ final class SphereRing {
     private SphereRing() {}
 
     /** Bump when the look changes: it is part of every cache key. */
-    static final String VER = "sph1";
-    static final float AMP_TODAY = 0.13f, AMP_PAGE = 0.09f;      // inward R spike as a share of R: Today's small rings / the big ring pages
-    static final int BEATS_TODAY = 8, BEATS_PAGE = 24, MAX_BEATS = 96;
+    static final String VER = "sph2";
+    static final float AMP_TODAY = 0.18f, AMP_PAGE = 0.16f;      // inward R spike as a share of R: Today's small rings / the big ring pages (0.112.0: was 0.13 / 0.09)
+    static final int BEATS_TODAY = 6, BEATS_PAGE = 12, MAX_BEATS = 96;      // 0.112.0: fewer, wider beats (was 8 / 24) so P, QRS and T read; MAX_BEATS: most beats of a ring with its own count
+    static final int DAY_HOURS_PER_BEAT = 24 / BEATS_PAGE;         // the 24-hour rings (effort, stress, Heart Watch, Active): two hours per beat
+    static final float LINE_FAINT_DP = 1.25f, LINE_CORE_DP = 1.5f, LINE_GLOW_DP = 4.375f;      // trace line widths in dp: 1.25 x the 1.0 / 1.2 / 3.5 of 0.108.2
     static final float MARGIN = 1.22f;                             // a sphere bitmap's half side as a share of R (halo, spark glow)
     static final float LIT_MIN = 0.004f, FULL = 0.999f;            // below LIT_MIN nothing is lit; from FULL on the whole limb is lit and there is no spark
     static final float CORE_DARK = 0.55f;                          // specks in the middle are dimmed by up to this share so the number reads
 
     // ------------------------------------------------------------------ pure: one heartbeat
-    /** The u places (0..1 of one beat) the trace is sampled at: dense round the QRS so the R spike stays sharp. */
-    static final float[] BEAT_U = { 0f, .12f, .17f, .2f, .23f, .28f, .37f, .385f, .398f, .41f, .422f, .435f, .45f, .5f, .6f, .63f, .66f, .69f, .72f, .8f, .9f };
+    /**
+     * The wearer's own median beat, 128 samples at u = i / 128 (u = 0..1 over 800 ms): 66 clean beats of the 5 Dec 2026 reading, lead I, 0.67 to 40 Hz, the R peak scaled to 1.0 at u = R_PEAK_U (-328 ms before it,
+     * +472 ms after it), 0 for the first 5 samples, the median's own near-zero tail (|v| <= 0.015) after the T wave, and 0 at u = 1 (beat()) so the beat closes. Positive = INWARD on the ring (radius R * (1 - amp * v)); the S wave is negative (outward). The 128 samples straddle
+     * the R apex (u 0.40625 and 0.4141 read 0.9436 and 0.9308): beat() puts the apex itself, (R_PEAK_U, 1.0), between them.
+     */
+    static final float[] BEAT_TABLE = {
+        0.0000f, 0.0000f, 0.0000f, 0.0000f, 0.0000f, -0.0022f, -0.0038f, -0.0035f,
+        0.0015f, 0.0003f, 0.0045f, 0.0044f, -0.0014f, -0.0099f, 0.0099f, 0.0099f,
+        0.0205f, 0.0345f, 0.0514f, 0.0653f, 0.0684f, 0.0723f, 0.0937f, 0.1117f,
+        0.1147f, 0.1214f, 0.1322f, 0.1290f, 0.1048f, 0.0778f, 0.0544f, 0.0327f,
+        -0.0029f, -0.0151f, -0.0251f, -0.0173f, -0.0101f, -0.0112f, -0.0152f, -0.0216f,
+        -0.0198f, -0.0098f, 0.0012f, -0.0062f, -0.0099f, -0.0179f, -0.0146f, -0.0187f,
+        -0.0030f, 0.1095f, 0.3426f, 0.6692f, 0.9436f, 0.9308f, 0.4295f, -0.2761f,
+        -0.6635f, -0.5023f, -0.1818f, 0.0059f, 0.0579f, 0.0619f, 0.0665f, 0.0721f,
+        0.0919f, 0.0824f, 0.0983f, 0.1104f, 0.1293f, 0.1455f, 0.1377f, 0.1422f,
+        0.1560f, 0.1707f, 0.1805f, 0.1929f, 0.2194f, 0.2404f, 0.2657f, 0.3013f,
+        0.3200f, 0.3478f, 0.3925f, 0.4287f, 0.4636f, 0.4927f, 0.5120f, 0.5191f,
+        0.5057f, 0.4714f, 0.4551f, 0.4177f, 0.3247f, 0.2416f, 0.1631f, 0.1116f,
+        0.0564f, 0.0111f, -0.0189f, -0.0398f, -0.0646f, -0.0663f, -0.0681f, -0.0513f,
+        -0.0539f, -0.0741f, -0.0646f, -0.0575f, -0.0624f, -0.0471f, -0.0365f, -0.0446f,
+        -0.0450f, -0.0397f, -0.0228f, -0.0160f, -0.0113f, -0.0030f, -0.0153f, -0.0085f,
+        0.0065f, 0.0142f, 0.0057f, 0.0030f, 0.0020f, 0.0020f, 0.0029f, 0.0018f,
+    };
+    static final int BEAT_N = 128, BEAT_APEX_I = 52;               // BEAT_APEX_I: the table interval (52 / 128 .. 53 / 128) that holds R_PEAK_U
     static final float R_PEAK_U = 0.41f;
 
-    private static double gauss(double u, double c, double w, double a) { double d = (u - c) / w; return a * Math.exp(-d * d); }
+    /** Table indices of the trace samples of one beat: every sample of the QRS (47..60), every second one on the P wave, PR and ST segments, every one on the T wave's top and fall (86..100), two on the tail; 0.41 (the R apex) is added. */
+    private static final int[] BEAT_AT = {
+        0, 8, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46,
+        47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
+        62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84,
+        86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100,
+        106, 120
+    };
 
-    /** One PQRST beat for u in [0, 1): P (0.20, 0.035, 0.12), Q (0.385, 0.010, -0.10), R (0.41, 0.011, 1.0), S (0.435, 0.011, -0.28), T (0.66, 0.06, 0.25) as (centre, width, height). */
+    /** The u places (0..1 of one beat, strictly increasing, the first 0, all below 1) the trace is sampled at: 64 of them (was 21), dense round the QRS so the R spike and the S dip stay sharp and the P and T waves smooth. */
+    static final float[] BEAT_U = beatNodes();
+    /** beat(BEAT_U[i]), computed once. */
+    static final float[] BEAT_V = beatValues();
+
+    private static float[] beatNodes() {
+        float[] u = new float[BEAT_AT.length + 1];
+        int k = 0; boolean apex = false;
+        for (int i = 0; i < BEAT_AT.length; i++) {
+            float x = BEAT_AT[i] / (float) BEAT_N;
+            if (!apex && x > R_PEAK_U) { u[k++] = R_PEAK_U; apex = true; }
+            u[k++] = x;
+        }
+        return u;
+    }
+
+    private static float[] beatValues() {
+        float[] v = new float[BEAT_U.length];
+        for (int i = 0; i < v.length; i++) v[i] = (float) beat(BEAT_U[i]);
+        return v;
+    }
+
+    /** How far the beat reaches OUTWARD (the S wave) as a share of one spike height: -min(BEAT_V) = 0.6635. A trace of height h reaches R * (1 + amp * h * OUT_MAX) at most (0.106 R on a page ring, 0.119 R on Today's); labels outside a ring start past that. */
+    static final float OUT_MAX = outMax();
+
+    private static float outMax() {
+        float m = 0f;
+        for (float v : BEAT_V) m = Math.max(m, -v);
+        return m;
+    }
+
+    /**
+     * The wearer's median beat at u (0..1 of one beat): BEAT_TABLE read linearly, with the R apex (R_PEAK_U, 1.0) between table samples 52 and 53, and 0 at u = 1 (the closing taper); 0 outside (0, 1) and for NaN.
+     * Pure and deterministic. R = 1.0 at R_PEAK_U, S minimum -0.66 at u 0.4375, T top 0.52 at u 0.68.
+     */
     static double beat(double u) {
-        return gauss(u, 0.20, 0.035, 0.12) + gauss(u, 0.385, 0.010, -0.10) + gauss(u, 0.41, 0.011, 1.0) + gauss(u, 0.435, 0.011, -0.28) + gauss(u, 0.66, 0.06, 0.25);
+        if (!(u > 0.0) || u >= 1.0) return 0.0;
+        int i = Math.min(BEAT_N - 1, (int) (u * BEAT_N));
+        double u0 = i / (double) BEAT_N, u1 = (i + 1) / (double) BEAT_N, v0 = BEAT_TABLE[i], v1 = i + 1 < BEAT_N ? BEAT_TABLE[i + 1] : 0.0;
+        if (i == BEAT_APEX_I) { if (u < R_PEAK_U) { u1 = R_PEAK_U; v1 = 1.0; } else { u0 = R_PEAK_U; v0 = 1.0; } }
+        return v0 + (v1 - v0) * (u - u0) / (u1 - u0);
     }
 
     static float clamp01(float v) { return v != v ? 0f : v < 0f ? 0f : (v > 1f ? 1f : v); }
@@ -66,7 +140,7 @@ final class SphereRing {
         for (int b = 0; b < nb; b++) {
             float hb = h == null || b >= h.length ? 1f : h[b];
             for (int i = 0; i < k; i++) {
-                double t = (b + BEAT_U[i]) / (double) nb, rr = R * (1.0 - amp * hb * beat(BEAT_U[i]));
+                double t = (b + BEAT_U[i]) / (double) nb, rr = R * (1.0 - amp * hb * BEAT_V[i]);
                 int j = 2 * (b * k + i);
                 xy[j] = cx + (float) (rr * Math.sin(2.0 * Math.PI * t));
                 xy[j + 1] = cy - (float) (rr * Math.cos(2.0 * Math.PI * t));
@@ -107,21 +181,44 @@ final class SphereRing {
         Beats(int n) { this.n = Math.max(0, n); h = new float[this.n]; col = new int[this.n]; al = new float[this.n]; }
     }
 
-    /** Units per beat: 1 up to MAX_BEATS units, else enough consecutive units per beat to stay within MAX_BEATS. */
-    static int groupSize(int n) { return n <= MAX_BEATS ? 1 : (n + MAX_BEATS - 1) / MAX_BEATS; }
+    /** Units per beat on a ring drawn with at most maxBeats beats: 1 up to maxBeats units, else the fewest consecutive units per beat that keeps the beats within maxBeats (n units make ceil(n / g) beats). */
+    static int groupSize(int n, int maxBeats) { int m = Math.max(1, maxBeats); return n <= m ? 1 : (n + m - 1) / m; }
 
-    /** One beat per unit (u.n beats), consecutive units grouped when u.n > MAX_BEATS (colour = the commonest lit colour of the group, height and brightness = its mean). Height = 0.35 + 0.65 * size. */
+    /** Units per beat of a ring with its own count: 1 up to MAX_BEATS units, else enough consecutive units per beat to stay within MAX_BEATS. */
+    static int groupSize(int n) { return groupSize(n, MAX_BEATS); }
+
+    /** Units per beat of u as its page draws it: its own cap (u.maxBeats, the 24-hour rings: BEATS_PAGE) or MAX_BEATS. */
+    static int groupSize(RingUnits.Units u) { return groupSize(u.n, u.maxBeats > 0 ? u.maxBeats : MAX_BEATS); }
+
+    /** The beats of u as its page draws them: groupSize(u) units per beat (see beatsOf(u, maxBeats)). */
     static Beats beatsOf(RingUnits.Units u) {
         if (u == null || u.n <= 0) return null;
-        int g = groupSize(u.n), n = (u.n + g - 1) / g;
+        return beatsOf(u, u.maxBeats > 0 ? u.maxBeats : MAX_BEATS);
+    }
+
+    /**
+     * u as at most maxBeats beats: g = groupSize(u.n, maxBeats) consecutive units per beat (one beat per unit up to maxBeats units); beat k holds units k * g .. min(n, k * g + g) - 1. Height = 0.35 + 0.65 * the mean size of its
+     * lit units; colour = the first colour of u.order that its units use (worst first: an irregular or red hour is never hidden by its neighbour), else the commonest lit colour (the first of a tie); brightness = the mean over the
+     * units of that colour; the white spark beat = u.ring / g, so it holds the unit u.ring.
+     */
+    static Beats beatsOf(RingUnits.Units u, int maxBeats) {
+        if (u == null || u.n <= 0) return null;
+        int g = groupSize(u.n, maxBeats), n = (u.n + g - 1) / g;
         Beats b = new Beats(n);
         for (int k = 0; k < n; k++) {
             int from = k * g, to = Math.min(u.n, from + g);
             int best = RingUnits.OUTLINE, bestCount = 0;
-            for (int i = from; i < to; i++) {
-                if (u.col[i] == RingUnits.OUTLINE) continue;
-                int cnt = 0; for (int j = from; j < to; j++) if (u.col[j] == u.col[i]) cnt++;
-                if (cnt > bestCount) { bestCount = cnt; best = u.col[i]; }
+            if (u.order != null) {
+                for (int o = 0; o < u.order.length && best == RingUnits.OUTLINE; o++) {
+                    for (int i = from; i < to; i++) if (u.col[i] != RingUnits.OUTLINE && u.col[i] == u.order[o]) { best = u.col[i]; break; }
+                }
+            }
+            if (best == RingUnits.OUTLINE) {
+                for (int i = from; i < to; i++) {
+                    if (u.col[i] == RingUnits.OUTLINE) continue;
+                    int cnt = 0; for (int j = from; j < to; j++) if (u.col[j] == u.col[i]) cnt++;
+                    if (cnt > bestCount) { bestCount = cnt; best = u.col[i]; }
+                }
             }
             float s = 0f, a = 0f; int m = 0;
             for (int i = from; i < to; i++) {
@@ -138,26 +235,33 @@ final class SphereRing {
         return b;
     }
 
-    /**
-     * The Active ring's day as 24 beats, one per hour from the top. Height = 0.35 + 0.65 * the share of moving minutes among that hour's known minutes; colour: asleep (half or more of the known
-     * minutes asleep), else moving (5 or more moving minutes, or 10 % of them), else still. An hour still to come is a faint beat (alpha 1), a past hour with no data a fainter one (alpha 0.55).
-     */
+    /** The Active ring's day as DAY_HOURS_PER_BEAT hours per beat: 12 beats of two hours (dayBeats(..., DAY_HOURS_PER_BEAT)). */
     static Beats dayBeats(byte[] st, int nowMin, int colMove, int colSleep, int colStill) {
-        Beats b = new Beats(24);
-        for (int hr = 0; hr < 24; hr++) {
-            int mv = 0, sl = 0, still = 0;
-            boolean future = nowMin >= 0 && hr * 60 >= nowMin;
-            for (int m = hr * 60; m < hr * 60 + 60 && !future; m++) {
+        return dayBeats(st, nowMin, colMove, colSleep, colStill, DAY_HOURS_PER_BEAT);
+    }
+
+    /**
+     * The Active ring's day as ceil(24 / hoursPerBeat) beats from the day start, hoursPerBeat hours each (1: one per hour as 0.108.x). Height = 0.35 + 0.65 * the share of moving minutes among the beat's known minutes; colour: asleep
+     * (half or more of the known minutes asleep), else moving (5 or more moving minutes per hour of the beat, or 10 % of the known minutes), else still. A beat still to come (it starts at or after nowMin) is faint (alpha 1), a past
+     * beat with no data a fainter one (alpha 0.55); the beat holding nowMin counts only its minutes so far. No spark (the now marker is drawn by the view).
+     */
+    static Beats dayBeats(byte[] st, int nowMin, int colMove, int colSleep, int colStill, int hoursPerBeat) {
+        int hp = Math.max(1, Math.min(24, hoursPerBeat)), nb = (24 + hp - 1) / hp;
+        Beats b = new Beats(nb);
+        for (int k = 0; k < nb; k++) {
+            int mv = 0, sl = 0, still = 0, m0 = k * hp * 60, m1 = Math.min(1440, m0 + hp * 60);
+            boolean future = nowMin >= 0 && m0 >= nowMin;
+            for (int m = m0; m < m1 && !future; m++) {
                 if (nowMin >= 0 && m >= nowMin) break;
                 byte s = st != null && m < st.length ? st[m] : DotRing.S_NONE;
                 if (s == DotRing.S_MOVE) mv++; else if (s == DotRing.S_SLEEP) sl++; else if (s == DotRing.S_STILL) still++;
             }
             int known = mv + sl + still;
-            if (future || known == 0) { b.h[hr] = 0.35f; b.col[hr] = RingUnits.OUTLINE; b.al[hr] = future ? 1f : 0.55f; continue; }
+            if (future || known == 0) { b.h[k] = 0.35f; b.col[k] = RingUnits.OUTLINE; b.al[k] = future ? 1f : 0.55f; continue; }
             float share = mv / (float) known;
-            b.h[hr] = 0.35f + 0.65f * share;
-            b.col[hr] = sl * 2 >= known ? colSleep : (mv >= 5 || share >= 0.10f) ? colMove : colStill;
-            b.al[hr] = 1f;
+            b.h[k] = 0.35f + 0.65f * share;
+            b.col[k] = sl * 2 >= known ? colSleep : (mv >= 5 * hp || share >= 0.10f) ? colMove : colStill;
+            b.al[k] = 1f;
         }
         return b;
     }
@@ -428,9 +532,9 @@ final class SphereRing {
                 Bitmap[] l = layers(R, color, seed, keep); base = l[0]; lit = l[1];
                 spark = spark(R, color, density); sparkHalf = sparkHalf(R);
                 int tc = mix(color, 0xFFFFFFFF, 0.35f);
-                faint.setStrokeWidth(Math.max(1f, 1.0f * density)); faint.setColor(withA(tc, 0.20f));
-                glow.setStrokeWidth(3.5f * density); glow.setColor(withA(color, 0.25f));
-                core.setStrokeWidth(Math.max(1f, 1.2f * density)); core.setColor(tc);
+                faint.setStrokeWidth(Math.max(1f, LINE_FAINT_DP * density)); faint.setColor(withA(tc, 0.20f));
+                glow.setStrokeWidth(LINE_GLOW_DP * density); glow.setColor(withA(color, 0.25f));
+                core.setStrokeWidth(Math.max(1f, LINE_CORE_DP * density)); core.setColor(tc);
             }
             boolean geo = look || cx != kcx || cy != kcy || beats != kBeats || amp != kAmp;
             if (geo) {
@@ -488,7 +592,7 @@ final class SphereRing {
         return true;
     }
 
-    /** Today's ring: a sphere filling a ring cell of diameter dia (limb at 94 % of the half), 8 beats, the R spike 13 % of R. */
+    /** Today's ring: a sphere filling a ring cell of diameter dia (limb at 94 % of the half), BEATS_TODAY (6) beats, the R spike AMP_TODAY (18 %) of R. */
     static boolean draw(Canvas cv, float density, float cx, float cy, float dia, float frac, int color, long seed, Trace tr) {
         return drawScore(cv, density, cx, cy, dia / 2f * 0.94f, frac, color, seed, BEATS_TODAY, AMP_TODAY, tr);
     }
@@ -504,7 +608,7 @@ final class SphereRing {
         return b;
     }
 
-    // ------------------------------------------------------------------ Android: the ring page sphere (one beat per unit)
+    // ------------------------------------------------------------------ Android: the ring page sphere (one beat per unit, or per group of units: beatsOf)
     /** A ring page's cached trace: one Path per run of beats sharing a colour and brightness, with their paints, and the spark place. UI thread only. */
     static final class UnitTrace {
         private float kcx = Float.NaN, kcy, kAmp, kFrac = -1f, kDensity; private int kR = -1, kColor; private long kSeed; private Beats kb;
@@ -532,10 +636,10 @@ final class SphereRing {
                     Paint core = Trace.stroke();
                     Paint glow = null;
                     if (b.col[i] == RingUnits.OUTLINE) {
-                        core.setStrokeWidth(Math.max(1f, 1.0f * density)); core.setColor(withA(0xFFFFFFFF, 0.30f * b.al[i]));
+                        core.setStrokeWidth(Math.max(1f, LINE_FAINT_DP * density)); core.setColor(withA(0xFFFFFFFF, 0.30f * b.al[i]));
                     } else {
-                        core.setStrokeWidth(Math.max(1f, 1.2f * density)); core.setColor(withA(mix(b.col[i], 0xFFFFFFFF, 0.35f), b.al[i]));
-                        glow = Trace.stroke(); glow.setStrokeWidth(3.5f * density); glow.setColor(withA(b.col[i], 0.25f * b.al[i]));
+                        core.setStrokeWidth(Math.max(1f, LINE_CORE_DP * density)); core.setColor(withA(mix(b.col[i], 0xFFFFFFFF, 0.35f), b.al[i]));
+                        glow = Trace.stroke(); glow.setStrokeWidth(LINE_GLOW_DP * density); glow.setColor(withA(b.col[i], 0.25f * b.al[i]));
                     }
                     paths.add(p); glows.add(glow); cores.add(core);
                     i = j;
@@ -550,14 +654,14 @@ final class SphereRing {
         }
     }
 
-    /** A ring page's sphere: lit to frac, the trace one beat per unit (b), the beat b.ring marked with the spark at its R spike. b null or empty: a plain score sphere of BEATS_PAGE beats (plain keeps its paths). False when nothing was drawn. */
+    /** A ring page's sphere: lit to frac, the trace one beat per entry of b (a unit, or a group of units: beatsOf), the beat b.ring marked with the spark at its R spike. b null or empty: a plain score sphere of BEATS_PAGE (12) beats (plain keeps its paths). False when nothing was drawn. */
     static boolean drawUnits(Canvas cv, float density, float cx, float cy, float R, float frac, int color, long seed, Beats b, UnitTrace ut, Trace plain) {
         if (b == null || b.n <= 0) return drawScore(cv, density, cx, cy, R, frac, color, seed, BEATS_PAGE, AMP_PAGE, plain);
         if (!(R >= 6f) || ut == null) return false;
         frac = clamp01(frac);
         int Ri = Math.round(R), side = side(Ri);
         float left = Math.round(cx - side / 2f), top = Math.round(cy - side / 2f), ccx = left + side / 2f, ccy = top + side / 2f;
-        ut.prepare(ccx, ccy, Ri, frac, color, seed, b, AMP_PAGE, density);
+        ut.prepare(ccx, ccy, Ri, frac, color, seed, b, b.n > 48 ? 0.10f : AMP_PAGE, density);
         cv.drawBitmap(ut.base, left, top, null);
         drawLit(cv, ut.lit, left, top, frac, ut.pie);
         for (int i = 0; i < ut.paths.size(); i++) {

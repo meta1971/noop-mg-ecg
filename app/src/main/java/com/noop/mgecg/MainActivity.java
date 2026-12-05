@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.112.0 (5 Dec 2026): InReadingProbe (read-only GETs 11 / 26 / 62 / 84 / 147 / 152 during ONE reading, armed by the research switch research_opcode_inreading, default off, switches itself off at the strap's reply to the START): inReadingReply() + inReadingIo() next to requestOpcodeProbe(); hooks: onCharacteristicChanged (replies), logRaw (the app's own TX lines, only while the probe runs), GATT disconnect (disarm), isForbiddenOpcode (147 / 152 only inside this probe's own send, as for OpcodeReadProbe); the idle probes refuse to start while it runs. The capture path, start sequence, stop rules, saving and pulls are untouched.
 // FILE VERSION 0.111.0 (4 Dec 2026): OpcodeReadProbe (read-only GET probe: 62 AFE parameters, 147 / 152 / 84 / 141 / 1 / 67 with documented bodies, 2 / 76 / 80 / 40 / 42 / 44 / 98 as expected-unsupported checks); requestOpcodeProbe(); isForbiddenOpcode lets 147 and 152 through only while that probe runs (146 and everything else >= 146 stays blocked).
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): the session rhythm text counts early beats with RhythmRule (X11 E1). captureStoredEcgRecord() hands R18 (124 B) to bankR18(): a preallocated 1,800-record ring, no allocation, never throws; runStoredEcgAnalysis copies this reading's R18 out on the analysis thread (EcgAux.attach -> StrapDecode.attachR18). The ECG history keeps qtMs / qtcF only for a QT the report's gate accepts (EcgReport.qtReliable), so a rejected QT no longer enters the between-reading spread (ReadingRules).
 // FILE VERSION 0.108.1 (3 Dec 2026): ecgStopSent + stopLeftOn(): when the page still says STOP after the pull watchdog cleared the reading flag without stopping the strap, the page's stale-stop runs the full stop (0x7C, toggles off, Do Not Disturb back) instead of only ending the page.
@@ -608,6 +609,8 @@ public class MainActivity extends NewLookActivity {
      */
     private void logRaw(String s) {
 
+        if (InReadingProbe.watching) InReadingProbe.noteAppTx(s);      // 0.112.0: only while an in-reading probe runs (one volatile read otherwise): the app's own TX lines start its 1 s quiet time
+
         if (rawLogFile == null) {
             return;
         }
@@ -841,6 +844,7 @@ public class MainActivity extends NewLookActivity {
 
                 line("GATT DISCONNECTED");
                 logRaw("GATT_DISCONNECTED");
+                try { inReadingDisarm("disconnected"); } catch (Throwable ignored) { }      // 0.112.0: the in-reading probe switch goes off and a running probe ends
                 updateStatus("○ DISCONNECTED");
 
                 boolean directEasyFailed = easyConnectPending && !passiveConnectPending;
@@ -1401,6 +1405,7 @@ public class MainActivity extends NewLookActivity {
             if (envType == 0x24) { try { StrapConfigScan.onReply(envCmd, value); } catch (Throwable ignored) { } }      // 0.51.0: read-only settings scan (no-op when none runs)
             if (envType == 0x24) { try { AfeReadProbe.onReply(envCmd, value); } catch (Throwable ignored) { } }         // 0.106.0: read-only AFE GET probe (no-op when none runs)
             if (envType == 0x24) { try { OpcodeReadProbe.onReply(envCmd, value); } catch (Throwable ignored) { } }       // 0.111.0: read-only opcode probe (no-op when none runs)
+            if (envType == 0x24) { try { inReadingReply(envCmd, value); } catch (Throwable ignored) { } }                 // 0.112.0: in-reading opcode probe (no-op unless armed or running)
 
             if (envType == 0x2F) {
                 /*
@@ -6455,6 +6460,7 @@ public class MainActivity extends NewLookActivity {
         if (op >= 129 && op <= 138) return true;
         if (op >= 142 && op <= 144) return true;
         if (OpcodeReadProbe.passesGuard(op)) return false;       // 0.111.0: 147 and 152 (read-only GETs) only while the opcode probe runs
+        if (InReadingProbe.passesGuard(op)) return false;        // 0.112.0: the same two, only inside the in-reading probe's own send
         return op >= 146;
     }
 
@@ -10982,7 +10988,7 @@ public class MainActivity extends NewLookActivity {
         final MainActivity m = instance != null ? instance : headless;
         if (m == null || m.gatt == null || m.cmdWrite == null) return 1;
         if (m.ecgSessionRunning) return 2;
-        if (StrapConfigScan.active()) return 3;
+        if (StrapConfigScan.active() || InReadingProbe.active()) return 3;
         final java.io.File dir = m.getExternalFilesDir(null);
         m.mainH.post(new Runnable() { @Override public void run() {
             StrapConfigScan.start(dir, new StrapConfigScan.Io() {
@@ -11006,7 +11012,7 @@ public class MainActivity extends NewLookActivity {
         final MainActivity m = instance != null ? instance : headless;
         if (m == null || m.gatt == null || m.cmdWrite == null) return 1;
         if (m.ecgSessionRunning) return 2;
-        if (AfeReadProbe.active() || OpcodeReadProbe.active()) return 3;
+        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active()) return 3;
         final java.io.File dir = m.getExternalFilesDir(null);
         m.mainH.post(new Runnable() { @Override public void run() {
             AfeReadProbe.start(dir, new AfeReadProbe.Io() {
@@ -11023,7 +11029,7 @@ public class MainActivity extends NewLookActivity {
         final MainActivity m = instance != null ? instance : headless;
         if (m == null || m.gatt == null || m.cmdWrite == null) return 1;
         if (m.ecgSessionRunning) return 2;
-        if (AfeReadProbe.active() || OpcodeReadProbe.active()) return 3;
+        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active()) return 3;
         final java.io.File dir = m.getExternalFilesDir(null);
         m.mainH.post(new Runnable() { @Override public void run() {
             OpcodeReadProbe.start(dir, new OpcodeReadProbe.Io() {
@@ -11033,6 +11039,78 @@ public class MainActivity extends NewLookActivity {
             });
         } });
         return 0;
+    }
+
+    /** 0.112.0: the research switch (Health > You > Research and tests > RESEARCH): read opcodes during the NEXT reading. Default off; the strap's reply to that reading's START switches it off (one reading), a dropped link too. */
+    static final String IN_READING_KEY = "research_opcode_inreading";
+    private long inReadingHandledFor = -1L;
+
+    /**
+     * 0.112.0: the in-reading opcode probe's entry from onCharacteristicChanged (COMMAND_RESPONSE frames only). While a probe runs, every reply goes to it. Otherwise: nothing happens unless the strap's SUCCESS reply to a 124 arrives while a reading is
+     * running (and its STOP has not begun), the switch is ON and this reading has not been handled yet; then the switch goes OFF and the probe starts on the main thread (it sends nothing before +12 s). Unarmed: two field tests and one volatile read.
+     */
+    private void inReadingReply(int cmd, byte[] f) {
+        if (InReadingProbe.active()) { InReadingProbe.onReply(cmd, f); return; }
+        if (cmd != 124 || f == null || f.length < 13 || (f[12] & 0xFF) != 1) return;
+        if (!ecgSessionRunning || ecgStopSent) return;
+        final SharedPreferences p = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);
+        if (!p.getBoolean(IN_READING_KEY, false)) return;
+        final long readingMs = ecgSessionStartMs;
+        if (inReadingHandledFor == readingMs) return;
+        if (System.currentTimeMillis() - readingMs > 15000L) return;      // the START reply comes about 2 s after the sequence began; a later 124 reply is the app's own restart in a reading that was already running when the switch was set: stays armed for the NEXT reading
+        inReadingHandledFor = readingMs;
+        p.edit().putBoolean(IN_READING_KEY, false).apply();
+        final long ackMs = System.currentTimeMillis();
+        final java.io.File dir = getExternalFilesDir(null);
+        final String ver = buildTag();
+        mainH.post(new Runnable() { @Override public void run() {
+            try {
+                String why = null;
+                if (AfeReadProbe.active() || OpcodeReadProbe.active()) why = "another read-only probe is running";
+                else if (InReadingProbe.start(dir, inReadingIo(), ackMs, ver) == null) why = InReadingProbe.lastRefusal;
+                logRaw(why == null ? "INREAD_PROBE_START ackMs=" + ackMs + " (read-only GETs from +12 s)" : "INREAD_PROBE_REFUSED " + why + " (the switch was switched off)");
+            } catch (Throwable t) { logRaw("INREAD_PROBE_ERROR " + t); }
+        } });
+    }
+
+    /** 0.112.0: the strap link dropped: a running in-reading probe ends and the switch goes off. */
+    private void inReadingDisarm(String why) {
+        InReadingProbe.onDisconnected();
+        SharedPreferences p = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);
+        if (p.getBoolean(IN_READING_KEY, false)) { p.edit().putBoolean(IN_READING_KEY, false).apply(); logRaw("INREAD_PROBE_DISARMED why=" + why); }
+    }
+
+    /** 0.112.0: the in-reading probe's window on the app: the same send wrapper and write queue as every other probe (sendPuffinPayload), GET opcodes 11 / 26 / 62 / 84 / 147 / 152 only, refused when the reading is not running (except the AFTER set). */
+    private InReadingProbe.Io inReadingIo() {
+        final MainActivity m = this;
+        return new InReadingProbe.Io() {
+            @Override public void send(int cmd, byte[] body, String name) {
+                if (!InReadingProbe.permitted(cmd, body)) throw new IllegalStateException("opcode " + cmd + " is not on the in-reading probe's list");
+                if (m.gatt == null || m.cmdWrite == null) throw new IllegalStateException("not connected");
+                if (InReadingProbe.afterPhase() ? m.ecgSessionRunning : !(m.ecgSessionRunning && !m.ecgStopSent)) throw new IllegalStateException("the reading state changed");
+                m.sendPuffinPayload(cmd, body, name);
+            }
+            @Override public void later(Runnable r, long ms) { m.mainH.postDelayed(r, ms); }
+            @Override public void cancel(Runnable r) { m.mainH.removeCallbacks(r); }
+            @Override public long now() { return System.currentTimeMillis(); }
+            @Override public boolean connected() { return m.gatt != null && m.cmdWrite != null; }
+            @Override public boolean readingRunning() { return m.ecgSessionRunning && !m.ecgStopSent; }
+            @Override public long readingStartMs() { return m.ecgSessionStartMs; }
+            @Override public boolean appBusy() { return m.opInFlight || !m.opQueue.isEmpty() || (InReadingProbe.afterPhase() && (m.pullAckActive || m.pendingEcgStoredAnalysis)); }
+            @Override public long[] scheduledAppSends() {
+                try {
+                    long s = m.ecgSessionStartMs;
+                    if (s <= 0L) return new long[0];
+                    SharedPreferences g = m.getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);
+                    java.util.ArrayList<Long> l = new java.util.ArrayList<Long>();
+                    if (QuietPhone.imuWanted(g)) { l.add(s + 15000L); l.add(s + 15600L); if (LiveMotion.frames() == 0) { l.add(s + 19800L); l.add(s + 20400L); } }      // 81 and 106 of runRealSequenceWithAbortHistorical, and the revision 1 fallback pair
+                    if (g.getInt("ecg_liveraw_mode", 1) == 2) { l.add(s + 16000L); l.add(s + 41000L); }                                                               // the staged 126 on / off
+                    long[] out = new long[l.size()];
+                    for (int i = 0; i < out.length; i++) out[i] = l.get(i);
+                    return out;
+                } catch (Throwable t) { return new long[0]; }
+            }
+        };
     }
 
     /**

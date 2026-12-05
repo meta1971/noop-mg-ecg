@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.112.0 (5 Dec 2026): the Full pull also carries opcode_probe_reading.txt (InReadingProbe.FILE), the newest in-reading opcode probe, under the same size rule as opcode_probe.txt (under 200000 bytes), and its README line.
 // FILE VERSION 0.108.0 (2 Dec 2026): per_second_r18.csv gets b38,b39,b10_flags and optical_50hz_r20.csv gets r20_b10,r20_rate_hz at the END of each row (census 2 Dec: R18 bytes 38/39 documented 0 but carry
 //   HR-like values; R20 byte 10 = 129 with byte 23 = 25 Hz in 1,892 rows); manifest.txt and README.txt start with "made_by=MG Heart <versionName> copy=<A|B|C> kind=<kind>" (ExportMark). No column, file or folder renamed.
 // FILE VERSION 0.108.0 (2 Dec 2026): a callable entry for the automatic Full pull of a lead run (LeadPull): make(a, html, onSaved, done) is the SAME pull (same files, same zip, same name, same Download folder,
@@ -138,6 +139,7 @@ final class ReadingPull {
             }
             File cf = new File(dir, StrapConfigScan.FILE); if (cf.exists() && cf.length() < 200000) out.put(cf.getName(), Files.readAllBytes(cf.toPath()));
             File op = new File(dir, OpcodeReadProbe.FILE); if (op.exists() && op.length() < 200000) out.put(op.getName(), Files.readAllBytes(op.toPath()));
+            File ip = new File(dir, InReadingProbe.FILE); if (ip.exists() && ip.length() < 200000) out.put(ip.getName(), Files.readAllBytes(ip.toPath()));      // 0.112.0
             File ct = new File(dir, ConsoleCatalog.FILE); if (ct.exists() && ct.length() < 150000) out.put(ct.getName(), Files.readAllBytes(ct.toPath()));
             File ar = new File(dir, ConsoleCatalog.REGS); if (ar.exists() && ar.length() < 200000) out.put(ar.getName(), Files.readAllBytes(ar.toPath()));
         } catch (Throwable ignored) { }
@@ -170,7 +172,8 @@ final class ReadingPull {
         + "ecg_psd_<start>.csv (0.51.0): Welch spectrum of the reading at 0.06358 uV per count (from app 0.53.0; earlier 0.0621), uV^2/Hz per 1 Hz bin (psd = after the mean beat is subtracted, psd_full = without); reading_notes psd_* hold the band densities in uV/rtHz.\n"
         + "console_templates.csv / console_new.txt / afe_regs.csv (0.51.0): firmware console lines as templates (numbers replaced by #), the templates first seen during this reading, and MAX86176 register lines (strap time, name, value).\n"
         + "strap_config.csv (0.51.0): the newest read-only scan of the strap's setting names and values (115 / 116 / 121, 117 / 118 / 128), raw replies in hex.\n"
-        + "opcode_probe.txt (0.111.0): the newest read-only opcode probe (GETs 1, 2, 11, 26, 40, 42, 44, 62 x 132, 67, 76, 80, 84, 98, 141, 147, 152 with documented bodies): per step the opcode, label, result code and reply bytes; the 141 name is masked.\n";
+        + "opcode_probe.txt (0.111.0): the newest read-only opcode probe (GETs 1, 2, 11, 26, 40, 42, 44, 62 x 132, 67, 76, 80, 84, 98, 141, 147, 152 with documented bodies): per step the opcode, label, result code and reply bytes; the 141 name is masked.\n"
+        + "opcode_probe_reading.txt (0.112.0): the newest in-reading opcode probe (armed by the research switch, read-only GETs 11, 26, 62, 84, 147, 152 during ONE reading): header, one line per step (step, TRACK / GRID / AFTER, seconds since the strap's reply to the 124 START, phone epoch ms at send, opcode, label, result, reply bytes; for 62 channel, setting, value and ECHO MISMATCH), the app's own events, a footer; reading_notes opcode_probe_reading yes|no and opcode_probe_reading_steps.\n";
 
     /** Newest saved zip (content Uri in this app's own Downloads entry), for the long-press share sheet. */
     static volatile Uri lastUri;

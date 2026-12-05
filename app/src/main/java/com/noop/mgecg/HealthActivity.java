@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.112.0 (5 Dec 2026): Health > You > Research and tests > RESEARCH: switch "Read opcodes during the next reading (read-only)" (research_opcode_inreading, default off) under the "Read opcodes (read-only)" button and its note (InReadingProbe).
 // FILE VERSION 0.111.0 (4 Dec 2026): Health > You > Research and tests > RESEARCH: button "Read opcodes (read-only)" under the AFE button (OpcodeReadProbe).
 // FILE VERSION 0.110.0 (4 Dec 2026): Today's eighth ring, TRENDS (TrendsRing): one dot per measure against your own usual (the Trends cards' own verdicts), the count CLEARLY outside your usual (more than one band width) in the middle; built off the main thread and kept, the ring redrawn in place when it changes; tap it for the Trends screen, which then starts with the big Trends ring. The seven rings, their pages and data are unchanged.
 // FILE VERSION 0.108.2 (3 Dec 2026): the night ring on Rest and on Today's LAST NIGHT card and the avatar ring on You are spheres like every other ring (SphereRing / DotRing.UnitRingView): the night as one beat of the heart trace per five minutes of sleep, coloured by stage, lit to your need; the Rest page puts the chip under the sphere and adds the legend line. The old 270-degree dot ring (HealthViews.StageRingView) is no longer used.
@@ -3603,6 +3604,7 @@ public class HealthActivity extends Activity {
                 } }, 1500L);
             } }), lp(-1, dpi(44), 10));
             TextView on = tv("Sends only read (GET) opcodes with the documented bodies: 26 battery (control), 11 and 147 clock, 1, 152 gyro status, 84, 141, 67, 2 / 76 / 80 and 40 / 42 / 44 / 98 with a revision body (expected unsupported) and 132 reads of 62 (AFE parameters: 6 channels x 22 settings). Nothing is written. Needs the strap connected and no reading running; the table goes into the Full pull as opcode_probe.txt.", 11.5f, MUT, 400); on.setLineSpacing(0, 1.2f); q.addView(on, lp(-1, -2, 6));
+            q.addView(toggleRow("Read opcodes during the next reading (read-only)", ctl, MainActivity.IN_READING_KEY, false), lp(-1, dpi(52), 6));      // 0.112.0: one reading, then it switches itself off
             q.addView(toggleRow("Scale lab (S) in the ECG Lab", ctl, "research_lab_s", false), lp(-1, dpi(52), 6));
             TextView ln = tv("Adds \"S: Scale and corner (needs the divider)\" to ECG > Lab. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3).", 11.5f, MUT, 400); ln.setLineSpacing(0, 1.2f); q.addView(ln, lp(-1, -2, 2));
         } }, "Open");

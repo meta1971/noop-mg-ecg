@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.112.0 (5 Dec 2026): the 24-hour rings (effort, stress, Heart Watch, Active) are drawn at SphereRing.BEATS_PAGE (12) beats, TWO HOURS per beat (Units.maxBeats; their legends say so); stress and Heart Watch carry a worst-first colour order (Units.order)
+//   so a red or irregular hour is never hidden by the hour beside it. Nights, days and five-minute sleep bins keep one beat per unit. The units themselves (size, colour, brightness, ring) are unchanged.
 // FILE VERSION 0.107.0 (2 Dec 2026): the legends under the ring pages describe the heart trace of the new sphere rings (one BEAT per unit, height and colour per unit, the white spark for today / now) instead of the dots of 0.99.0. Units themselves unchanged.
 
 // FILE VERSION 0.99.0 (28 Nov 2026): NEW. What each dot on a ring page stands for (design canvas board 20). One dot is one real unit of the person's own data, never a share of the arc:
@@ -32,6 +34,8 @@ final class RingUnits {
     static final class Units {
         final int n; final float[] size; final int[] col; final float[] alpha;
         int ring = -1;                         // index of the dot that gets a white ring (today, now), or -1
+        int maxBeats = 0;                      // 0.112.0: most beats the page ring draws for these units (0: one beat per unit, grouped only above SphereRing.MAX_BEATS); the 24-hour rings: SphereRing.BEATS_PAGE, two hours per beat
+        int[] order = null;                    // 0.112.0: colours worst first; a beat that holds several units takes the first of these its units use (null: the commonest colour)
         String legend = "";                    // one or two sentences under the ring: what a dot is
         byte[] minState; int nowMin = -1, startHour;      // the day ring (Active): states per minute, minutes elapsed, clock hour of the top
         Units(int n) { this.n = Math.max(0, n); size = new float[this.n]; col = new int[this.n]; alpha = new float[this.n]; for (int i = 0; i < this.n; i++) { size[i] = 0.5f; alpha[i] = 1f; col[i] = OUTLINE; } }
@@ -41,6 +45,8 @@ final class RingUnits {
     }
 
     static float clamp01(float v) { return v != v ? 0f : v < 0f ? 0f : v > 1f ? 1f : v; }
+    /** "one hour", "two hours", "3 hours" (the legends of the 24-hour rings). */
+    static String hoursWord(int h) { return h <= 1 ? "one hour" : h == 2 ? "two hours" : h + " hours"; }
     static Units none(String why) { Units u = new Units(0); u.legend = why; return u; }
 
     private static List<TodayModel.NightStat> byBed(List<TodayModel.NightStat> nights) {
@@ -97,7 +103,9 @@ final class RingUnits {
             else u.set(k, 0.12f, C_EFFORT, DIM);
         }
         u.ring = now;
-        u.legend = "One beat of the trace round the sphere is one hour of today, 04:00 at the top, clockwise. Height is the effort that hour added; the hours add up to the number; the white spark marks this hour. Dim beats: nothing counted. Faint white beats: hours to come.";
+        u.maxBeats = SphereRing.BEATS_PAGE;
+        int g = SphereRing.groupSize(u);
+        u.legend = "One beat of the trace round the sphere is " + hoursWord(g) + " of today, 04:00 at the top, clockwise. Height is the effort " + (g == 1 ? "that hour" : "those " + hoursWord(g)) + " added" + (g == 1 ? "" : " (the average per hour)") + "; the hours add up to the number; the white spark marks " + (g == 1 ? "this hour" : "the beat of this hour") + ". Dim beats: nothing counted. Faint white beats: hours to come.";
         return u;
     }
 
@@ -119,7 +127,9 @@ final class RingUnits {
             else u.set(k, 0.12f, C_STRESS, DIM);
         }
         u.ring = (int) Math.max(0, Math.min(23, (nowTs - r.dayStart) / 3600L));
-        u.legend = "One beat of the trace round the sphere is one hour of today, 04:00 at the top, clockwise. Colour and height are that hour's stress (green low, amber medium, red high); the white spark marks this hour. Dim beats: asleep or too little data. Faint white beats: hours to come.";
+        u.maxBeats = SphereRing.BEATS_PAGE; u.order = new int[] { RED, AMBER, OK };
+        int g = SphereRing.groupSize(u);
+        u.legend = "One beat of the trace round the sphere is " + hoursWord(g) + " of today, 04:00 at the top, clockwise. " + (g == 1 ? "Colour and height are that hour's stress" : "Colour is the worst stress of those " + hoursWord(g) + " and height their average") + " (green low, amber medium, red high); the white spark marks " + (g == 1 ? "this hour" : "the beat of this hour") + ". Dim beats: asleep or too little data. Faint white beats: hours to come.";
         return u;
     }
 
@@ -132,7 +142,7 @@ final class RingUnits {
             if (st < 0 || st > 3) u.set(i, 0.4f, OUTLINE, 1f);
             else u.set(i, st == 0 ? 0.8f : 0.6f, STAGE_COL[st], binSure != null && i < binSure.length && binSure[i] ? 1f : 0.62f);
         }
-        int per = u.n <= 96 ? 1 : (u.n + 95) / 96;      // = SphereRing.groupSize (MAX_BEATS 96): over 96 bins consecutive bins share a beat
+        int per = SphereRing.groupSize(u);      // one beat per bin up to SphereRing.MAX_BEATS (96) bins; over that consecutive bins share a beat
         u.legend = "One beat of the trace round the sphere is " + (per == 1 ? "five minutes" : (5 * per) + " minutes") + " of last night, from bed at the top, clockwise. Amber: awake. Lilac: light. Indigo: deep. Cyan: REM. Paler where the two stage estimates disagree.";
         return u;
     }
@@ -170,7 +180,9 @@ final class RingUnits {
             else u.set(k, 0.30f + 0.70f * Math.min(1f, use / 12f), irr == 0 ? C_HEART : irr == 1 ? AMBER : RED, 1f);
         }
         u.ring = 23;
-        u.legend = "One beat of the trace round the sphere is one of the last 24 hours, the oldest at the top, clockwise; the white spark marks the newest hour. Orange: clean rest windows and a regular pulse. Amber: one borderline window. Red: two or more irregular windows. Faint beat: no clean rest window that hour (the rhythm is only judged at rest).";
+        u.maxBeats = SphereRing.BEATS_PAGE; u.order = new int[] { RED, AMBER, C_HEART };
+        int g = SphereRing.groupSize(u);
+        u.legend = "One beat of the trace round the sphere is " + (g == 1 ? "one of the last 24 hours" : hoursWord(g) + " of the last 24") + ", the oldest at the top, clockwise; the white spark marks the newest " + (g == 1 ? "hour" : "beat") + ". Orange: clean rest windows and a regular pulse. Amber: one borderline window. Red: two or more irregular windows" + (g == 1 ? "" : " (a beat shows the worst of its hours)") + ". Faint beat: no clean rest window " + (g == 1 ? "that hour" : "in those hours") + " (the rhythm is only judged at rest).";
         return u;
     }
 
@@ -179,7 +191,7 @@ final class RingUnits {
         if (minState == null) return none("Not shown yet. It needs today's per-second records from the day logger.");
         Units u = new Units(0);
         u.minState = minState; u.nowMin = nowMin; u.startHour = startHour;
-        u.legend = "One beat of the trace is one hour. Teal: on the move. Slate: still. Violet: asleep. Faint beats: still to come. The day starts at the top and runs clockwise.";
+        u.legend = "One beat of the trace is " + hoursWord(SphereRing.DAY_HOURS_PER_BEAT) + ". Teal: on the move. Slate: still. Violet: asleep. Faint beats: still to come. The day starts at the top and runs clockwise.";
         return u;
     }
 }
