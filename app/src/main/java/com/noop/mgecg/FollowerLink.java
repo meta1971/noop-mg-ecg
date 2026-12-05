@@ -2,6 +2,7 @@ package com.noop.mgecg;
 
 // 0.108.0 merge (REVIEW_B): h10_with_reading is NOT synced (one H10 for all copies: only the copy that records it keeps the switch).
 
+// FILE VERSION 0.113.0 (5 Dec 2026): a follower's pong (it reads the newest battery row of the day log) is built and sent on the daylog-bg thread, not in the receiver.
 // FILE VERSION 0.108.0 (2 Dec 2026): NEW. Follower mode, stage 1: copy A (com.noop.mgecg) is the controller, copies B (.b) and C (.c) follow it.
 // Over the private channel of 0.104.0 (explicit broadcasts to the other copy's LeadLinkReceiver, component set, FLAG_INCLUDE_STOPPED_PACKAGES, signature permission LeadLink.PERM, as LeadLink.send does)
 // three new actions, each taken only here (receive() ignores every other action; LeadLink.receive and LabLink.receive ignore these):
@@ -421,7 +422,9 @@ final class FollowerLink {
         else if (was != 1) e.putInt("a_on", 1);
         e.apply();
         tryPending(c, "ping");
-        sendPong(c, in.getLongExtra(X_PING, 0L));
+        final Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;      // 0.113.0: the pong reads the day log (battery): built and sent on the
+        final long ping = in.getLongExtra(X_PING, 0L);                                                  //   daylog-bg thread, not in the receiver on the main thread
+        DayLog.bg(new Runnable() { @Override public void run() { sendPong(app, ping); } });
         if (was != (on ? 1 : 0)) tell();                     // the screens redraw only when A's state changed here
     }
 

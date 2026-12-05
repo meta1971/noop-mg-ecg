@@ -81,6 +81,11 @@ public class MainActivity extends NewLookActivity {
             return true;
         } catch (Throwable e) { return false; }
     }
+    /** 0.113.0: one line in the app log (labrador_log_*.txt of the screen that owns the strap link, when one runs) from any class or thread, and in Android's log. */
+    static void appLog(String s) {
+        try { android.util.Log.i("MG_APP", s); } catch (Throwable ignored) { }
+        try { MainActivity m = instance != null ? instance : headless; if (m != null) m.logRaw(s); } catch (Throwable ignored) { }
+    }
     /** 0.108.0: read-only, for FollowerLink (a settings sync from copy A waits while a reading runs). */
     static boolean readingRunning() { try { MainActivity m = instance != null ? instance : headless; return m != null && m.ecgSessionRunning; } catch (Throwable e) { return false; } }
     private boolean imuGuardDone = false;                                           // 0.50.0: the stale-stream guard runs once per connection
@@ -10483,6 +10488,7 @@ public class MainActivity extends NewLookActivity {
     protected void onCreate(Bundle b) {
         StartupClock.mark(StartupClock.MAIN_CREATE);  // 0.67.0
         CrashLog.install(this);                       // 0.19.0
+        AnrTrace.startWatchdog(this);                 // 0.113.0: main-thread stall watchdog (once per process, main process only)
         ScaleSetting.load(this);                      // 0.54.0: the ECG scale (one versioned setting)
         EcgScenario.load(this);                       // 0.79.0: the strap model of the headline QT
         GraphSettings.load(this);                     // 0.100.0: live graph gain, low-pass, stabiliser

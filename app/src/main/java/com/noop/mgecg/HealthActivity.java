@@ -77,6 +77,8 @@ public class HealthActivity extends Activity {
     private int tab = 0;
     private HealthModel.Data data;
     private volatile boolean loading;
+    private volatile long loadStartMs = 0L, loadGen = 0L;      // 0.113.0: when the running load began (uptime ms: deep sleep is not counted) and which load it is
+    private long shownGen = 0L;                                 // 0.113.0 review: the newest load whose result was shown (main thread only)
     private boolean loadedOnce = false;                  // 0.13.4: the first load has finished (so "no records" is true, not just "not loaded yet")
     private TextView todayHrNum, todayHrSub; private String todayHrSubTail = "";               // 0.13.4: the Today heart-rate card follows the live frames
     private volatile List<ActivityDetector.Bout> actBouts = new ArrayList<ActivityDetector.Bout>();
@@ -122,6 +124,7 @@ public class HealthActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         StartupClock.healthStart();              // 0.67.0
+        AnrTrace.startWatchdog(this);            // 0.113.0: main-thread stall watchdog (once per process, main process only)
         FrameMonitor.captureTo(getExternalFilesDir(null));          // 0.25.0: raw copies of undecoded frames
         ScaleSetting.load(this);                                    // 0.54.0
         EcgScenario.load(this);                                     // 0.79.0
@@ -314,13 +317,21 @@ public class HealthActivity extends Activity {
     private String name() { return sp().getString("name", "Ame"); }
 
     private void load() {
-        if (loading) return;
+        if (loading) {                                                // 0.113.0: a load that never ended froze Today for good (5 Dec 16:50: "data to 46 min ago")
+            // review: uptime, not elapsedRealtime: a load that the phone's deep sleep paused (screen off mid-load, back on minutes later) is not stuck
+            long ranS = (android.os.SystemClock.uptimeMillis() - loadStartMs) / 1000L;
+            if (loadStartMs == 0L || ranS <= 90L) return;
+            MainActivity.appLog("TODAY_LOAD_STUCK " + ranS + " s: a new load is started");
+        }
         loading = true;
+        loadStartMs = android.os.SystemClock.uptimeMillis();
+        final long gen = ++loadGen;
         final Context app = getApplicationContext();
         final int mh = maxHr();
         final double g = goal();
         new Thread(new Runnable() {
-            @Override public void run() {
+            @Override public void run() { try { runLoad(); } finally { if (gen == loadGen) loading = false; } }      // 0.113.0: cleared on the worker too
+            private void runLoad() {
                 HealthModel.Data d = null;
                 try { d = HealthModel.load(app, mh, g); } catch (Throwable ignored) { }
                 try {
@@ -362,7 +373,11 @@ public class HealthActivity extends Activity {
                     hs.syncRange = syncRange; hs.syncBattery = syncBattery; hs.syncSub = syncSub;
                     HealthSnap.put(hs);
                 }
-                ui.post(new Runnable() { @Override public void run() { loading = false; loadedOnce = true; StartupClock.healthLoaded(); if (!isFinishing()) { data = dd; if (ringPage >= 0 || tab == 3) renderKeepScroll(); else render(); } } });
+                ui.post(new Runnable() { @Override public void run() {
+                    if (gen == loadGen) loading = false;
+                    if (gen < shownGen) return;                           // review: a replaced (stuck) load that ends late must not put older data back on screen
+                    shownGen = gen;
+                    loadedOnce = true; StartupClock.healthLoaded(); if (!isFinishing()) { data = dd; if (ringPage >= 0 || tab == 3) renderKeepScroll(); else render(); } } });
             }
         }, "health-load").start();
     }
@@ -1257,17 +1272,36 @@ public class HealthActivity extends Activity {
         c.addView(pillButton("Open Activity", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, ActivityActivity.class)); } }), lp(-1, dpi(42), 12));
     }
 
+    /** 0.113.0: the marker rows last read for the JOURNAL panel ({HH:mm, text}), shown at once while the panel's query runs again; null before the first read. */
+    private volatile List<String[]> journalRows;
+
     private void fillJournalPanel(LinearLayout p) {
         yours(p);
-        int n = 0;
-        try {
-            long from = TodayModel.dayStartOf(System.currentTimeMillis() / 1000L) * 1000L;
-            android.database.Cursor q = DayLog.db(this).rawQuery("SELECT ms, text FROM events WHERE kind = 'marker' AND ms >= ? ORDER BY ms DESC LIMIT 20", new String[] {String.valueOf(from)});
-            while (q.moveToNext()) { kv(p, new SimpleDateFormat("HH:mm", Locale.UK).format(new Date(q.getLong(0))), String.valueOf(q.getString(1))); n++; }
-            q.close();
-        } catch (Throwable ignored) { }
-        if (n == 0) note(p, "No notes logged since 04:00.");
+        // 0.113.0 (ANR audit item e): the query runs on the daylog-bg thread (after any journal tap queued before it) and its rows are posted into this box
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        p.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        showJournalRows(box, journalRows);
         rows(p, Explain.journal());
+        final Context app = getApplicationContext();
+        DayLog.bg(new Runnable() { @Override public void run() {
+            final List<String[]> got = new ArrayList<>();
+            try {
+                long from = TodayModel.dayStartOf(System.currentTimeMillis() / 1000L) * 1000L;
+                android.database.Cursor q = DayLog.db(app).rawQuery("SELECT ms, text FROM events WHERE kind = 'marker' AND ms >= ? ORDER BY ms DESC LIMIT 20", new String[] {String.valueOf(from)});
+                while (q.moveToNext()) got.add(new String[] {new SimpleDateFormat("HH:mm", Locale.UK).format(new Date(q.getLong(0))), String.valueOf(q.getString(1))});
+                q.close();
+            } catch (Throwable ignored) { }
+            ui.post(new Runnable() { @Override public void run() { journalRows = got; if (!isFinishing()) showJournalRows(box, got); } });
+        } });
+    }
+
+    /** 0.113.0: the JOURNAL panel's marker rows (null = not read yet: nothing shown). */
+    private void showJournalRows(LinearLayout box, List<String[]> rws) {
+        box.removeAllViews();
+        if (rws == null) return;
+        for (String[] r : rws) kv(box, r[0], r[1]);
+        if (rws.isEmpty()) note(box, "No notes logged since 04:00.");
     }
 
     private void fillEcgPanel(LinearLayout p) {
@@ -2105,7 +2139,7 @@ public class HealthActivity extends Activity {
             if (mi % 2 == 0) { jr = hrow(); jc.addView(jr, lp(-1, -2, 8)); }
             final String mName = marks[mi][0], mKind = marks[mi][1];
             TextView pill = HeartGraph.pill(this, mName, 0x1AFFFFFF, INK);
-            pill.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEvent(HealthActivity.this, "marker", mKind); android.widget.Toast.makeText(HealthActivity.this, mName + " logged at " + hhmm(System.currentTimeMillis() / 1000L), android.widget.Toast.LENGTH_SHORT).show(); } });
+            pill.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEventAsync(HealthActivity.this, "marker", mKind); android.widget.Toast.makeText(HealthActivity.this, mName + " logged at " + hhmm(System.currentTimeMillis() / 1000L), android.widget.Toast.LENGTH_SHORT).show(); } });
             LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, -2, 1f);
             pl.rightMargin = dpi(8);
             jr.addView(pill, pl);

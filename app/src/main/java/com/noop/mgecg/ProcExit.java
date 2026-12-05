@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.113.0 (5 Dec 2026): check() also saves the system's ANR / native-crash trace of each such exit (AnrTrace.saveExitTraces, before the seen_ts filter, off the main thread),
+//   is synchronized (two callers at one process start could store a line twice), and a USER_REQUESTED exit whose description says installPackageLI is labelled
+//   "app update installed" (WebView update when the description names WebView) instead of "swiped away or force stopped in settings".
 // FILE VERSION 0.19.0 (27 Oct 2026): why did Android end the app process? Reads the system's own exit history (API 30 and up) and keeps the newest lines.
 
 import android.app.ActivityManager;
@@ -54,14 +57,23 @@ final class ProcExit {
         return "gone (" + i + ")";
     }
 
+    /** 0.113.0: the reason text of one exit. A USER_REQUESTED exit whose description says installPackageLI ("stop com.noop.mgecg due to installPackageLI")
+     *  was an update being installed, not a swipe or a force stop. Pure. */
+    static String reasonText(int reason, String description) {
+        if (reason == ApplicationExitInfo.REASON_USER_REQUESTED && description != null && description.contains("installPackageLI"))
+            return description.toLowerCase(Locale.UK).contains("webview") ? "USER_REQUESTED (WebView update installed)" : "USER_REQUESTED (app update installed)";
+        return reasonName(reason);
+    }
+
     /** Lines for exits not seen before (newest first), already stored for the Strap data screen. Empty below Android 11 or when nothing is new. */
-    static List<String> check(Context c) {
+    static synchronized List<String> check(Context c) {
         List<String> fresh = new ArrayList<>();
         if (Build.VERSION.SDK_INT < 30) return fresh;
         try {
             ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
             if (am == null) return fresh;
             List<ApplicationExitInfo> l = am.getHistoricalProcessExitReasons(c.getPackageName(), 0, 12);
+            try { AnrTrace.saveExitTraces(c); } catch (Throwable ignored) { }      // 0.113.0: every kept ANR / native crash, saved once by its own name (not by seen_ts); its own read of the whole history
             SharedPreferences p = c.getSharedPreferences("procexit", Context.MODE_PRIVATE);
             long seen = p.getLong("seen_ts", 0L), maxTs = seen;
             SimpleDateFormat f = new SimpleDateFormat("EEE d MMM HH:mm:ss", Locale.UK);
@@ -70,8 +82,9 @@ final class ProcExit {
                 if (ts <= seen) continue;
                 if (ts > maxTs) maxTs = ts;
                 String d = e.getDescription();
+                String why = reasonText(e.getReason(), d);      // 0.113.0
                 if (d != null && d.length() > 110) d = d.substring(0, 110);
-                fresh.add(f.format(new Date(ts)) + "  " + reasonName(e.getReason()) + ", was " + importanceName(e.getImportance()) + ", process " + e.getProcessName()
+                fresh.add(f.format(new Date(ts)) + "  " + why + ", was " + importanceName(e.getImportance()) + ", process " + e.getProcessName()
                         + (e.getStatus() != 0 ? ", status " + e.getStatus() : "") + (d != null && !d.isEmpty() ? ", " + d : ""));
             }
             if (!fresh.isEmpty()) {

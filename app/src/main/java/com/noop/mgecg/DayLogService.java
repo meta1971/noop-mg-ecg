@@ -74,6 +74,7 @@ public class DayLogService extends Service {
         super.onCreate();
         FrameMonitor.captureTo(getExternalFilesDir(null));          // 0.25.0: raw copies of undecoded frames
         CrashLog.install(this);                          // 0.19.0: a crash is recorded, not silent
+        AnrTrace.startWatchdog(this);                    // 0.113.0: main-thread stall watchdog (once per process, main process only)
     }
 
     /** 0.19.0: the app was swiped away from the recents list. Counted, and a quick alarm brings the logger back should Android end the process now. */
@@ -90,10 +91,14 @@ public class DayLogService extends Service {
         alive = true;
         bump(this, i == null ? "svc_restart" : "svc_start");
         ensureChannel(this);
-        try { IntakeNotifier.refresh(this); } catch (Throwable ignored) { }      // 0.38.0: the intake buttons come back after a restart
-        Notification n = build(this);
+        // 0.113.0: startForeground first, with the last notification text (no database call on the main thread; a wait for the database here also
+        // delayed startForeground). The intake notification and the full text follow on the daylog-bg thread, the exit-reason check on its own thread.
+        Notification n = build(this, cachedText(this));
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         else startForeground(ID, n);
+        final Context app = getApplicationContext();
+        try { IntakeNotifier.refresh(app); } catch (Throwable ignored) { }      // 0.38.0: the intake buttons come back after a restart (0.113.0: refresh runs on daylog-bg)
+        refresh(app);
         if (!watchdogOn) {
             watchdogOn = true;
             serviceStart = SystemClock.elapsedRealtime();
@@ -102,7 +107,7 @@ public class DayLogService extends Service {
         }
         if (i == null) tryHost(this);          // the system restarted the service: bring the strap link back if allowed
         LoggerAlarm.schedule(this);            // 0.19.0: the 15 minute alarm
-        ProcExit.check(this);                  // 0.19.0: remember why the previous process ended
+        new Thread(new Runnable() { @Override public void run() { ProcExit.check(app); } }, "procexit").start();      // 0.19.0: remember why the previous process ended (0.113.0: off the main thread; it also saves ANR traces)
         return START_STICKY;
     }
 
@@ -122,7 +127,20 @@ public class DayLogService extends Service {
         nm.createNotificationChannel(ch);
     }
 
-    static Notification build(Context c) {
+    static Notification build(Context c) { return build(c, textFor(c)); }
+
+    /** 0.113.0: the last text built by textFor (null before the first one in this process). */
+    private static volatile String lastText;
+
+    /** 0.113.0: text for a notification that must be posted at once (startForeground): the last one built, or "starting" (what statusLine says before the database opens). */
+    static String cachedText(Context c) {
+        String t = lastText;
+        if (t != null) return t;
+        return !DayLog.enabled(c) && PolarH10.wanted ? "H10: starting" : "starting";
+    }
+
+    /** 0.113.0: as build(c) with the text given (build(c) works it out with database queries: not on the main thread). */
+    static Notification build(Context c, String text) {
         // 0.13.4: a tap opens the heart app. If nothing holds the strap link yet, go through the launcher (it starts the link); otherwise go straight
         // to the heart app so the running link is not touched.
         Intent openApp = new Intent(c, MainActivity.linkRunning() ? HealthActivity.class : MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -134,7 +152,7 @@ public class DayLogService extends Service {
         Notification.Builder b = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle(DayLog.enabled(c) ? "MG day logger" : "Polar H10")
-                .setContentText(textFor(c))
+                .setContentText(text)
                 .setOngoing(true)
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(Icon.createWithResource(c, android.R.drawable.ic_menu_mylocation), "Mark now", pm).build())
@@ -154,16 +172,34 @@ public class DayLogService extends Service {
         boolean log = DayLog.enabled(c), h10 = PolarH10.wanted;
         String link = "";
         try { if (log) link = MainActivity.linkState(c).chip + " | "; } catch (Throwable ignored) { }   // 0.13.4: LIVE / OFFLINE / ... right in the notification
-        if (log && h10) return link + DayLog.statusLine(c) + " | H10: " + PolarH10.shortStatus();
-        if (h10) return "H10: " + PolarH10.shortStatus();
-        return link + DayLog.statusLine(c);
+        String t;
+        if (log && h10) t = link + DayLog.statusLine(c) + " | H10: " + PolarH10.shortStatus();
+        else if (h10) t = "H10: " + PolarH10.shortStatus();
+        else t = link + DayLog.statusLine(c);
+        lastText = t;
+        return t;
     }
 
+    /** 0.113.0: at most one refresh waits on the worker; more calls while it waits are folded into it. */
+    private static final java.util.concurrent.atomic.AtomicBoolean refreshQueued = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /** Updates the notification. 0.113.0 (ANR audit items a, b, f): the text needs database queries (DayLog.statusLine), so it is built and posted on the
+     *  daylog-bg thread; this returns at once on any thread (hostTick and MainActivity's dayLogTick call it on the main thread every minute). */
     static void refresh(Context c) {
+        final Context app = c.getApplicationContext();
+        if (!refreshQueued.compareAndSet(false, true)) return;
+        DayLog.bg(new Runnable() { @Override public void run() { refreshQueued.set(false); refreshNow(app); } });
+    }
+
+    /** The pre-0.113.0 refresh body: call off the main thread. */
+    static void refreshNow(Context c) {
         try {
             if (!DayLog.enabled(c) && !PolarH10.wanted) return;
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) nm.notify(ID, build(c));
+            if (nm == null) return;
+            Notification n = build(c);                                       // database queries: can take seconds while another thread holds the connection
+            if (!DayLog.enabled(c) && !PolarH10.wanted) return;              // review: switched off (service stopped) meanwhile: do not post an orphan ongoing notification
+            nm.notify(ID, n);
         } catch (Throwable ignored) { }
     }
 

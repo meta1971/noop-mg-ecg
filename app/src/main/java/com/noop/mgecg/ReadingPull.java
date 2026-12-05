@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.113.0 (5 Dec 2026): the Full pull (make, also the lead-run pull through LeadPull) carries the app's saved ANR traces and main-thread stall files of the
+//   last 7 days (anr_trace_*.txt, stall_*.txt from the app's private anr folder, AnrTrace.pullMembers) under their own names, and manifest.txt gets one line about them
+//   ("none saved" when there are none). build() and makeBatch (Send all new) are unchanged.
 // FILE VERSION 0.112.0 (5 Dec 2026): the Full pull also carries opcode_probe_reading.txt (InReadingProbe.FILE), the newest in-reading opcode probe, under the same size rule as opcode_probe.txt (under 200000 bytes), and its README line.
 // FILE VERSION 0.108.0 (2 Dec 2026): per_second_r18.csv gets b38,b39,b10_flags and optical_50hz_r20.csv gets r20_b10,r20_rate_hz at the END of each row (census 2 Dec: R18 bytes 38/39 documented 0 but carry
 //   HR-like values; R20 byte 10 = 129 with byte 23 = 25 Hz in 1,892 rows); manifest.txt and README.txt start with "made_by=MG Heart <versionName> copy=<A|B|C> kind=<kind>" (ExportMark). No column, file or folder renamed.
@@ -210,6 +213,12 @@ final class ReadingPull {
             try {
                 String ver = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
                 LinkedHashMap<String, byte[]> files = build(html.getParentFile(), html, ver, ExportMark.copyLetter(a), "full_pull");
+                try {                                                                              // 0.113.0: ANR traces and main-thread stalls of the last 7 days, and the manifest line
+                    LinkedHashMap<String, byte[]> anr = AnrTrace.pullMembers(a, System.currentTimeMillis());
+                    for (Map.Entry<String, byte[]> e : anr.entrySet()) if (!files.containsKey(e.getKey())) files.put(e.getKey(), e.getValue());
+                    byte[] mf = files.get("manifest.txt");
+                    if (mf != null) files.put("manifest.txt", (new String(mf, "UTF-8") + AnrTrace.manifestLine(anr) + "\n").getBytes("UTF-8"));
+                } catch (Throwable ignored) { }
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
                 try (ZipOutputStream z = new ZipOutputStream(bo)) { z.setLevel(6); for (Map.Entry<String, byte[]> e : files.entrySet()) { z.putNextEntry(new ZipEntry(e.getKey())); z.write(e.getValue()); z.closeEntry(); } }
                 String stamp = html.getName().replaceAll("[^0-9]", ""); String name = "MG_full_pull_" + (stamp.length() > 10 ? stamp.substring(0, 10) : stamp) + ".zip";

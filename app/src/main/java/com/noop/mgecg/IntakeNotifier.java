@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.113.0 (5 Dec 2026): no database call on the main thread: refresh() builds the text (todayLine, 3 queries) and posts the notification on the daylog-bg
+//   thread (DayLog.bg, after any marker insert queued before it); onAction(c, action, ms) inserts with the tap's time and refreshes, called by DayLogReceiver on that thread.
 // FILE VERSION 0.38.0 (1 Nov 2026): one-tap intake logging from the notification shade (Drink, Carb meal, Caffeine) with the time, kept as day-logger markers (alcohol, carb_meal, caffeine) so evenings, nights
 // and ECG readings can be lined up with what you actually had and when. Off by default; switched on from the HRV screen. Nothing leaves the phone.
 
@@ -48,8 +50,14 @@ final class IntakeNotifier {
         return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** Shows or removes the notification according to the setting. */
+    /** Shows or removes the notification according to the setting. 0.113.0: returns at once; the work runs on the daylog-bg thread (refreshNow). */
     static void refresh(Context c) {
+        final Context a = c.getApplicationContext();
+        DayLog.bg(new Runnable() { @Override public void run() { refreshNow(a); } });
+    }
+
+    /** The pre-0.113.0 refresh body (todayLine reads the day log): call off the main thread. */
+    static void refreshNow(Context c) {
         try {
             Context a = c.getApplicationContext(); NotificationManager nm = (NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE); if (nm == null) return;
             if (!on(a)) { nm.cancel(ID); return; }
@@ -63,8 +71,11 @@ final class IntakeNotifier {
     }
 
     /** Called by the receiver when a button is tapped: writes the marker with the current time and refreshes the text. */
-    static void onAction(Context c, String action) {
+    static void onAction(Context c, String action) { onAction(c, action, System.currentTimeMillis()); }
+
+    /** 0.113.0: as onAction with the time of the tap; inserts and rebuilds the notification text on the calling thread: call off the main thread (DayLogReceiver runs it on daylog-bg). */
+    static void onAction(Context c, String action, long ms) {
         String k = kindOf(action); if (k == null) return;
-        DayLog.addEvent(c, "marker", k); refresh(c);
+        DayLog.addEventAt(c, ms, "marker", k); refreshNow(c);
     }
 }

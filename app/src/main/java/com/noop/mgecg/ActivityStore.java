@@ -518,6 +518,7 @@ final class ActivityStore {
             res.error = t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
         }
         if (res.days > 0) sp(c).edit().putLong("last_compact", System.currentTimeMillis()).apply();
+        if (res.secondsDeleted > 0) DayLog.recountSoon();      // 0.113.0 review: the kept row count of the status line is taken again (it only follows inserts)
         return res;
     }
 

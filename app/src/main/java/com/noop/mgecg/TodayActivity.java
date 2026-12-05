@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.113.0 (5 Dec 2026): the subtitle's strap battery text (DayLog.statusLine) is read on the load thread with the day, not in render() on the main thread.
 // FILE VERSION 0.108.2 (3 Dec 2026): RingView is a sphere (SphereRing), the dot field stays as the fallback.
 // FILE VERSION 0.95.0 (28 Nov 2026): RingView is a dot field (DotRing).
 // FILE VERSION 0.8.0 (22 Oct): the all-day health screen. Research only.
@@ -51,6 +52,7 @@ public class TodayActivity extends Activity {
     private LinearLayout content;
     private TextView subtitle;
     private volatile boolean loading;
+    private volatile String statusTxt;      // 0.113.0: DayLog.statusLine, read by the load thread (it was read in render(), on the main thread)
     private final Runnable tick = new Runnable() {
         @Override public void run() { load(); ui.postDelayed(this, 60000L); }
     };
@@ -112,6 +114,7 @@ public class TodayActivity extends Activity {
                     d = DayLog.today(app, mh, goal);
                     if (d != null && d.night != null) s = DayLog.sleepSeries(app, 0);
                 } catch (Throwable ignored) { }
+                try { statusTxt = DayLog.statusLine(app); } catch (Throwable ignored) { statusTxt = null; }      // 0.113.0
                 final TodayModel.Day dd = d;
                 final SleepNight.Series ss = s;
                 ui.post(new Runnable() {
@@ -145,7 +148,7 @@ public class TodayActivity extends Activity {
             return;
         }
         String bat = "";
-        try { bat = "  \u00b7  strap " + DayLog.statusLine(this).replaceAll(".*strap ", ""); } catch (Throwable ignored) { }
+        try { String st = statusTxt; if (st != null) bat = "  \u00b7  strap " + st.replaceAll(".*strap ", ""); } catch (Throwable ignored) { }      // 0.113.0: read on the load thread
         subtitle.setText(new SimpleDateFormat("EEEE d MMMM", Locale.UK).format(new Date()) + "  \u00b7  data to " + ago(d.newestTs) + bat);
 
         // ---- the three rings

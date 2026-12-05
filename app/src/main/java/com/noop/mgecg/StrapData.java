@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.113.0 (5 Dec 2026): text fixes only: high-pass 0.40 Hz (measured), live R17 filter 0.500 Hz, gain note (160 V/V candidate, third party 75.93 nV), level step row,
+//   remaining / battery % from the newest condition report (the fixed 21.95 is gone), layout 17 named, backlog = at the start of the last pull, survival counter once, saved ANR traces under process deaths.
 // FILE VERSION 0.108.0 (2 Dec 2026): STORAGE block (oldest and newest record on the strap, pages not yet pulled, time at the read pointer, the time of the answer) from the newest
 //   GET_DATA_RANGE answer (DataRange: kept by the hook in MainActivity.noteDataRange, else read from the app log line); falls back to the pointers in prefs "backlog". Sends nothing.
 // FILE VERSION 0.54.4 (14 Nov 2026): the ECG FRONT END rows carry the 14 Nov evidence (sister-chip formula, the exact fast-recovery match, the external high-pass capacitor, range and noise; decode log 189-191). 0.39.0 (3 Nov): STRAP BATTERY block from event 63 (capacity, currents, temperatures). 0.13.0 (26 Oct): everything the strap sends while it is simply worn, on one page. Research only.
@@ -182,7 +184,7 @@ final class StrapData {
         String never = "The app asks the strap (command 34, GET_DATA_RANGE) at each history pull; this page only reads what was answered and never asks.";
         if (d == null) {
             if (bl != null && bl.length >= 5 && bl[2] > 0) {
-                r.add(row(G, "Not yet pulled", String.format(L, "%,d pages (%.2f %% of the ring)", bl[3], 100.0 * bl[3] / bl[2]), "write pointer " + bl[0] + " minus read pointer " + bl[1] + ", with the wrap of the " + String.format(L, "%,d", bl[2]) + "-page ring; flash pages, not records"));
+                r.add(row(G, "Not yet pulled", String.format(L, "%,d pages at the start of the last pull (%.2f %% of the ring)", bl[3], 100.0 * bl[3] / bl[2]), "the backlog when the last pull began (the range is asked before the data): write pointer " + bl[0] + " minus read pointer " + bl[1] + ", with the wrap of the " + String.format(L, "%,d", bl[2]) + "-page ring; flash pages, not records"));
                 r.add(row(G, "Oldest and newest record", "not read yet", "The record times of the answer are not kept by the app yet and the answer line was not found in the newest app logs."));
                 r.add(row(G, "Answer received", bl[4] > 0 ? clock(bl[4] / 1000L) : "?", (bl[4] > 0 ? ageText(nowS - bl[4] / 1000L) + " ago. " : "") + never));
             } else {
@@ -194,7 +196,7 @@ final class StrapData {
         r.add(row(G, "Oldest record on the strap", d.firstUnix > 0 ? clock(d.firstUnix) : "none", "bytes 46-49 of the answer (u32 unix, strap time): the first stored record"));
         r.add(row(G, "Newest record on the strap", d.newestUnix > 0 ? clock(d.newestUnix) : "none", "bytes 70-73 (u32 unix, strap time; sub-second at 74-75)" + (ansS > 0 && d.newestUnix > 0 ? "; " + ageText(ansS - d.newestUnix) + " before the answer" : "")));
         if (d.firstUnix > 0 && d.newestUnix > d.firstUnix) r.add(row(G, "Span held", String.format(L, "%.1f days", (d.newestUnix - d.firstUnix) / 86400.0), "newest minus oldest record time"));
-        r.add(row(G, "Not yet pulled", String.format(L, "%,d pages (%.2f %% of the ring)", d.behind, 100.0 * d.behind / d.ring), "write pointer (bytes 22-25) " + d.write + " minus read pointer (bytes 26-29) " + d.read + ", with the wrap; flash pages, not records"));
+        r.add(row(G, "Not yet pulled", String.format(L, "%,d pages at the start of the last pull (%.2f %% of the ring)", d.behind, 100.0 * d.behind / d.ring), "the backlog when the last pull began (the range is asked before the data): write pointer (bytes 22-25) " + d.write + " minus read pointer (bytes 26-29) " + d.read + ", with the wrap; flash pages, not records"));
         if (d.readPtrUnix > 0) r.add(row(G, "Time at the read pointer", clock(d.readPtrUnix), "bytes 54-57" + (d.readPtr2Unix == d.readPtrUnix ? " (= 62-65)" : ", 62-65 = " + clock(d.readPtr2Unix)) + "; INFERRED: the oldest record not yet pulled"));
         r.add(row(G, "Flash ring", String.format(L, "%,d pages", d.ring), "bytes 34-37; bytes 30-33 = " + d.cycle + " (ring-cycle value)"));
         if (d.raw != null && d.raw.length == 84) {
@@ -205,7 +207,7 @@ final class StrapData {
         r.add(row(G, "Answer received", ansS > 0 ? clock(ansS) : "?", (ansS > 0 ? ageText(nowS - ansS) + " ago, " : "")
                 + ("log".equals(d.source) ? "found in the app log (the newest answer line). " : "kept by the app. ") + never));
         if (bl != null && bl.length >= 5 && bl[2] > 0 && bl[4] > d.answeredMs + 60000L)
-            r.add(row(G, "Newer pointers", String.format(L, "%,d pages not yet pulled", bl[3]), "kept by the app at " + clock(bl[4] / 1000L) + " (write " + bl[0] + ", read " + bl[1] + "); the record times of that answer were not found"));
+            r.add(row(G, "Newer pointers", String.format(L, "%,d pages at the start of that pull", bl[3]), "kept by the app at " + clock(bl[4] / 1000L) + " (write " + bl[0] + ", read " + bl[1] + "); the record times of that answer were not found"));
         return r;
     }
 
@@ -260,11 +262,12 @@ final class StrapData {
         r.add(row(S, "Optical gain word", String.format("0x%04X", R18Codec.u16(f, 75)), "bytes 75 and 76, the only live one of three: bits 4-7 photodiode offsets, 8-11 green LED step, 12-15 saturation flags (decoded in the Heart section)"));
         String E = "ECG FRONT END";      // 0.53.9: what is known and what is inferred about the ECG chain (decode log 182-186); not read from this second's record
         r.add(row(E, "Sampling", "500 a second", "register 0x90 = 0x82 (the 6 Nov console dump): ECG on, divide by 64, so a 32,000 Hz clock. Measured, not assumed: the mains line falls at 49.97 Hz at 500 a second (33 clean stretches); at 512 it would be at 48.8 Hz"));
-        r.add(row(E, "Gain and reference (inferred)", "120 V/V, 1.0 V", "1 count = 0.06358 uV = 1.0 V / (2^17 x 120); full scale +-8.33 mV. The formula and the 1.000 V reference are documented for the sister chips (MAX30003, MAX86178); this chip's own reference is not published. Supports: the strap's own microvolt stream, the chip's gain table, and the data sheet cover (15.6 effective bits at 0.6 uV rms implies about 100 mV p-p at the lowest gain, which is 1.0 V / 20). A third party's comparison with WHOOP's printed report suggests up to 19 % higher (76.29 nV matches no gain setting); a known voltage has not been applied yet"));
+        r.add(row(E, "Gain and reference (inferred)", "120 V/V, 1.0 V", "1 count = 0.06358 uV = 1.0 V / (2^17 x 120); full scale +-8.33 mV. Inferred from the firmware's own microvolt stream (R17 per R16 count 0.0640, the firmware's scale for gain 120) and the chip's gain table. The formula and the 1.000 V reference are documented for the sister chips (MAX30003, MAX86178); this chip's own reference is not published. The data sheet cover agrees (15.6 effective bits at 0.6 uV rms implies about 100 mV p-p at the lowest gain, which is 1.0 V / 20). The other possible setting is 160 V/V (0.0477 uV a count, full scale +-6.25 mV). Measured with a known voltage: not settled yet (a DC check on 24 Nov gave 0.055, range 0.048 to 0.063, not decisive; a held-DC meter run on 5 Dec; a battery step is planned). A third party's comparison with WHOOP's printed report suggested 75.93 nV a count (about 19 % higher), which matches no gain setting (76.29 nV would be 100 V/V)"));
         r.add(row(E, "Output limit", "+-126,976 counts", "= +-8.07 mV = 62 x 2048, exactly the documented fast-recovery trigger (+-2048 x the six-bit threshold in register 0x92) with code 62; a hard limit (72,547 stored samples sit on it, none beyond). Inferred reading; the strap flags the 250 samples that follow"));
+        r.add(row(E, "Level step", "about +3 %", "more counts per volt when a tone peaks above about 58,000 counts (5 Dec tone runs; where it arises is open: 26 Nov bursts went the other way)"));
         r.add(row(E, "Gain registers", "0x91, 0x92", "0x91: polarity bit 7, PGA code bits 6:4 (x1 x2 x4 x8, 7 = x16), INA code bits 1:0 (20, then 30 / 40 / 60 inferred); total = INA x PGA. 0x92: fast-recovery mode bits 7:6, threshold bits 5:0 (n / 64 of full scale). The strap's own bytes are not printed by its console"));
         r.add(row(E, "Counts to volts by total gain", "63.58 nV at 120", "At 1.0 V (inferred), nanovolts a count and full scale: " + AfeDecode.lsbTable(1.0).replace("\n", "; ")));
-        r.add(row(E, "High-pass (analog)", "0.02 to 0.05 Hz", "Observed for this chip: the input is coupled through an external capacitor on balls CAPP and CAPN (ADI's wrist board fits 1 uF and notes 0.5 Hz, so the internal resistor is about 318 kohm). Inferred for the strap: step decays of 2 to 9 s need 10 to 22 uF. The 0.53 Hz second-order filter of the live stream is firmware. No digital DC-removal bit is known"));
+        r.add(row(E, "High-pass (analog)", "0.40 Hz (measured)", "Observed for this chip: the input is coupled through a capacitor on balls CAPP and CAPN against the chip's internal resistor. Measured on this strap: step decays with no phone in the path 0.382 to 0.416 s (corner 0.38 to 0.42 Hz); tone runs 0.396 s. ADI's own MAX86176 wrist board fits 1 uF with the note '0.5 Hz', so the strap fits about 1 uF (inferred). The live filtered stream (R17) is firmware: R16 delayed 0.264 s through a second-order Butterworth high-pass at 0.500 Hz with a small droop (-1.7 % at 10 Hz); R17 per R16 count is 0.0640, the firmware's scale for gain 120. No digital DC-removal bit is known"));
         r.add(row(E, "Input range and noise", "+-8.07 mV; 0.6 uV rms", "Data sheet cover: DC offset +-1300 mV, AC range above 90 mV p-p; noise 0.6 uV rms over 0.05 to 40 Hz at an unstated gain (9.4 counts here). No 0.5 to 40 Hz figure is published. With a finger on the strap shows 24 to 26 uV between beats (body or electrode); the no-finger floor is not measured"));
         String R = "THIS RECORD";
         r.add(row(R, "Strap time", clock(R18Codec.ts(f)), "bytes 15 to 18"));
@@ -348,7 +351,7 @@ final class StrapData {
             q = DayLog.db(c).rawQuery("SELECT ver, COUNT(*) FROM other_rec GROUP BY ver ORDER BY ver", null);
             while (q.moveToNext()) {
                 int v = q.getInt(0);
-                String what = v == 16 ? "ECG, 500 samples per second" : v == 20 ? "raw optical, 50 Hz" : v == 21 ? "raw motion, 100 Hz" : v == 26 ? "pulse packets" : v == 22 ? "layout 22, not decoded" : "other";
+                String what = v == 16 ? "ECG, 500 samples per second" : v == 17 ? "filtered ECG (R17), 100 a second" : v == 20 ? "raw optical, 50 Hz" : v == 21 ? "raw motion, 100 Hz" : v == 26 ? "pulse packets" : v == 22 ? "layout 22, not decoded" : "other";
                 r.add(row(G, "Layout " + v, q.getLong(1) + " seconds", what));
             }
             q.close();
@@ -360,8 +363,12 @@ final class StrapData {
      * 0.39.0: event 63 (extended battery) body, layout checked on 11 MG and 221 WHOOP 5 events (decode log 102.4): 00 | average current s16 (0.01 mA) |
      * present current s16 (0.01 mA) | cell temperature s16 (0.1 C) | ambient temperature s16 (0.1 C) | remaining u16. remaining = 21.93-21.95 x the event 3
      * battery level % in 11 of 11 (unit INFERRED 0.1 mAh, so about 220 mAh at 100 %). Pure.
+     * 0.113.0: that factor does not hold (5 Dec: 1346 against 68.7 % = 19.59), so the page shows remaining / battery % of the newest condition report
+     * (event 29) when one is given ([pct] > 0, at strap time [pctTs]), and no level line otherwise.
      */
-    static List<String[]> battery63Rows(byte[] in, long ts, long nowSec) {
+    static List<String[]> battery63Rows(byte[] in, long ts, long nowSec) { return battery63Rows(in, ts, nowSec, Double.NaN, 0L); }
+
+    static List<String[]> battery63Rows(byte[] in, long ts, long nowSec, double pct, long pctTs) {
         List<String[]> r = new ArrayList<>();
         String G = "STRAP BATTERY (EVENT 63)";
         if (in == null || in.length < 11) { r.add(row(G, "Extended battery", "none stored yet", "kept from 0.39.0 on; the strap sends event 63 now and then while connected")); return r; }
@@ -370,7 +377,8 @@ final class StrapData {
         double cell = (short) StrapEvents.u16(in, 5) / 10.0, amb = (short) StrapEvents.u16(in, 7) / 10.0;
         r.add(row(G, "Received", clock(ts), ageText(Math.max(0, nowSec - ts)) + " ago"));
         r.add(row(G, "Remaining capacity", String.format(Locale.UK, "%d (about %.1f mAh)", rem, rem / 10.0), "bytes 9-10; unit INFERRED 0.1 mAh"));
-        r.add(row(G, "Battery level implied", String.format(Locale.UK, "%.1f %%", rem / 21.95), "remaining / 21.95 (= event 3 level in 11 of 11, OBSERVED)"));
+        if (pct > 0) r.add(row(G, "Remaining / battery %", String.format(Locale.UK, "%.1f", rem / pct), String.format(Locale.UK, "remaining %d / battery %.1f %% of the newest condition report", rem, pct)
+                + (pctTs > 0 ? " (" + clock(pctTs) + ")" : "") + "; not a fixed factor: 21.93 to 21.95 against the event 3 level in 11 events on 3 Nov"));
         r.add(row(G, "Average current", String.format(Locale.UK, "%+.2f mA", avg), "bytes 1-2, 0.01 mA; negative = draining, positive = charging"));
         r.add(row(G, "Present current", String.format(Locale.UK, "%+.2f mA", now), "bytes 3-4, 0.01 mA"));
         r.add(row(G, "Cell temperature", String.format(Locale.UK, "%.1f C", cell), "bytes 5-6, 0.1 C; equals the per-second cell temperature"));
@@ -381,9 +389,16 @@ final class StrapData {
     static List<String[]> eventRows(Context c, long nowSec) {
         List<String[]> r = new ArrayList<>();
         StrapEvents.Raw e63 = StrapEvents.newest(c, 63);                  // 0.39.0
-        r.addAll(battery63Rows(e63 == null ? null : e63.in, e63 == null ? 0 : e63.ts, nowSec));
-        String G = "STRAP EVENTS";
         List<String[]> ev = StrapEvents.recent(c, nowSec - 86400L, 5000);
+        double pct = Double.NaN; long pctTs = 0L;                         // 0.113.0: the newest condition report's battery %, for remaining / battery %
+        java.util.regex.Pattern pb = java.util.regex.Pattern.compile("battery ([0-9.]+) %");
+        for (String[] e : ev) {
+            if (!"29".equals(e[1]) || e[3] == null) continue;
+            java.util.regex.Matcher m = pb.matcher(e[3]);
+            if (m.find()) { try { pct = Double.parseDouble(m.group(1)); pctTs = Long.parseLong(e[0]); } catch (Throwable ignored) { } break; }
+        }
+        r.addAll(battery63Rows(e63 == null ? null : e63.in, e63 == null ? 0 : e63.ts, nowSec, pct, pctTs));
+        String G = "STRAP EVENTS";
         if (ev.isEmpty()) { r.add(row(G, "Events in the last 24 hours", "none stored yet", "kept from this version on; the strap sends them while the app is connected")); return r; }
         int[] ids = {9, 10, 7, 8, 14, 60, 11, 12, 113, 114};
         for (int id : ids) {
@@ -503,8 +518,13 @@ final class StrapData {
                     android.content.SharedPreferences ld = a.getSharedPreferences("linkdiag", Context.MODE_PRIVATE);
                     String pe = ProcExit.stored(a);
                     String[] pel = pe.isEmpty() ? new String[0] : pe.split("\n");
-                    st.add(Math.min(5, st.size()), row("STATUS", "App process deaths", pel.length == 0 ? (android.os.Build.VERSION.SDK_INT < 30 ? "not available below Android 11" : "none recorded yet") : pel.length + " recorded, newest " + pel[0].substring(0, Math.min(pel[0].length(), 60)),
-                            pel.length == 0 ? "Android keeps the reason each time it ends this app (system exit history, read at every start and by the 15 minute alarm). A line looks like: when, REASON, importance when it ended, process." : pe));
+                    String anr = "";      // 0.113.0: saved ANR traces and main-thread stalls (AnrTrace), after the exit lines
+                    try {
+                        List<String> al = AnrTrace.summaryLines(a);
+                        if (al != null && !al.isEmpty()) { StringBuilder ab = new StringBuilder("\nSaved ANR traces and main-thread stalls:"); for (String s : al) ab.append('\n').append(s); anr = ab.toString(); }
+                    } catch (Throwable ignored) { }
+                    st.add(Math.min(5, st.size()), row("STATUS", "App process deaths", pel.length == 0 ? (android.os.Build.VERSION.SDK_INT < 30 ? "not available below Android 11" : "none recorded yet") : "last " + pel.length + " shown, newest " + pel[0].substring(0, Math.min(pel[0].length(), 60)),
+                            (pel.length == 0 ? "Android keeps the reason each time it ends this app (system exit history, read at every start and by the 15 minute alarm). A line looks like: when, REASON, importance when it ended, process." : pe) + anr));
                     String cr = CrashLog.last(a);
                     st.add(Math.min(6, st.size()), row("STATUS", "Last app crash", cr.isEmpty() ? "none recorded" : cr.substring(0, Math.min(cr.length(), 60)), cr.isEmpty() ? "An uncaught exception would be stored here with its stack." : cr));
                     long trm = ld.getLong("task_removed_ms", 0L), alm = ld.getLong("alarm_ms", 0L);
@@ -513,7 +533,7 @@ final class StrapData {
                             "Battery optimisation: " + (KeepAlive.batteryExempt(a) ? "exempt (good)" : "NOT exempt (Android may end the app)") + ". Display over other apps: " + (android.os.Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(a) ? "allowed" : "not allowed")
                                     + ". Last swipe away: " + (trm > 0 ? hf.format(new java.util.Date(trm)) : "never counted") + ". Next alarm due: " + (ld.getLong("alarm_next_ms", 0L) > 0 ? hf.format(new java.util.Date(ld.getLong("alarm_next_ms", 0L))) + (System.currentTimeMillis() > ld.getLong("alarm_next_ms", 0L) + 300000L ? " (OVERDUE by " + ageText((System.currentTimeMillis() - ld.getLong("alarm_next_ms", 0L)) / 1000L) + ")" : "") : "unknown")
                                     + ". Last alarm: " + (alm > 0 ? hf.format(new java.util.Date(alm)) + (ld.getBoolean("alarm_alive", true) ? " (service was running)" : " (service was NOT running, the alarm started it)") : "not yet")
-                                    + ". Android restarted the service by itself " + ld.getInt("n_svc_restart", 0) + "x."));
+                                    + ". Restarts of the service by Android itself: see Link owner starts."));
                     {
                         String bt = batteryText(StrapEvents.byIds(a, now - 3 * 86400L, 600, 29), now);
                         if (bt != null) st.add(Math.min(5, st.size()), row("STATUS", "Strap battery", bt, "From the strap's own condition report, every 10 minutes. The rate is the fall over the last 24 hours without charging; it includes ECG readings and the live stream."));
@@ -526,8 +546,8 @@ final class StrapData {
                     String cond = StrapEvents.lastDec(a, 29);
                     if (bl.getLong("ring", 0L) > 0 || cond != null) {
                         long ring = bl.getLong("ring", 0L), beh = bl.getLong("behind", 0L);
-                        st.add(Math.min(4, st.size()), row("STATUS", "Strap storage", ring > 0 ? String.format(java.util.Locale.UK, "%,d pages behind (%.2f %%)", beh, 100.0 * beh / ring) : "no pull yet",
-                                (ring > 0 ? "Flash ring of " + String.format(java.util.Locale.UK, "%,d", ring) + " pages; read pointer " + bl.getLong("read", 0L) + ", write pointer " + bl.getLong("write", 0L) + ", at the last pull. " : "")
+                        st.add(Math.min(4, st.size()), row("STATUS", "Strap storage", ring > 0 ? String.format(java.util.Locale.UK, "%,d pages behind at the start of the last pull (%.2f %%)", beh, 100.0 * beh / ring) : "no pull yet",
+                                (ring > 0 ? "Flash ring of " + String.format(java.util.Locale.UK, "%,d", ring) + " pages; read pointer " + bl.getLong("read", 0L) + ", write pointer " + bl.getLong("write", 0L) + ", at the start of the last pull (the range is asked before the data). " : "")
                                         + (cond != null ? "Strap condition report (every 10 minutes): " + cond : "No condition report received yet.")));
                     }
                     android.content.SharedPreferences lrp = a.getSharedPreferences("liveraw", Context.MODE_PRIVATE);

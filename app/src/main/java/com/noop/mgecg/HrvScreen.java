@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.113.0 (5 Dec 2026): no database call on the main thread: the four pills insert their marker on the daylog-bg thread (DayLog.addEventAsync, the tap's
+//   time), and the page's marker comparison and intake line (SQLiteHelper.markers, IntakeNotifier.todayLine) are read on that thread after any queued insert and
+//   posted into their lines (the last text is shown meanwhile). Texts unchanged.
 // FILE VERSION 0.29.0 (31 Oct 2026): "HRV (research)": what the app measures on you, how it compares with published values, what moves HRV, the evening and alcohol question with a log, the guided tests,
 // and the sources. Every number in the fixed texts is either measured on this strap (dated) or from the cited paper. Research only, not a diagnosis.
 
@@ -91,6 +94,19 @@ final class HrvScreen {
         build[0] = new Runnable() { @Override public void run() { col.removeAllViews(); fill(a, d, col, hs, hp, build[0]); } };
         build[0].run(); dlg.show();
     }
+
+    /** 0.113.0: the "Your nights: after drinks ..." line from the nights and the drink / alcohol-free marker times (moved unchanged out of fill so it can run off the main thread). Pure. */
+    static String comparison(long[] bed, double[] rm, double[] lo, List<Long> drinks, List<Long> dry) {
+        List<Double> wd = new ArrayList<Double>(), wl = new ArrayList<Double>(), nd = new ArrayList<Double>(), nlw = new ArrayList<Double>(); int cd = 0, cn = 0;
+        for (int i = 0; i < bed.length; i++) {
+            boolean dr = false, no = false; for (long t : drinks) if (t / 1000L <= bed[i] + 3600L && t / 1000L >= bed[i] - 10L * 3600L) dr = true; for (long t : dry) if (t / 1000L <= bed[i] + 3600L && t / 1000L >= bed[i] - 10L * 3600L) no = true;
+            if (Double.isNaN(rm[i])) continue; if (dr) { wd.add(rm[i]); if (!Double.isNaN(lo[i])) wl.add(lo[i]); cd++; } else if (no) { nd.add(rm[i]); if (!Double.isNaN(lo[i])) nlw.add(lo[i]); cn++; }
+        }
+        String cmp = (cd >= 2 && cn >= 2) ? String.format(Locale.UK, "Your nights: after drinks %.0f ms RMSSD, lowest heart rate %.0f (%d nights); alcohol-free %.0f ms, %.0f (%d nights). Strap values, relative.", med(wd), med(wl), cd, med(nd), med(nlw), cn)
+            : String.format(Locale.UK, "Your own comparison needs at least 2 nights of each. Logged so far: %d with drinks, %d alcohol-free. Tap a pill each evening.", cd, cn);
+        return cmp;
+    }
+    private static volatile String lastCmp = "", lastToday = "";      // 0.113.0: shown while the page's own reads run again
 
     private static void fill(final Activity a, HealthModel.Data d, LinearLayout col, final SharedPreferences hs, final SharedPreferences hp, final Runnable rebuild) {
         final double age = hs.getFloat("age", 53f);
@@ -189,27 +205,27 @@ final class HrvScreen {
         // personal comparison from markers
         final long[] bed = new long[d.nights.size()]; final double[] rm = new double[bed.length], lo = new double[bed.length]; int k = 0;
         for (TodayModel.NightStat n : d.nights) { bed[k] = n.bed; rm[k] = n.rmssd; lo[k] = n.hrLow5; k++; }
-        List<Long> drinks = new ArrayList<Long>(), dry = new ArrayList<Long>();
-        try { SQLiteHelper.markers(a, "alcohol", drinks); SQLiteHelper.markers(a, "no_alcohol", dry); } catch (Throwable ignored) { }
-        List<Double> wd = new ArrayList<Double>(), wl = new ArrayList<Double>(), nd = new ArrayList<Double>(), nlw = new ArrayList<Double>(); int cd = 0, cn = 0;
-        for (int i = 0; i < bed.length; i++) {
-            boolean dr = false, no = false; for (long t : drinks) if (t / 1000L <= bed[i] + 3600L && t / 1000L >= bed[i] - 10L * 3600L) dr = true; for (long t : dry) if (t / 1000L <= bed[i] + 3600L && t / 1000L >= bed[i] - 10L * 3600L) no = true;
-            if (Double.isNaN(rm[i])) continue; if (dr) { wd.add(rm[i]); if (!Double.isNaN(lo[i])) wl.add(lo[i]); cd++; } else if (no) { nd.add(rm[i]); if (!Double.isNaN(lo[i])) nlw.add(lo[i]); cn++; }
-        }
-        String cmp = (cd >= 2 && cn >= 2) ? String.format(Locale.UK, "Your nights: after drinks %.0f ms RMSSD, lowest heart rate %.0f (%d nights); alcohol-free %.0f ms, %.0f (%d nights). Strap values, relative.", med(wd), med(wl), cd, med(nd), med(nlw), cn)
-            : String.format(Locale.UK, "Your own comparison needs at least 2 nights of each. Logged so far: %d with drinks, %d alcohol-free. Tap a pill each evening.", cd, cn);
-        c5.addView(body(a, cmp), HeartGraph.lp(a, -1, -2, 10));
+        final TextView cmpView = body(a, lastCmp);                 // 0.113.0: filled from the daylog-bg thread (below)
+        c5.addView(cmpView, HeartGraph.lp(a, -1, -2, 10));
         LinearLayout pr = new LinearLayout(a); pr.setOrientation(LinearLayout.HORIZONTAL);
         TextView pa = HeartGraph.pill(a, "A drink", 0x1AFFFFFF, INK), pn = HeartGraph.pill(a, "No alcohol today", 0x1AFFFFFF, INK);
-        pa.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEvent(a, "marker", "alcohol"); Toast.makeText(a, "Drink logged", Toast.LENGTH_SHORT).show(); rebuild.run(); } });
-        pn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEvent(a, "marker", "no_alcohol"); Toast.makeText(a, "Alcohol-free day logged", Toast.LENGTH_SHORT).show(); rebuild.run(); } });
+        pa.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEventAsync(a, "marker", "alcohol"); Toast.makeText(a, "Drink logged", Toast.LENGTH_SHORT).show(); rebuild.run(); } });
+        pn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEventAsync(a, "marker", "no_alcohol"); Toast.makeText(a, "Alcohol-free day logged", Toast.LENGTH_SHORT).show(); rebuild.run(); } });
         pr.addView(pa); LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2); pp.leftMargin = Math.round(dp(a, 10)); pr.addView(pn, pp); c5.addView(pr, HeartGraph.lp(a, -2, -2, 12));
         LinearLayout pr2 = new LinearLayout(a); pr2.setOrientation(LinearLayout.HORIZONTAL);        // 0.38.0: carbohydrate meals and caffeine, with the time, beside the drinks
         TextView pc = HeartGraph.pill(a, "Carb meal", 0x1AFFFFFF, INK), pf = HeartGraph.pill(a, "Caffeine", 0x1AFFFFFF, INK);
-        pc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEvent(a, "marker", "carb_meal"); Toast.makeText(a, "Carb meal logged", Toast.LENGTH_SHORT).show(); IntakeNotifier.refresh(a); rebuild.run(); } });
-        pf.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEvent(a, "marker", "caffeine"); Toast.makeText(a, "Caffeine logged", Toast.LENGTH_SHORT).show(); IntakeNotifier.refresh(a); rebuild.run(); } });
+        pc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEventAsync(a, "marker", "carb_meal"); Toast.makeText(a, "Carb meal logged", Toast.LENGTH_SHORT).show(); IntakeNotifier.refresh(a); rebuild.run(); } });
+        pf.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEventAsync(a, "marker", "caffeine"); Toast.makeText(a, "Caffeine logged", Toast.LENGTH_SHORT).show(); IntakeNotifier.refresh(a); rebuild.run(); } });
         pr2.addView(pc); pr2.addView(pf, pp); c5.addView(pr2, HeartGraph.lp(a, -2, -2, 10));
-        c5.addView(small(a, IntakeNotifier.todayLine(a)), HeartGraph.lp(a, -1, -2, 6));
+        final TextView todayView = small(a, lastToday);
+        c5.addView(todayView, HeartGraph.lp(a, -1, -2, 6));
+        final Context appc = a.getApplicationContext();
+        DayLog.bg(new Runnable() { @Override public void run() {      // 0.113.0: after any marker the taps above queued, so a new one is counted
+            List<Long> drinks = new ArrayList<Long>(), dry = new ArrayList<Long>();
+            try { SQLiteHelper.markers(appc, "alcohol", drinks); SQLiteHelper.markers(appc, "no_alcohol", dry); } catch (Throwable ignored) { }
+            final String cmp = comparison(bed, rm, lo, drinks, dry), today = IntakeNotifier.todayLine(appc);
+            a.runOnUiThread(new Runnable() { @Override public void run() { lastCmp = cmp; lastToday = today; cmpView.setText(cmp); todayView.setText(today); } });
+        } });
         final TextView pt = HeartGraph.pill(a, IntakeNotifier.on(a) ? "Notification buttons: ON (tap to turn off)" : "Notification buttons: off (tap to turn on)", 0x1AFFFFFF, INK);
         pt.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { IntakeNotifier.set(a, !IntakeNotifier.on(a)); rebuild.run(); } }); c5.addView(pt, HeartGraph.lp(a, -2, -2, 8));
         c5.addView(small(a, "A fair two-week check: alternate evenings with and without, log each one, and read the comparison above. This is your own data, not medical advice."), HeartGraph.lp(a, -1, -2, 8));

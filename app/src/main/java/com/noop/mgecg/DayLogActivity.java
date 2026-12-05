@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.113.0 (5 Dec 2026): no database call on the main thread: the status line (every 1 s) and the 24 h summary (every 60 s) are worked out on the
+//   daylog-bg thread and posted back, a tick being skipped while the previous one is still running (no pile-up); marker, note, cuff and H10 marker inserts
+//   take the tap's time and run on daylog-bg (DayLog.addEventAsync); EXPORT CSV runs on its own thread (a whole-table read) and shows the same toast when done.
+
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -55,6 +59,21 @@ public class DayLogActivity extends Activity {
     private static final int ACCENT = Color.parseColor("#22E6D6");
     private TextView status, out;
     private long lastSummaryMs = 0L;
+    private volatile boolean statusBusy = false, summaryBusy = false;      // 0.113.0: a status / summary job is running
+    private static volatile boolean exportBusy = false;                    // 0.113.0: the export is running (review: per process, not per screen)
+
+    /** review: the export thread holds only the application context (it runs for minutes; the screen may be closed meanwhile); the result is a toast. */
+    private static void exportJob(final Context app) {
+        new Thread(new Runnable() { @Override public void run() {
+            String r;
+            try { r = DayLog.exportCsv(app); } catch (Throwable t) { r = "export failed: " + t; }
+            final String rr = r;
+            new Handler(Looper.getMainLooper()).post(new Runnable() { @Override public void run() {
+                exportBusy = false;
+                try { Toast.makeText(app, rr, Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { }
+            } });
+        } }, "daylog-export").start();
+    }
     private boolean showSleep = false;
     private SleepChartView chart;
     private LinearLayout chartNav;
@@ -131,7 +150,12 @@ public class DayLogActivity extends Activity {
             @Override public void onClick(View v) { MainActivity.requestPull(); toast("Asked the main app to pull; it must be open and connected"); }
         })));
         r2.addView(weight(btn("EXPORT CSV", new View.OnClickListener() {
-            @Override public void onClick(View v) { toast(DayLog.exportCsv(DayLogActivity.this)); }
+            @Override public void onClick(View v) {      // 0.113.0: off the main thread (it writes every stored second); a tap while it runs is ignored
+                if (exportBusy) return;                                       // review: static, so a reopened screen cannot start a second export into the same minute's files
+                exportBusy = true;
+                final Context app = getApplicationContext();
+                exportJob(app);
+            }
         })));
         col.addView(r2);
         col.addView(btn("BATTERY SETTINGS (choose this app, then Don't optimise)", new View.OnClickListener() {
@@ -146,7 +170,7 @@ public class DayLogActivity extends Activity {
             for (int j = i; j < i + 2 && j < marks.length; j++) {
                 final String name = marks[j][0], kind = marks[j][1];
                 r.addView(weight(btn(name, new View.OnClickListener() {
-                    @Override public void onClick(View v) { DayLog.addEvent(DayLogActivity.this, "marker", kind); toast(name + " saved"); DayLogService.refresh(DayLogActivity.this); }
+                    @Override public void onClick(View v) { DayLog.addEventAsync(DayLogActivity.this, "marker", kind); toast(name + " saved"); DayLogService.refresh(DayLogActivity.this); }      // 0.113.0: insert on daylog-bg
                 })));
             }
             col.addView(r);
@@ -169,7 +193,7 @@ public class DayLogActivity extends Activity {
             @Override public void onClick(View v) {
                 String t = note.getText().toString().trim();
                 if (t.length() == 0) return;
-                DayLog.addEvent(DayLogActivity.this, "note", t); note.setText(""); toast("note saved");
+                DayLog.addEventAsync(DayLogActivity.this, "note", t); note.setText(""); toast("note saved");      // 0.113.0: insert on daylog-bg
             }
         }));
 
@@ -306,7 +330,7 @@ public class DayLogActivity extends Activity {
             int d = Integer.parseInt(dia.getText().toString().trim());
             int p = Integer.parseInt(pulse.getText().toString().trim());
             if (s < 60 || s > 260 || d < 30 || d > 160 || p < 30 || p > 220 || d >= s) { toast("Those numbers do not look right"); return; }
-            DayLog.addEvent(this, "bp", s + "/" + d + " pulse " + p);
+            DayLog.addEventAsync(this, "bp", s + "/" + d + " pulse " + p);      // 0.113.0: insert on daylog-bg
             sys.setText(""); dia.setText(""); pulse.setText("");
             toast("cuff reading saved");
         } catch (NumberFormatException e) { toast("Enter all three numbers"); }
@@ -314,7 +338,15 @@ public class DayLogActivity extends Activity {
 
     private void refresh() {
         toggle.setText(DayLog.enabled(this) ? "LOGGER IS ON (tap to turn off)" : "LOGGER IS OFF (tap to turn on)");
-        status.setText(DayLog.statusLine(this) + "\npull interval " + DayLog.intervalMin(this) + " min");
+        if (!statusBusy) {                                                    // 0.113.0: statusLine reads the day log: on daylog-bg, posted back; skipped while one runs
+            statusBusy = true;
+            final Context app = getApplicationContext();
+            DayLog.bg(new Runnable() { @Override public void run() {
+                String t = null;
+                try { t = DayLog.statusLine(app) + "\npull interval " + DayLog.intervalMin(app) + " min"; }
+                finally { final String tt = t; h.post(new Runnable() { @Override public void run() { statusBusy = false; if (tt != null && !isFinishing()) status.setText(tt); } }); }
+            } });
+        }
         boolean prev = PolarH10.wanted && !PolarH10.recordToFile;
         h10Toggle.setText(PolarH10.wanted ? (prev ? "START RECORDING (preview is on)" : "H10 IS RECORDING (tap to stop)") : "START H10 RECORDING");
         h10Mode.setText(PolarH10.readingsOnlyPref(this) ? "H10 ECG FILES: ONLY DURING READINGS, R-R all day (tap for always)" : "H10 ECG FILES: ALWAYS, about 390 MB a day (tap for readings only)");
@@ -323,7 +355,16 @@ public class DayLogActivity extends Activity {
         String hs = PolarH10.status();
         h10Status.setText(hs + (PolarH10.wanted || hs.startsWith("STOPPED") ? "\n" + PolarH10.logTail(6) : ""));
         long now = System.currentTimeMillis();
-        if (!showSleep && now - lastSummaryMs > 60000L) { lastSummaryMs = now; out.setText(DayLog.summary(this)); }   // the summary reads a day of records, so not every 5 s
+        if (!showSleep && now - lastSummaryMs > 60000L && !summaryBusy) {   // the summary reads a day of records, so not every 5 s
+            lastSummaryMs = now;                                               // 0.113.0: worked out on daylog-bg and posted back; skipped while one runs
+            summaryBusy = true;
+            final Context app = getApplicationContext();
+            DayLog.bg(new Runnable() { @Override public void run() {
+                String t = null;
+                try { t = DayLog.summary(app); }
+                finally { final String tt = t; h.post(new Runnable() { @Override public void run() { summaryBusy = false; if (tt != null && !showSleep && !isFinishing()) out.setText(tt); } }); }
+            } });
+        }
     }
 
     private void hideChart() { chart.setVisibility(View.GONE); chartNav.setVisibility(View.GONE); }
@@ -610,7 +651,7 @@ final class PolarH10 {
             }
             evW.write(now + "," + clean + "\n"); evW.flush();
         } catch (Throwable t) { log("mark write failed " + t); }
-        try { DayLog.addEvent(app, "marker", "h10 " + clean); } catch (Throwable ignored) { }
+        try { DayLog.addEventAsync(app, "marker", "h10 " + clean); } catch (Throwable ignored) { }      // 0.113.0: on daylog-bg (mark() is a tap on the main thread, inside this class's lock)
         log("MARK " + clean);
         return clean + " saved";
     }

@@ -146,7 +146,8 @@ final class HealthModel {
     // ------------------------------------------------------------------ database wrapper (call off the main thread)
     static Data load(Context c, int maxHr, double goalH) {
         Data d = new Data();
-        d.day = DayLog.today(c, maxHr, goalH);
+        List<TodayModel.NightStat> earlier = DayLog.nightStats(c);          // 0.113.0: once per refresh (it ran twice: inside today() and for the last seven nights below)
+        d.day = DayLog.today(c, maxHr, goalH, new ArrayList<TodayModel.NightStat>(earlier));      // a copy: the Day keeps its list, d.nights gets the current night added below
         try {
             SQLiteDatabase db = DayLog.db(c);
             long newest = 0;
@@ -183,7 +184,7 @@ final class HealthModel {
                 d.spo2Windows = Spo2.windows(recs);
             }
             // last seven nights
-            d.nights = DayLog.nightStats(c);
+            d.nights = earlier;                                                // 0.113.0: the same nightStats result as today() used
             if (d.day != null && d.day.night != null) d.nights.add(TodayModel.statOf(d.day.night, d.day.spo2));
             try { if (newest > 0) d.stress = StressModel.load(db, newest, d.nights); } catch (Throwable ignored) { }      // 0.53.0
             java.util.Arrays.fill(d.lastSeven, Double.NaN);

@@ -39,8 +39,18 @@ final class DayLog {
 
     static final String PREFS = "daylog";
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
+    /** 0.113.0: small database jobs moved off the main thread (the notification text, Today's journal insert and list, the phone light / pressure insert).
+     *  One thread, so an insert queued before a read is seen by that read. Never used for long scans. */
+    private static final ExecutorService BG = Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+        @Override public Thread newThread(Runnable r) { Thread t = new Thread(r, "daylog-bg"); t.setDaemon(true); return t; }
+    });
     private static Helper helper;
     private static volatile String lastIngestNote = "";
+
+    /** 0.113.0: runs r on the "daylog-bg" thread (exceptions are swallowed, as the callers did before). */
+    static void bg(final Runnable r) {
+        try { BG.execute(new Runnable() { @Override public void run() { try { r.run(); } catch (Throwable ignored) { } } }); } catch (Throwable ignored) { }
+    }
 
     // ------------------------------------------------------------------ settings
     private static SharedPreferences p(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
@@ -77,7 +87,7 @@ final class DayLog {
     }
 
     /** 0.36.0: closes the database handle (used before a restore replaces the file). */
-    static synchronized void closeDb() { try { if (helper != null) helper.close(); } catch (Throwable ignored) { } helper = null; }
+    static synchronized void closeDb() { try { if (helper != null) helper.close(); } catch (Throwable ignored) { } helper = null; cntN = -1; cntGen++; }      // 0.113.0: a restored file is counted again
 
     static synchronized SQLiteDatabase db(Context c) {
         if (helper == null) helper = new Helper(c);
@@ -85,10 +95,20 @@ final class DayLog {
     }
 
     // ------------------------------------------------------------------ events
-    static void addEvent(Context c, String kind, String text) {
+    static void addEvent(Context c, String kind, String text) { addEventAt(c, System.currentTimeMillis(), kind, text); }
+
+    /** 0.113.0: addEvent for main-thread callers (a tap, a main-looper callback): the time is taken now, the insert runs on the "daylog-bg" thread. */
+    static void addEventAsync(Context c, final String kind, final String text) {
+        final Context app = c.getApplicationContext();
+        final long ms = System.currentTimeMillis();
+        bg(new Runnable() { @Override public void run() { addEventAt(app, ms, kind, text); } });
+    }
+
+    /** 0.113.0: addEvent with the time given (a receiver or a tap takes the time first, the insert runs later on the daylog-bg thread). Call off the main thread. */
+    static void addEventAt(Context c, long ms, String kind, String text) {
         try {
             ContentValues v = new ContentValues();
-            v.put("ms", System.currentTimeMillis());
+            v.put("ms", ms);
             v.put("kind", kind);
             v.put("text", text == null ? "" : text);
             db(c).insert("events", null, v);
@@ -131,8 +151,9 @@ final class DayLog {
             @Override public void run() {
                 try { sm.unregisterListener(l); } catch (Throwable ignored) { }
                 sampling = false;
+                // 0.113.0: this runs on the main looper, so the insert goes to the daylog-bg thread (ANR audit item c)
                 if (!Float.isNaN(lux[0]) || !Float.isNaN(hpa[0])) {
-                    addEvent(app, "phone", String.format(Locale.US, "lux=%.1f;hpa=%.2f", Float.isNaN(lux[0]) ? -1f : lux[0], Float.isNaN(hpa[0]) ? -1f : hpa[0]));
+                    addEventAsync(app, "phone", String.format(Locale.US, "lux=%.1f;hpa=%.2f", Float.isNaN(lux[0]) ? -1f : lux[0], Float.isNaN(hpa[0]) ? -1f : hpa[0]));
                 }
             }
         }, 4000L);
@@ -203,6 +224,7 @@ final class DayLog {
             });
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
+        synchronized (DayLog.class) { if (cntN >= 0) cntN += cnt[0]; }          // 0.113.0: the cached row count follows ingest (same EXEC thread as the count, so nothing is counted twice)
         return cnt;
     }
 
@@ -301,7 +323,11 @@ final class DayLog {
     }
 
     /** Everything the Today screen needs. Runs queries: call off the main thread. */
-    static TodayModel.Day today(Context c, int maxHr, double sleepGoalH) {
+    static TodayModel.Day today(Context c, int maxHr, double sleepGoalH) { return today(c, maxHr, sleepGoalH, null); }
+
+    /** 0.113.0: as today(c, maxHr, sleepGoalH) with the earlier nights already worked out by the caller (HealthModel.load runs nightStats once per refresh
+     *  and passes a copy here; it was run twice). null = run nightStats here, as before. */
+    static TodayModel.Day today(Context c, int maxHr, double sleepGoalH, List<TodayModel.NightStat> earlier) {
         try {
             SQLiteDatabase d = db(c);
             long newest = 0;
@@ -322,7 +348,7 @@ final class DayLog {
             List<byte[]> recs = new ArrayList<>();
             while (q.moveToNext()) recs.add(q.getBlob(0));
             q.close();
-            return TodayModel.compute(recs, nightStats(c), newest, maxHr, sleepGoalH);
+            return TodayModel.compute(recs, earlier != null ? earlier : nightStats(c), newest, maxHr, sleepGoalH);
         } catch (Throwable t) {
             return new TodayModel.Day();
         }
@@ -340,35 +366,60 @@ final class DayLog {
     // 0.67.0: COUNT(*) over the whole r18 table reads every page of a 100 MB file. statusLine() is called at start-up, every 5 s by the hidden old home
     // screen and every minute by the logger notification, all on the main thread. The full count now runs on a thread (at most every 10 minutes);
     // between full counts the number is the last full count plus the rows newer than the newest row it saw (a primary-key range, cheap).
-    private static volatile long cntN = -1, cntMax = 0, cntAt = 0;
+    // 0.113.0 (ANR audit, 5 Dec): the full COUNT(*) held the ONE database connection for a whole-table scan every 10 minutes, and statusLine() ran on the main
+    // thread right after starting it. Now the count is kept: it is taken in 6-hour slices of the primary key (each slice is its own short query, so the
+    // connection is free between slices) on the ingest thread (EXEC), then ingest() adds the rows it inserts. It is taken again every 6 hours (catches rows
+    // deleted by the Activity compaction) and after closeDb() (restore). statusLine() itself now runs on the daylog-bg thread (DayLogService.refresh).
+    private static volatile long cntN = -1, cntAt = 0;
+    private static volatile int cntGen = 0;
     private static volatile boolean cntBusy = false;
+    static final long COUNT_SLICE_S = 6L * 3600L, RECOUNT_MS = 6L * 3600L * 1000L;
 
-    /** {rows in r18 or -1 while the first count is still running, newest ts}. Never runs the full COUNT(*) on the calling thread. */
+    /** 0.113.0: COUNT(*) of r18 in slices of sliceS seconds of ts (the primary key), jumping over empty stretches. Each query reads one slice only. */
+    static long countSliced(SQLiteDatabase d, long sliceS) {
+        long total = 0, a = minTsFrom(d, Long.MIN_VALUE);
+        while (a >= 0) {
+            long b = a + sliceS;
+            Cursor q = d.rawQuery("SELECT COUNT(*) FROM r18 WHERE ts >= ? AND ts < ?", new String[] {String.valueOf(a), String.valueOf(b)});
+            try { if (q.moveToFirst()) total += q.getLong(0); } finally { q.close(); }
+            a = minTsFrom(d, b);
+        }
+        return total;
+    }
+
+    /** Smallest ts >= from, or -1 when there is none (ts is the unsigned strap clock, never negative). */
+    private static long minTsFrom(SQLiteDatabase d, long from) {
+        Cursor q = from == Long.MIN_VALUE ? d.rawQuery("SELECT IFNULL(MIN(ts), -1) FROM r18", null)
+                : d.rawQuery("SELECT IFNULL(MIN(ts), -1) FROM r18 WHERE ts >= ?", new String[] {String.valueOf(from)});
+        try { return q.moveToFirst() ? q.getLong(0) : -1L; } finally { q.close(); }
+    }
+
+    /** 0.113.0 review: rows were deleted (Activity compaction): the next statusLine starts a new sliced count; a count already running is not used. The old
+     *  number stays on show until the new one is ready. */
+    static synchronized void recountSoon() { cntGen++; cntAt = 0L; }
+
+    /** {rows in r18 or -1 while the first count is still running, newest ts}. Never runs a count on the calling thread: only MAX(ts) (an index lookup). */
     static long[] countFast(final Context c) {
         final long now = System.currentTimeMillis();
-        if ((cntN < 0 || now - cntAt > 600000L) && !cntBusy) {
+        if ((cntN < 0 || now - cntAt > RECOUNT_MS) && !cntBusy) {
             cntBusy = true;
             final Context app = c.getApplicationContext();
-            new Thread(new Runnable() { @Override public void run() {
-                try {
-                    Cursor q = db(app).rawQuery("SELECT COUNT(*), IFNULL(MAX(ts), 0) FROM r18", null);
-                    if (q.moveToFirst()) { cntMax = q.getLong(1); cntN = q.getLong(0); cntAt = System.currentTimeMillis(); }
-                    q.close();
-                } catch (Throwable ignored) { }
-                cntBusy = false;
-            } }, "daylog-count").start();
+            final int gen = cntGen;
+            try {
+                EXEC.execute(new Runnable() { @Override public void run() {
+                    try {
+                        long n = countSliced(db(app), COUNT_SLICE_S);
+                        synchronized (DayLog.class) { if (gen == cntGen) { cntN = n; cntAt = System.currentTimeMillis(); } }
+                    } catch (Throwable ignored) { }
+                    cntBusy = false;
+                } });
+            } catch (Throwable t) { cntBusy = false; }
         }
         long n = cntN, mx = 0;
         try {
-            SQLiteDatabase d = db(c);
-            Cursor q = d.rawQuery("SELECT IFNULL(MAX(ts), 0) FROM r18", null);
+            Cursor q = db(c).rawQuery("SELECT IFNULL(MAX(ts), 0) FROM r18", null);
             if (q.moveToFirst()) mx = q.getLong(0);
             q.close();
-            if (n >= 0 && mx > cntMax) {
-                q = d.rawQuery("SELECT COUNT(*) FROM r18 WHERE ts > ?", new String[] {String.valueOf(cntMax)});
-                if (q.moveToFirst()) n += q.getLong(0);
-                q.close();
-            }
         } catch (Throwable ignored) { }
         return new long[] {n, mx};
     }
