@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.118.0 (6 Dec 2026, live agent): LEVEL_STALE_DECAY: the QRS detector's peak level also falls (x 0.7 a second, as before) when no candidate of at least half of it refreshed it for 4 s, not only after 4 s with no peak at all. Cause (p97, l7b/A): the level starts at the largest energy of the first 2 s, which holds the strap's start-up step (sample 23 of the first record, 263k-303k on 4 of 13 held pulls; p97 302,533 = 14 x its median beat); one silent-second decay left the threshold at 0.1 x 211,773 = 21,177 = the median beat energy (21,157): about half the beats crossed it, which kept the 4 s silence rule from firing, and none reached half the level to update it (0.46.0 rule). p97: peaks 46 -> 94, report beats found 33 -> 79 of 79, live 8-25 Hz noise 93.5 -> 15.2 uV (report 15). Live counters and notes change; nothing else.
+// FILE VERSION 0.117.0 (6 Dec 2026): live coach counters only: lastN, lastFrN, lastRailN (the newest frame's samples, fast-recovery and rail counts, counted in the existing sample loop) and offSec (frames with 90 % or more of the samples off since resetContact). process(), the detector and every output unchanged.
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): weakContact() / contactWeak(): full-contact seconds whose lead-off I is 110 or more (X12 I6). The live beat counters count from the first beat. The first 7 candidate groups (they only set the level) are kept and COUNTED by the unchanged acceptance rule once the 8th arrives (passes(), retroCount(); counter only: no beat, window, band or shape-gate side effect, Z2 K8); the first 8 beat windows (they only built the template) are judged leave-one-out once the 8th exists (judgeFirst(), judge()). beats_live was truth - 7 (LabD 33 of 38; his readings median -9), clean_beats_live truth - 15 (D2 fix 13, A603.8 / K7). Display, notes and the live veto rules unchanged otherwise.
 // FILE VERSION 0.104.0 (1 Dec 2026): rPolarity() (lead-run check; read-only). 0.102.0 (1 Dec 2026): setTemplate() turns the personal template R up (the veto turns every candidate R up). 0.71.3 (20 Nov 2026): per-beat QRS correlation of the accepted beats is kept for the BREATH shape gate (acceptedCq); 0.52.0 (10 Nov 2026): smoothing AUTO in mode 2 (NoiseTier), busy flag for the graph. FILE VERSION 0.44.0 (7 Nov 2026): strap quality byte kept per sample (snapshotQ, quality colouring of the live trace), clean view (slow Gaussian 20 ms), newestBeatDue (heart-rate pulse); 0.41.0 (5 Nov 2026): pro display (PR-point spline baseline, beat windows, averaged beat, live noise by band, verdict timing, contact value); 0.18.0 (27 Oct): the 500 Hz live graph data, with QRS-aware smoothing. Pure Java (no Android), tested off the phone against a scipy reference.
 
@@ -97,6 +99,7 @@ final class Live500 {
     private static double esum;
     private static int eidx, ninit;
     private static long lastPeak = -1_000_000_000L;
+    private static long lastLevelAt = -1_000_000_000L;      // 0.118.0: the sample of the last peak-level refresh (update by a candidate of at least half the level, or a take-over); -1e9 = none yet
     private static int bigCount;
     private static double peakLevel, initMax;
     private static boolean inited;
@@ -135,7 +138,10 @@ final class Live500 {
 
     // 0.25.1: electrode contact seen in the live frames (about one frame a second)
     static volatile int openRun; static volatile boolean everOn; static volatile long startMs;
-    static void resetContact() { openRun = 0; everOn = false; startMs = System.currentTimeMillis(); synchronized (NQ) { lastNoiseUv = Double.NaN; cleanSec = 0; nq.clear(); frames0 = frames; beats0 = pkCount; } lastCode = 0; lastState = 0; lastProgress = 255; lastMask = 0; lastAvgHr = 0; synchronized (LOCK) { pendHead = pendTail; } synchronized (NQ) { bnoise.clear(); } }
+    /** 0.117.0 (live coach, counters only): the newest frame's samples, those with the fast-recovery bit, those at the rail (|counts| >= RAIL, as the Full pull's rail column),
+     *  and the seconds (frames) since resetContact with 90 % or more of the samples off (the openRun test). Read by EcgPage's coach; nothing else reads them. */
+    static volatile int lastN, lastFrN, lastRailN, offSec;
+    static void resetContact() { openRun = 0; everOn = false; lastN = 0; lastFrN = 0; lastRailN = 0; offSec = 0; startMs = System.currentTimeMillis(); synchronized (NQ) { lastNoiseUv = Double.NaN; cleanSec = 0; nq.clear(); frames0 = frames; beats0 = pkCount; } lastCode = 0; lastState = 0; lastProgress = 255; lastMask = 0; lastAvgHr = 0; synchronized (LOCK) { pendHead = pendTail; } synchronized (NQ) { bnoise.clear(); } }
     // 0.27.0: live signal quality. Per frame (one second): white-noise estimate from the sample-to-sample differences (median absolute deviation / 0.6745 / sqrt 2),
     // lead-on samples only. Against the report's noise per beat over 20 readings: r 0.86, report = 1.30 x this (1.11 to 1.75).
     private static final Object NQ = new Object(); static volatile double lastNoiseUv = Double.NaN; static volatile int cleanSec; private static final java.util.ArrayList<Double> nq = new java.util.ArrayList<>(); private static long frames0, beats0;
@@ -204,7 +210,7 @@ final class Live500 {
         if (sessionMs > 0) prevSnap = snapNow();      // 0.109.0 (X7-6)
         synchronized (LOCK) {
             nAbs = 0; procUpTo = 0; primed = false; haveOffset = false; frames = 0; lastFrameMs = 0; lastCounter = -1; nextDue = Double.NaN; lastDueMs = 0;
-            front.clear(); band.clear(); z1 = 0; z2 = 0; java.util.Arrays.fill(ebuf, 0); esum = 0; eidx = 0; ninit = 0; lastPeak = -1_000_000_000L; bigCount = 0;
+            front.clear(); band.clear(); z1 = 0; z2 = 0; java.util.Arrays.fill(ebuf, 0); esum = 0; eidx = 0; ninit = 0; lastPeak = -1_000_000_000L; lastLevelAt = -1_000_000_000L; bigCount = 0;
             peakLevel = 0; initMax = 0; inited = false; pkCount = 0; firstPeak = -1;
             bufferMs = pro ? PRO_BUFFER_MS : BUFFER_MS; proReset(); LiveBands.reset(); tier.reset(); kSlow = kernel(slowSigmaMs());
         }
@@ -274,19 +280,22 @@ final class Live500 {
                 double thr = Math.max(THR_FRAC * peakLevel, EMIN);
                 if (c > thr && c >= env[p(gi - 2)] && c > ei && ((gi - 1 - lastPeak) > REFRACT || ((gi - 1 - lastPeak) > BYPASS_GAP && c > BYPASS_K * lastPeakC))) {
                     if (c < MAXJUMP * peakLevel) {
-                        addPeak(gi - 1); if (c >= 0.5 * peakLevel) peakLevel = (1 - ALPHA) * peakLevel + ALPHA * c; bigCount = 0;
+                        addPeak(gi - 1); if (c >= 0.5 * peakLevel) { peakLevel = (1 - ALPHA) * peakLevel + ALPHA * c; lastLevelAt = gi - 1; } bigCount = 0;
                     } else if (++bigCount >= 3) {                      // three huge beats in a row: the level was too low, take it over
-                        peakLevel = c; bigCount = 0; addPeak(gi - 1);
+                        peakLevel = c; bigCount = 0; addPeak(gi - 1); lastLevelAt = gi - 1;
                     }
                 }
-                long sil = gi - 1 - lastPeak;
-                if (sil > 4L * FS && sil % FS == 0) peakLevel = Math.max(peakLevel * 0.7, EMIN / THR_FRAC);   // nothing found for 4 s: let the threshold fall
+                long sil = gi - 1 - (LEVEL_STALE_DECAY ? lastLevelAt : lastPeak);
+                if (sil > 4L * FS && sil % FS == 0) peakLevel = Math.max(peakLevel * 0.7, EMIN / THR_FRAC);   // nothing found for 4 s (0.118.0: nothing refreshed the level for 4 s): let the threshold fall
             }
         }
     }
 
     /** 0.46.0: noise-robust detection (found on 87 real readings, 9 Nov: above 25 uV of 8-25 Hz noise the live detector fired on ripple peaks and its 0.25 s lockout then blocked the real beat behind them; accepted-beat recall 0.67 at 25-30 uV, 0.61 above 40). (1) A candidate inside the lockout is still taken when its energy is BYPASS_K times that of the last peak and it is at least BYPASS_GAP samples (50 ms) later: a real QRS cannot follow a ripple peak by less than 0.25 s otherwise, and the pro stage keeps the tallest candidate of a group; (2) the peak level is only updated by candidates of at least half of it, so a run of ripple peaks cannot drag the threshold down. Tested off-phone on the live frames of 87 readings: accepted-beat recall 0.95 / 0.95 / 0.92 / 0.85 / 0.89 at noise up to 20 / 20-25 / 25-30 / 30-40 / over 40 uV, precision 0.99 / 0.97 / 0.91 / 0.89 / 0.83. */
     static final double BYPASS_K = 2.5; static final int BYPASS_GAP = 25;
+    /** 0.118.0 (live agent, p97): true = the peak level also falls when peaks are found but none of at least half the level came for 4 s (a level left high by the start-up step or an
+     *  artefact no longer holds the threshold inside the beat heights). false = the 0.46.0 rule (falls only after 4 s with no peak at all). Off-phone: LiveBeatReplay on the 13 held pulls. */
+    static final boolean LEVEL_STALE_DECAY = true;
     private static double lastPeakC; static volatile java.util.List<Long> testBeatSink;      // off-phone tests only
     private static void addPeak(long q) {
         lastPeakC = env[p(q)];
@@ -344,7 +353,7 @@ final class Live500 {
         if (f == null || f.length < 1584 || (f[9] & 0xFF) != 16) return 0;
         int n = (f[32] & 0xFF) | ((f[33] & 0xFF) << 8);
         if (n < 1 || n > 500) return 0;
-        { int off = 0, tot = 0; for (int k = 0; k < n; k += 10) { tot++; if ((f[34 + 3 * k] & 0x80) == 0) off++; } if (tot > 0) { if (off * 10 >= tot * 9) openRun++; else { openRun = 0; if (off == 0) everOn = true; } } }
+        { int off = 0, tot = 0; for (int k = 0; k < n; k += 10) { tot++; if ((f[34 + 3 * k] & 0x80) == 0) off++; } if (tot > 0) { if (off * 10 >= tot * 9) { openRun++; offSec++; } else { openRun = 0; if (off == 0) everOn = true; } } }
         try { noteNoise(f, n); } catch (Throwable ignored) { }      // 0.27.0
         try { synchronized (LOCK) { drainBeatNoise(); } } catch (Throwable ignored) { }      // 0.27.2
         lastCode = f[23] & 0xFF; lastState = f[24] & 0xFF; lastProgress = f[25] & 0xFF; lastMask = f[26] & 0xFF; lastAvgHr = f[27] & 0xFF;      // 0.27.1
@@ -372,7 +381,7 @@ final class Live500 {
                 double pull = Math.max(-MAX_PULL_MS, Math.min(MAX_PULL_MS, wanted - nextDue));
                 startMs = nextDue; step = 2.0 + pull / n;
             }
-            int bad = 0;
+            int bad = 0, frN = 0, railN = 0;      // 0.117.0: frN / railN counters only
             curQ = (byte) (f[21] & 0xFF);
             for (int k = 0; k < n; k++) {
                 int b0 = f[34 + 3 * k] & 0xFF, b1 = f[35 + 3 * k] & 0xFF, b2 = f[36 + 3 * k] & 0xFF;
@@ -380,10 +389,12 @@ final class Live500 {
                 if ((raw & 0x20000) != 0) raw -= 0x40000;
                 boolean ok = (b0 & 0x80) != 0 && (b0 & 0x40) == 0 && Math.abs(raw) < RAIL;
                 if (!ok) bad++;
+                if ((b0 & 0x40) != 0) frN++; if (Math.abs(raw) >= RAIL) railN++;
                 append(ok, raw * uvPerCount(), startMs + k * step);
             }
             nextDue = startMs + n * step;
             invalidInFrame = bad;
+            lastN = n; lastFrN = frN; lastRailN = railN;
             frames++; lastFrameMs = arrivalMs;
             process();
             autoSmooth(arrivalMs);
