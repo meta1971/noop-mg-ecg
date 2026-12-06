@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.114.0 (5 Dec 2026): runs L7 (closure, no wires) and L8 (gain match, three straps on lead I). RUNS gets L7 and L8 after L5; runTitle, runHow and role for them (no wire, no toe foil, no chest pod:
+// fingertips on the clasps only); sameLead(run) (true for L8: every strap records the same lead, the home copy shows the gain match card instead of six leads). L1 to L6 and LS are unchanged.
 // FILE VERSION 0.108.0 (2 Dec 2026): the wearing texts say the run stops after 2 minutes WITH contact (LeadRun.CONTACT_TIMED).
 
 import java.util.Locale;
@@ -17,7 +19,7 @@ final class TriGo {
     static final String X_AT = "tri_at", X_CHAIN = "tri_chain", X_HOME = "tri_home";
     static final String X_RUN = "tri_run";     // 0.88.0: the lead run this shared start belongs to ("" = a plain TRI-GO)
     /** 0.88.0 lead runs (decode log 436). Codes, titles, how to wear and touch, and what each copy records. Lead signs follow 400 / 420: a strap reads (skin under the strap) minus (what touches the clasp). */
-    static final String[] RUNS = { "L1", "L2", "L3", "L4", "L5", "L6", "LS" };
+    static final String[] RUNS = { "L1", "L2", "L3", "L4", "L5", "L7", "L8", "L6", "LS" };      // 0.114.0: L7, L8 after L5
     /** 0.104.0: the length of a lead run in seconds, the same in every copy (extra X_STOP along the TRI-GO chain; a copy stops this long after its own fire time). */
     static final String X_STOP = "tri_stop_s";
     static final int STOP_S = 120;
@@ -48,6 +50,8 @@ final class TriGo {
         if ("L2".equals(r)) return "L2   Closure: two straps on the ankle";
         if ("L3".equals(r)) return "L3   Twin: both wrists";
         if ("LS".equals(r)) return "LS   Swap test: strap B in place of C";
+        if ("L7".equals(r)) return "L7   Closure, no wires: three straps";      // 0.114.0
+        if ("L8".equals(r)) return "L8   Gain match: three straps on one lead";
         return "";
     }
     static final String L4_HOW = "Strap A on the left wrist, its wire (T clip on the clasp) to a foil on the left big toe, as in the 22 Nov toe reading, no tone playing. Strap C on the same wrist beside A, RIGHT fingertip on C's clasp. Sit. " + STILL + " A records minus lead III, C lead I; II, aVR, aVL and aVF follow from the two.";
@@ -60,6 +64,8 @@ final class TriGo {
         if ("L2".equals(r)) return "Straps B and C side by side on the left ankle, ankle resting on the right knee. RIGHT fingertip on B's clasp, LEFT fingertip on C's clasp. " + STILL + " B records lead II, C lead III; lead I = II minus III, to set against run L1.";
         if ("LS".equals(r)) return "As run L1, with strap B where C was: strap A on the left wrist, strap B on the left ankle. Sit, left ankle resting on the right knee. RIGHT fingertip on A's clasp, LEFT fingertip on B's clasp. " + STILL + " A records lead I, B lead III: set against run L1 it shows what belongs to the strap and what to the place.";
         if ("L3".equals(r)) return "Strap A on the left wrist, strap B on the right wrist, forearms crossed on the table. RIGHT fingertip on A's clasp, LEFT fingertip on B's clasp. " + STILL + " A records lead I, B the same lead upside down: the two straps should agree.";
+        if ("L7".equals(r)) return "Strap A on the left wrist; straps B and C side by side on the left ankle, ankle resting on the right knee, cloth between the wrist and the ankle. RIGHT fingertips on A's and B's clasps (two fingers), LEFT fingertip on C's clasp. " + STILL + " A records lead I, B lead II, C lead III: I + III is set against II (closure) and the three straps' gains against each other, with no wires.";      // 0.114.0
+        if ("L8".equals(r)) return "Straps A and C side by side on the left wrist, strap B on the right wrist, forearms crossed on the table. RIGHT fingertips on A's and C's clasps, LEFT fingertip on B's clasp. " + STILL + " All three record lead I (B upside down): the straps' gains are set against each other on the same heartbeat.";
         return "";
     }
     /** What the copy with this letter records in a run; "" for an unknown run. */
@@ -78,8 +84,22 @@ final class TriGo {
         if ("L2".equals(r)) return "B".equals(letter) ? "II: left ankle, right fingertip on the clasp" : "C".equals(letter) ? "III: left ankle, left fingertip on the clasp" : "not used";
         if ("LS".equals(r)) return "A".equals(letter) ? "I: left wrist, right fingertip on the clasp" : "B".equals(letter) ? "III: left ankle, left fingertip on the clasp" : "not used";
         if ("L3".equals(r)) return "A".equals(letter) ? "I: left wrist, right fingertip on the clasp" : "B".equals(letter) ? "minus I: right wrist, left fingertip on the clasp" : "not used";
+        if ("L7".equals(r)) {      // 0.114.0: closure with no wires (a strap reads the skin under it minus the fingertip on its clasp: A LA - RA = I, B LL - RA = II, C LL - LA = III)
+            if ("A".equals(letter)) return "I: left wrist, right fingertip on the clasp";
+            if ("B".equals(letter)) return "II: left ankle, right fingertip on the clasp";
+            if ("C".equals(letter)) return "III: left ankle beside B, left fingertip on the clasp";
+            return "not used";
+        }
+        if ("L8".equals(r)) {      // 0.114.0: gain match, all three on lead I (A and C LA - RA = I, B RA - LA = minus I)
+            if ("A".equals(letter)) return "I: left wrist, right fingertip on the clasp";
+            if ("C".equals(letter)) return "I: left wrist beside A, right fingertip on the clasp";
+            if ("B".equals(letter)) return "minus I: right wrist, left fingertip on the clasp";
+            return "not used";
+        }
         return "";
     }
+    /** 0.114.0: true for a run whose straps all record the same lead (L8): the home copy shows the gain match (SixLead.sameLead) in place of the six-lead join. */
+    static boolean sameLead(String r) { return "L8".equals(base(r)); }
     static boolean isRun(String r) { if (r == null) return false; for (String k : RUNS) if (k.equals(r)) return true; return !site(r).isEmpty(); }
     static final long LEAD_MS = 30000L;        // from the tap to the shared start: time to put both hands on the clasps
     static final long PAST_MS = 5000L;         // an arriving start time may be this far in the past ...

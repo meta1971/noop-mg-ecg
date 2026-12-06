@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.114.0 (5 Dec 2026): runs L7 (closure, no wires) and L8 (gain match, three straps on lead I). MENU, menuTitle, menuWhy for both; sameLines / sameHeadline / sameLog (the L8 card, from SixLead.Same).
+// Review fix (0.114.0): the beat-to-beat line says "only N beats paired" when both packets carry single-beat R but too few beats pair; "sent by a version before 0.108.0" only when a packet has none.
 // FILE VERSION 0.108.0 (2 Dec 2026): result lines of the beat check ("Beats seen by both straps 104  ·  only A 3  ·  only C 2", it replaces "Beats found in every strap" when the check ran), where the averaged beats
 // come from, the rhythm of the beats every strap saw (rate, RMSSD, share of intervals more than 15 % from the median); resultLines(ps, r, corrected) labels the R and axis lines of a gain-corrected result;
 // headline() (the main ratio and the axis, shown big); LEAD_JOIN gains fields at its end (both, only, some, avg_from, avg_beats, rhythm_hr, rmssd_ms, irreg_pct, gaps). cue() is not changed.
@@ -47,13 +49,15 @@ final class LeadText {
     }
 
     /** The runs of the main-screen sheet, in its order. "12" stands for the chest runs (the 12-lead screen). */
-    static final String[] MENU = { "L1", "L5", "L3", "LS", "12" };
+    static final String[] MENU = { "L1", "L5", "L7", "L8", "L3", "LS", "12" };      // 0.114.0: L7, L8 after L5
 
     static String menuTitle(String code) {
         if ("L1".equals(code)) return "Six leads: wrist + ankle";
         if ("L5".equals(code)) return "Six leads + closure test (three straps)";
         if ("L3".equals(code)) return "Twin test: two straps on one lead";
         if ("LS".equals(code)) return "Swap test";
+        if ("L7".equals(code)) return "Closure, no wires: three straps";      // 0.114.0
+        if ("L8".equals(code)) return "Gain match: three straps on one lead";
         if ("12".equals(code)) return "Chest leads: the 12-lead session";
         return TriGo.runTitle(code);
     }
@@ -64,6 +68,8 @@ final class LeadText {
         if ("L3".equals(code)) return "Both straps measure lead I at once (one of them upside down): shows how well two straps agree.";
         if ("LS".equals(code)) return "Run L1 again with strap B on the ankle in place of C: shows what belongs to the strap and what to the place.";
         if ("12".equals(code)) return "Seven runs with a chest strap at V1 to V6, with cuff readings before and after.";
+        if ("L7".equals(code)) return "Three straps, no wires: leads I, II and III together, the closure test and the straps' gains.";      // 0.114.0
+        if ("L8".equals(code)) return "Three straps on the same lead: strap B and C gains against A, beat by beat.";
         return "";
     }
 
@@ -303,5 +309,54 @@ final class LeadText {
                 only.append(only.length() == 0 ? "" : ",").append(ps != null && k < ps.length && ps[k] != null ? ps[k].letter : String.valueOf(k)).append(r.seenOnly[k]);
         return String.format(Locale.US, " both=%d only=%s some=%d avg_from=%s avg_beats=%d rhythm_hr=%.1f rmssd_ms=%.1f irreg_pct=%.1f gaps=%d gain_cond=%.4f",
                 r.beatCheck ? r.seenAll : -1, only.length() == 0 ? "-" : only, r.beatCheck ? r.seenSome : -1, r.avgFrom, r.avgBeats, r.rhythmHr, r.rhythmRmssdMs, r.rhythmIrregPct, r.rhythmGaps, r.gainCond);
+    }
+
+    // ------------------------------------------------------------------ 0.114.0: the gain match card (run L8, SixLead.sameLead)
+    private static String ratio3(double v) { return Double.isNaN(v) || Double.isInfinite(v) ? "-" : String.format(Locale.UK, "%.3f", v); }
+
+    /** "B/A 1.000  ·  C/A 0.970" (least squares over the QRS); "" when there is no ratio. */
+    static String sameHeadline(SixLead.Same s) {
+        if (s == null || s.letters == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int k = 0; k < s.letters.length; k++) if (k != s.anchor && s.letters[k] != null && !Double.isNaN(s.gainLs[k])) sb.append(sb.length() == 0 ? "" : "  ·  ").append(s.letters[k]).append('/').append(s.letters[s.anchor]).append(' ').append(ratio3(s.gainLs[k]));
+        return sb.toString();
+    }
+
+    /** The lines of the gain match card: R per strap (sign-corrected; tag = ScaleSetting.tag(), appended to every microvolt line), the ratios against the anchor strap, their spread over beats, the agreement. */
+    static List<String> sameLines(LeadPacket[] ps, SixLead.Same s, String tag) {
+        List<String> out = new ArrayList<>();
+        if (ps == null || s == null || s.anchor < 0) return out;
+        String t = tag == null ? "" : tag, an = s.letters[s.anchor];
+        for (int k = 0; k < s.letters.length; k++) if (s.letters[k] != null && !Double.isNaN(s.rUv[k]))
+            out.add(String.format(Locale.UK, "Strap %s  ·  %s  ·  R %+.0f uV (sign-corrected, averaged beat)%s", s.letters[k], leadName(ps[k].role), s.rUv[k], t));
+        for (int k = 0; k < s.letters.length; k++) {
+            if (k == s.anchor || s.letters[k] == null || Double.isNaN(s.gainLs[k])) continue;
+            StringBuilder sb = new StringBuilder(String.format(Locale.UK, "%s/%s  ·  %s least squares over the QRS  ·  %s ratio of R  ·  shape match %.3f", s.letters[k], an, ratio3(s.gainLs[k]), ratio3(s.gainR[k]), s.corr[k]));
+            if (s.beatN[k] >= SixLead.MIN_BEATS) sb.append(String.format(Locale.UK, "  ·  beat to beat %s to %s (middle half of %d beats, single-beat R)", ratio3(s.beatLo[k]), ratio3(s.beatHi[k]), s.beatN[k]));
+            else if (ps[k].rAmpUv == null || ps[s.anchor].rAmpUv == null) sb.append("  ·  beat to beat: not in the packets (sent by a version before 0.108.0)");
+            else sb.append(String.format(Locale.UK, "  ·  beat to beat: only %d beats paired (%d needed)", s.beatN[k], SixLead.MIN_BEATS));      // review fix: a version-2 packet with too few paired beats is not an old packet
+            out.add(sb.toString());
+        }
+        if (!Double.isNaN(s.maxDiffPct)) {
+            String who = s.letters.length > 0 && s.diffA >= 0 && s.diffB >= 0 ? " (" + s.letters[s.diffA] + " against " + s.letters[s.diffB] + ")" : "";
+            int n = 0; for (String l : s.letters) if (l != null) n++;
+            out.add(String.format(Locale.UK, s.maxDiffPct <= SixLead.AGREE_PCT ? "The %s straps agree within 2 %%: largest difference %.1f %%%s." : "The %s straps do NOT agree within 2 %%: largest difference %.1f %%%s.", n == 2 ? "two" : n == 3 ? "three" : "", s.maxDiffPct, who).replace("The  straps", "The straps"));
+        }
+        if (s.r != null && s.r.anchor >= 0) {
+            String bl = beatLine(ps, s.r); if (!bl.isEmpty()) { out.add(bl); String rl = rhythmLine(ps, s.r); if (!rl.isEmpty()) out.add(rl); }
+            String al = avgLine(ps, s.r); if (!al.isEmpty()) out.add(al);
+        }
+        return out;
+    }
+
+    /** The LEAD_GAINMATCH log line. */
+    static String sameLog(String key, SixLead.Same s) {
+        StringBuilder sb = new StringBuilder("LEAD_GAINMATCH ok=" + (s != null && s.ok ? 1 : 0) + " key=" + key);
+        if (s == null || s.anchor < 0) return sb.toString();
+        sb.append(" anchor=").append(s.letters[s.anchor]);
+        for (int k = 0; k < s.letters.length; k++) if (k != s.anchor && s.letters[k] != null)
+            sb.append(String.format(Locale.US, " g%s_ls=%.4f g%s_r=%.4f corr%s=%.4f beats%s=%d lo%s=%.4f hi%s=%.4f", s.letters[k], s.gainLs[k], s.letters[k], s.gainR[k], s.letters[k], s.corr[k], s.letters[k], s.beatN[k], s.letters[k], s.beatLo[k], s.letters[k], s.beatHi[k]));
+        sb.append(String.format(Locale.US, " max_diff_pct=%.2f agree2=%d problems=%d", s.maxDiffPct, !Double.isNaN(s.maxDiffPct) && s.maxDiffPct <= SixLead.AGREE_PCT ? 1 : 0, s.problems.size()));
+        return sb.toString();
     }
 }

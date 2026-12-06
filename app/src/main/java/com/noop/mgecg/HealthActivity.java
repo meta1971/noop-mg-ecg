@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.114.0 (5 Dec 2026): text only: the ECG scale dialog (askScale) gives the 5 Dec held-run measurement (0.0636, 95 % 0.059-0.066), the strap's 64/1000 and the Apple Watch comparison; the 0.0763 claim is gone. The value stays 0.06358.
 // FILE VERSION 0.112.0 (5 Dec 2026): Health > You > Research and tests > RESEARCH: switch "Read opcodes during the next reading (read-only)" (research_opcode_inreading, default off) under the "Read opcodes (read-only)" button and its note (InReadingProbe).
 // FILE VERSION 0.111.0 (4 Dec 2026): Health > You > Research and tests > RESEARCH: button "Read opcodes (read-only)" under the AFE button (OpcodeReadProbe).
 // FILE VERSION 0.110.0 (4 Dec 2026): Today's eighth ring, TRENDS (TrendsRing): one dot per measure against your own usual (the Trends cards' own verdicts), the count CLEARLY outside your usual (more than one band width) in the middle; built off the main thread and kept, the ring redrawn in place when it changes; tap it for the Trends screen, which then starts with the big Trends ring. The seven rings, their pages and data are unchanged.
@@ -3856,7 +3857,7 @@ public class HealthActivity extends Activity {
         e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         e.setText(String.format(Locale.US, "%.5f", ScaleSetting.uv()));
         new AlertDialog.Builder(this).setTitle("ECG scale, microvolts per count")
-                .setMessage("0.06358 is inferred: 1 V / (2^17 x gain 120). The formula and the 1.000 V reference are documented for the sister chips (MAX30003, MAX86178); this chip's reference is not published, and the strap's output limit of 62 x 2048 counts fits the same family. Another contributor measured 0.0763 from WHOOP's printed report; no gain setting gives that. Until a known-voltage run decides, every microvolt figure carries \"" + ScaleSetting.SCALE_TAG + "\". "
+                .setMessage("0.06358 = 1 V / (2^17 \u00d7 gain 120). Held runs measured 0.0636 \u00b5V per count (95 % 0.059-0.066): the TRI meter run with the strap's own high-pass pole (0.405 s, from events with no phone in the path). The strap's own microvolt stream uses 64/1000, the gain-120 value, and an Apple Watch comparison gives 0.061-0.066. Gain 160 (0.0477) is strongly disfavoured. Until the known-voltage cell step, every microvolt figure carries \"" + ScaleSetting.SCALE_TAG + "\". "
                         + "Only mark it verified after that run. Heart rate, HRV and timing do not depend on it.")
                 .setView(e)
                 .setPositiveButton("Set (provisional)", new android.content.DialogInterface.OnClickListener() {

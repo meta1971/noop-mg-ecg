@@ -26,6 +26,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.114.0 (5 Dec 2026): runs L7 (closure, no wires) and L8 (gain match, three straps on lead I). L7 uses the L5 closure card as it is (closure residual, gain ratios, strap gains kept); L8 shows the gain
+// match (SixLead.sameLead, LeadText.sameLines: R per strap, B/A and C/A by least squares over the QRS and by the R peaks, beat-to-beat spread, the 2 % line, every microvolt line with ScaleSetting.tag(); log LEAD_GAINMATCH).
+// L8 ratios are shown only, not stored (strap_gains.txt keeps closure gains only). The sheet lists L7 and L8 (LeadText.MENU).
+// Review fix: while an L7 / L8 card waits for a strap it says that every copy needs 0.114.0 (an older copy does not know the run: it records a plain reading, sends no packet and refuses these packets).
 // FILE VERSION 0.108.0 (2 Dec 2026): the result card shows the main ratio and the axis big (LeadText.headline); a closure result (L5) keeps its strap gains (LeadGains, LeadStore.putGains, log LEAD_GAINS_STORED) and
 // says so; a later six-lead result shows BOTH the values as recorded and the values corrected for the newest stored gains (a second SixLead.join with each packet divided by its strap's gain against A; log
 // LEAD_GAINS_APPLIED), a tap on that card swaps which is big (pref lead_gain_corr_big) and the panels and lines follow it; CONTACT QUALITY per strap (contact, noise, R spread against its usual, a flag when it is
@@ -124,6 +128,7 @@ final class LeadSheet {
     private static String headOf(List<LeadPacket> ks, LeadGains.Set g) {
         try {
             if (ks.size() < 2) return "";
+            if (TriGo.sameLead(ks.get(0).run)) return LeadText.sameHeadline(SixLead.sameLead(ks.toArray(new LeadPacket[0])));      // 0.114.0: run L8
             SixLead.Result r = LeadHistory.joined(ks);
             String h = LeadText.headline(r);
             if (g != null && LeadGains.applies(r)) { double c = LeadHistory.ratioCorrected(r, LeadGains.divisors(g, ks.toArray(new LeadPacket[0]), r)); if (!Double.isNaN(c)) h += String.format(Locale.UK, "  ·  gain-corrected %.2f", c); }
@@ -188,6 +193,7 @@ final class LeadSheet {
         SixLead.Result rc; double[] div; List<String> linesC;   // the gain-corrected join, its divisors and lines (null = none)
         LeadGains.Set gains; boolean gainsNew; String gainsNote = "";      // the gains this card uses or (closure run) kept; gainsNew = stored just now
         List<LeadHistory.Row> rows = new ArrayList<>(); LeadHistory.Contact contact;
+        SixLead.Same same;                                      // 0.114.0: the gain match of run L8 (null for every other run)
     }
 
     private static Loaded load(File dir, String key, String me) {
@@ -198,7 +204,11 @@ final class LeadSheet {
         if (l.have.isEmpty()) return l;
         LeadPacket[] arr = l.have.toArray(new LeadPacket[0]);
         l.contact = LeadHistory.contact(arr, l.all);
-        if (l.have.size() >= 2) {
+        if (l.have.size() >= 2 && TriGo.sameLead(l.have.get(0).run)) {      // 0.114.0: run L8, every strap on lead I: the gain match, not the six-lead join
+            l.ps = arr;
+            l.same = SixLead.sameLead(l.ps);
+            l.lines = LeadText.sameLines(l.ps, l.same, ScaleSetting.tag());
+        } else if (l.have.size() >= 2) {
             l.ps = arr;
             l.r = SixLead.join(l.ps);
             l.lines = LeadText.resultLines(l.ps, l.r);
@@ -269,6 +279,7 @@ final class LeadSheet {
                     Loaded got;
                     try {
                         got = load(dir, key, me);
+                        if (got.same != null) synchronized (logged) { if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, LeadText.sameLog(key, got.same)); } }      // 0.114.0
                         if (got.r != null) synchronized (logged) {
                             if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, LeadText.joinLog(key, got.ps, got.r)); if (got.rc != null) LeadLink.log(app, gainsLog(key, got)); }
                             if (got.gainsNew) LeadLink.log(app, gainsLog(key, got));      // 0.108.0: once per change of the stored gains
@@ -298,6 +309,10 @@ final class LeadSheet {
         } catch (Throwable e) { say(a, "Could not open the result: " + e); return false; }
     }
 
+    /** Review fix (0.114.0): runs L7 and L8 are new in 0.114.0. A copy on an older version does not know them: launched for one, it records a plain reading and sends no packet (and passes the chain on without the run), and it refuses their packets. */
+    static final String NEW_RUN_NOTE = "Runs L7 and L8 need MG Heart 0.114.0 in every copy (A, B and C). A copy on an older version records a plain reading, sends no packet for this run and refuses the packets of these runs; Send again cannot fix that. Update every copy to 0.114.0 and run it again.";
+    private static boolean newRun(String run) { String b = TriGo.base(run); return "L7".equals(b) || "L8".equals(b); }
+
     /** Draws what load() found (main thread). */
     private static void drawResult(final Activity a, final LinearLayout col, final String key, final String me, final Loaded l) {
         col.removeAllViews();
@@ -310,6 +325,7 @@ final class LeadSheet {
             LinearLayout c = card(a);
             c.addView(t(a, LeadStore.waiting(kr, have), 14, GOLD, 600));
             c.addView(t(a, "Each strap's packet arrives a few seconds after its copy has stopped. This card fills in by itself.", 12, MUT, 400), lp(a, -1, -2, 4));
+            if (newRun(kr)) c.addView(t(a, NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // review fix
             col.addView(c, lp(a, -1, -2, 10));
             return;
         }
@@ -323,6 +339,7 @@ final class LeadSheet {
             LinearLayout c = card(a);
             c.addView(t(a, wait, 14, GOLD, 600));
             c.addView(t(a, "A strap's packet arrives when its copy has stopped and worked out its beats, a few seconds after the stop. If it stays away, open that copy, tap “3-lead and 6-lead run” and then Send again in the row of this run.", 12, MUT, 400), lp(a, -1, -2, 4));
+            if (newRun(run)) c.addView(t(a, NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // review fix
             col.addView(c, lp(a, -1, -2, 10));
         }
         for (LeadPacket p : have) col.addView(t(a, LeadText.packetLine(p), 12.5f, INK, 400), lp(a, -1, -2, 8));
@@ -331,6 +348,7 @@ final class LeadSheet {
             again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sendAgain(a, key); } });
             LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-2, dp(a, 42)); al.topMargin = dp(a, 10); col.addView(again, al);
         }
+        if (l.same != null) drawSame(a, col, l);      // 0.114.0: run L8
         if (l.r != null) {
             SixLead.Result r = l.r;
             // 0.108.0 (I7): with stored strap gains the card holds two results, as recorded (r) and gain-corrected (rc); a tap on the gain card swaps which one is big, the panels and lines follow it
@@ -395,6 +413,32 @@ final class LeadSheet {
             }
         }
         col.addView(t(a, "Research display from wrist straps, not a 12-lead ECG and not a diagnosis.", 11, MUT, 400), lp(a, -1, -2, 12));
+    }
+
+    /** 0.114.0: the gain match card of run L8 (main thread): the ratios big, the 2 % line, the aligned averaged beats, the lines, the CHECK card. Ratios only: no microvolt figure without ScaleSetting.tag(). */
+    private static void drawSame(Activity a, LinearLayout col, Loaded l) {
+        SixLead.Same s = l.same;
+        LinearLayout hc = card(a);
+        TextView cap = t(a, "GAIN MATCH: EACH STRAP AGAINST STRAP " + (s.anchor >= 0 ? s.letters[s.anchor] : "A") + ", SAME LEAD", 11, MUT, 400); cap.setLetterSpacing(0.12f); hc.addView(cap);
+        String head = LeadText.sameHeadline(s);
+        hc.addView(t(a, head.isEmpty() ? "No ratio: see CHECK" : head, 22, INK, 500), lp(a, -1, -2, 4));
+        if (!Double.isNaN(s.maxDiffPct)) hc.addView(t(a, s.maxDiffPct <= SixLead.AGREE_PCT ? String.format(Locale.UK, "Agree within 2 %% (largest difference %.1f %%)", s.maxDiffPct) : String.format(Locale.UK, "Do NOT agree within 2 %% (largest difference %.1f %%)", s.maxDiffPct), 14, s.maxDiffPct <= SixLead.AGREE_PCT ? TEAL : GOLD, 600), lp(a, -1, -2, 6));
+        hc.addView(t(a, "Least squares over the QRS of the aligned averaged beats. Shown only: later six-lead results keep using the closure gains (L5 / L7).", 12, MUT, 400), lp(a, -1, -2, 6));
+        col.addView(hc, lp(a, -1, -2, 12));
+        if (s.leads != null && !s.leads.isEmpty()) {
+            List<String> names = new ArrayList<>(); List<float[]> beats = new ArrayList<>(); List<Boolean> measured = new ArrayList<>();
+            for (Map.Entry<String, float[]> e : s.leads.entrySet()) { names.add(e.getKey()); beats.add(e.getValue()); measured.add(true); }
+            Panels pv = new Panels(a, names, beats, measured, s.pre);
+            col.addView(pv, lp(a, -1, dp(a, 26 + 118 * ((names.size() + 2) / 3)), 12));
+            col.addView(t(a, "Averaged beats of each strap, turned upright and laid over strap A's, one scale for all panels" + ScaleSetting.tag() + ".", 11, MUT, 400), lp(a, -1, -2, 4));
+        }
+        if (l.lines != null) for (String x : l.lines) col.addView(t(a, x, 13, INK, 400), lp(a, -1, -2, 8));
+        if (s.problems != null && !s.problems.isEmpty()) {
+            LinearLayout c = card(a);
+            TextView ck = t(a, "CHECK", 11, GOLD, 600); ck.setLetterSpacing(0.12f); c.addView(ck);
+            for (String x : s.problems) c.addView(t(a, x, 12.5f, INK, 400), lp(a, -1, -2, 6));
+            col.addView(c, lp(a, -1, -2, 12));
+        }
     }
 
     /** 0.108.0: the pref that says which result is big when stored strap gains apply (true = gain-corrected). */

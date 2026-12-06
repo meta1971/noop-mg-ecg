@@ -1,7 +1,9 @@
 package com.noop.mgecg;
 
-// FILE VERSION 0.54.0 (13 Nov 2026): NEW. The ECG scale (microvolts per R16 count) as ONE versioned setting. Default 0.06358 (1 V / (2^17 x 120), INFERRED, about 80 %); another contributor measured 0.0763 from
-// WHOOP's printed report; a known-voltage run decides. Until it is marked verified, every microvolt figure the app shows carries SCALE_TAG. Changing the value (or marking it verified) bumps the version; each reading
+// FILE VERSION 0.114.0 (5 Dec 2026): text only, the value stays 0.06358: SCALE_TAG "scale measured ±5 %" (was "scale provisional ±20 %"); status() says measured on held runs, cell step to ~1 % pending.
+// FILE VERSION 0.54.0 (13 Nov 2026): NEW. The ECG scale (microvolts per R16 count) as ONE versioned setting. Default 0.06358 (1 V / (2^17 x 120), INFERRED, about 80 %); held runs 5 Dec give 0.0636 µV per count (95 % 0.059-0.066):
+// K = strap-only pole 0.405 s / TRI meter run R 6.36 counts·s per µV; firmware R17 factor 64/1000 = gain 120; an Apple Watch comparison 0.061-0.066; chip gain 120 strongly favoured, not proven;
+// 'verified' stays for the known-voltage cell step. Until it is marked verified, every microvolt figure the app shows carries SCALE_TAG. Changing the value (or marking it verified) bumps the version; each reading
 // stores the scale it was made with (reading note uv_per_count), so the table can show every old reading at the current scale (counts-linear columns only). Readings before 0.53.0 used 0.0621.
 
 import android.content.Context;
@@ -11,7 +13,7 @@ final class ScaleSetting {
     private ScaleSetting() {}
 
     static final double DEFAULT = 0.06358, OLD = 0.0621;
-    static final String PREFS = "ecg_scale", SCALE_TAG = "scale provisional ±20 %";
+    static final String PREFS = "ecg_scale", SCALE_TAG = "scale measured ±5 %";
     private static volatile double cached = DEFAULT;
     private static volatile boolean verified;
     private static volatile int version = 1;
@@ -50,11 +52,11 @@ final class ScaleSetting {
 
     static void reset(Context c) { set(c, DEFAULT, false); }
 
-    /** " (scale provisional +-20 %)" until the scale is marked verified, else an empty string. Append it to any text that quotes microvolts. */
+    /** " (scale measured ±5 %)" until the scale is marked verified, else an empty string. Append it to any text that quotes microvolts. */
     static String tag() { return verified ? "" : " (" + SCALE_TAG + ")"; }
 
     static String status() {
-        return String.format(java.util.Locale.UK, "%.5f µV per count · version %d · %s", cached, version, verified ? "verified with a known voltage" : "provisional, ±20 % until the known-voltage run");
+        return String.format(java.util.Locale.UK, "%.5f µV per count · version %d · %s", cached, version, verified ? "verified with a known voltage" : "measured on held runs (the strap's own pole / the meter run's R), ±5 %; cell step to ~1 % pending");
     }
 
     /** Factor that turns a microvolt figure made with scale `then` (a reading note; absent = the old 0.0621) into the same figure at the scale in use now. */

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.114.0 (5 Dec 2026): the result card offers "Apply measured K" only for a K inside the band measured on held runs (0.059-0.068, K_BAND_LO / K_BAND_HI);
+//   outside it the card says why in one line and offers no Apply (applyK refuses it too). "Apply, mark verified" is gone: a meter run on moving levels cannot verify the scale. Everything else unchanged.
 // 0.105.0 (1 Dec 2026): the board shows the three straps: this copy's own run and the last record each other copy sent over the private channel (LabLink), 'not measured yet' where none is held; 'Send again' sends this copy's record once more.
 // 0.105.0 (1 Dec 2026, review): "Apply measured K" offers ONE value, the K worked out with the strap corner the app holds (the K of a fitted root is no longer offered);
 // "Apply measured corner" applies the strap corner from the meter (two slow blocks) and is disabled, with the reason on the card, unless its uncertainty is under 15 %;
@@ -27,6 +29,10 @@ import java.util.Map;
 
 final class LabOneSheet {
     static final String[] DC_KEYS = { "sim_cal_dc_hi1", "sim_cal_dc_lo1", "sim_cal_dc_hi2", "sim_cal_dc_lo2" };
+    /** 0.114.0: a meter-run K is offered for Apply only inside this band (microvolts per count), the band measured on held runs 5 Dec. */
+    static final double K_BAND_LO = 0.059, K_BAND_HI = 0.068;
+    static final String K_OUT_OF_BAND = "This K is outside the band measured on held runs (0.059-0.068). The meter reads moving 0.1 / 0.05 Hz levels low on this rig (5 Dec: 15-17 %), so it is not applied.";
+    static boolean kInBand(double K) { return K >= K_BAND_LO && K <= K_BAND_HI; }
     static final String STORE = "labq_ONE", WIRING = "Wiring: old phone, cable tip to the clip on the strap's clasp (bare metal), cable sleeve to the foil on the LEFT index fingertip, strap snug on the left wrist. Meter on DC 200 mV, its two probes on the two lead ends (clip lead and foil lead), left there for the whole run.";
 
     private final EcgPage p; private final NewLookActivity a; private final SimLabSheet sim;
@@ -196,20 +202,21 @@ final class LabOneSheet {
     private void card(final String text0) {
         String again = refresh(); final Map<String, String> k = last(); final double K = LabOne.num(k, "one_K"), fa = LabOne.num(k, "one_fapp");
         final LabOne.Corner2 C = LabOne.storedCorner2(ctl().getString(STORE, "")); final String why = LabOne.cornerApplyReason(C);
-        final String text = (again.isEmpty() ? "" : again + "\n\n") + text0 + (why.isEmpty() || text0.contains(why) || again.contains(why) ? "" : "\n\n" + why);
+        final boolean kOut = K > 0 && !kInBand(K);      // 0.114.0: outside the held-run band: one line, no Apply
+        final String text = (again.isEmpty() ? "" : again + "\n\n") + text0 + (why.isEmpty() || text0.contains(why) || again.contains(why) ? "" : "\n\n" + why) + (kOut ? "\n\n" + K_OUT_OF_BAND : "");
         AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle("Meter run: gain, corner, ladder").setMessage(text).setPositiveButton("OK", null);
-        if (K > 0) b.setNeutralButton("Apply measured K", (x, y) -> applyK(K, fa, text0));
+        if (K > 0 && !kOut) b.setNeutralButton("Apply measured K", (x, y) -> applyK(K, fa, text0));
         b.setNegativeButton("Apply measured corner", (x, y) -> { if (why.isEmpty()) applyCorner(C, text0); else { a.toast(why); card(text0); } });
         final AlertDialog dlg = b.create(); dlg.show();
         if (!why.isEmpty()) try { dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false); } catch (Throwable ignored) { }      // disabled; the reason is the last paragraph of the card
     }
     private void applyK(final double K, final double fa, final String back) {
         if (!(K > 0.02 && K < 0.2)) { a.toast(String.format(Locale.UK, "The measured K (%.5f) is outside 0.02 to 0.2 \u00b5V per count: not applied.", K)); card(back); return; }
+        if (!kInBand(K)) { a.toast(K_OUT_OF_BAND); card(back); return; }      // 0.114.0: the card offers no Apply then; this is the second lock
         final double now = ScaleSetting.uv();
         new AlertDialog.Builder(a).setTitle("Apply the measured K?")
             .setMessage(String.format(Locale.UK, "K %.5f \u00b5V per count, worked out with the strap corner the app holds (%.3f Hz). The app now uses %.5f (%+.1f %%). K moves with that corner: if the corner is wrong, so is K.", K, fa > 0 ? fa : 0.40, now, now > 0 ? 100.0 * (K / now - 1.0) : Double.NaN))
-            .setPositiveButton("Apply as provisional", (x, y) -> setK(K, false, back))
-            .setNeutralButton("Apply, mark verified", (x, y) -> setK(K, true, back))
+            .setPositiveButton("Apply as provisional", (x, y) -> setK(K, false, back))      // 0.114.0: no "Apply, mark verified": a meter run on moving levels cannot verify the scale
             .setNegativeButton("Cancel", (x, y) -> card(back)).show();
     }
     private void setK(double v, boolean verified, String back) {

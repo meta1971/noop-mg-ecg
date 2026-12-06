@@ -7,6 +7,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.114.0 (5 Dec 2026): runs L7 (closure, no wires) and L8 (gain match, three straps on lead I). leadOf already reads the roles of both (I, II, III, minus I); L7 joins as L5 (join, unchanged).
+// sameLead(packets) (NEW, run L8): every packet records the same lead (I or minus I, turned upright); each averaged beat is laid over strap A's (best correlation, then a 0.25 ms grid) and its gain against A is the least
+// squares factor over the QRS (-60..+60 ms) and the ratio of the R peaks; the beat check and the averaged beats rebuilt from the beats every strap saw are join's own; the spread over beats is the middle half of the
+// single-beat R ratios of beats paired within 40 ms (LeadPacket.rAmpUv, version 2). join() is not changed.
 // FILE VERSION 0.108.0 (2 Dec 2026): (1) the beat check: after the clock offsets every clean beat of every strap is put on the anchor's clock and paired one to one with the other straps' beats within BOTH_S (40 ms);
 // a heart beat is "seen by every strap", "by some" (three straps) or "by one only" (Result.seenAll / seenSome / seenOnly); the rhythm line (rate, RMSSD, share of intervals more than 15 % from the median) comes
 // from consecutive beats seen by every strap. (2) When at least CONFIRMED_MIN (30) beats were seen by every strap and every packet carries its beat windows (LeadPacket version 2), each strap's averaged beat is
@@ -647,4 +651,153 @@ public final class SixLead {
         return String.format(Locale.UK, "ok=%b matched=%d axis=%.1f rI=%.0f rII=%.0f rIII=%.0f closure=%b rel=%.1f%% gII/I=%.3f gIII/I=%.3f problems=%d",
                 r.ok, r.matchedBeats, r.axisDeg, r.rI, r.rII, r.rIII, r.closure, r.closureRelPct, r.gainII_I, r.gainIII_I, r.problems == null ? 0 : r.problems.size());
     }
+
+    // ---------------------------------------------------------------- 0.114.0: the gain match (run L8: every strap on the same lead)
+    static final double AGREE_PCT = 2.0;
+
+    /** What sameLead found. Arrays are per packet (NaN / null for a packet left out). gainLs, gainR: against the anchor (strap A when present). */
+    public static final class Same {
+        public boolean ok; public List<String> problems = new ArrayList<String>();
+        public int anchor = -1, pre; public String[] letters; public String lead = "";
+        public double[] rUv, gainLs, gainR, corr, shiftMs, beatMed, beatLo, beatHi; public int[] beatN;
+        public double maxDiffPct = Double.NaN; public int diffA = -1, diffB = -1;      // the largest difference between two straps' gains, % (and which two)
+        public Result r;                                  // clock offsets, matched beats, the beat check and avgFrom (LeadText.beatLine / rhythmLine / avgLine read it)
+        public Map<String, float[]> leads = new LinkedHashMap<String, float[]>();     // "I (A)", "I (B)" ...: the aligned, sign-corrected averaged beats, anchor time base
+    }
+
+    public static Same sameLead(LeadPacket[] packets) {
+        Same s = new Same();
+        int n = packets == null ? 0 : packets.length;
+        s.letters = new String[n]; s.rUv = nan(n); s.gainLs = nan(n); s.gainR = nan(n); s.corr = nan(n); s.shiftMs = nan(n); s.beatMed = nan(n); s.beatLo = nan(n); s.beatHi = nan(n); s.beatN = new int[n];
+        try { sameInto(s, packets, n); }
+        catch (RuntimeException e) { s.ok = false; s.leads.clear(); s.problems.add("The readings could not be compared (" + e.getClass().getSimpleName() + ")."); }
+        return s;
+    }
+
+    private static double[] nan(int n) { double[] v = new double[n]; Arrays.fill(v, Double.NaN); return v; }
+
+    private static void sameInto(Same s, LeadPacket[] packets, int n) {
+        Result r = new Result(); s.r = r;
+        r.problems = s.problems; r.leads = new LinkedHashMap<String, float[]>(); r.kind = new LinkedHashMap<String, String>();
+        r.offsetMs = nan(n); r.apexShiftMs = nan(n); r.matchSdMs = nan(n); r.matched = new int[n]; r.packetLead = new String[n]; Arrays.fill(r.packetLead, "");
+        double[][] x = new double[n][]; double[][] beats = new double[n][]; double[] sg = new double[n]; double[] dv = new double[n]; Arrays.fill(dv, 1.0);
+        String key = null; int usable = 0;
+        for (int k = 0; k < n; k++) {
+            LeadPacket p = packets[k];
+            if (p == null) continue;
+            String who = "Copy " + (p.letter == null || p.letter.isEmpty() ? "?" : p.letter);
+            if (key == null) key = p.key(); else if (!key.equals(p.key())) { s.problems.add("The readings do not belong to the same run (different run code or start time)."); return; }
+            String lead = leadOf(p.role);
+            if (lead.isEmpty()) { s.problems.add(who + " has no known lead role (\"" + (p.role == null ? "" : p.role) + "\"), it is left out."); continue; }
+            String tl = lead.startsWith("-") ? lead.substring(1) : lead;
+            if (s.lead.isEmpty()) s.lead = tl;
+            else if (!s.lead.equals(tl)) { s.problems.add(who + " records lead " + tl + ", not lead " + s.lead + ", it is left out."); continue; }
+            if (p.fs != FS) { s.problems.add(who + " is sampled at " + p.fs + " Hz, not 500 Hz, it is left out."); continue; }
+            if (p.avgUv == null || p.pre < 100 || p.avgUv.length < p.pre + 150 || p.avgUv.length > LeadPacket.MAX_SAMPLES) { s.problems.add(who + " has no usable median beat, it is left out."); continue; }
+            double[] b = cleanTimes(p.beatS);
+            if (b.length < MIN_BEATS) { s.problems.add(who + " has only " + b.length + " clean beats (" + MIN_BEATS + " are needed), it is left out."); continue; }
+            sg[k] = lead.startsWith("-") ? -1.0 : 1.0;
+            double[] t = new double[p.avgUv.length]; boolean bad = false;
+            for (int i = 0; i < t.length; i++) { t[i] = sg[k] * p.avgUv[i]; if (Double.isNaN(t[i]) || Double.isInfinite(t[i])) bad = true; }
+            if (bad) { s.problems.add(who + " has a damaged median beat, it is left out."); continue; }
+            removeBaseline(t, p.pre);
+            int exp = expectedSignForRole(p.role), got = p.rSign != 0 ? p.rSign : (peak(t, p.pre) * sg[k] >= 0 ? 1 : -1);
+            if (exp != 0 && got != 0 && got != exp)
+                s.problems.add(who + " (" + lead + ") shows its R " + (got > 0 ? "upward" : "downward") + " where " + (exp > 0 ? "upward" : "downward") + " is expected for this lead: check which strap is where and which hand touches the clasp.");
+            x[k] = t; beats[k] = b; r.packetLead[k] = tl; s.letters[k] = p.letter; usable++;
+        }
+        if (usable < 2) { s.problems.add("At least two straps on the same lead are needed, " + usable + " usable arrived."); return; }
+        int a = -1;
+        for (int k = 0; k < n; k++) if (x[k] != null && "A".equals(packets[k].letter)) { a = k; break; }
+        if (a < 0) for (int k = 0; k < n; k++) if (x[k] != null) { a = k; break; }
+        s.anchor = a; r.anchor = a;
+        LeadPacket pa = packets[a];
+        r.offsetMs[a] = 0; r.apexShiftMs[a] = 0; r.matched[a] = beats[a].length; r.matchSdMs[a] = 0;
+        int minMatched = Integer.MAX_VALUE;
+        for (int k = 0; k < n; k++) {
+            if (k == a || x[k] == null) continue;
+            double[] m = matchClocks(beats[a], pa.strapStart, beats[k], packets[k].strapStart);
+            int cnt = (int) m[0]; r.matched[k] = cnt;
+            if (cnt > 0) { r.offsetMs[k] = m[1]; r.matchSdMs[k] = m[2]; }
+            minMatched = Math.min(minMatched, cnt);
+            int smaller = Math.min(beats[a].length, beats[k].length);
+            if (cnt < 0.6 * smaller) s.problems.add("Copy " + packets[k].letter + " and copy " + pa.letter + " share only " + cnt + " of " + smaller + " beats: the two readings may not be of the same minute, treat the ratios with care.");
+        }
+        r.matchedBeats = minMatched == Integer.MAX_VALUE ? 0 : minMatched;
+        int[] pk = new int[n];
+        for (int k = 0; k < n; k++) pk[k] = packets[k] == null ? 0 : packets[k].pre;
+        beatCheckInto(r, packets, x, a, n, dv, pk);
+        int pre = pk[a], len = x[a].length; s.pre = pre; r.pre = pre;
+        double ra = peak(x[a], pre);
+        s.rUv[a] = ra; s.gainLs[a] = 1.0; s.gainR[a] = 1.0; s.corr[a] = 1.0; s.shiftMs[a] = 0.0;
+        s.leads.put(s.lead + " (" + pa.letter + ")", toFloat(x[a]));
+        int q0 = Math.max(0, pre - 30), q1 = Math.min(len - 1, pre + 30), lo = Math.max(0, pre - 125), hi = Math.min(len, pre + 226);
+        for (int k = 0; k < n; k++) {
+            if (k == a || x[k] == null) continue;
+            double d = fineShift(x[a], pre, x[k], pk[k], bestCorrShift(x[a], pre, x[k], pk[k]));
+            double[] y = place(x[k], pk[k], d, pre, len);
+            double sab = 0, saa = 0;
+            for (int i = q0; i <= q1; i++) { sab += x[a][i] * y[i]; saa += x[a][i] * x[a][i]; }
+            s.gainLs[k] = saa > 0 ? sab / saa : Double.NaN;
+            s.rUv[k] = peak(y, pre); s.gainR[k] = ra != 0 ? s.rUv[k] / ra : Double.NaN;
+            double cab = 0, caa = 0, cbb = 0;
+            for (int i = lo; i < hi; i++) { cab += x[a][i] * y[i]; caa += x[a][i] * x[a][i]; cbb += y[i] * y[i]; }
+            s.corr[k] = caa > 0 && cbb > 0 ? cab / Math.sqrt(caa * cbb) : Double.NaN;
+            s.shiftMs[k] = d; r.apexShiftMs[k] = d;
+            s.leads.put(s.lead + " (" + packets[k].letter + ")", toFloat(y));
+            if (s.corr[k] < 0.9) s.problems.add("Strap " + packets[k].letter + "'s beat matches strap " + pa.letter + "'s only " + String.format(Locale.UK, "%.2f", s.corr[k]) + ": it may not be on the same lead.");
+            beatRatios(s, packets, a, k, sg, r);
+        }
+        for (int j = 0; j < n; j++) for (int k = j + 1; k < n; k++) {
+            double gj = s.gainLs[j], gk = s.gainLs[k];
+            if (Double.isNaN(gj) || Double.isNaN(gk) || gj <= 0 || gk <= 0) continue;
+            double dpc = 100.0 * (Math.max(gj / gk, gk / gj) - 1.0);
+            if (Double.isNaN(s.maxDiffPct) || dpc > s.maxDiffPct) { s.maxDiffPct = dpc; s.diffA = gj < gk ? j : k; s.diffB = gj < gk ? k : j; }
+        }
+        for (Map.Entry<String, float[]> e : s.leads.entrySet()) { r.leads.put(e.getKey(), e.getValue()); r.kind.put(e.getKey(), "measured"); }
+        s.ok = !Double.isNaN(s.maxDiffPct);
+        r.ok = s.ok;
+    }
+
+    /** The shift (ms) of x near d0 with the largest correlation to the anchor over the QRS (-60..+60 ms): a 0.25 ms grid over +-2 ms. */
+    private static double fineShift(double[] anchor, int preA, double[] x, int preX, double d0) {
+        int q0 = Math.max(0, preA - 30), q1 = Math.min(anchor.length - 1, preA + 30); double best = d0, bc = Double.NEGATIVE_INFINITY;
+        for (int s = -8; s <= 8; s++) {
+            double d = d0 + 0.25 * s, ds = d * FS / 1000.0, sab = 0, sbb = 0;
+            for (int i = q0; i <= q1; i++) { double y = at(x, (i - preA) - ds + preX); sab += anchor[i] * y; sbb += y * y; }
+            double c = sbb > 0 ? sab / Math.sqrt(sbb) : 0;
+            if (c > bc) { bc = c; best = d; }
+        }
+        return Math.max(-MAX_SHIFT_MS, Math.min(MAX_SHIFT_MS, best));
+    }
+
+    /** Single-beat R ratios (k against the anchor a) of beats paired one to one within BOTH_S on the anchor's clock; needs rAmpUv parallel to beatS in both packets (version 2). */
+    private static void beatRatios(Same s, LeadPacket[] ps, int a, int k, double[] sg, Result r) {
+        LeadPacket pa = ps[a], pk = ps[k];
+        if (pa.rAmpUv == null || pk.rAmpUv == null || pa.beatS == null || pk.beatS == null || pa.rAmpUv.length != pa.beatS.length || pk.rAmpUv.length != pk.beatS.length || Double.isNaN(r.offsetMs[k])) return;
+        double sh = (pk.strapStart - pa.strapStart) - r.offsetMs[k] / 1000.0;
+        Integer[] ia = order(pa.beatS, 0.0), ik = order(pk.beatS, sh);
+        double[] v = new double[Math.min(ia.length, ik.length)]; int m = 0, i = 0, j = 0;
+        while (i < ia.length && j < ik.length) {
+            double ta = pa.beatS[ia[i]], tk = pk.beatS[ik[j]] + sh, e = tk - ta;
+            if (Math.abs(e) <= BOTH_S) {
+                if (j + 1 < ik.length && Math.abs(pk.beatS[ik[j + 1]] + sh - ta) < Math.abs(e)) { j++; continue; }
+                double ra = sg[a] * pa.rAmpUv[ia[i]], rk = sg[k] * pk.rAmpUv[ik[j]];
+                if (ra != 0 && !Double.isNaN(ra) && !Double.isNaN(rk)) v[m++] = rk / ra;
+                i++; j++;
+            } else if (e < 0) j++; else i++;
+        }
+        s.beatN[k] = m;
+        if (m < MIN_BEATS) return;
+        double[] w = Arrays.copyOf(v, m); Arrays.sort(w);
+        s.beatMed[k] = quant(w, 0.5); s.beatLo[k] = quant(w, 0.25); s.beatHi[k] = quant(w, 0.75);
+    }
+
+    private static Integer[] order(final double[] t, double sh) {
+        Integer[] o = new Integer[t.length]; for (int i = 0; i < o.length; i++) o[i] = i;
+        Arrays.sort(o, new java.util.Comparator<Integer>() { @Override public int compare(Integer p, Integer q) { return Double.compare(t[p], t[q]); } });
+        return o;
+    }
+
+    private static double quant(double[] sorted, double q) { double pos = q * (sorted.length - 1); int i = (int) Math.floor(pos); double f = pos - i; return i + 1 < sorted.length ? sorted[i] * (1 - f) + sorted[i + 1] * f : sorted[i]; }
 }
