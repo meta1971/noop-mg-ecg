@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): the first page's note opens with the method line of the analysis (ProAnalysis.methodNote): 'Strap high-pass x.xxx Hz undone' (or 'not undone') and, when the lead was turned over, 'Lead read inverted (strap polarity)'.
 // FILE VERSION 0.23.0 (28 Oct 2026): makes the professional ECG report (PDF) for one saved reading, from the reading's own live raw frames, and saves it in Download/MGreports.
 
 import android.app.Activity;
@@ -74,7 +75,7 @@ final class ProReportMaker {
                         H10Compare.Result h = null; File hf = findH10(dir, r.t0, r.seconds);
                         if (hf != null) { try { h = H10Compare.compare(r, H10Compare.read(hf)); } catch (Throwable ignored) { h = null; } }
                         ProPdf.Info info = new ProPdf.Info(); info.when = ProPdf.whenText(r.t0); info.fileName = html.getName();
-                        info.note = "Source files: " + bin.getName() + (hf != null ? ", " + hf.getName() : "") + ". App build " + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName + ".";
+                        info.note = ProAnalysis.methodNote(r) + " Source files: " + bin.getName() + (hf != null ? ", " + hf.getName() : "") + ". App build " + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName + ".";
                         ProPdfAndroid pen = new ProPdfAndroid(); ProPdf.render(pen, r, h, info);
                         String name = "MG_ECG_report_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.UK).format(new java.util.Date((long) (r.t0 * 1000))) + ".pdf";
                         open = save(a, name, pen);

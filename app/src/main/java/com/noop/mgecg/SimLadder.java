@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): mode B (cell steps) is scored by CellStepFit, the port of the Termux scorer MG_cell124 v1.2: edges found in the data, beats removed,
+//   each edge fitted and taken back to its half-height instant, K = 1000 V / |A| with V from CELL, R1, R2 and the probe OFFSET (the meter readings in each minute are only a
+//   cross-check now), bootstrap 95 % range, verdict GAIN 120 / GAIN 160 / NO VERDICT, ts per edge and ts(ON). analyseB takes the four numbers; cellPull() puts the live R16
+//   frames on the Full pull's 500 Hz grid (ReadingPull.sampleClock, as LeadBeat does); Result.cell holds the score for the card's 'Use this K'. Modes A and C unchanged.
 // FILE VERSION 0.51.0 (10 Nov 2026): the scale-and-corner lab, analysis part (build brief 0.51.0 item 4). Pure Java (no Android), tested off the phone on synthetic frames.
 
 import java.util.ArrayList;
@@ -18,8 +22,8 @@ import java.util.Map;
  * y = A exp(-t / tau) + B fitted from 0.1 s (0.3 s when the first 0.3 s holds a flagged sample) to 12 s and taken back to the edge, less what was still
  * decaying from the edge before (the value shown); tau of the +0.30 and the -0.30 block, corner 1 / (2 pi tau);
  * tone gains by lock-in against the 10 Hz 0.40 FS block (phone + strap chain); linearity over the six 10 Hz blocks; floor from the silences (SpectrumBlock).
- * MODE B (cell steps, AC-coupled phone): ON / OFF edges over 1 mV in 150 ms at the design scale, matched to the plan (ON 1:00, 3:00, 5:00, OFF 2:00, 4:00,
- * 6:00 +-15 s), K = median over ON edges of (V_ON - V_OFF from the R2 meter readings) / step (fit), tau from every edge, missing OFF edges listed.
+ * MODE B (cell steps, 0.116.0): CellStepFit (MG_cell124 v1.2): K = 1000 V_step / fitted edge height over every clean ON and OFF edge, V_step = CELL x (R2 - OFFSET) /
+ * (R1 + R2 - OFFSET); the seven R2 meter readings are optional, a cross-check of V only (flag over 0.3 mV).
  * MODE C (no source, 180 s): SpectrumBlock floor and a one-line verdict.
  * Everything is a measurement of THIS wiring. From 0.53.0 ProAnalysis.UV is 0.06358 (decode log 161); these runs are the physical check of it.
  */
@@ -142,7 +146,7 @@ final class SimLadder {
     static boolean anyBad(Rec r, int a, int b) { for (int i = Math.max(0, a); i < Math.min(r.n, b); i++) if (r.bad[i]) return true; return false; }
 
     // ------------------------------------------------------------------ results
-    static final class Result { final Map<String, String> notes = new LinkedHashMap<>(); final List<String> card = new ArrayList<>(); double K = Double.NaN, Kfit = Double.NaN, fc = Double.NaN, lin = Double.NaN; String coupling = ""; }
+    static final class Result { final Map<String, String> notes = new LinkedHashMap<>(); final List<String> card = new ArrayList<>(); double K = Double.NaN, Kfit = Double.NaN, fc = Double.NaN, lin = Double.NaN; String coupling = ""; CellStepFit.Res cell; }      // 0.116.0: cell = the mode-B score
 
     static String f(String fmt, double v) { return Double.isNaN(v) ? "nan" : String.format(Locale.US, fmt, v); }
 
@@ -215,32 +219,36 @@ final class SimLadder {
         return R;
     }
 
-    /** Mode B: cellMv (2000m range), r2Mv = the seven R2 readings in mV (segments 0-1 ... 6-7 min). */
-    static Result analyseB(List<byte[]> fr, double cellMv, double[] r2Mv) {
-        Result R = new Result(); Rec r = rec(fr);
-        R.notes.put("sim_mode", "B"); R.notes.put("sim_cell_mV", f("%.1f", cellMv));
-        StringBuilder rs = new StringBuilder(); for (double v : r2Mv) rs.append(rs.length() > 0 ? ";" : "").append(f("%.3f", v)); R.notes.put("sim_r2_mV", rs.toString());
-        List<int[]> ed = edges(r.c, 2 * FS, 1000.0 / design(), 75, FS);
-        int[] want = { 60, 120, 180, 240, 300, 360 }; int[] at = new int[6]; Arrays.fill(at, -1);
-        for (int j = 0; j < 6; j++) { int best = -1; double bd = 15.0; for (int[] e : ed) { double d = Math.abs(e[0] / (double) FS - want[j]); if (d < bd) { bd = d; best = e[0]; } } at[j] = best < 0 ? -1 : refine(r.c, best); }
-        List<Double> ks = new ArrayList<>(), tOn = new ArrayList<>(), tOff = new ArrayList<>(); StringBuilder miss = new StringBuilder();
-        for (int j = 0; j < 6; j++) {
-            boolean on = j % 2 == 0; if (at[j] < 0) { if (!on) miss.append(miss.length() > 0 ? ";" : "").append(want[j]); continue; }
-            double[] fp = expFit(r.c, at[j], fitStart(r, at[j]), 12.0); if (fp == null) continue;
-            if (on) tOn.add(fp[2]); else tOff.add(fp[2]);
-            if (on) { int seg = j + 1; double pre = meanRange(r.c, at[j] - 1000, at[j] - 250); double tau = fp[2], avg = tau > 500 ? 1.0 : tau / 1.5 * (Math.exp(2.0 / tau) - Math.exp(0.5 / tau)); double step = fp[0] - (pre - fp[1]) / avg; double dv = (r2Mv[seg] - r2Mv[seg - 1]) * 1000.0; if (step != 0) ks.add(Math.abs(dv / step)); }
-        }
-        int nOn = 0, nOff = 0; for (int j = 0; j < 6; j++) if (at[j] >= 0) { if (j % 2 == 0) nOn++; else nOff++; }
-        R.notes.put("sim_edges", "on " + nOn + "/3 off " + nOff + "/3"); R.notes.put("sim_missing_off", miss.length() == 0 ? "none" : miss.toString());
-        if (!ks.isEmpty()) { double[] k = toArr(ks); R.Kfit = ProDsp.median(k); R.notes.put("sim_K_uV_per_count", f("%.5f", R.Kfit)); R.notes.put("sim_K_n", String.valueOf(k.length)); }
-        double tauOn = tOn.isEmpty() ? Double.NaN : ProDsp.median(toArr(tOn)), tauOff = tOff.isEmpty() ? Double.NaN : ProDsp.median(toArr(tOff));
-        R.notes.put("sim_tau_on_s", f("%.3f", tauOn)); R.notes.put("sim_tau_off_s", f("%.3f", tauOff));
-        double tm = !Double.isNaN(tauOn) ? tauOn : tauOff; R.fc = tm > 0 && tm < 1000 ? 1 / (2 * Math.PI * tm) : Double.NaN; R.notes.put("sim_corner_hz", f("%.4f", R.fc));
-        R.card.add(Double.isNaN(R.Kfit) ? "Scale: no ON edge with meter readings" : String.format(Locale.UK, "Scale %.4f uV per count (app scale 0.06358): %+.1f %%  (%d ON edges)", R.Kfit, 100 * (R.Kfit / design() - 1), ks.size()));
-        R.card.add(Double.isNaN(R.fc) ? "High-pass corner: not found" : String.format(Locale.UK, "High-pass corner %.3f Hz (tau ON %.2f s, OFF %s)", R.fc, tauOn, Double.isNaN(tauOff) ? "none" : String.format(Locale.UK, "%.2f s", tauOff)));
-        R.card.add("Edges found: ON " + nOn + " of 3, OFF " + nOff + " of 3" + (miss.length() > 0 ? " (missing OFF at " + miss.toString().replace(";", ", ") + " s)" : ""));
-        R.card.add("These are measurements of THIS wiring. They are not applied.");
+    /**
+     * Mode B (0.116.0): the cell-step run scored by CellStepFit (MG_cell124 v1.2). cellMv = the cell on the 2000m range, r1Ohm = R1 in ohm (CellStepFit.r1Ohm turns a typed
+     * kohm into ohm), r2Read = R2 read in place (ohm), offOhm = the probe offset on the same range; meterMv = the seven optional R2 readings in mV (segments 0-1 ... 6-7 min,
+     * NaN where not typed; null = none), a cross-check of V only. Nothing is applied here.
+     */
+    static Result analyseB(List<byte[]> fr, double cellMv, double r1Ohm, double r2Read, double offOhm, double[] meterMv) {
+        Result R = new Result(); R.notes.put("sim_mode", "B"); R.notes.put("sim_cell_mV", f("%.1f", cellMv));
+        CellStepFit.Pull P = cellPull(fr);
+        if (P == null) { R.notes.put("cellstep_skipped", "no_r16"); R.card.add("Under 1 s of 500 Hz ECG in this run: nothing to score."); return R; }
+        double V = CellStepFit.vStep(cellMv, r1Ohm, r2Read, offOhm);
+        CellStepFit.Res cs = CellStepFit.analyse(P, V, design());
+        cs.meter = meterMv; R.cell = cs; R.K = cs.K; R.Kfit = cs.K; R.fc = cs.ts > 0 ? 1 / (2 * Math.PI * cs.ts) : Double.NaN;
+        R.notes.putAll(CellStepFit.notes(cs, cellMv, r1Ohm, r2Read, offOhm, meterMv));
+        R.card.addAll(CellStepFit.card(cs, cellMv, r1Ohm, r2Read, offOhm, meterMv, design()));
         return R;
+    }
+
+    /** 0.116.0: the live R16 frames on the 500 Hz grid of the Full pull's ecg_500hz_live.csv (ReadingPull.sampleClock; lead on = bit 7, fast recovery = bit 6, rail = |counts| >= 126,900). */
+    static CellStepFit.Pull cellPull(List<byte[]> fr) {
+        if (fr == null || fr.isEmpty()) return null;
+        double[] clk = ReadingPull.sampleClock(fr);
+        int tot = 0; for (byte[] f : fr) tot += Math.min(500, ProAnalysis.u16(f, 32));
+        double[] t = new double[tot], c = new double[tot]; boolean[] on = new boolean[tot], fast = new boolean[tot], rail = new boolean[tot];
+        int i = 0, fi = 0;
+        for (byte[] f : fr) {
+            double t0 = clk[fi++]; int n = ProAnalysis.u16(f, 32);
+            for (int k = 0; k < n && k < 500; k++) { int b0 = f[34 + 3 * k] & 0xFF, r = SpectrumBlock.counts(f, k); t[i] = t0 + k / 500.0; c[i] = r; on[i] = (b0 & 0x80) != 0; fast[i] = (b0 & 0x40) != 0; rail[i] = Math.abs(r) >= 126900; i++; }
+        }
+        CellStepFit.Pull P = CellStepFit.grid(t, c, on, fast, rail, Double.NaN); if (P != null) P.src = "live";
+        return P;
     }
 
     /** Mode C: a reading with no source. */

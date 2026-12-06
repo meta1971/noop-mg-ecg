@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): R height marks the 0.116.0 step (audit item 3, N6): EcgPoint.rMethod from the report meta ecg-rm ('wide' or '40Hz'; absent = R_METHOD_0115, the
+// fine-detail card's standard figure every earlier report gives). A tagged reading's R is its ecg-r (the averaged-beat table R the report shows, re-based like the rest), and the R line keeps
+// only the readings of the newest reading's R method, with a step note naming how many were left out (as QT / T do with ecg-qtm).
 // FILE VERSION 0.108.0 (2 Dec 2026): EcgPoint also carries the reading's QT as the report shows it (qtAny: the QT card's number, else the ecg-qt tag unless the report says "QT not reliable"), its clean beats (the averaged-beat count of the report) and its cuff notes (bp_before, bp_after, dur_s from reading_notes.csv, read in the same pass) for the Trends blood pressure section (BpTrend). Two more ECG series, QT and Clean beats, and the ECG series come out in the order heart rate, HRV, QTc, QT, QRS, R height, clean beats, then the rest. Display only.
 // FILE VERSION 0.101.0 (29 Nov 2026): EcgPoint also carries QT (ms), RR (ms), the scale the reading was measured at and its averaged-beat tag, read from the new report meta tags (ecg-qt, ecg-rr, ecg-uv, ecg-beat); NaN / null for older reports.
 // FILE VERSION 0.72.0 (20 Nov 2026): five more ECG series (P wave, PR interval, T wave, ST level at 60 ms, Tp-Te) read from the report's parameter table (EcgSeg), microvolt figures re-based to the scale in use now (as the readings table does), negative values allowed for P, T and ST. 0.49.0 (9 Nov 2026): the data of the Trends screen: one series per metric, the nights (from the strap's sleep records) and the ECG readings (from the saved reports, with the live notes for noise).
@@ -37,7 +40,11 @@ final class TrendSeries {
         }
     }
 
+    /** 0.116.0 (N6): the R method of a reading without an ecg-rm tag (reports before 0.116.0): its R is the fine-detail card's standard-band figure from the report text. */
+    static final String R_METHOD_0115 = "0115";
+
     static final class EcgPoint { final EcgSeg.Pt s = new EcgSeg.Pt(); double qtMs = Double.NaN, rrMs = Double.NaN, uvThen = Double.NaN; String beatTag; String qtMethod = W1Port.METHOD_TAG_0108;      // 0.109.0 (X7b-3): ecg-qtm (absent = 0108)   // 0.101.0: from the report's meta tags (readings made with 0.101.0 or later)
+         String rMethod = R_METHOD_0115; double rMeta = Double.NaN;      // 0.116.0 (N6): ecg-rm and ecg-r of the report
          double qtAny = Double.NaN, beats = Double.NaN, durS = Double.NaN; String bpBefore, bpAfter;      // 0.108.0: QT as the report shows it, clean beats, and the reading notes bp_before / bp_after ("124/78/61@unix") and dur_s
          long ts; String grade = "-"; double hr = Double.NaN, rmssd = Double.NaN, R = Double.NaN, QRS = Double.NaN, QTcF = Double.NaN, noise = Double.NaN; int bucket, pos = -1; boolean good() { return grade.startsWith("A") || grade.startsWith("B"); } }
 
@@ -97,8 +104,10 @@ final class TrendSeries {
             Map<String, String> nt = null; long bd = 31; for (Long k : keys) { long dd = Math.abs(k - ts); if (dd < bd) { bd = dd; nt = notes.get(k); } }
             double fct = ScaleSetting.factorFrom(nt == null ? null : nt.get("uv_per_count")); if (Math.abs(fct - 1.0) > 1e-9 && !Double.isNaN(r.R)) r.R *= fct;      // 0.72.0: the same re-base as the readings table, so a change of scale is not read as a change of heart
             EcgPoint p = new EcgPoint();
-            try { String head = OwnBeat.readHead(rd.file, 9000); p.qtMs = OwnBeat.num(OwnRange.meta(head, "ecg-qt")); { String qm = OwnRange.meta(head, "ecg-qtm"); if (qm != null && !qm.equals("-")) p.qtMethod = qm; } p.rrMs = OwnBeat.num(OwnRange.meta(head, "ecg-rr")); p.uvThen = OwnBeat.num(OwnRange.meta(head, "ecg-uv")); p.beatTag = OwnRange.meta(head, "ecg-beat"); } catch (Throwable ignored) { }
+            try { String head = OwnBeat.readHead(rd.file, 9000); p.qtMs = OwnBeat.num(OwnRange.meta(head, "ecg-qt")); { String qm = OwnRange.meta(head, "ecg-qtm"); if (qm != null && !qm.equals("-")) p.qtMethod = qm; } p.rrMs = OwnBeat.num(OwnRange.meta(head, "ecg-rr")); p.uvThen = OwnBeat.num(OwnRange.meta(head, "ecg-uv")); p.beatTag = OwnRange.meta(head, "ecg-beat");
+                  { String rm = OwnRange.meta(head, "ecg-rm"); if (rm != null && !rm.equals("-")) { p.rMethod = rm; p.rMeta = OwnBeat.num(OwnRange.meta(head, "ecg-r")); } } } catch (Throwable ignored) { }      // 0.116.0 (N6)
             p.ts = ts; p.grade = r.grade; p.hr = r.hr; p.rmssd = r.rmssd; p.R = r.R; p.QRS = r.QRS; p.QTcF = r.QTcF; p.bucket = bucketOf(ts);
+            if (!R_METHOD_0115.equals(p.rMethod)) { if (!Double.isNaN(p.rMeta) && p.rMeta > 0) p.R = p.rMeta * fct; else p.rMethod = R_METHOD_0115; }      // 0.116.0 (N6): the table R the report shows, re-based like r.R
             EcgSeg.fromText(p.s, txt); EcgSeg.rebase(p.s, fct);
             if (nt != null) {
                 String ps = nt.get("pos"); if (ps != null) { String pu = ps.trim().toLowerCase(java.util.Locale.UK); p.pos = pu.startsWith("wrist") ? 0 : pu.startsWith("ankle") ? 1 : -1; }      // 0.94.0
@@ -134,6 +143,7 @@ final class TrendSeries {
             for (EcgPoint p : pts) { double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9))) continue; if (m != 5 && m != 12 && !p.good()) continue; use.add(p); }      // measures need a grade A or B reading; the noise and the clean beats (signal quality) of any reading count
             String nm = (String) def[m][0];
             if (nm.equals("QT") || nm.equals("QTc") || nm.equals("T wave") || nm.equals("Tp-Te")) s.stepNote = sameMethod(use);      // 0.109.0 (X7b-3)
+            if (nm.equals("R height")) s.stepNote = sameRMethod(use);      // 0.116.0 (N6)
             int n = use.size(); s.day = new double[n]; s.v = new double[n]; s.ts = new long[n]; s.bucket = new int[n]; s.pos = new int[n];
             for (int i = 0; i < n; i++) { EcgPoint p = use.get(i); s.day[i] = p.ts / 86400.0; s.v[i] = valueOf(p, m); s.ts[i] = p.ts; s.bucket[i] = p.bucket; s.pos[i] = p.pos; }
             out.add(s);
@@ -151,6 +161,16 @@ final class TrendSeries {
         for (java.util.Iterator<EcgPoint> it = use.iterator(); it.hasNext(); ) if (!want.equals(it.next().qtMethod)) it.remove();
         int gone = before - use.size();
         return gone == 0 ? null : "QT / T method changed in 0.109.0 (QT about 25 ms longer than the earlier tile): " + gone + " earlier reading" + (gone == 1 ? "" : "s") + " left out of this line";
+    }
+
+    /** 0.116.0 (N6): R height keeps only the readings measured with the newest reading's R method (ecg-rm), so the 0.116.0 step (R from the 0.5-150 Hz beat,
+     *  about 4-6 % higher on the wrist, 11-13 % on the ankle, than the earlier figure) is not joined to the older points or judged against their usual; the note, or null. */
+    static String sameRMethod(List<EcgPoint> use) {
+        if (use.isEmpty()) return null;
+        String want = use.get(use.size() - 1).rMethod; int before = use.size();
+        for (java.util.Iterator<EcgPoint> it = use.iterator(); it.hasNext(); ) if (!want.equals(it.next().rMethod)) it.remove();
+        int gone = before - use.size();
+        return gone == 0 ? null : "R height is measured another way from 0.116.0 (from the 0.5-150 Hz beat, about 4 to 6 % higher on the wrist): " + gone + " earlier reading" + (gone == 1 ? "" : "s") + " left out of this line";
     }
 
     static final String[] ORDER = { "ECG heart rate", "ECG HRV", "QTc", "QT", "QRS", "R height", "Clean beats" };

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): accuracy audit items 4, 8, 9, 11. (4) The report strip trace undoes the strap's analogue high-pass (StrapPole.shift to 0.05 Hz, corner EcgIntervals.STRAP_HP_FC_HZ) before its 0.67-40 Hz filter, and a short record (the first, 245 samples) sits at the END of its second (500 - n), as in the live graph and the replay, not 0.51 s early with a false gap; it holds the strap's start-up step (6-7 mV, ts 0.4 s), so it is kept in rawUv but not drawn and not searched for beats (as 0.115.0 and the replay). (8) Seconds with max |counts| >= LEVEL_STEP_COUNTS (57,000, the +3 % level-step onset) and the LEVEL_RELEASE_S (1.1 s) after them leave the amplitude and averaged-beat set (measureAmplitude, the QT / W1 windows); rhythm, HRV and the beat count keep them. (9) HRV numbers (the X11 NN set: RMSSD, SDNN, pNN50, SD1 / SD2) from fractional beat times (subSample, HRV_SUBSAMPLE; Result.rrFineMs); the rhythm word, early beats, AF screen and Result.rrMs keep whole-sample times (SUBSAMPLE stays false). (11) Result.rAmpUv quotes the averaged-beat table R (the R of the average-beat card, ecg-r) when the table has one from at least 40 beats (QUOTE_TABLE_R; rAmpFrom = "table"); otherwise the per-beat measureAmplitude median as before ("beats").
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): saved detector X10 S2 matched-filter pass (MF_PASS) and S3 sub-sample beat times (SUBSAMPLE; peaksFine, intervals in fractional ms). X11 H1 HRV NN set and E1 / R1 rhythm rules (NnFilter, RhythmRule from B1; applyX11, USE_X11_RULES; H1b and R1d held). beforePremature() (X3 M4) is in place but HELD off (QT_SKIP_PREMATURE false). Strip carries the R18 optical heart rate, intervals and wrist accel step per record (StrapDecode.attachR18). peaks() gets an absolute floor (FLOOR_FRAC 0.10 x the median block P99.5 of the energy; THR_FRAC 0.35 kept; A603.8 / K7). Result.qtHtml follows the QT gate (EcgReport.qtReliable). Strip carries the strap's verdict record bytes 26 (reason mask) and 27 (HR byte), the per-record sample map and contact-off counts, and the lead-on index c (StrapDecode, A604.4 / A604.5).
 // FILE VERSION 0.89.0 (25 Nov 2026): Result.slowTone (SlowTone.find on the whole reading; decode log 438).
 // FILE VERSION 0.76.0 (21 Nov 2026, addenda 365-366): peaks() aligns the beats TWICE (the template of the second pass is built from beats already aligned). Cause: the first template is built from unaligned detector peaks, and a biphasic QRS (lead III on the ankle: about -411 / +126 uV, lobes about 16 ms apart) smears it, so the alignment locked onto either lobe: 7 ms timing jitter against the H10 and 32-36 % of beats cut by the shape gate on the ankle readings; with the second pass 1.4-3.2 ms and 0-1 % (copy A unchanged: 1.1-1.4 ms, 0 %). New diagnostics only (nothing is excluded for them): ALIGN2 (what the old one-pass alignment would have cut, how far the second pass moved the peaks) and LATE_ART (beat windows disturbed 350-650 ms after R) in the R16_ANALYSIS line.
@@ -139,6 +140,11 @@ public final class EcgR16Analyzer {
         public RhythmRule.Decision rhythmWord;
         public int fastRecoverySeconds, leadOffSeconds;
         public double rAmpUv = Double.NaN, noiseUv = Double.NaN;
+        /** 0.116.0 (audit item 11): where rAmpUv came from: "table" (the averaged-beat table R, QUOTE_TABLE_R) or "beats" (median of the single-beat heights, measureAmplitude);
+         *  rAmpBeatsUv = the per-beat median whatever rAmpUv quotes. */
+        public String rAmpFrom = "beats"; public double rAmpBeatsUv = Double.NaN;
+        /** 0.116.0 (audit item 8): stored seconds at or above LEVEL_STEP_COUNTS in the measured runs, and beats left out of the amplitude / averaged-beat set for them. */
+        public int levelStepSeconds, levelStepBeats;
         public boolean inverted;
         public boolean screenRun, afLike, inconclusive;
         public double[] dash;
@@ -167,6 +173,8 @@ public final class EcgR16Analyzer {
          *  stored second), and whether it touches a beat that failed the shape check. */
         public double[] rrMs = new double[0], rrTimeS = new double[0];
         public boolean[] rrBad = new boolean[0];
+        /** 0.116.0 (audit item 9): the same intervals as rrMs (same order, same length) from fractional beat times (HRV_SUBSAMPLE); the HRV numbers (nn) use these. */
+        public double[] rrFineMs = new double[0];
         /** For the report: one byte per second of the recording: 0 signal too weak, 1 usable but settling or too
          *  short, 2 measured, 3 contact lost or amplifier recovering. */
         public byte[] secondStates = new byte[0];
@@ -542,6 +550,17 @@ public final class EcgR16Analyzer {
     static final double MF_CORR = 0.95, MF_GAIN = 0.15;
     /** X10 S3: sub-sample beat time from the last alignment pass (parabola through the correlation peak). false = whole samples. */
     static final boolean SUBSAMPLE = false;      // HELD (Z2 row 30c): V1 combined build turned LabD D07-D09 / D30 Regular -> Inconclusive; until its ablation clears it
+    /** 0.116.0 (audit item 9): the sub-sample beat times (X10 S3) for the HRV numbers only (Result.rrFineMs -> the X11 NN set). The rhythm word, early beats, AF screen,
+     *  Result.rrMs and the breathing estimate keep whole-sample times, so the reason SUBSAMPLE is held (rhythm words on LabD) does not apply. On a 2 ms grid RMSSD^2 gains about 2 ms^2:
+     *  +0.3..0.7 % at 11-20 ms, +10 % at 3 ms. false = HRV on whole-sample times as in 0.115.0. */
+    static final boolean HRV_SUBSAMPLE = true;
+    /** 0.116.0 (audit item 8): the strap's +3 % level step starts at 57,446 counts (decode log; levels.py on the held pulls); a stored second whose max |counts| reaches this,
+     *  and the LEVEL_RELEASE_S after it, leave the amplitude and averaged-beat set. Copy A on the wrist never reaches it (max 38.5k); B / C on the ankle or moving: 2-7 s per pull. */
+    static final int LEVEL_STEP_COUNTS = 57000;
+    static final double LEVEL_RELEASE_S = 1.1;
+    /** 0.116.0 (audit item 11): Result.rAmpUv = the averaged-beat table R (EcgIntervals.Result.rAmpUv; with RQS_WIDE the 0.5-150 Hz beat, strap pole undone) when the table has one,
+     *  so the report, the strip scale and the average-beat card quote one R (p97: 1050 per-beat vs 1060 table vs 1121 wide). false = always the per-beat median (0.115.0). */
+    static final boolean QUOTE_TABLE_R = true;
 
     /** S2: y = the polarity-corrected 5-20 Hz trace peaks() uses; pk = its peak list (sorted). Returns the merged sorted list. Pure. */
     static List<Integer> matchedFilterPass(double[] y, List<Integer> pk, int refr) {
@@ -678,7 +697,7 @@ public final class EcgR16Analyzer {
                     if (c > best) { best = c; bl = l; }
                 }
                 q = p + bl;
-                if (SUBSAMPLE && lastPass) fq = subSample(cl, bl + L);      // 0.109.0 (X7-16, X10 S3)
+                if ((SUBSAMPLE || HRV_SUBSAMPLE) && lastPass) fq = subSample(cl, bl + L);      // 0.109.0 (X7-16, X10 S3); 0.116.0: also for HRV_SUBSAMPLE (the beat list itself does not change)
             }
             if (ref.isEmpty() || q - ref.get(ref.size() - 1) >= refr) { ref.add(q); if (fq != 0) fr.put(q, fq); }
         }
@@ -862,6 +881,7 @@ public final class EcgR16Analyzer {
         }
         List<Double> rrAllMs = new ArrayList<>(), rrAllTime = new ArrayList<>();
         List<Boolean> rrAllBad = new ArrayList<>();
+        List<Double> rrAllFine = new ArrayList<>();      // 0.116.0 (audit item 9)
 
         // v4: one second either side of a second the strap itself flagged is not trusted either (settling after contact changes)
         java.util.Set<Long> guard = new java.util.HashSet<>();
@@ -978,15 +998,19 @@ public final class EcgR16Analyzer {
             java.util.Set<Integer> badM = new java.util.HashSet<>(bad);
             for (int p : pk) if (!morphOk[Math.max(0, Math.min(use.size() - 1, p / FS))]) badM.add(p);
             EcgAtrial.collect(x, pk, badM, inv, atrialSegs, atrialAbs);
+            // 0.116.0 (audit item 8): beats whose window touches a level-step second (or its release) leave the amplitude and averaged-beat set only
+            java.util.Set<Integer> badLvl = levelStepBeats(run, SETTLE_S, pk, r);
+            java.util.Set<Integer> badAmp = badM;
+            if (!badLvl.isEmpty()) { badAmp = new java.util.HashSet<>(badM); badAmp.addAll(badLvl); }
             if (v109) {   // beat windows (uV) for the averaged-beat QT measurement (not in the X7b-1 word pass)
                 double[] uvRun = new double[x.length];
                 for (int i = 0; i < uvRun.length; i++) uvRun[i] = x[i] * ScaleSetting.uv();
-                java.util.Set<Integer> badQt = new java.util.HashSet<>(badM); if (QT_SKIP_PREMATURE) badQt.addAll(beforePremature(pk, QT_NEXT_RR_FRAC));      // 0.109.0 (X7-12, X3 M4): HELD (off) until W1 decides on interval fixes
+                java.util.Set<Integer> badQt = new java.util.HashSet<>(badAmp); if (QT_SKIP_PREMATURE) badQt.addAll(beforePremature(pk, QT_NEXT_RR_FRAC));      // 0.109.0 (X7-12, X3 M4): HELD (off) until W1 decides on interval fixes
                 final List<Integer> pkW = SB_COUNT_ONLY ? pkMorph : pk;      // 0.109.0 round 3 (X7d): search-back beats never enter the averaged beat
                 qtWins.addAll(EcgIntervals.windows(uvRun, pkW, badQt, inv, qtRrs, qtWide));
                 if (w1 != null) { w1.addRun(uvRun, pkW, badQt, inv); if (w1.size() != qtWins.size()) w1 = null; }      // 0.109.0 (W1 via X7c): same windows, same order, or no W1 QT
             }
-            if (measureAmplitude(x, pk, badM, inv, ampAll, noiseAll)) {
+            if (measureAmplitude(x, pk, badAmp, inv, ampAll, noiseAll)) {
                 runsMeasured++;
                 if (inv) invRuns++;
             }
@@ -1001,10 +1025,11 @@ public final class EcgR16Analyzer {
             List<Double> rr = new ArrayList<>();
             List<Boolean> bd = new ArrayList<>();
             for (int i = 1; i < pk.size(); i++) {
-                double t1 = pk.get(i) + pf.fracOf(pk.get(i)), t0 = pk.get(i - 1) + pf.fracOf(pk.get(i - 1));      // 0.109.0 (X7-16, X10 S3): beat times to a fraction of a sample
+                double t1 = pk.get(i) + (SUBSAMPLE ? pf.fracOf(pk.get(i)) : 0), t0 = pk.get(i - 1) + (SUBSAMPLE ? pf.fracOf(pk.get(i - 1)) : 0);      // 0.109.0 (X7-16, X10 S3): beat times to a fraction of a sample; 0.116.0: only with SUBSAMPLE (the fractions now exist for HRV_SUBSAMPLE too)
                 rr.add((t1 - t0) * 1000.0 / FS);
                 bd.add(bad.contains(pk.get(i - 1)) || bad.contains(pk.get(i)));
                 rrAllMs.add((t1 - t0) * 1000.0 / FS);
+                rrAllFine.add((pk.get(i) + pf.fracOf(pk.get(i)) - pk.get(i - 1) - pf.fracOf(pk.get(i - 1))) * 1000.0 / FS);      // 0.116.0 (audit item 9): HRV only
                 rrAllTime.add(runOffsetS + t1 / FS);
                 rrAllBad.add(bad.contains(pk.get(i - 1)) || bad.contains(pk.get(i)));
             }
@@ -1045,7 +1070,9 @@ public final class EcgR16Analyzer {
         r.rrMs = new double[rrAllMs.size()];
         r.rrTimeS = new double[rrAllMs.size()];
         r.rrBad = new boolean[rrAllMs.size()];
+        r.rrFineMs = new double[rrAllMs.size()];
         for (int i = 0; i < r.rrMs.length; i++) {
+            r.rrFineMs[i] = i < rrAllFine.size() ? rrAllFine.get(i) : rrAllMs.get(i);
             r.rrMs[i] = rrAllMs.get(i);
             r.rrTimeS[i] = rrAllTime.get(i);
             r.rrBad[i] = rrAllBad.get(i);
@@ -1065,7 +1092,7 @@ public final class EcgR16Analyzer {
         final int[] runBounds = NnFilter.boundsOf(rrRuns);      // 0.109.0: r.rrMs / r.rrBad are rrRuns flattened in the same order (same loop)
         if (USE_X11_RULES) { r.timing = RhythmRule.timing(r.rrMs, r.rrBad, runBounds); r.early = r.timing.earlyCount; }      // 0.109.0 (X7-14, X11 E1): centred median of 8, 0.82 / 1.08
         else r.early = AfScreen.earlyBeats(allRr);
-        if (!ampAll.isEmpty()) r.rAmpUv = median(ampAll);
+        if (!ampAll.isEmpty()) { r.rAmpUv = median(ampAll); r.rAmpBeatsUv = r.rAmpUv; }
         if (!noiseAll.isEmpty()) r.noiseUv = median(noiseAll);
         r.inverted = runsMeasured > 0 && invRuns * 2 > runsMeasured;
         if (r.intervals < 10) {
@@ -1190,6 +1217,7 @@ public final class EcgR16Analyzer {
             // heart rate changed during the recording (for example recovering from exercise): measure per band
             if (!uneven) r.qtBands = EcgIntervals.bands(qtWins, qtRrs);
             EcgIntervals.forget(qtWins); EcgIntervals.forget(qtWide);      // 0.109.0 (X7b-2): free the BASELINE_FIX copies now
+            quoteTableR(r);      // 0.116.0 (audit item 11)
         }
         notHeartGate(r);
         if (USE_X11_RULES) applyX11(r, runBounds);      // 0.109.0 (X7-13 / X7-14)
@@ -1300,7 +1328,8 @@ public final class EcgR16Analyzer {
     static void applyX11(Result r, int[] runBounds) {
         boolean afRegime = r.afState == AfScreen.AF_LIKE || (r.rhythm != null && r.rhythm.strong);
         boolean hrvAf = afRegime || (AF_REGIME_FROM_R1 && r.afHeld0108 && r.notHeart == null);      // 0.109.0 round 3 (X7d): R1's AF decision before the display gate
-        r.nn = NnFilter.compute(r.rrMs, r.rrBad, runBounds, hrvAf, X11_H1B);
+        double[] rrHrv = HRV_SUBSAMPLE && r.rrFineMs != null && r.rrFineMs.length == r.rrMs.length ? r.rrFineMs : r.rrMs;      // 0.116.0 (audit item 9): HRV on fractional beat times
+        r.nn = NnFilter.compute(rrHrv, r.rrBad, runBounds, hrvAf, X11_H1B);
         boolean tone = !Double.isNaN(r.tone10Counts) && r.tone10Counts >= TONE_GATE_COUNTS;
         r.rmssd = tone ? Double.NaN : r.nn.rmssd;      // was the 20 % rule; tone records stay NaN as notHeartGate set them
         r.rhythmWord = RhythmRule.decide(r.notHeart != null, afRegime,
@@ -1391,6 +1420,43 @@ public final class EcgR16Analyzer {
         if (r.tone10Counts >= TONE_GATE_COUNTS) { r.hr = Double.NaN; r.rmssd = Double.NaN; }
     }
 
+    /** 0.116.0 (audit item 11): rAmpUv quotes the averaged-beat table R when there is one (QUOTE_TABLE_R). Pure. */
+    static void quoteTableR(Result r) {
+        if (!QUOTE_TABLE_R || r == null || r.qt == null || r.qt.seg == null || !r.qt.seg.valid || r.qt.beatsUsed < EcgIntervals.MIN_BEATS) return;      // under 40 averaged beats the per-beat median (more beats) stays
+        double t = Math.abs(r.qt.rAmpUv);
+        if (Double.isNaN(t) || Double.isInfinite(t) || t <= 0) return;
+        r.rAmpUv = t; r.rAmpFrom = "table";
+    }
+
+    /** 0.116.0 (audit item 8): the beats of a run (pk: sample index within run[skip..]) whose averaged-beat window (EcgIntervals.PRE before to POST after R; the per-beat amplitude window
+     *  is inside it) touches a stored second with max |counts| >= LEVEL_STEP_COUNTS or the LEVEL_RELEASE_S after one. The skipped settling seconds count too (their release can reach the run).
+     *  Adds the measured seconds and the beats to r's counters. Pure. */
+    static java.util.Set<Integer> levelStepBeats(List<byte[]> run, int skip, List<Integer> pk, Result r) {
+        java.util.Set<Integer> out = new java.util.HashSet<>();
+        int nAll = run.size() * FS, rel = (int) Math.round(LEVEL_RELEASE_S * FS), off = skip * FS;
+        int[] cum = null;
+        for (int s = 0; s < run.size(); s++) {
+            byte[] f = run.get(s);
+            int mx = 0;
+            for (int k = 0; k < FS; k++) mx = Math.max(mx, Math.abs(sample(f, k)));
+            if (mx < LEVEL_STEP_COUNTS) continue;
+            if (cum == null) cum = new int[nAll + 1];
+            if (s >= skip && r != null) r.levelStepSeconds++;
+            int a = s * FS, b = Math.min(nAll, (s + 1) * FS + rel);
+            cum[a] += 1; cum[b] -= 1;      // difference array, summed below
+        }
+        if (cum == null) return out;
+        int run1 = 0;
+        int[] pre = new int[nAll + 1];      // pre[i] = flagged samples in [0, i)
+        for (int i = 0; i < nAll; i++) { run1 += cum[i]; pre[i + 1] = pre[i] + (run1 > 0 ? 1 : 0); }
+        for (int p : pk) {
+            int a = Math.max(0, off + p - EcgIntervals.PRE), b = Math.min(nAll, off + p + EcgIntervals.POST + 1);
+            if (b > a && pre[b] - pre[a] > 0) out.add(p);
+        }
+        if (r != null) r.levelStepBeats += out.size();
+        return out;
+    }
+
     /*
      * R-wave amplitude (uV) and beat-to-beat noise (uV RMS of each beat minus
      * the run's median beat, -300..+550 ms) on the zero-phase 0.67-40 Hz +
@@ -1470,7 +1536,7 @@ public final class EcgR16Analyzer {
      * so it can be tested against real captures without a phone.
      */
     public static final class Strip {
-        /** Display trace in mV (zero-phase 0.67-40 Hz + 50 Hz notch); NaN = no usable signal. */
+        /** Display trace in mV (zero-phase 0.67-40 Hz + 50 Hz notch; from 0.116.0 after the strap pole is undone, StrapPole); NaN = no usable signal. */
         public double[] mv = new double[0];
         /** Strap quality byte (0-3) of the record each sample came from. */
         public byte[] quality = new byte[0];
@@ -1542,30 +1608,34 @@ public final class EcgR16Analyzer {
         Arrays.fill(raw, Double.NaN);
         byte[] q = new byte[n];
         byte[] flg = new byte[n];
+        boolean[] startRec = new boolean[n];      // 0.116.0: samples of a short record (the first, 245: the strap's start-up step, 6-7 mV decaying with ts 0.4 s) are placed but not drawn
         for (byte[] f : recs) {
             long idx = (u32(f, 11) & 0xffffffffL) - first;
             if (idx < 0 || idx >= nRec) continue;
-            int base = (int) idx * FS, cnt = EcgWhoopSpec.r16Count(f);
+            int cnt = Math.min(EcgWhoopSpec.r16Count(f), FS), base = (int) idx * FS, off = cnt < FS ? FS - cnt : 0;      // 0.116.0 (audit item 4): a short record (the first, 245) is the END of its second, as the live graph and the replay
             for (int k = 0; k < FS; k++) q[base + k] = f[21];
             for (int k = 0; k < cnt; k++) {
                 int v = EcgWhoopSpec.r16Sample(f, k);
+                if (off > 0) startRec[base + off + k] = true;
                 // rail samples and the amplifier's fast-recovery window are not ECG
-                if (EcgWhoopSpec.r16FastRecovery(f, k)) { flg[base + k] = 2; continue; }
-                if (Math.abs(v) >= EcgWhoopSpec.R16_RAIL) { flg[base + k] = 1; continue; }
-                raw[base + k] = v;
+                if (EcgWhoopSpec.r16FastRecovery(f, k)) { flg[base + off + k] = 2; continue; }
+                if (Math.abs(v) >= EcgWhoopSpec.R16_RAIL) { flg[base + off + k] = 1; continue; }
+                raw[base + off + k] = v;
             }
         }
+        double[] draw = raw.clone();      // 0.116.0: the display trace and the strip's beats leave a short record out, as 0.115.0 did (rawUv keeps every sample in place)
+        for (int k = 0; k < n; k++) if (startRec[k]) draw[k] = Double.NaN;
         double[] mv = new double[n];
         Arrays.fill(mv, Double.NaN);
         int i = 0;
         while (i < n) {
-            if (Double.isNaN(raw[i])) { i++; continue; }
+            if (Double.isNaN(draw[i])) { i++; continue; }
             int j = i;
-            while (j < n && !Double.isNaN(raw[j])) j++;
+            while (j < n && !Double.isNaN(draw[j])) j++;
             if (j - i >= FS) {
                 double[] uv = new double[j - i];
-                for (int k = 0; k < uv.length; k++) uv[k] = raw[i + k] * ScaleSetting.uv();
-                double[] z = EcgWhoopSpec.improvedFilter(uv);
+                for (int k = 0; k < uv.length; k++) uv[k] = draw[i + k] * ScaleSetting.uv();
+                double[] z = EcgWhoopSpec.improvedFilter(StrapPole.shift(uv, EcgIntervals.STRAP_HP_FC_HZ));      // 0.116.0 (audit item 4): strap pole undone (0.05 Hz in its place; the 0.67 Hz zero-phase high-pass removes the DC it leaves)
                 for (int k = 0; k < z.length; k++) mv[i + k] = z[k] / 1000.0;
             }
             i = j;
@@ -1573,11 +1643,11 @@ public final class EcgR16Analyzer {
         List<Integer> beats = new ArrayList<>();
         i = 0;
         while (i < n) {
-            if (Double.isNaN(raw[i]) || q[i] != 3) { i++; continue; }
+            if (Double.isNaN(draw[i]) || q[i] != 3) { i++; continue; }
             int j = i;
-            while (j < n && !Double.isNaN(raw[j]) && q[j] == 3) j++;
+            while (j < n && !Double.isNaN(draw[j]) && q[j] == 3) j++;
             if (j - i >= 5 * FS) {
-                double[] seg = Arrays.copyOfRange(raw, i, j);
+                double[] seg = Arrays.copyOfRange(draw, i, j);
                 for (int p : peaks(seg)) beats.add(i + p);
             }
             i = j;
@@ -1595,7 +1665,7 @@ public final class EcgR16Analyzer {
             if ((f[23] & 0xff) != 0) { s.strapResult = f[23] & 0xff; s.strapMask = f[26] & 0xff; s.strapHr = f[27] & 0xff; }      // 0.109.0 (X7-7): bytes 26 and 27 of the same record
         }
         try { StrapDecode.mapRecords(s, recs, first, nRec); } catch (Throwable ignored) { }      // 0.109.0 (X7-7): record map, contact counts, lead-on c, the stream head
-        s.firstSampleIdx = (int) Math.max(0, firstWithSamples) * FS;
+        s.firstSampleIdx = (int) Math.max(0, firstWithSamples) * FS;      // 0.116.0: still the START of that record's second (StrapBeatCheck's fallback B / 2 was fitted on it); a short first record's samples now sit at its end
         s.beats = new int[beats.size()];
         for (int k = 0; k < s.beats.length; k++) s.beats[k] = beats.get(k);
         s.startUnix = u32(recs.get(0), 15) & 0xffffffffL;

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): the texts say what the 0.116.0 analysis does (ST row, QT/ST windows note, methods: clean segments and polarity, limitations): the strap high-pass undone at the stated corner on the averaged beats
+// and the strip (or 'not undone'), beats found and timed on the trace as recorded, the lead turned over when read inverted, segments starting 3 s after a fast-recovery, railed or lead-off second. pageMethods takes the result. The beat-correlation limit in the methods text is the one the selection in use applies (own 0.95, quality-3 0.9; was a fixed 'under 0.9').
 // FILE VERSION 0.23.0 (28 Oct 2026): the pages of the professional ECG report, drawn through a small Pen interface so the same code runs on the phone (PdfDocument) and in the test bench.
 // Research use only: not a diagnosis and not a medical device.
 
@@ -35,7 +37,7 @@ final class ProPdf {
         pageAnswers(p, r, h, info); pageSummary(p, r, info); pageStrip(p, r, info); pageBeat(p, r, info); pageHrv(p, r, info); pageBand(p, r, info);
         if (h != null && h.nPaired >= 20) pageH10(p, r, h, info);
         pageConditions(p, r, info); pageDetectors(p, r, info);
-        pageEval(p, r, info); pageMethods(p, info); pageRefs(p, info);
+        pageEval(p, r, info); pageMethods(p, r, info); pageRefs(p, info);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -56,6 +58,8 @@ final class ProPdf {
     }
     static double bullet(Pen p, String s, double x, double y, double maxW, double size) { p.dot(x + 3, y - size * 0.32, 1.8, BLUE, -1); return para(p, s, x + 12, y, maxW - 12, size, size * 1.32, INK, false) + 2; }
     static String f0(double v) { return Double.isNaN(v) ? "-" : String.format(Locale.UK, "%.0f", v); }
+    /** 0.116.0: the strap corner undone by the analysis, as text ("0.400 Hz"); null when the trace was measured as recorded. */
+    static String poleTxt(ProAnalysis.Result r) { return r != null && r.proPoleHz > 0 ? String.format(Locale.UK, "%.3f Hz", r.proPoleHz) : null; }
     static String f1(double v) { return Double.isNaN(v) ? "-" : String.format(Locale.UK, "%.1f", v); }
     /** 0.23.2: the spectrum is only computed from about 64 s of beats; without it LF, HF and the breathing peak are not values (they used to print as 0 and a first-bin artefact). */
     static boolean specOk(ProAnalysis.Hrv h) { return h != null && (h.lf > 0 || h.hf > 0); }
@@ -179,7 +183,7 @@ final class ProPdf {
             {"QRS duration", ciTxt(v.qrs, r.ci[0], "ms"), "under 120 ms", "Slope threshold 4 % of the steepest slope on a 40 Hz low-pass (0.45.1). Against cardiologists' marks on 180 LUDB records at 500 Hz this rule read the QRS onset +1 ms and the offset 0 ms from theirs on average (the 8 % rule: +9 and -11 ms); the 8 % rule gives " + f0(v.qrsAlt) + " ms on this reading. " + (v.qrsIndicative ? "Indicative only: " + v.nBeats + " beats, fewer than 100. " : "Average of " + v.nBeats + " beats. ") + "R wave width at 50 / 25 / 10 % of its height: " + f1(v.rW50) + " / " + f1(v.rW25) + " / " + f1(v.rW10) + " ms. Method dependent."},
             {"QT interval", ciTxt(v.qt, r.ci[2], "ms"), "depends on rate", "QRS onset to the tangent T end; repeatable, but absolute accuracy about 40 ms (QT Database test)."},
             {"QTc Fridericia", ciTxt(v.qtcF, r.ci[3], "ms"), "under 450 men, 460 women", "QT / R-R^(1/3); Bazett " + f0(v.qtcB) + " ms, Framingham " + f0(v.qtcFr) + " ms (the heart-rate recovery of 29 Oct favoured Fridericia and Framingham over Bazett)."},
-            {"ST at J+60 ms", f0(v.st) + " uV", "about 0", "Relative to the end of the PR segment; the 0.5 Hz zero-phase filter matched a 0.05 Hz reference within 1 uV."},
+            {"ST at J+60 ms", f0(v.st) + " uV", "about 0", "Relative to the end of the PR segment, " + (poleTxt(r) != null ? "with the strap high-pass (" + poleTxt(r) + ") undone" : "as recorded (strap high-pass not undone)") + "; the 0.5 Hz zero-phase filter after it matched a 0.05 Hz reference within 1 uV."},
             {"P / R / S / T", f0(v.pAmp) + " / " + f0(v.rAmp) + " / " + f0(v.sAmp) + " / " + f0(v.tAmp) + " uV", "wrist lead", "S = lowest point within 80 ms after R. Scale is the design value, not checked with a calibrator."}};
         double ty = 410; double[] cx = {36, 150, 290, 420};
         for (int i = 0; i < rows.length; i++) { if (i == 0) p.rect(36, ty - 11, W - 72, 15, LIGHT, -1, 0); for (int j = 0; j < 4; j++) para(p, rows[i][j], cx[j] + 3, ty, j < 3 ? cx[j + 1] - cx[j] - 6 : W - 36 - cx[3] - 6, 7.8, 9, i == 0 ? INK : (j == 3 ? GREY : INK), i == 0 || j == 1); ty += (i == 0 ? 17 : 20); p.line(36, ty - 12, W - 36, ty - 12, 0.3, 0xC8D3DF); }
@@ -358,7 +362,7 @@ final class ProPdf {
                 {"QT (tangent), ms", f0(qm), f1(r.qtSdAcross), f1(r.qtSigMean), f1(qr), qr > 1.5 ? "varies more than the error" : "within measurement error"},
                 {"ST at J+60 ms, uV", f0(sm), f1(r.stSdAcross), f1(r.stSigMean), f1(sr), sr > 1.5 ? "varies more than the error" : "within measurement error"}};
             for (int i = 0; i < rows.length; i++) { if (i == 0) p.rect(36, y - 11, 770, 15, LIGHT, -1, 0); p.text(rows[i][0], 40, y, 8.5, INK, i == 0, 0); p.text(rows[i][1], 190, y, 8.5, INK, i > 0, 0); p.text(rows[i][2], 260, y, 8.5, INK, i > 0, 0); p.text(rows[i][3], 345, y, 8.5, INK, i > 0, 0); p.text(rows[i][4], 440, y, 8.5, INK, i > 0, 0); p.text(rows[i][5], 540, y, 8.5, i == 0 ? INK : GREY, i == 0, 0); y += 17.5; }
-            y += 4; y = para(p, nw + " windows. A QT or ST change is real only when it exceeds about twice the measurement error. The strap's input has a first-order high-pass of about 0.40 Hz (start-up decays and test tones, November 2026), which lowers the T wave and pulls the ST level down after a tall R; the HTML report shows QT, T and ST with it undone. The ST here is measured as recorded, after this report's 0.5 Hz zero-phase filter. The microvolt scale itself is still unverified.", 40, y, 760, 8.5, 11, GREY, false) + 4;
+            y += 4; y = para(p, nw + " windows. A QT or ST change is real only when it exceeds about twice the measurement error. The strap's input has a first-order high-pass of about 0.40 Hz (start-up decays and test tones, November 2026), which lowers the T wave and pulls the ST level down after a tall R. " + (poleTxt(r) != null ? "Here it is undone at " + poleTxt(r) + " (a 0.05 Hz pole in its place) on these windows, the mean beat and the strip, before this report's 0.5 Hz zero-phase filter; the beats are found and timed on the trace as recorded." : "Here it is not undone (the strap corner is set to 'as recorded'), so T and ST read low after a tall R.") + " The microvolt scale itself is still unverified.", 40, y, 760, 8.5, 11, GREY, false) + 4;
         }
     }
 
@@ -397,12 +401,12 @@ final class ProPdf {
         para(p, "What it does not show: that the strap detects atrial fibrillation (none was recorded by this strap; the AF database is two-lead ambulatory data), or that any value here is clinically accurate. A clinician must review any ECG.", 36, y + 2, W - 72, 8.6, 11, GREY, false);
     }
 
-    static void pageMethods(Pen p, Info info) {
+    static void pageMethods(Pen p, ProAnalysis.Result r, Info info) {      // 0.116.0: + r (the corner, the polarity and the selection used)
         header(p, "Methods and limitations", null, info, 9);
         double y = 96, w = W - 72; p.text("Methods in brief", 36, y, 12, BLUE, true, 0); y += 16;
         String[] m = {
-            "Record: live raw ECG frames (type 43, layout 16, 500 samples a second, 18-bit signed, CRC checked) at " + String.format(java.util.Locale.US, "%.5f", ScaleSetting.uv()) + " microvolts per count" + ScaleSetting.tag() + " (the strap's own conversion; 0.0621 before app 0.53.0). Seconds with the strap quality flag 3 and no flagged or railed samples form the clean segments (0.5 s trimmed at each end).",
-            "Beats: 0.5 Hz high-pass and 50 Hz notch (zero phase); R apexes from the 5 to 20 Hz energy envelope refined to the sample maximum; windows of 500 ms before to 800 ms after the apex; sub-sample alignment by cross-correlation using only the 5 to 30 Hz band; beats with a correlation under 0.9 to the median beat are dropped.",
+            "Record: live raw ECG frames (type 43, layout 16, 500 samples a second, 18-bit signed, CRC checked) at " + String.format(java.util.Locale.US, "%.5f", ScaleSetting.uv()) + " microvolts per count" + ScaleSetting.tag() + " (the strap's own conversion; 0.0621 before app 0.53.0). Clean segments: " + (r != null && r.oldSelection ? "seconds with the strap quality flag 3" : "seconds with the strap quality flag 1 or more from the 13th second on (flag 3 only when fewer than 30 beats match)") + " and no flagged or railed samples, 0.5 s trimmed at each end; a segment starts at least 3 s after any second with a fast-recovery, railed or lead-off sample. Polarity: one decision per reading (5 to 20 Hz band, the larger tail, as the app's rhythm analysis); " + (r != null && r.inverted ? "this lead was read inverted (strap polarity) and turned over before measuring." : "this lead was read upright."),
+            "Beats: 0.5 Hz high-pass and 50 Hz notch (zero phase); R apexes from the 5 to 20 Hz energy envelope refined to the sample maximum; windows of 500 ms before to 800 ms after the apex; sub-sample alignment by cross-correlation using only the 5 to 30 Hz band; beats with a correlation " + (r != null && r.oldSelection ? "under 0.9" : "of 0.95 or less (80 ms before to 120 ms after the apex)") + " to the median beat are dropped.",      // 0.116.0: the value the selection in use applies (own 0.95, quality-3 0.9)
             "Delineation: QRS onset and end where the absolute slope falls under 5 % of its maximum around the R wave; isoelectric level at the end of the PR segment; P wave as the largest upright deflection 230 to 40 ms before the QRS (15 % boundaries); T end by the tangent method on the steepest descent after the T peak (15 Hz low-pass). Ranges: 300 bootstrap resamples of the beats.",
             "Variability: artifact filter, SDNN of the detrended series, RMSSD, pNN50, Poincare SD1 and SD2; spectrum from the series resampled at 4 Hz (cubic spline), linear trend removed, Welch with 64 s Hann segments, LF 0.04 to 0.15 Hz and HF 0.15 to 0.40 Hz.",
             "Bandwidth study: signal to noise of the averaged QRS per band against a sign-flip bootstrap of the residuals; single-beat signal to noise against the T-P stretch; split-half reproducibility of the 40 to 150 Hz trace; the filtered stream (R17) averaged phase-correct around the same beats.",
@@ -411,7 +415,7 @@ final class ProPdf {
         y += 8; p.text("Limitations", 36, y, 12, BLUE, true, 0); y += 16;
         String[] l = {
             "One strap, one person, one lead; readings at rest or shortly after exertion. Nothing here is a diagnosis.",
-            "The amplitude scale is the design value and was not checked with a calibrator. ST levels are altered by the 0.5 Hz high-pass of the analysis and by the strap's own filtering.",
+            "The amplitude scale is the design value and was not checked with a calibrator. " + (poleTxt(r) != null ? "The strap's first-order high-pass is undone at " + poleTxt(r) + " on the mean beat, its windows and the strip (the corner set for this copy of the app: strap A measured 0.393 Hz, B and C 0.40 until measured), so T and ST depend on that corner; the beats are found and timed on the trace as recorded." : "The strap's first-order high-pass (about 0.40 Hz) is not undone in this report, so T and ST read low after a tall R.") + " ST levels are also altered slightly by the 0.5 Hz zero-phase high-pass of the analysis.",
             "The delineation was validated on single-lead Holter data of a different kind (QT Database, normal and abnormal records); the PR and the T end are not accurate enough for clinical measurement. The CSE tolerance limits are shown for orientation.",
             "Reference values come from healthy volunteers (NSRDB, ages about 25 to 45) and published norms; a comparison with a different age or a post-work reading is only a rough guide.",
             "The signal above 40 Hz was tested for reality and for use in timing; its value for waveform morphology in disease was not tested."};

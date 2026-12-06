@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): the ECG history entry stores the R method of the reading (rMethod: 'wide' = 0.5-150 Hz averaged beat, '40Hz' = the 40 Hz table beat) and where the
+// headline R came from (rAmpFrom: 'table' / 'beats'), beside qtMethod. Nothing else changed.
 // FILE VERSION 0.112.0 (5 Dec 2026): InReadingProbe (read-only GETs 11 / 26 / 62 / 84 / 147 / 152 during ONE reading, armed by the research switch research_opcode_inreading, default off, switches itself off at the strap's reply to the START): inReadingReply() + inReadingIo() next to requestOpcodeProbe(); hooks: onCharacteristicChanged (replies), logRaw (the app's own TX lines, only while the probe runs), GATT disconnect (disarm), isForbiddenOpcode (147 / 152 only inside this probe's own send, as for OpcodeReadProbe); the idle probes refuse to start while it runs. The capture path, start sequence, stop rules, saving and pulls are untouched.
 // FILE VERSION 0.111.0 (4 Dec 2026): OpcodeReadProbe (read-only GET probe: 62 AFE parameters, 147 / 152 / 84 / 141 / 1 / 67 with documented bodies, 2 / 76 / 80 / 40 / 42 / 44 / 98 as expected-unsupported checks); requestOpcodeProbe(); isForbiddenOpcode lets 147 and 152 through only while that probe runs (146 and everything else >= 146 stays blocked).
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): the session rhythm text counts early beats with RhythmRule (X11 E1). captureStoredEcgRecord() hands R18 (124 B) to bankR18(): a preallocated 1,800-record ring, no allocation, never throws; runStoredEcgAnalysis copies this reading's R18 out on the analysis thread (EcgAux.attach -> StrapDecode.attachR18). The ECG history keeps qtMs / qtcF only for a QT the report's gate accepts (EcgReport.qtReliable), so a rejected QT no longer enters the between-reading spread (ReadingRules).
@@ -4259,6 +4261,7 @@ public class MainActivity extends NewLookActivity {
                     r.put("qtModelMs", stored.qt.qtMs); r.put("strapHpFcHz", stored.qt.headlineFcHz);
                     r.put("qtMethod", stored.qt.qtMethod); r.put("tMethod", stored.qt.tMethod);      // 0.109.0 (X7b-3): W1-PC.PA-1 or 0108 ("qtMs" stays the as-recorded 0.108.2 value)
                 }      // 0.71.3: for the between-reading spread (ReadingRules)
+                if (stored.qt != null && stored.qt.rMethod != null) { r.put("rMethod", stored.qt.rMethod); r.put("rAmpFrom", stored.rAmpFrom); }      // 0.116.0 (audit item 3, N6): the band of the table R ('wide' / '40Hz') and where the headline R came from ('table' / 'beats')
                 e.put("stored", r);
             }
             if (at >= 0) arr.put(at, e); else arr.put(e);

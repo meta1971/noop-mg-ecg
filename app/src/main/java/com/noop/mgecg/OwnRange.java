@@ -10,6 +10,8 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): the R wave usual keeps only earlier readings measured in the same band as this one (meta ecg-rm: 'wide' = the 0.116.0 0.5-150 Hz beat,
+// '40Hz' = the 40 Hz table beat; a report without the tag is 40Hz), so old 40 Hz R values are never mixed with the new wide R (Hist.rvm, keepR; EcgReport calls it).
 // FILE VERSION 0.110.1 (4 Dec 2026, F1): one name and one usual for the noise between beats (EcgReport.noiseQrsBandUv, tag ecg-noise): NOISE_NAME, noiseBand() and noiseSay() serve the
 // line under the grade (EcgReport.noiseLine), the PDF (OnePage) and this card alike, so the report no longer prints a fixed "usual 14 to 20 uV" beside his own usual. card() takes a loaded Hist.
 // FILE VERSION 0.94.0 (26 Nov 2026): noise (8 to 25 Hz, uV) and R wave (mV) join heart rate, HRV and QT: new reports carry the meta tags ecg-noise and ecg-r, the card shows a bar for each from 8 earlier readings that carry them, and qtSplit() gives the ECG card on the phone the QT of a reading and of the ones before it from the stored ECG history.
@@ -54,7 +56,20 @@ final class OwnRange {
     // ------------------------------------------------------------------ history from the saved reports
 
     /** HR (bpm) and HRV (ms) of earlier grade A/B readings, oldest first, from the report files in {@code dir}; {@code excludeName} (this reading's own file) is skipped. */
-    static final class Hist { List<Double> hr = new ArrayList<>(), hrv = new ArrayList<>(), nz = new ArrayList<>(), rv = new ArrayList<>(); int files; }
+    static final class Hist { List<Double> hr = new ArrayList<>(), hrv = new ArrayList<>(), nz = new ArrayList<>(), rv = new ArrayList<>(); int files;
+        List<String> rvm = new ArrayList<>(); }      // 0.116.0: the R method (ecg-rm) of each rv value, same order
+
+    /** 0.116.0 (audit item 3, N6): keep only the R values measured with {@code method} (EcgIntervals.R_METHOD_WIDE / R_METHOD_40); null or "-" keeps none of them
+     *  (no R row then). A report without ecg-rm (before 0.116.0) wrote the 40 Hz table R. Pure. */
+    static void keepR(Hist h, String method) {
+        if (h == null) return;
+        List<Double> v = new ArrayList<>(); List<String> m = new ArrayList<>();
+        for (int i = 0; i < h.rv.size(); i++) {
+            String rm = i < h.rvm.size() ? h.rvm.get(i) : EcgIntervals.R_METHOD_40;
+            if (method != null && method.equals(rm)) { v.add(h.rv.get(i)); m.add(rm); }
+        }
+        h.rv = v; h.rvm = m;
+    }
 
     static Hist load(File dir, String excludeName) {
         Hist h = new Hist();
@@ -78,7 +93,7 @@ final class OwnRange {
             if (hrv != null) h.hrv.add(hrv);
             Double nz = num(meta(head, "ecg-noise")), rr = num(meta(head, "ecg-r"));      // 0.94.0: only readings made with 0.94.0 or later carry them
             if (nz != null) h.nz.add(nz);
-            if (rr != null) h.rv.add(rr / 1000.0);
+            if (rr != null) { String rm = meta(head, "ecg-rm"); h.rv.add(rr / 1000.0); h.rvm.add(rm == null || rm.equals("-") ? EcgIntervals.R_METHOD_40 : rm); }      // 0.116.0: with its R method
         }
         return h;
     }

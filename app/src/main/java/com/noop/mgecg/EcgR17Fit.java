@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): the model is the decoded firmware chain on R16 counts (StrapR17.run, primed: the hour may start mid-reading) instead of the 29 Sep replica
+//   (0.50 Hz Q 0.7156, 271-tap Kaiser). R17_FIT then reads gain about 1.0000, lag 0 and unexplained about 0 %: a model check; scale = the firmware constant 1e6 / (2^17 x 120) x gain.
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -52,14 +55,15 @@ final class EcgR17Fit {
         }
         if (last < first) { res.why = "no stored records"; return res; }
         int n = (int) Math.min(last - first + 1, 3600);
-        double[] uv = new double[n * EcgR16Analyzer.FS];
+        int[] c16 = new int[n * EcgR16Analyzer.FS];
         for (byte[] f : r16) {
             if (f.length != 1584) continue;
             long k = u32(f, 11) - first;
             if (k < 0 || k >= n || EcgWhoopSpec.r16Count(f) != 500) continue;
-            for (int i = 0; i < 500; i++) uv[(int) k * 500 + i] = EcgWhoopSpec.r16Sample(f, i) * ScaleSetting.uv();
+            for (int i = 0; i < 500; i++) c16[(int) k * 500 + i] = EcgWhoopSpec.r16Sample(f, i);
         }
-        double[] rep = EcgWhoopSpec.whoopLiveReplica(uv);
+        int[] mod = StrapR17.run(c16, true).r17;      // 0.116.0: R17 index j <-> R16 index 5j, as the strap's own; missing seconds are zeros (the settled-seconds rule below keeps 3 s away)
+        double[] rep = new double[mod.length]; for (int i = 0; i < rep.length; i++) rep[i] = mod[i];
         // real R17 by record, only where it is clean
         Map<Long, short[]> ok = new HashMap<>();
         for (byte[] f : r17) {
@@ -107,7 +111,7 @@ final class EcgR17Fit {
             }
         }
         if (Double.isNaN(res.gain)) { res.why = "no usable overlap"; return res; }
-        res.scale = ScaleSetting.uv() * res.gain;
+        res.scale = StrapR17.UV_PER_COUNT * res.gain;      // 0.116.0: the model already works in the firmware's microvolts
         return res;
     }
 }

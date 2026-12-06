@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): the R17 constants follow the decoded firmware chain (StrapR17, 6 Dec): high-pass 0.500 Hz Q 0.70711 (was the fit 0.53 Hz Q 0.72),
+//   delay 263 ms = (102 + 29.5) / 500 s (was 264.5), low-pass -1 dB 37.6 Hz and -3 dB 41.2 Hz of the whole chain against its 3-25 Hz passband (was 37.4 / 41.0 measured), plus the
+//   design edges of the 60-tap equiripple low-pass (35.6 / 63.7 Hz) and the notches (50 and 60 Hz, Q 5). whoopLiveReplica() now runs the same chain (notches, 0.5 Hz high-pass,
+//   the firmware's 60 taps, R17[j] from sample 5j - 102) instead of the 29 Sep Kaiser fit; same signature and alignment. The scale R16_UV_PER_COUNT stays 0.06358.
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -90,6 +95,7 @@ public final class EcgWhoopSpec {
      * event 118 reads E = R16 x 0.0621 x 1.002 (+-0.009, 3 readings, decode log 143.14), i.e. the firmware's beat analyser seems to work at about 0.0621; with 0.06358 the same check reads 0.98. E's definition (S window, filter)
      * is uncertain by 1-2 %, so it cannot separate the two (the app writes E over our mean at BOTH scales); the difference is 2.3 %. NOT yet confirmed by a known source (Lab S runs D to G).
      * FILTERED STREAM R17 (100 Hz, int16, the strap's own microvolts), measured: second-order high-pass 0.53 Hz (Q 0.72), low-pass -1 dB 37.4 Hz and -3 dB 41.0 Hz (steep), flat within about 1 % from 3 to 25 Hz, delay 264.5 ms.
+     * (0.116.0: superseded by the decoded chain, see R17_HP_CORNER_HZ below.)
      * 0.53.9 (12 Nov 2026, decode log 182-186): STATE OF THE EVIDENCE FOR 0.06358. FOR: the firmware's own constant (above); the public data sheet cover (15.6 ENOB at 0.6 uV rms = full scale 100 +- 4 mV p-p at the
      * lowest gain = 1.0 V reference); the chip's gain table has no 100 V/V (a third party's 76.29 nV per count needs 100 V/V at 1.0 V or 120 V/V at 1.2 V); the step bound (at most 0.068 with the largest edge, 0.072 with the
      * full model of decode log 159.2: the bound depends on how the edge is fitted and is weak). AGAINST: one third party (sennnen/maverick ADR-034) compared WHOOP's printed report with decoded counts of one 29 s recording
@@ -97,7 +103,12 @@ public final class EcgWhoopSpec {
      * R16 x 0.0621 about 6 % low (scale about 0.066). NOT settled: the data sheet's register pages (83-166) are under NDA; a known-voltage test is the decider.
      * RAW STREAM R16: decays after steps with time constants of 2 to 9 s (corners 0.02-0.08 Hz, median 0.03 Hz, contact dependent); the chip's analog high-pass with about 10 uF is the best reading (INFERRED).
      */
-    public static final double R17_HP_CORNER_HZ = 0.53, R17_HP_Q = 0.72, R17_LP_MINUS1DB_HZ = 37.4, R17_LP_MINUS3DB_HZ = 41.0, R17_DELAY_MS = 264.5;
+    /* 0.116.0 (6 Dec 2026): DECODED firmware chain (StrapR17): x = trunc0(count x 1e6 / (2^17 x 120)) -> RBJ notches 50 and 60 Hz Q 5 -> 60-tap linear-phase equiripple low-pass
+     * (design edges 35.6 / 63.7 Hz) -> 2nd-order Butterworth high-pass 0.500 Hz Q 0.7071 (bilinear, 500 Hz) -> R17[j] from sample 5j - 102: R17[j] lines up with R16[5j] by index,
+     * its content 263 ms behind. -1 / -3 dB of the whole chain against its 3-25 Hz passband: 37.6 / 41.2 Hz. Was (fits, 0.53.2): 0.53 Hz, Q 0.72, 37.4 / 41.0 Hz, 264.5 ms. */
+    public static final double R17_HP_CORNER_HZ = 0.500, R17_HP_Q = 0.70711, R17_LP_MINUS1DB_HZ = 37.6, R17_LP_MINUS3DB_HZ = 41.2, R17_DELAY_MS = 263.0;
+    public static final double R17_LP_PASS_EDGE_HZ = 35.6, R17_LP_STOP_EDGE_HZ = 63.7, R17_NOTCH_Q = 5.0;
+    public static final int R17_LP_TAPS = 60, R17_OFFSET = 102;          // R17[j] = chain output at R16 sample 5j - 102 (StrapR17.OFFSET)
     public static final double R17_PASSBAND_OVER_OLD_R16 = 1.0238;               // R17 microvolts / (R16 counts x 0.0621) between 3 and 25 Hz = 0.06358 / 0.0621
     public static final double R16_HP_CORNER_HZ_EST = 0.035, R16_HP_CORNER_HZ_LOW = 0.019, R16_HP_CORNER_HZ_HIGH = 0.076;   // the raw stream's own low-frequency decay (contact dependent; INFERRED)
 
@@ -211,11 +222,10 @@ public final class EcgWhoopSpec {
 
     // --------------------------------------------------------------- filters
     /*
-     * The strap's own live filter, measured from paired R16/R17 data:
-     * 2nd-order Butterworth-like high-pass with -3 dB at 0.5 Hz, flat to
-     * ~35 Hz, linear-phase low-pass ~41 Hz, ~270 ms group delay, then every
-     * 5th sample kept (500 -> 100 Hz). whoopLiveReplica() reproduces it from
-     * R16 at r = 0.998 (refit 29 Sep 2026, see there). R17 needs no further filtering on the phone (WHOOP's
+     * The strap's own live filter (decoded 6 Dec 2026, StrapR17; earlier text measured it):
+     * 2nd-order Butterworth high-pass 0.500 Hz, notches 50 and 60 Hz, a 60-tap
+     * linear-phase low-pass (-3 dB 41.2 Hz), 263 ms delay, then every 5th
+     * sample kept (500 -> 100 Hz). whoopLiveReplica() runs the same chain (0.116.0). R17 needs no further filtering on the phone (WHOOP's
      * app applies none; 50 Hz mains sits at R17's Nyquist, above its band).
      *
      * improvedFilter() is for stored R16: zero-phase 0.67 Hz high-pass (the
@@ -306,6 +316,10 @@ public final class EcgWhoopSpec {
     /**
      * Reproduces the strap's live R17 from R16 (uV in at 500 Hz, uV out at 100 Hz).
      *
+     * 0.116.0: the decoded firmware chain (StrapR17) without its integer steps: notches 50 and 60 Hz (Q 5), the firmware's 60 low-pass taps, 0.500 Hz Q 0.7071
+     * high-pass; out[j] = chain output at input sample 5j - 102 (the first samples repeat input 0), so out[j] lines up with R16[5j] as the strap's R17[j] does.
+     * For a sample-exact R17 from counts use StrapR17. The history below is the 29 Sep fit this replaced.
+     *
      * Refitted 29 Sep 2026 on two runs (about 6 minutes of paired R16/R17, output
      * of a free 800-tap least-squares filter as the ceiling): causal 2nd-order
      * high-pass at 0.50 Hz (Q 0.716), then a 271-tap linear-phase low-pass
@@ -319,13 +333,12 @@ public final class EcgWhoopSpec {
      */
     public static double[] whoopLiveReplica(double[] uv500) {
         double fs = 500;
-        double[] y = runCausal(uv500, Biquad.highPass(fs, 0.50, 0.7156));
-        double[] h = firLowPassKaiser(271, 42.6, fs, 15.0);
-        final int phase = 3;
-        int n = uv500.length - phase;
-        double[] out = new double[Math.max(0, (n + 4) / 5)];
+        double[] y = runCausal(uv500, Biquad.notch(fs, 50.0, R17_NOTCH_Q), Biquad.notch(fs, 60.0, R17_NOTCH_Q), Biquad.highPass(fs, R17_HP_CORNER_HZ, StrapR17.HP_Q));      // linear: the order does not matter without the firmware's integer steps
+        double[] h = StrapR17.lpTaps();
+        int n = uv500.length - 3;
+        double[] out = new double[Math.max(0, (n + 4) / 5)];      // same length as before 0.116.0
         for (int k = 0; k < out.length; k++) {
-            int idx = k * 5 + phase;
+            int idx = Math.min(uv500.length - 1, k * 5 - R17_OFFSET);
             double s = 0;
             for (int j = 0; j < h.length; j++) s += h[j] * y[Math.max(0, idx - j)];
             out[k] = s;

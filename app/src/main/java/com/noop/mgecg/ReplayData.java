@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): audit item 4: the replay trace undoes the strap's analogue high-pass (StrapPole.shift, corner EcgIntervals.STRAP_HP_FC_HZ, 0.05 Hz in its place)
+// before its MCR trace or 0.67-40 Hz filter, so T and ST are drawn as the skin signal (as recorded they were 10-21 % low, ST60 4-40 uV low). The beats still come from the
+// as-recorded stretch, so the beat marks, their count and the per-second classes do not move.
 // FILE VERSION 0.45.0 (8 Nov 2026): the trace of every stretch of 2 s or more is the MCR v1 trace (median-cascade baseline, decode log 137.2) low-passed at 40 Hz, and the beats are the MCR-validated detections (rho under 0.6 rejected, split pairs merged; ProMcr); shorter stretches keep the old filter.
 // FILE VERSION 0.44.0 (7 Nov 2026): the whole 500 Hz reading laid out for the replay on the result card (decode log 50.6 item 1, A3). Pure Java (no Android):
 // the live raw frames of the reading (live_raw bin, CRC-valid layout-16 frames) become a display trace in mV (the stored-R16 zero-phase 0.67-40 Hz + 50 Hz
@@ -77,8 +80,13 @@ final class ReplayData {
             int j = i; while (j < n && !Double.isNaN(uv[j])) j++;
             if (j - i >= FS) {
                 double[] seg = Arrays.copyOfRange(uv, i, j), z = null, tr = null;
-                if (j - i >= 2 * FS) { try { tr = ProMcr.trace(seg); z = ProDsp.filtfilt(tr, ProDsp.butterLow(4, 40, FS)); } catch (Throwable e) { tr = null; z = null; } }
-                if (z == null) z = EcgWhoopSpec.improvedFilter(seg);
+                double[] segD = StrapPole.shift(seg, EcgIntervals.STRAP_HP_FC_HZ);      // 0.116.0 (audit item 4): the display stretch with the strap pole undone (a copy when the headline is as recorded)
+                boolean undone = EcgIntervals.STRAP_HP_FC_HZ > 0;
+                if (j - i >= 2 * FS) {
+                    try { tr = ProMcr.trace(seg); } catch (Throwable e) { tr = null; }      // beats: the as-recorded stretch, as before
+                    try { double[] td = undone ? ProMcr.trace(segD) : tr; if (td != null) z = ProDsp.filtfilt(td, ProDsp.butterLow(4, 40, FS)); } catch (Throwable e) { z = null; }
+                }
+                if (z == null) z = EcgWhoopSpec.improvedFilter(segD);
                 for (int k = 0; k < z.length; k++) d.mv[i + k] = z[k] / 1000.0;
                 if (j - i >= 4 * FS) {
                     boolean done = false;

@@ -1,4 +1,9 @@
 package com.noop.mgecg;
+// FILE VERSION 0.116.0 (6 Dec 2026): 'B   Cell steps' asks CELL (mV, 2000m range), R1 (ohm, or the kohm the 200k range shows), R2 read in place and the probe OFFSET (ohm);
+//   the seven meter readings are optional (a cross-check of V only). The run is scored by CellStepFit (port of MG_cell124 v1.2) and stored as cellstep_* reading notes.
+//   The card offers 'Use this K' only for GAIN 120 / GAIN 160 with n >= 5 clean edges and the 95 % range within +-2 % (and no unresolved +3 % level step, no meter-check
+//   flag: CellStepFit.useBlock); it asks once and then goes through ScaleSetting.set
+//   (its 0.02-0.2 guard), as provisional. Nothing changes the scale by itself. Cue and row text say switch ON / OFF.
 // 0.105.0 (1 Dec 2026): the METER RUN (LabQuick.ONE, LabOne, LabOneSheet): its rows under the quick block, its cue, the meter form before the analysis, its own result card; startOne() and gateFor() are the two doors LabOneSheet uses.
 // 0.100.0 (29 Nov 2026): Response runs row (LabQuick.FRQ2 and AMP) under THE BOXES; the sound export saves ten WAV files (LabQ_FRQ2.wav and LabQ_AMP.wav are new); the quick tick box text is not written for the two response runs.
 // 0.71.2 (19 Nov 2026): QUICK TICKS cut to ONE ROUTE of four short runs that need no meter number: 1 rig gate, 2 L1, 3 G3, 4 C2 (about 3 minutes of reading in all). The route shows the next run, every run opens a numbered list of what to do before Start, and each result has a Next run button. GAIN is parked (it needs an AC millivolt meter; the DT832 has none, as far as known) and the old text that sent the owner to V~ 200 mV is corrected everywhere. The old tests stay under ALL TESTS.
@@ -84,7 +89,7 @@ final class SimLabSheet {
         row(box, "G   AF replay", "A real atrial-fibrillation record, 2 minutes: the strap's and the app's verdict against a known rhythm. 2.5 min.", () -> { d[0].dismiss(); startDirect('G'); });
         TextView vh = p.t("DIVIDER RUNS", 11, 0xFF6EC3FF, 600); vh.setLetterSpacing(0.12f); box.addView(vh, p.lp(-1, -2, 18));
         row(box, "A   Audio ladder", "DC steps, 10 Hz levels, tones 0.5-40 Hz. 3 min. Needs a phone output that passes DC (Part 2A).", () -> { d[0].dismiss(); startA(); });
-        row(box, "B   Cell steps", "Clip ON at 1:00, 3:00, 5:00, OFF at 2:00, 4:00, 6:00, STOP 7:00. For an AC-coupled phone (Part 2B).", () -> { d[0].dismiss(); start('B', 425_000L); });
+        row(box, "B   Cell steps", "Cell, switch, R1 and R2 on the strap (strap on the left wrist, clip on the clasp, foil on the left fingertip). Switch ON at 1:00, 3:00, 5:00, OFF at 2:00, 4:00, 6:00, STOP 7:00. Before or after: CELL on the 2000m range, R1, R2 in place and the probe OFFSET. Result: K from the edge heights, ts, gain 120 or 160.", () -> { d[0].dismiss(); start('B', 425_000L); });
         row(box, "C   Floor only", "180 s with no source (Part 3).", () -> { d[0].dismiss(); start('C', 180_000L); });
         TextView ex = p.chip("Export the ladder WAV to Download/sim (for the old phone)"); ex.setOnClickListener(v -> exportWav());
         box.addView(ex, p.lp(-1, -2, 14));
@@ -172,9 +177,9 @@ final class SimLabSheet {
             p.simCue(ps < 0 ? (internalAudio ? "Ladder starts in " + (int) Math.ceil(-ps) + " s. Keep still, no touching the wiring." : "Press PLAY on the old phone in " + (int) Math.ceil(-ps) + " s")
                 : ps < 168 ? String.format(Locale.UK, "Ladder %d:%02d of 2:48  ·  meter at 0:06, 0:15, 0:22, 0:40", (int) ps / 60, (int) ps % 60) : "Ladder done. Stopping by itself.");
         } else if (mode == 'B') {
-            int[] at = { 60, 120, 180, 240, 300, 360, 420 }; String[] what = { "clip ON", "clip OFF", "clip ON", "clip OFF", "clip ON", "clip OFF", "STOP" };
+            int[] at = { 60, 120, 180, 240, 300, 360, 420 }; String[] what = { "switch ON", "switch OFF", "switch ON", "switch OFF", "switch ON", "switch OFF", "STOP" };
             String next = "STOP"; int nt = 420; for (int i = 0; i < at.length; i++) if (s < at[i]) { next = what[i]; nt = at[i]; break; }
-            p.simCue(String.format(Locale.UK, "%d:%02d  ·  next: %s at %d:%02d  ·  read the R2 meter in each minute", s / 60, s % 60, next, nt / 60, nt % 60));
+            p.simCue(String.format(Locale.UK, "%d:%02d  ·  next: %s at %d:%02d  ·  keep still (the R2 meter reading in each minute is optional)", s / 60, s % 60, next, nt / 60, nt % 60));
         } else p.simCue(String.format(Locale.UK, "Floor: no source  ·  %d:%02d of 3:00", s / 60, s % 60));
         return elMs >= planMs;
     }
@@ -223,17 +228,25 @@ final class SimLabSheet {
         if (m == 'A') {
             box.addView(p.t("Meter readings in mV (DC, 2000m range). The 0:40 reading is negative.", 12, HealthViews.MUT, 400));
             f = new EditText[] { num(box, "At 0:06", ""), num(box, "At 0:15", ""), num(box, "At 0:22", ""), num(box, "At 0:40", ""), num(box, "R1 (ohm)", sp.getString("sim_r1", "98600")), num(box, "R2 (ohm)", sp.getString("sim_r2", "250")) };
-        } else {
-            box.addView(p.t("Cell voltage on the 2000m range, then the R2 meter (200m range) in each minute, in mV.", 12, HealthViews.MUT, 400));
-            f = new EditText[8]; f[0] = num(box, "Cell (mV)", "");
+        } else {      // 0.116.0: the four numbers that give V; the meter readings are optional
+            box.addView(p.t("CELL on the 2000m range (mV). R1 on the 200k range: ohm, or the kohm it shows (100.4 is read as 100,400 ohm). R2 read in place and OFFSET = the same range with the probes touching (ohm). V = CELL x (R2 - OFFSET) / (R1 + R2 - OFFSET); K comes from V and the edge heights.", 12, HealthViews.MUT, 400));
+            f = new EditText[11];
+            f[0] = num(box, "CELL (mV)", sp.getString("sim_cs_cell", "")); f[1] = num(box, "R1 (ohm or kohm)", sp.getString("sim_cs_r1", ""));
+            f[2] = num(box, "R2 in place (ohm)", sp.getString("sim_cs_r2", "")); f[3] = num(box, "OFFSET (ohm)", sp.getString("sim_cs_off", ""));
+            box.addView(p.t("Optional: the R2 meter (200m range) in each minute, mV. Only a cross-check of V (flagged over 0.3 mV); leave empty if not read.", 12, HealthViews.MUT, 400), p.lp(-1, -2, 12));
             String[] seg = { "0-1 min (OFF)", "1-2 (ON)", "2-3 (OFF)", "3-4 (ON)", "4-5 (OFF)", "5-6 (ON)", "6-7 (OFF)" };
-            for (int i = 0; i < 7; i++) f[i + 1] = num(box, seg[i], "");
+            for (int i = 0; i < 7; i++) f[i + 4] = num(box, seg[i], "");
         }
         final Dialog[] d = new Dialog[1];
         TextView go = p.pill("Analyse", HealthViews.BLUE, 0xFF05131E); go.setPadding(p.dp(18), p.dp(12), p.dp(18), p.dp(12));
         go.setOnClickListener(v -> {
             double[] vals = new double[f.length]; for (int i = 0; i < f.length; i++) vals[i] = parse(f[i].getText().toString());
             if (m == 'A') sp.edit().putString("sim_r1", f[4].getText().toString().trim()).putString("sim_r2", f[5].getText().toString().trim()).apply();
+            if (m == 'B') {      // 0.116.0: the four numbers are checked (units) before the analysis; the form stays open on a mistake
+                String bad = CellStepFit.checkInputs(vals[0], CellStepFit.r1Ohm(vals[1]), vals[2], vals[3]); if (bad != null) { a.toast(bad); return; }
+                for (int i = 4; i < 11; i++) { String t = f[i].getText().toString().trim(); if (!t.isEmpty() && (Double.isNaN(vals[i]) || Math.abs(vals[i]) > 200)) { a.toast("\"" + t + "\" is not a reading of the 200m range."); return; } }
+                sp.edit().putString("sim_cs_cell", f[0].getText().toString().trim()).putString("sim_cs_r1", f[1].getText().toString().trim()).putString("sim_cs_r2", f[2].getText().toString().trim()).putString("sim_cs_off", f[3].getText().toString().trim()).apply();
+            }
             d[0].dismiss(); analyse(startSec, dir, m, vals);
         });
         box.addView(go, p.lp(-1, -2, 14));
@@ -258,7 +271,7 @@ final class SimLabSheet {
                 else {
                     List<byte[]> fr = SpectrumBlock.r16(java.nio.file.Files.readAllBytes(bin.toPath()));
                     if (m == 'A') R = SimLadder.analyseA(fr, new double[] { v[0], v[1], v[2], v[3] }, v[4], v[5], ps);
-                    else if (m == 'B') { double[] r2 = new double[7]; System.arraycopy(v, 1, r2, 0, 7); R = SimLadder.analyseB(fr, v[0], r2); }
+                    else if (m == 'B') { double[] mt = new double[7]; System.arraycopy(v, 4, mt, 0, 7); R = SimLadder.analyseB(fr, v[0], CellStepFit.r1Ohm(v[1]), v[2], v[3], mt); }      // 0.116.0
                     else R = SimLadder.analyseC(fr);
                     if (m == 'A' && !Double.isNaN(pr)) R.notes.put("sim_play_rel_s", String.format(Locale.US, "%.2f", pr));
                     for (Map.Entry<String, String> e : R.notes.entrySet()) ReadingNotes.put(dir, startSec, e.getKey(), e.getValue());
@@ -268,10 +281,29 @@ final class SimLabSheet {
             a.runOnUiThread(new Runnable() { @Override public void run() {
                 try {
                     StringBuilder s = new StringBuilder(); if (fe != null) s.append(fe); else for (String l : fr.card) s.append(l).append("\n\n");
-                    new android.app.AlertDialog.Builder(a).setTitle(m == 'A' ? "Scale lab: ladder" : m == 'B' ? "Scale lab: cell steps" : "Scale lab: floor").setMessage(s.toString().trim() + (fe == null ? "\n\nThe numbers are in this reading's notes (Send includes them)." : "")).setPositiveButton("OK", null).show();
+                    android.app.AlertDialog.Builder rb = new android.app.AlertDialog.Builder(a).setTitle(m == 'A' ? "Scale lab: ladder" : m == 'B' ? "Scale lab: cell steps" : "Scale lab: floor").setMessage(s.toString().trim() + (fe == null ? (m == 'B' ? "\n\nThe numbers are in this reading's notes (cellstep_*); the Full pull carries them." : "\n\nThe numbers are in this reading's notes (Send includes them).") : "")).setPositiveButton("OK", null);
+                    if (m == 'B' && fe == null && fr.cell != null && CellStepFit.useBlock(fr.cell) == null) { final CellStepFit.Res cs = fr.cell; rb.setNeutralButton("Use this K", (x, y) -> useCellK(cs, dir, startSec)); }      // 0.116.0: offered only when the score allows it
+                    rb.show();
                 } catch (Throwable ignored) { }
             } });
         } }, "sim-analyse").start();
+    }
+
+    /** 0.116.0: 'Use this K' of a cell step. Asks once; then ScaleSetting.set (its 0.02-0.2 guard) as provisional. Nothing is applied without the confirmation. */
+    private void useCellK(final CellStepFit.Res cs, final File dir, final long startSec) {
+        String why = CellStepFit.useBlock(cs); if (why != null) { a.toast("Not offered: " + why + "."); return; }
+        final double K = cs.K, now = ScaleSetting.uv(), Kg = "GAIN 160".equals(cs.verdict) ? CellStepFit.K160 : CellStepFit.K120;
+        new android.app.AlertDialog.Builder(a).setTitle("Use this K as the app scale?")
+            .setMessage(String.format(Locale.UK, "Cell step: K %.5f \u00b5V per count (95 %% %.5f-%.5f, %d clean edges), verdict %s (that gain's K %.7f: measured %+.2f %%).\n\nThe app now uses %.5f; this changes it by %+.2f %%. Every microvolt figure the app shows moves with the scale. It is set as provisional (not marked verified). You > Settings can change it back.",
+                K, cs.Kci[0], cs.Kci[1], cs.nClean, cs.verdict, Kg, 100 * (K / Kg - 1), now, now > 0 ? 100 * (K / now - 1) : Double.NaN))
+            .setPositiveButton("Use this K", (x, y) -> {
+                if (CellStepFit.useBlock(cs) != null || !(K > 0.02 && K < 0.2)) { a.toast("Not applied: K is outside the app's guard."); return; }      // second lock
+                double before = ScaleSetting.uv(); ScaleSetting.set(a, K, false);
+                ctl().edit().putString("sim_cellstep_applied_K", String.format(Locale.US, "%.6f;%.6f;%s;%d", K, before, cs.verdict.replace(' ', '_'), System.currentTimeMillis())).apply();
+                ReadingNotes.put(dir, startSec, "cellstep_applied_K", String.format(Locale.US, "%.6f was %.6f", K, before));
+                a.toast(String.format(Locale.UK, "Scale set to %.5f \u00b5V per count (provisional). It was %.5f. You > Settings can change it back.", ScaleSetting.uv(), before));
+            })
+            .setNegativeButton("Cancel", null).show();
     }
 
     // ------------------------------------------------------------------ 0.52.1: direct runs (SimDirect)

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): file version 2 ("MGB2"): the Pro beats are now turned R up on an inverted lead and have the strap high-pass undone (ProAnalysis 0.116.0), so they do not match the
+// version-1 beats. The header adds the corner undone (float, Hz, 0 = as recorded) and a flags byte (bit 0: lead read inverted). Pool, template and counts use only version-2 files made with the current corner
+// (ProAnalysis.poleNow()); a version-1 file, or one made with another corner, counts as pending and is made again from its live raw bin; when the bin is gone it is left out and counted (Summary.oldReadings / otherReadings).
 // FILE VERSION 0.102.0 (1 Dec 2026): template() centres every pooled beat on its own QRS apex and turns it R up (apexAndSign) before the median. The live veto compares candidates centred on the apex and turned R up; a bank of an inverted lead (strap B, strap C on the left ankle) gave a template cut on the positive sample, 18-26 ms off the apex, and R down, so the veto rejected every real beat (beats_live 2, clean 0 against 142 beats, pull 1795921609). 0.45.0 (8 Nov 2026): the personal beat bank (decode log 50.6 item 3 (d)). From every reading the 40 cleanest beats (ProAnalysis.Result.bankBeats: matched the reading's own template over 0.95, R height 60 to 140 %,
 // outside the step windows, lowest local noise) are kept in a small file beatbank_<start>.bin beside the reading (int16, quarter microvolts, about 52 KB). The files are pooled on the phone and never leave it unless
 // the person sends them. With 1,000 or more pooled beats the detail view unlocks, provided the app's own split-half test passes (ProAnalysis splitQrs / splitCtl: the 40-150 Hz trace of two random halves must
@@ -23,32 +26,43 @@ final class BeatBank {
     private BeatBank() {}
     static final int PRE = ProAnalysis.PRE, POST = ProAnalysis.POST, L = PRE + POST, PER_READING = 40, UNLOCK = 1000, MAX_POOL = 4000;
     static final double Q = 4.0;                       // counts per microvolt in the file
-    static final int MAGIC = 0x4D474231;               // "MGB1"
+    static final int MAGIC = 0x4D474231;               // "MGB1": 0.45.0 to 0.115.0 (as recorded, R not turned up)
+    static final int MAGIC2 = 0x4D474232;              // "MGB2": 0.116.0, + corner undone (float) and flags (byte)
+    static final int VERSION = 2;
 
     static File fileFor(File dir, long startSec) { return new File(dir, "beatbank_" + startSec + ".bin"); }
 
     /** Writes the beats of one reading (an empty list writes a header only, which marks the reading as done). */
-    static boolean save(File dir, long startSec, double rrS, double[][] beats) {
+    static boolean save(File dir, long startSec, double rrS, double[][] beats, double poleHz, boolean inverted) {
         try (DataOutputStream o = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(fileFor(dir, startSec))))) {
             int n = beats == null ? 0 : beats.length;
-            o.writeInt(MAGIC); o.writeLong(startSec); o.writeFloat((float) (Double.isNaN(rrS) ? 1.0 : rrS)); o.writeShort(n); o.writeShort(L);
+            o.writeInt(MAGIC2); o.writeLong(startSec); o.writeFloat((float) (Double.isNaN(rrS) ? 1.0 : rrS)); o.writeShort(n); o.writeShort(L);
+            o.writeFloat((float) poleHz); o.writeByte(inverted ? 1 : 0);      // 0.116.0 (N6): the method tags of these beats
             for (int k = 0; k < n; k++) for (int i = 0; i < L; i++) { long v = Math.round(beats[k][i] * Q); o.writeShort((int) Math.max(-32767, Math.min(32767, v))); }
             return true;
         } catch (Throwable e) { return false; }
     }
 
-    static final class Rd { long start; float rrS; double[][] beats; }
+    static final class Rd { long start; float rrS; double[][] beats; int ver; float poleHz; boolean inverted; }      // 0.116.0: ver 1 or 2, the corner undone and the polarity (version 2 only)
 
     static Rd read(File f, boolean withBeats) {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)))) {
-            if (in.readInt() != MAGIC) return null;
-            Rd r = new Rd(); r.start = in.readLong(); r.rrS = in.readFloat(); int n = in.readShort(), len = in.readShort();
+            int m = in.readInt(); int ver = m == MAGIC2 ? 2 : m == MAGIC ? 1 : 0; if (ver == 0) return null;
+            Rd r = new Rd(); r.ver = ver; r.start = in.readLong(); r.rrS = in.readFloat(); int n = in.readShort(), len = in.readShort();
             if (len != L || n < 0 || n > 400) return null;
+            if (ver >= 2) { r.poleHz = in.readFloat(); r.inverted = (in.readByte() & 1) != 0; }
             r.beats = new double[withBeats ? n : 0][];
             if (!withBeats) { r.beats = new double[n][]; return r; }
             for (int k = 0; k < n; k++) { double[] b = new double[L]; for (int i = 0; i < L; i++) b[i] = in.readShort() / Q; r.beats[k] = b; }
             return r;
         } catch (Throwable e) { return null; }
+    }
+
+    /** 0.116.0: true when the file's beats may be pooled with beats analysed now: version 2 and the same corner undone. */
+    static boolean current(Rd r, double poleNow) { return r != null && r.ver == VERSION && Math.abs(r.poleHz - (float) poleNow) < 1e-4f; }
+    /** 0.116.0: the file version (0 = unreadable or foreign), from its first 4 bytes. */
+    static int version(File f) {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(f)))) { int m = in.readInt(); return m == MAGIC2 ? 2 : m == MAGIC ? 1 : 0; } catch (Throwable e) { return 0; }
     }
 
     static List<File> files(File dir) {
@@ -57,22 +71,25 @@ final class BeatBank {
         Collections.sort(out); return out;
     }
 
-    static final class Summary { int readings, beats; }
+    /** readings / beats: the ones pooled (version 2, current corner). 0.116.0: oldReadings / oldBeats = version-1 files not yet made again (or whose live raw bin is gone); otherReadings / otherBeats = version 2 made with another corner. Neither is pooled. */
+    static final class Summary { int readings, beats, oldReadings, oldBeats, otherReadings, otherBeats; }
 
     /** Counts only (headers). */
     static Summary summary(File dir) {
-        Summary s = new Summary();
-        for (File f : files(dir)) { Rd r = read(f, false); if (r != null && r.beats.length > 0) { s.readings++; s.beats += r.beats.length; } }
+        Summary s = new Summary(); final double pole = ProAnalysis.poleNow();
+        for (File f : files(dir)) { Rd r = read(f, false); if (r == null || r.beats.length == 0) continue;
+            if (current(r, pole)) { s.readings++; s.beats += r.beats.length; } else if (r.ver < VERSION) { s.oldReadings++; s.oldBeats += r.beats.length; } else { s.otherReadings++; s.otherBeats += r.beats.length; } }
         return s;
     }
 
     /** Readings in dir that have a live raw bin of at least 20 s and no bank file yet (the bin's unix start is in its name). */
     static List<File> pending(File dir) {
-        List<File> out = new ArrayList<>(); File[] fs = dir.listFiles(); if (fs == null) return out;
+        List<File> out = new ArrayList<>(); File[] fs = dir.listFiles(); if (fs == null) return out; final double pole = ProAnalysis.poleNow();
         for (File f : fs) {
             String n = f.getName(); if (!n.startsWith("realtime_ecg_bin_") || !n.endsWith(".bin") || f.length() < 20L * 1584L) continue;
             long u; try { u = Long.parseLong(n.substring(17, n.length() - 4)); } catch (NumberFormatException e) { continue; }
-            if (fileFor(dir, u).exists() || System.currentTimeMillis() - f.lastModified() < 90000L) continue;      // a reading still being written is left for later
+            if (System.currentTimeMillis() - f.lastModified() < 90000L) continue;      // a reading still being written is left for later
+            File bf = fileFor(dir, u); if (bf.exists()) { int v = version(bf); if (v > VERSION) continue; if (v == VERSION) { Rd h = read(bf, false); if (h == null || current(h, pole)) continue; } }      // 0.116.0: version 1, or another corner, is made again
             out.add(f);
         }
         Collections.sort(out, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));      // newest first
@@ -87,9 +104,9 @@ final class BeatBank {
             long u = Long.parseLong(f.getName().substring(17, f.getName().length() - 4));
             try {
                 ProAnalysis.Result r = ProAnalysis.analyse(Files.readAllBytes(f.toPath()));
-                if (r == null || r.bankBeats.length == 0) save(dir, u, Double.NaN, null);
-                else save(dir, u, ProDsp.median(r.rrMs) / 1000.0, r.bankBeats);
-            } catch (Throwable e) { save(dir, u, Double.NaN, null); }
+                if (r == null || r.bankBeats.length == 0) save(dir, u, Double.NaN, null, ProAnalysis.poleNow(), false);
+                else save(dir, u, ProDsp.median(r.rrMs) / 1000.0, r.bankBeats, r.proPoleHz, r.inverted);
+            } catch (Throwable e) { save(dir, u, Double.NaN, null, ProAnalysis.poleNow(), false); }
             done++;
         }
         return done;
@@ -108,8 +125,8 @@ final class BeatBank {
 
     static double[] template(File dir, int[] n) {
         List<double[]> all = new ArrayList<>();
-        List<File> fs = files(dir);
-        for (int i = fs.size() - 1; i >= 0 && all.size() < MAX_POOL; i--) { Rd r = read(fs.get(i), true); if (r == null) continue; Collections.addAll(all, r.beats); }
+        List<File> fs = files(dir); final double pole = ProAnalysis.poleNow();
+        for (int i = fs.size() - 1; i >= 0 && all.size() < MAX_POOL; i--) { Rd r = read(fs.get(i), true); if (!current(r, pole)) continue; Collections.addAll(all, r.beats); }      // 0.116.0: version 2, current corner only
         if (all.size() < 100) return null;
         double[] t = new double[121], col = new double[all.size()];
         int[] ap = new int[all.size()]; double[] sg = new double[all.size()]; for (int k = 0; k < ap.length; k++) { double[] q = apexAndSign(all.get(k)); ap[k] = (int) q[0]; sg[k] = q[1]; }      // 0.102.0: every beat centred on its own QRS apex and turned R up before the median
@@ -129,9 +146,9 @@ final class BeatBank {
     /** Pools every bank file: global alignment (5-30 Hz, two passes against the median beat), template correlation over 0.95, mean beat, split-half test, measurements. Slow with thousands of beats: background thread. */
     static Pooled pool(File dir) {
         List<double[]> all = new ArrayList<>(); List<Double> rrs = new ArrayList<>(); int readings = 0;
-        List<File> fs = files(dir);
+        List<File> fs = files(dir); final double pole = ProAnalysis.poleNow();
         for (int i = fs.size() - 1; i >= 0 && all.size() < MAX_POOL; i--) {      // newest first, up to MAX_POOL beats
-            Rd r = read(fs.get(i), true); if (r == null || r.beats.length == 0) continue;
+            Rd r = read(fs.get(i), true); if (!current(r, pole) || r.beats.length == 0) continue;      // 0.116.0: version 2, current corner only
             readings++; rrs.add((double) r.rrS); Collections.addAll(all, r.beats);
         }
         Pooled P = new Pooled(); P.readings = readings; P.loaded = all.size();

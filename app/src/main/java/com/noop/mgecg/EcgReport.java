@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): BUILD 0.116.0 (analysis changed: R / Q / S from the 0.5-150 Hz beat, HRV from fractional beat times, level-step seconds out of the averaged beat, report strip drawn with the strap pole undone and the first short record in place). New meta tag ecg-rm (the R method, 'wide' or '40Hz', EcgIntervals.Result.rMethod) beside ecg-r, so the R trend marks the step; the strap corner prints with 3 decimals; the scenario card names the copy's own corner and says its R column is the 40 Hz beat. The usual-range card's R row uses only earlier readings with the same R method (OwnRange.keepR on ecg-rm; old 40 Hz R never mixed with the wide R).
 // FILE VERSION 0.114.0 (5 Dec 2026): text only: the amplitude caption of the report says the absolute scale was measured on held runs (0.0636, 95 % 0.059-0.066), agrees with an Apple Watch comparison, known-voltage check pending.
 // FILE VERSION 0.110.1 (4 Dec 2026, F1): the noise line under the grade is named and compared as on the usual-range card ("Noise between beats, 8 to 25 Hz", his own usual of his
 // earlier ecg-noise tags, OwnRange.noiseSay), no longer the fixed "usual 14 to 20 uV, from 41 earlier readings"; the earlier reports are read once for both (OwnRange.Hist). BUILD stays 0.109.0 (no analysis change).
@@ -36,7 +37,7 @@ public final class EcgReport {
     /** Where saved reports go (set by the app at start-up). Null = do not save. */
     public static volatile java.io.File reportDir;
     /** 0.101.0: the build that wrote the report (meta ecg-ver); kept with the FILE VERSION lines. */
-    static final String BUILD = "0.109.0";      // 0.109.0: detector floor, search-back (beat count only), X11 HRV (H1 + H1b) and rhythm rules, W1 QT and T with a method tag, QT gate everywhere, signal-quality card, the strap's verdict explained and trust check. 0.108.0: reports carry the QT gate (QT not reliable when the averaged-beat table rejects it)
+    static final String BUILD = "0.116.0";      // 0.116.0: R / Q / S wide band (ecg-rm), HRV on fractional beat times, level-step seconds out of the averaged beat, strap pole undone on the report strip. 0.109.0: 0.109.0: detector floor, search-back (beat count only), X11 HRV (H1 + H1b) and rhythm rules, W1 QT and T with a method tag, QT gate everywhere, signal-quality card, the strap's verdict explained and trust check. 0.108.0: reports carry the QT gate (QT not reliable when the averaged-beat table rejects it)
     /** 0.104.0: the cuff line of the heading sits between these two marks, so it can be filled in later (refreshCuff). */
     static final String CUFF_A = "<!--cuff-->", CUFF_B = "<!--/cuff-->";
 
@@ -302,6 +303,7 @@ public final class EcgReport {
         final double rUv = (usableReading && r.qt != null && r.qt.avg != null && !Double.isNaN(r.qt.rAmpUv)) ? Math.abs(r.qt.rAmpUv) : Double.NaN;
         String nzMeta = (!Double.isNaN(nzUv) && nzUv > 0) ? String.format(Locale.US, "%.1f", nzUv) : "-";
         String rMeta = (!Double.isNaN(rUv) && rUv > 0) ? String.valueOf(Math.round(rUv)) : "-";
+        String rmMeta = rMeta.equals("-") || r.qt.rMethod == null ? "-" : r.qt.rMethod;      // 0.116.0 (N6): the band ecg-r was measured in, for the R trend
         // 0.101.0: the averaged beat, QT and RR of this reading, the scale it was measured at and the build, as meta tags (OwnBeat, PersonalQt, Trends cards, PDF)
         String[] own = ownTags(r, usableReading); String qtMeta = own[0], rrMeta = own[1], beatMeta = own[2], qtmMeta = own[3];
         b.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
@@ -311,6 +313,7 @@ public final class EcgReport {
                 .append("<meta name=\"ecg-hrv\" content=\"").append(hrvMeta).append("\">")
                 .append("<meta name=\"ecg-noise\" content=\"").append(nzMeta).append("\">")
                 .append("<meta name=\"ecg-r\" content=\"").append(rMeta).append("\">")
+                .append("<meta name=\"ecg-rm\" content=\"").append(rmMeta).append("\">")      // 0.116.0 (N6): R method tag (wide or 40Hz)
                 .append("<meta name=\"ecg-early\" content=\"").append(usableReading ? String.valueOf(r.early) : "-").append("\">")
                 .append("<meta name=\"ecg-rhythm\" content=\"").append(esc(rtMeta[0].replace("&ndash;", "-"))).append("\">")
                 .append("<meta name=\"ecg-ver\" content=\"").append(BUILD).append("\">")
@@ -346,6 +349,7 @@ public final class EcgReport {
             double hrN = usableReading && !Double.isNaN(reportHr(r)) ? Math.round(reportHr(r)) : Double.NaN;
             double hrvN = (usableReading && !r.inconclusive && !Double.isNaN(r.rmssd)) ? Math.round(r.rmssd) : Double.NaN;
             double qtN = usableReading && q0 != null && q0.status == EcgIntervals.Status.OK && !qtVetoed(q0) ? q0.qtMs : Double.NaN;      // 0.107.0: no QT row in the own-range card when the averaged-beat table did not accept it
+            OwnRange.keepR(ownHist, q0 != null ? q0.rMethod : null);      // 0.116.0 (N6): the R usual only from readings measured in this reading's band (ecg-rm)
             b.append(OwnRange.card(hrN, hrvN, qtN, nzUv > 0 ? nzUv : Double.NaN, rUv > 0 ? rUv / 1000.0 : Double.NaN, ownHist, ReadingRules.pastQtList()));
         }
         b.append(rhythmCard(r, usableReading));
@@ -448,7 +452,7 @@ public final class EcgReport {
         b = fRes;
         b.append("<section class=\"card\"><h2>Technical details</h2>");
         b.append(row("Recording", secs + " s at 500 samples a second"));
-        b.append(row("Filters", "0.67 to 40 Hz, zero-phase, 50 Hz notch"));
+        b.append(row("Filters", EcgIntervals.STRAP_HP_FC_HZ > 0 ? String.format(Locale.US, "Trace: the strap's %.3f Hz high-pass undone, then 0.67 to 40 Hz, zero-phase, 50 Hz notch", EcgIntervals.STRAP_HP_FC_HZ) : "0.67 to 40 Hz, zero-phase, 50 Hz notch"));      // 0.116.0 (audit item 4)
         if (strip != null) b.append(row("Heartbeats found", strip.beats.length + " in clean stretches"));
         if (r.qt != null) {
             b.append(row("Averaged beats", r.qt.beatsUsed + " of " + r.qt.beatsOffered + " matched the typical shape"));
@@ -1056,7 +1060,7 @@ public final class EcgReport {
     /** The QT as recorded, before the strap's apparent high-pass is undone, so the correction is never hidden. */
     static String asRecordedSentence(EcgIntervals.Result q) {
         if (EcgIntervals.STRAP_HP_FC_HZ <= 0 || Double.isNaN(q.qtAsRecordedMs)) return "";
-        return String.format(Locale.US, "This headline undoes a %.2f Hz strap high-pass (%s). As recorded, with nothing undone, as builds before 0.79.0 measured it, it reads <b>%.0f ms</b>.", EcgIntervals.STRAP_HP_FC_HZ, esc(EcgIntervals.scenarioName(EcgIntervals.STRAP_HP_FC_HZ)), q.qtAsRecordedMs);
+        return String.format(Locale.US, "This headline undoes a %.3f Hz strap high-pass (%s). As recorded, with nothing undone, as builds before 0.79.0 measured it, it reads <b>%.0f ms</b>.", EcgIntervals.STRAP_HP_FC_HZ, esc(EcgIntervals.scenarioName(EcgIntervals.STRAP_HP_FC_HZ)), q.qtAsRecordedMs);
     }
 
     /** 0.83.0: this reading's own start-up decay, when it could be measured (decode log 423.2, 425). */
@@ -1071,7 +1075,7 @@ public final class EcgReport {
     static String scenarioCard(EcgIntervals.Result q) {
         if (q == null || q.scen == null || q.scen.length == 0 || q.avg == null) return "";
         StringBuilder b = new StringBuilder("<section class=\"card\"><div class=\"row2\"><div class=\"k\">Strap filter scenarios</div><span class=\"pill\">Experimental</span></div>");
-        b.append("<p class=\"hint\">The same averaged beat, measured as if the strap had each of these high-pass filters and it were undone. The 0.40 Hz input pole is the best-supported model and the default; it is not yet proven with a known step.</p><div class=\"rows\">");
+        b.append("<p class=\"hint\">The same averaged beat, measured as if the strap had each of these high-pass filters and it were undone. The strap's own input pole near 0.40 Hz is the best-supported model and the default; each copy of the app keeps its own strap's corner (strap A measured 0.393 Hz; B and C stay 0.40 until their cell steps). It is not yet proven with a known step. The R column is the standard 40 Hz beat in every row.</p><div class=\"rows\">");
         for (double[] s : q.scen) {
             boolean head = Math.abs(s[0] - q.headlineFcHz) < 1e-6;
             String v = Double.isNaN(s[1])

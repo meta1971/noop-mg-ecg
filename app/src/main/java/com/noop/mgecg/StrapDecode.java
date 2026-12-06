@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): stripIdx places a short record (the first, 245 samples) at the END of its second, as the 0.116.0 report strip does (500 - n offset);
+// windowRmssd takes the intervals from the fractional beat times (Result.rrFineMs), so our RMSSD over the strap's window matches the report's HRV method (placement unchanged).
 // FILE VERSION 0.110.1 (4 Dec 2026, F1): trustIn() marks when the heart rate it passes is ours over the strap's window (StrapTrust.In.ourHrWindow) and passes our RMSSD over
 // that window from the analysis's NN set (windowRmssd, In.ourRmssdWin) for StrapTrust's HRV-only direct sign.
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): NEW, pure Java (no Android). What the strap decided at the end of its 30 s window, explained from the decodes settled in addenda 602-605.
@@ -152,10 +154,11 @@ final class StrapDecode {
     static double strapMs(double k, int c) { return MS0 + 2.0 * k - 2.0 * (Math.max(1, c) - 1); }
     /** Stream sample of strap ms t for lead-on index c. */
     static double streamAt(double ms, int c) { return (ms - MS0) / 2.0 + (Math.max(1, c) - 1); }
-    /** The strip index (sample grid of rawUv / mv) of stream sample k; -1 when no record holds it. */
+    /** The strip index (sample grid of rawUv / mv) of stream sample k; -1 when no record holds it. 0.116.0: a short record (the first, 245) sits at the END of its second
+     *  in the strip (EcgR16Analyzer.strip, audit item 4), so its samples are offset by 500 - n. */
     static int stripIdx(EcgR16Analyzer.Strip s, long k) {
         int[] st = s.recStream0, cn = s.recCount; if (st == null) return -1;
-        for (int i = 0; i < st.length; i++) if (st[i] >= 0 && k >= st[i] && k < st[i] + cn[i]) return i * FS + (int) (k - st[i]);
+        for (int i = 0; i < st.length; i++) if (st[i] >= 0 && k >= st[i] && k < st[i] + cn[i]) return i * FS + (cn[i] < FS ? FS - cn[i] : 0) + (int) (k - st[i]);
         return -1;
     }
 
@@ -559,13 +562,14 @@ final class StrapDecode {
             int off = r.settleDroppedS > 0 ? stripRecs - r.secondStates.length : 0;
             if (off < 0) return none;
             double t0 = iB / (double) FS - off - HRV_WIN_SLACK_S, t1 = iB / (double) FS - off + 29.0 + HRV_WIN_SLACK_S;
-            int n = Math.min(r.rrMs.length, Math.min(r.rrTimeS.length, r.nn.keep.length));
+            double[] rr = r.rrFineMs != null && r.rrFineMs.length == r.rrMs.length ? r.rrFineMs : r.rrMs;      // 0.116.0: the fractional-time intervals the report's HRV uses (audit item 9)
+            int n = Math.min(rr.length, Math.min(r.rrTimeS.length, r.nn.keep.length));
             double ss = 0; int np = 0;
             for (int i = 0; i + 1 < n; i++) {
                 if (!r.nn.keep[i] || !r.nn.keep[i + 1]) continue;
-                double e0 = r.rrTimeS[i], s0 = e0 - r.rrMs[i] / 1000.0, e1 = r.rrTimeS[i + 1], s1 = e1 - r.rrMs[i + 1] / 1000.0;
+                double e0 = r.rrTimeS[i], s0 = e0 - r.rrMs[i] / 1000.0, e1 = r.rrTimeS[i + 1], s1 = e1 - r.rrMs[i + 1] / 1000.0;      // placement and adjacency on the whole-sample times, as before
                 if (s0 < t0 || e1 > t1 || Math.abs(s1 - e0) > 0.02) continue;      // both in the window and adjacent (no run break between them)
-                double d = r.rrMs[i + 1] - r.rrMs[i]; ss += d * d; np++;
+                double d = rr[i + 1] - rr[i]; ss += d * d; np++;
             }
             return new double[] { np >= HRV_WIN_MIN_PAIRS ? Math.sqrt(ss / np) : Double.NaN, np };
         } catch (Throwable t) { return none; }

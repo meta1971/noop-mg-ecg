@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): notes only, plus one banner. After a reading (research-notes thread): afe_health (AfeHealth on the console capture of yesterday and today,
+//   8 s and 160 s after the stop; state kept for the Home banner by AfeHealthPrefs) and, when the strap's sensor chip is not taking its settings, a plain banner on this page
+//   until the next reading starts; startup_tau_s / startup_step_counts / startup_resid (EcgR16Analyzer.startupDecay on the reading's R16, read only); pro_pole_hz / pro_inverted (ProAnalysis.tags); the R17 notes now come from
+//   the exact firmware chain (CrossChecks: r17_exact_pct, r17_res_rms, r17_bad_n, r17_first_bad); one R16 integrity note r16_integrity at the end; uv_per_count with 8 decimals.
+//   Never blocks a reading, never sends anything to the strap. The beat-bank card adds 'n older readings being re-made' while BeatBank v2 re-makes the bank (BeatBank.Summary).
 // FILE VERSION 0.112.0 (5 Dec 2026): finishReading() adds the notes opcode_probe_reading (yes | no) and opcode_probe_reading_steps (InReadingProbe.writeNotes), one try of its own; no other change.
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): note contact_weak_s (X12 I6; the 'Contact weak' status line is in place but HELD off, Live500.WEAK_CONTACT_LINE). finishReading() takes the live counters and the strap verdict from Live500.snapFor(startMs) (the reading's own session, also after a reset in the middle of the page; note live_counts_from), notes strap_reason_mask and live_counts_rule, and the status card explains a result-2 verdict in words (StrapDecode.verdictWhy). The screen and the stop rules keep the 0.108 clean count (Live500.cleanBeats); the notes get every clean beat (cleanBeatsAll).
 // FILE VERSION 0.108.1 (3 Dec 2026): update() returns when this tick stopped the reading (a contact-timed lead run, auto-stop or lift-stop) instead of writing "STOP \u00b7 m:ss" back over the engine's START ECG: on 3 Dec 00:04 both copies stopped the strap at 124 s but the page kept running, a STOP tap then STARTED a new reading and the two were saved as one. stopStep(): a STOP press while the strap is no longer recording ends the page (NewLookActivity.staleStop) instead of starting a reading.
@@ -85,6 +90,8 @@ final class EcgPage {
     private LinearLayout preCard; private TextView preVerdict, preStrap, prePhone, preArm, verdictView, retakePill, replayMarksNote;      // 0.61.0: the pre-flight card, the verdict line and the retake pill, the note under the replay marks
     private LinearLayout replayCard; private ReplayView replayView; private volatile boolean replayLoading; private long replayFor = -1L;      // 0.44.0: replay of the finished reading
     private LinearLayout setupBody;
+    private LinearLayout afeCard; private TextView afeText; private volatile long afeFor = -1L;      // 0.116.0 (N1): the sensor-chip banner of the reading that started at afeFor (seconds); -1 = none
+    static final String AFE_BANNER = "The strap's sensor chip did not take its settings for this reading. Restart the strap (Health > You > Research and tests > RESEARCH > Restart strap), then take the reading again.";
     private final TextView[] rowValues = new TextView[9];
     private ScrollView scrollRef;
     private boolean guidedThisRun, detailsOpen, readyCancelled;
@@ -173,20 +180,22 @@ final class EcgPage {
             try {
                 try { Thread.sleep(8000L); } catch (InterruptedException ignored) { }
                 try { for (java.util.Map.Entry<String, String> e : ConsoleCatalog.endReading(d, startSec, System.currentTimeMillis()).entrySet()) ReadingNotes.put(d, startSec, e.getKey(), e.getValue()); } catch (Throwable ignored) { }
+                afeCheck(ctx, d, startSec);      // 0.116.0 (N1): first look, so the banner comes while the result is on the screen
                 try { long[] cs = StrapConfigScan.fileStats(d); if (cs != null) { ReadingNotes.put(d, startSec, "strap_cfg_keys", String.valueOf(cs[0])); ReadingNotes.put(d, startSec, "strap_cfg_flags", String.valueOf(cs[1])); ReadingNotes.put(d, startSec, "strap_cfg_scan_s", String.valueOf(cs[2])); } } catch (Throwable ignored) { }
-                double[] meanFull = null; List<byte[]> f16keep = null;
+                double[] meanFull = null; List<byte[]> f16keep = null; byte[] binKeep = null;
                 try {
                     File bin = ProReportMaker.findBin(d, startSec);
                     if (bin != null && bin.length() < 80L * 1024 * 1024) {
-                        byte[] b = java.nio.file.Files.readAllBytes(bin.toPath());
+                        byte[] b = java.nio.file.Files.readAllBytes(bin.toPath()); binKeep = b;
                         try {
                             f16keep = SpectrumBlock.r16(b); SpectrumBlock.Out so = SpectrumBlock.reading(f16keep);
                             for (java.util.Map.Entry<String, String> e : so.notes.entrySet()) ReadingNotes.put(d, startSec, e.getKey(), e.getValue());
                             if (so.psd != null) try (java.io.FileWriter w = new java.io.FileWriter(new File(d, "ecg_psd_" + startSec + ".csv"), false)) { w.write(SpectrumBlock.csv(so)); }
                         } catch (Throwable e) { ReadingNotes.put(d, startSec, "psd_skipped", "error_" + e.getClass().getSimpleName()); }
-                        try { for (java.util.Map.Entry<String, String> e : CrossChecks.r17(b).entrySet()) ReadingNotes.put(d, startSec, e.getKey(), e.getValue()); } catch (Throwable ignored) { }
+                        try { for (java.util.Map.Entry<String, String> e : CrossChecks.r17(b).entrySet()) ReadingNotes.put(d, startSec, e.getKey(), e.getValue()); } catch (Throwable ignored) { }      // 0.116.0: exact firmware chain (StrapR17), index alignment
+                        try { for (java.util.Map.Entry<String, String> e : CrossChecks.startupNotes(f16keep).entrySet()) ReadingNotes.put(d, startSec, e.getKey(), e.getValue()); } catch (Throwable ignored) { }      // 0.116.0 (N4)
                         try { int[] pf = PackWatch.inFrames(ProAnalysis.frames(b)); ReadingNotes.put(d, startSec, "pack_live_frames", pf[0] + "/" + pf[1]); } catch (Throwable ignored) { }      // 0.53.6
-                        try { ProAnalysis.Result pa = ProAnalysis.analyse(b); if (pa != null) meanFull = pa.meanFull; } catch (Throwable ignored) { }
+                        try { ProAnalysis.Result pa = ProAnalysis.analyse(b); if (pa != null) { meanFull = pa.meanFull; for (java.util.Map.Entry<String, String> e : ProAnalysis.tags(pa).entrySet()) ReadingNotes.put(d, startSec, e.getKey(), e.getValue()); } } catch (Throwable ignored) { }      // 0.116.0 (N6, builder P): pro_pole_hz, pro_inverted
                     } else ReadingNotes.put(d, startSec, "psd_skipped", "no_live_raw_file");
                 } catch (Throwable ignored) { }
                 for (int i = 0; i < 40; i++) {                                     // event 118 comes about 5 s after the reading, stored by the next pull
@@ -201,9 +210,41 @@ final class EcgPage {
                 }
                 long wait = endMs + 160000L - System.currentTimeMillis(); if (wait > 0) try { Thread.sleep(wait); } catch (InterruptedException ignored) { }
                 try { for (java.util.Map.Entry<String, String> e : ConsoleCatalog.endReading(d, startSec, System.currentTimeMillis()).entrySet()) ReadingNotes.put(d, startSec, e.getKey(), e.getValue()); } catch (Throwable ignored) { }      // the console window closes 150 s after the stop
+                afeCheck(ctx, d, startSec);      // 0.116.0 (N1): the whole console window of this reading
+                try {      // 0.116.0 (N5): one R16 integrity note (live copy, the stored copy the history pull has brought by now, CRC, counter gaps, short frames, R17 rebuilt from R16)
+                    if (binKeep != null) {
+                        List<byte[]> l16 = new java.util.ArrayList<>(), l17 = new java.util.ArrayList<>();
+                        for (byte[] f : ProAnalysis.frames(binKeep)) { if (!ProAnalysis.crcOk(f)) continue; if (f.length == 1584) l16.add(f); else if (f.length == 240) l17.add(f); }
+                        List<byte[]> st16 = null;
+                        if (!l16.isEmpty()) { double t0 = ProAnalysis.u32(l16.get(0), 15), t1 = ProAnalysis.u32(l16.get(l16.size() - 1), 15); st16 = ReadingFrames.collect(d, t0, t1).r16; }
+                        String iv = CrossChecks.integrity(binKeep, l16, l17, st16);
+                        if (iv != null) ReadingNotes.put(d, startSec, CrossChecks.INTEGRITY_KEY, iv);
+                    }
+                } catch (Throwable ignored) { }
             } catch (Throwable ignored) { }
         } }, "research-notes");
         th.setPriority(Thread.MIN_PRIORITY); th.start();
+    }
+
+    /** 0.116.0 (N1): the sensor-chip check (AfeHealth) on the console capture of yesterday and today; worker thread only. Writes the afe_health note, keeps the state for the
+     *  Home banner (AfeHealthPrefs) and shows this page's banner when the chip is not taking its settings. Reads files only: never blocks a reading, never sends anything. */
+    private void afeCheck(final android.content.Context ctx, File d, final long startSec) {
+        try {
+            AfeHealth.Result ah = AfeHealth.analyseHex(AfeHealth.readHexFiles(d, 6000000L, AfeHealth.days(System.currentTimeMillis())));
+            ReadingNotes.put(d, startSec, AfeHealth.NOTE_KEY, ah.note());
+            try { AfeHealthPrefs.save(ctx, ah); } catch (Throwable ignored) { }
+            final boolean bad = ah.state == AfeHealth.State.AFE_NOT_APPLYING;
+            h.post(new Runnable() { @Override public void run() { try {
+                if (running || startMs / 1000L != startSec) return;      // a newer reading owns the page
+                afeFor = bad ? startSec : -1L; showAfe();
+            } catch (Throwable ignored) { } } });
+        } catch (Throwable ignored) { }
+    }
+    private void showAfe() {
+        if (afeCard == null) return;
+        boolean on = !running && afeFor > 0 && afeFor == startMs / 1000L;
+        if (on) afeText.setText(AFE_BANNER);
+        afeCard.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     void fail(String step, Throwable e) {
@@ -386,6 +427,10 @@ final class EcgPage {
         statusCard.addView(r, new LinearLayout.LayoutParams(-1, -2));
         sendNote = t("", 11, MUT, 400); sendNote.setLineSpacing(0, 1.2f); sendNote.setVisibility(View.GONE); statusCard.addView(sendNote, lp(-1, -2, 8));
         col.addView(statusCard, lp(-1, -2, 14));
+        afeCard = glass(14); afeCard.setVisibility(View.GONE);      // 0.116.0 (N1): the sensor-chip banner after a reading (plain words; never blocks anything)
+        afeCard.addView(caps("STRAP SENSOR CHIP"));
+        afeText = t(AFE_BANNER, 14, ROSE, 400); afeText.setLineSpacing(0, 1.25f); afeCard.addView(afeText, lp(-1, -2, 8));
+        col.addView(afeCard, lp(-1, -2, 10));
         // the 5 s auto-start countdown, shown inside the page
         countPill = pill("", BLUE, DARK); countPill.setTextSize(14); countPill.setMaxLines(2); countPill.setPadding(dp(18), dp(10), dp(18), dp(10)); countPill.setVisibility(View.GONE);
         countPill.setOnClickListener(v -> { if (a.triPillTap()) return; a.cancelAutoCountdown(); a.toast("Not starting by itself. Press START ECG when you are ready."); });      // 0.107.0: a copy watching a run opens the result
@@ -598,6 +643,7 @@ final class EcgPage {
             if (cuePill != null && !run && readyLeft <= 0) cuePill.setVisibility(View.GONE);
             if (verdictView != null) verdictView.setVisibility(done ? View.VISIBLE : View.GONE);
             if (retakePill != null) retakePill.setVisibility(done ? View.VISIBLE : View.GONE);
+            try { showAfe(); } catch (Throwable ignored) { }      // 0.116.0 (N1)
             applyDetails();
             if (!run) refreshNext(); else if (nextCard != null) nextCard.setVisibility(View.GONE);
             applyLive2(run);      // 0.93.0
@@ -732,7 +778,8 @@ final class EcgPage {
 
     private void showBank(BeatBank.Summary sm, BeatBank.Pooled P) {
         if (bankText == null) return;
-        bankText.setText(String.format(Locale.UK, "%,d of %,d beats  \u00b7  %d readings", sm.beats, BeatBank.UNLOCK, sm.readings));
+        bankText.setText(String.format(Locale.UK, "%,d of %,d beats  \u00b7  %d readings", sm.beats, BeatBank.UNLOCK, sm.readings)
+                + (sm.oldReadings + sm.otherReadings > 0 ? String.format(Locale.UK, "  \u00b7  %d older readings being re-made (left out if their live raw file is gone)", sm.oldReadings + sm.otherReadings) : ""));      // 0.116.0 (P R3): the bank is re-made once with the 0.116.0 analysis (polarity, strap pole undone) or a new corner
         bankLine.set(sm.beats / (float) BeatBank.UNLOCK);
         if (P != null && P.unlocked && P.mean != null && P.iv != null) {
             ProAnalysis.Iv v = P.iv;
@@ -1042,6 +1089,7 @@ final class EcgPage {
                 startMs = Live500.sessionMs > 0 && System.currentTimeMillis() - Live500.sessionMs < 8000 ? Live500.sessionMs : System.currentTimeMillis();
                 try { a.leadPullPillOff(); } catch (Throwable ignored) { }      // 0.108.0: the "Full pulls" pill of an earlier run leaves the page
                 try { cueLines = 2; if (cueView != null) { cueView.setMaxLines(2); cueView.setTextSize(15); } } catch (Throwable ignored) { }      // 0.107.0: a new reading's cue starts with the pill's own look (a lead run widens it again)
+                afeFor = -1L;      // 0.116.0 (N1): a new reading: its own check decides the banner
                 cancelStop(false); noisyRun = 0; calmRun = 0; autoCleanSec = 0; longNoisy = 0; noisyPrompted = false; autoCleanOn = false; autoStopped = false; stopReason = 0; standCueMs = 0L; cueLog = ""; lastOut = null; lastBands = null; LiveMeasure.clear(); readyCancelled = true; readyLeft = 0; detailsOpen = false;
                 applyDisplayPrefs();
                 if (rings != null) rings.setPulse(0);                                        // 0.44.0: the heart-rate number pulses at each detected R
@@ -1062,7 +1110,7 @@ final class EcgPage {
                     String letter = TriGo.suffix(a.getPackageName());
                     ReadingNotes.put(dir(), startMs / 1000L, "lead_run", lr); ReadingNotes.put(dir(), startMs / 1000L, "lead_copy", letter); ReadingNotes.put(dir(), startMs / 1000L, "lead_role", TriGo.role(lr, letter)); if (!TriGo.site(lr).isEmpty()) ReadingNotes.put(dir(), startMs / 1000L, "lead_site", TriGo.site(lr)); LeadRun.begin(a, this, lr, startMs); } else LeadRun.clear(); } catch (Throwable ignored) { }      // 0.104.0: an ordinary reading never inherits a lead run (one whose page was destroyed before its end)
                 ReadingNotes.put(dir(), startMs / 1000L, "strap_hp_fc_hz", EcgScenario.note());      // 0.79.0: the strap model the headline QT of this reading uses
-                ReadingNotes.put(dir(), startMs / 1000L, "uv_per_count", String.format(Locale.US, "%.5f", ScaleSetting.uv()));      // 0.53.0: the scale every microvolt note of this reading uses (earlier readings: 0.0621)
+                ReadingNotes.put(dir(), startMs / 1000L, "uv_per_count", String.format(Locale.US, "%.8f", ScaleSetting.uv()));      // 0.53.0: the scale every microvolt note of this reading uses (earlier readings: 0.0621); 0.116.0: 8 decimals (%.5f printed 0.06358 for 0.0635783 too)
                 try { ConsoleCatalog.begin(dir(), startMs / 1000L); } catch (Throwable ignored) { }      // 0.51.0: new console templates are counted per reading
                 try {                                                                          // 0.104.0: the cuff reading of the last 10 minutes is this ECG's "before" reading (not for Lab S runs)
                     cuffRecv = a.takeTriRecv();

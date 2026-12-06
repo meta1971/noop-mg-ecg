@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): STATUS row "Sensor chip (AFE)": whether the strap's sensor chip (MAX86176) takes its settings, from the strap console the app saved yesterday and
+//   today (AfeHealth; the console is kept only during an ECG reading and 150 s after it). Read only: nothing is sent to the strap.
 // FILE VERSION 0.114.0 (5 Dec 2026): text only: ECG FRONT END row "Gain and reference (measured on held runs)": 0.0636 (95 % 0.059-0.066) from the 5 Dec held runs, 64/1000, Apple Watch 0.061-0.066; the third party's 19 % sentence is gone. Value 120 V/V, 1.0 V unchanged.
 // FILE VERSION 0.113.0 (5 Dec 2026): text fixes only: high-pass 0.40 Hz (measured), live R17 filter 0.500 Hz, gain note (160 V/V candidate, third party 75.93 nV), level step row,
 //   remaining / battery % from the newest condition report (the fixed 21.95 is gone), layout 17 named, backlog = at the start of the last pull, survival counter once, saved ANR traces under process deaths.
@@ -564,6 +566,13 @@ final class StrapData {
                     st.add(Math.min(7, st.size()), row("STATUS", "Link owner starts",
                             dp.getInt("n_host", 0) + " invisible / " + dp.getInt("n_destroy", 0) + " screens ended / " + dp.getInt("n_svc_restart", 0) + " service restarts",
                             "Invisible = started by the app with no screen. Screens ended counts every time the strap-link screen was destroyed, kept or not. Service restarts = Android brought the logger service back after ending it. Service starts " + dp.getInt("n_svc_start", 0) + "."));
+                    try {      // 0.116.0 (N1): sensor chip (AfeHealth) from the console capture of yesterday and today; read only
+                        AfeHealth.Result ah = AfeHealth.analyseHex(AfeHealth.readHexFiles(a.getExternalFilesDir(null), 6000000L, AfeHealth.days(System.currentTimeMillis())));
+                        String det = ah.state == AfeHealth.State.UNKNOWN ? "No strap console saved yesterday or today: the app keeps it only during an ECG reading and 150 s after it."
+                                : (ah.state == AfeHealth.State.AFE_NOT_APPLYING ? ah.banner(ExportMark.copyLetter(a), 0L, null) + " " : "") + ah.readmeLine(null);
+                        st.add(Math.min(3, st.size()), row("STATUS", "Sensor chip (AFE)", ah.status(), det));
+                        AfeHealthPrefs.save(a, ah);
+                    } catch (Throwable t) { st.add(row("STATUS", "Sensor chip (AFE)", "could not be read", String.valueOf(t))); }
                     rows.addAll(st);
                     try {      // 0.108.0: STORAGE block from the newest GET_DATA_RANGE answer (read only, nothing is sent)
                         android.content.SharedPreferences bp = a.getSharedPreferences("backlog", Context.MODE_PRIVATE);

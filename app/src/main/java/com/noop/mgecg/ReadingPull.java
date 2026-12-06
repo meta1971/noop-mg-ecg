@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): ecg_500hz_live.csv and ecg_500hz_stored_r16.csv get a LAST column 'counts' (the strap's own signed R16 number, no scale; old parsers keep working);
+//   the README says which scale the microvolts use and that counts is the strap's number. build() adds the sensor-chip check of this pull's console (AfeHealth: README line, and the
+//   afe_health note when the reading has none yet) and the R16 integrity note r16_integrity of this pull (CrossChecks.integrity: live and stored copies, CRC, counter gaps, short
+//   frames, R17 rebuilt from R16). Nothing is sent to the strap; no file, column or folder renamed.
 // FILE VERSION 0.113.0 (5 Dec 2026): the Full pull (make, also the lead-run pull through LeadPull) carries the app's saved ANR traces and main-thread stall files of the
 //   last 7 days (anr_trace_*.txt, stall_*.txt from the app's private anr folder, AnrTrace.pullMembers) under their own names, and manifest.txt gets one line about them
 //   ("none saved" when there are none). build() and makeBatch (Send all new) are unchanged.
@@ -78,8 +82,8 @@ final class ReadingPull {
         String mark = "";
         try { mark = ExportMark.line(build, copy, kind) + "\n"; } catch (Throwable ignored) { }
         long unix = ProReportMaker.unixOf(html); File bin = ProReportMaker.findBin(dir, unix);
-        List<byte[]> live16 = new ArrayList<>(), live17 = new ArrayList<>();
-        if (bin != null && bin.length() < 80L * 1024 * 1024) { byte[] b = Files.readAllBytes(bin.toPath()); for (byte[] f : ProAnalysis.frames(b)) { if (!ProAnalysis.crcOk(f)) continue; if (f.length == 1584) live16.add(f); else if (f.length == 240) live17.add(f); } out.put("live_raw_" + bin.getName().substring(17), b); }
+        List<byte[]> live16 = new ArrayList<>(), live17 = new ArrayList<>(); byte[] binBytes = null;
+        if (bin != null && bin.length() < 80L * 1024 * 1024) { byte[] b = Files.readAllBytes(bin.toPath()); binBytes = b; for (byte[] f : ProAnalysis.frames(b)) { if (!ProAnalysis.crcOk(f)) continue; if (f.length == 1584) live16.add(f); else if (f.length == 240) live17.add(f); } out.put("live_raw_" + bin.getName().substring(17), b); }
         double t0 = live16.isEmpty() ? unix : ProAnalysis.u32(live16.get(0), 15), t1 = live16.isEmpty() ? unix + 120 : ProAnalysis.u32(live16.get(live16.size() - 1), 15);
         ReadingFrames.Sets S = ReadingFrames.collect(dir, t0, t1);
         StringBuilder man = new StringBuilder(mark);
@@ -99,9 +103,9 @@ final class ReadingPull {
         } catch (Throwable ignored) { }      // 0.42.3: where, run, cue times, noise bands, verdict timing
         out.put("README.txt", (mark + README).replace("0.06358 uV per count", String.format(java.util.Locale.US, "%.5f", ScaleSetting.uv()) + " uV per count" + ScaleSetting.tag()).getBytes("UTF-8"));
         // ECG 500 Hz live
-        StringBuilder sb = new StringBuilder("unix_time_s,sample,microvolts,lead_on,fast_recovery,rail,quality\n");
+        StringBuilder sb = new StringBuilder("unix_time_s,sample,microvolts,lead_on,fast_recovery,rail,quality,counts\n");      // 0.116.0: counts = the strap's own number, LAST column
         double[] clk16 = sampleClock(live16); int fi16 = 0;
-        for (byte[] f : live16) { double t = clk16[fi16++]; int n = ProAnalysis.u16(f, 32); int q = f[21] & 0xFF; for (int k = 0; k < n && k < 500; k++) { int b0 = f[34 + 3 * k] & 0xFF; int r = ((b0 & 3) << 16) | ((f[35 + 3 * k] & 0xFF) << 8) | (f[36 + 3 * k] & 0xFF); if ((r & 0x20000) != 0) r -= 0x40000; sb.append(String.format(Locale.UK, "%.4f,%d,%.2f,%d,%d,%d,%d\n", t + k / 500.0, k, r * uvNow(), (b0 & 0x80) != 0 ? 1 : 0, (b0 & 0x40) != 0 ? 1 : 0, Math.abs(r) >= 126900 ? 1 : 0, q)); } }
+        for (byte[] f : live16) { double t = clk16[fi16++]; int n = ProAnalysis.u16(f, 32); int q = f[21] & 0xFF; for (int k = 0; k < n && k < 500; k++) { int b0 = f[34 + 3 * k] & 0xFF; int r = ((b0 & 3) << 16) | ((f[35 + 3 * k] & 0xFF) << 8) | (f[36 + 3 * k] & 0xFF); if ((r & 0x20000) != 0) r -= 0x40000; sb.append(String.format(Locale.UK, "%.4f,%d,%.2f,%d,%d,%d,%d,%d\n", t + k / 500.0, k, r * uvNow(), (b0 & 0x80) != 0 ? 1 : 0, (b0 & 0x40) != 0 ? 1 : 0, Math.abs(r) >= 126900 ? 1 : 0, q, r)); } }
         out.put("ecg_500hz_live.csv", sb.toString().getBytes("UTF-8"));
         // R17 100 Hz filtered live
         sb = new StringBuilder("unix_time_s,sample,microvolts_filtered\n");
@@ -121,7 +125,7 @@ final class ReadingPull {
         out.put("motion_100hz_r21.csv", sb.toString().getBytes("UTF-8"));
         // stored 500 Hz copy (gap filler) and pulse packets, raw
         sb = new StringBuilder("unix_time_s,layout,hex\n"); for (byte[] f : S.r26) sb.append(String.format(Locale.UK, "%.4f,26,%s\n", ft(f), hex(f))); out.put("pulse_packets_r26_hex.csv", sb.toString().getBytes("UTF-8"));
-        sb = new StringBuilder("unix_time_s,sample,microvolts\n"); double[] clkS = sampleClock(S.r16); int fiS = 0; for (byte[] f : S.r16) { double t = clkS[fiS++]; int n = ProAnalysis.u16(f, 32); for (int k = 0; k < n && k < 500; k++) { int r = ((f[34 + 3 * k] & 3) << 16) | ((f[35 + 3 * k] & 0xFF) << 8) | (f[36 + 3 * k] & 0xFF); if ((r & 0x20000) != 0) r -= 0x40000; sb.append(String.format(Locale.UK, "%.4f,%d,%.2f\n", t + k / 500.0, k, r * uvNow())); } }
+        sb = new StringBuilder("unix_time_s,sample,microvolts,counts\n"); double[] clkS = sampleClock(S.r16); int fiS = 0; for (byte[] f : S.r16) { double t = clkS[fiS++]; int n = ProAnalysis.u16(f, 32); for (int k = 0; k < n && k < 500; k++) { int r = ((f[34 + 3 * k] & 3) << 16) | ((f[35 + 3 * k] & 0xFF) << 8) | (f[36 + 3 * k] & 0xFF); if ((r & 0x20000) != 0) r -= 0x40000; sb.append(String.format(Locale.UK, "%.4f,%d,%.2f,%d\n", t + k / 500.0, k, r * uvNow(), r)); } }      // 0.116.0: counts LAST
         out.put("ecg_500hz_stored_r16.csv", sb.toString().getBytes("UTF-8"));
         // log lines and events from the app logs
         StringBuilder ev = new StringBuilder(), lg = new StringBuilder();
@@ -153,6 +157,20 @@ final class ReadingPull {
             try (BufferedReader br = new BufferedReader(new FileReader(f))) { String ln; while ((ln = br.readLine()) != null) { String[] c = ln.split(" "); if (c.length < 4 || c[3].length() != 152) continue; byte[] b = new byte[76]; for (int i = 0; i < 76; i++) b[i] = (byte) Integer.parseInt(c[3].substring(2 * i, 2 * i + 2), 16); if ((b[8] & 0xFF) != 50) continue;
                 int cc = b[9] & 0xFF; if (lastC >= 0 && ((cc - lastC) & 0xFF) != 1) con.append("\n[frames missing]\n"); lastC = cc; int e = 21; while (e < 71 && b[e] != 0) e++; con.append(new String(b, 21, e - 21, "ISO-8859-1")); } } catch (Exception ignored) { } } }
         if (con.length() > 0) out.put("firmware_console.txt", con.toString().replaceAll("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", "XX:XX:XX:XX:XX:XX").replaceAll("5AM[0-9]{6}", "5AM******").replaceAll("(?<![0-9A-Fa-f])[0-9A-Fa-f]{12}(?![0-9A-Fa-f])", "XXXXXXXXXXXX").getBytes("UTF-8"));      // 0.51.0: also the colon-less Bluetooth address of the "NFC COMMS: BT addr" line
+        long stNote = (long) t0;      // 0.116.0: the start second the reading's notes use (first data line of reading_notes.txt), for the lines added below
+        try { byte[] rn = out.get("reading_notes.txt"); if (rn != null) { String ns = new String(rn, "UTF-8"); int a1 = ns.indexOf('\n'), c1 = a1 < 0 ? -1 : ns.indexOf(',', a1 + 1); if (c1 > a1 + 1) stNote = Long.parseLong(ns.substring(a1 + 1, c1)); } } catch (Throwable ignored) { }
+        try {      // 0.116.0 (N1): the strap's sensor chip from this pull's console (AfeHealth): README line, and the afe_health note when the reading has none yet. Read only.
+            AfeHealth.Result ah = AfeHealth.analyse(con.toString());
+            byte[] rd = out.get("README.txt");
+            if (rd != null) out.put("README.txt", (new String(rd, "UTF-8") + AfeHealth.README_DOC + ah.readmeLine(copy) + "\n").getBytes("UTF-8"));
+            byte[] rn = out.get("reading_notes.txt");
+            if (rn != null) { String ns = new String(rn, "UTF-8"); if (!ns.contains("," + AfeHealth.NOTE_KEY + ",")) out.put("reading_notes.txt", (ns + (ns.endsWith("\n") ? "" : "\n") + stNote + "," + AfeHealth.NOTE_KEY + "," + ah.note().replace(',', ';') + "\n").getBytes("UTF-8")); }
+        } catch (Throwable ignored) { }
+        try {      // 0.116.0 (N5): R16 integrity of this pull (live and stored copies, CRC, counter gaps, short frames, R17 rebuilt from R16); the newest line of a key wins
+            String iv = CrossChecks.integrity(binBytes, live16, live17, S.r16);
+            byte[] rn = out.get("reading_notes.txt");
+            if (rn != null && iv != null) { String ns = new String(rn, "UTF-8"); out.put("reading_notes.txt", (ns + (ns.endsWith("\n") ? "" : "\n") + stNote + "," + CrossChecks.INTEGRITY_KEY + "," + iv.replace(',', ';') + "\n").getBytes("UTF-8")); }
+        } catch (Throwable ignored) { }
         return out;
     }
 
@@ -162,6 +180,7 @@ final class ReadingPull {
         + "ecg_500hz_live.csv: the live 500 Hz ECG (layout 16), microvolts at 0.06358 uV per count (from app 0.53.0; earlier pulls used 0.0621); lead_on 1 = electrode contact, fast_recovery 1 = the strap's recovery flag, rail 1 = amplifier limit; quality = the strap's 0 to 3 per second.\n"
         + "ecg_100hz_filtered_live.csv: the strap's own filtered 100 Hz stream (layout 17), 1 uV per count.\n"
         + "ecg_500hz_stored_r16.csv: the stored copy of layout 16 delivered by the history pull (fills gaps in the live stream).\n"
+        + "counts (from app 0.116.0, the LAST column of ecg_500hz_live.csv and ecg_500hz_stored_r16.csv): the strap's own number for the sample (the signed 18-bit R16 value exactly as the strap sent it; no scale applied). microvolts = counts x 0.06358 uV per count, the scale used for this pull (the strap firmware's own constant is 1e6 / (2^17 x 120) = 0.0635783 uV per count). Read counts directly: a script that divides the microvolts by another scale (for example the firmware's 0.0635783) is off by 1 count above about 18,500 counts.\n"
         + "Time column of the two 500 Hz files (from app 0.86.0): the sample clock, not the strap's frame stamp. The strap stamps each one-second frame on a 10 ms tick and about 1 frame in 100 lands a tick off while the samples are continuous; a first frame with fewer than 500 samples holds the end of its second. Earlier pulls show these as steps of 10 ms and as a 0.51 s gap after the first 245 samples: neither is in the data.\n"
         + "per_second_r18.csv: one row a second: heart rate, up to four beat intervals in ms (optical), accel_step_g, gravity vector, step counter, optical quality, skin temperature, activity class, sleep state, bytes 33 and 36 (flags, not decoded).\n"
         + "per_second_r18.csv b38, b39, b10_flags (from app 0.108.0, the last three columns): raw unsigned bytes 38, 39 and 10 of the record (byte 0 = 0xAA). b38 and b39 are under study: non-zero values look like a heart rate (census 2 Dec); zero in most rows. b10_flags: values 0, 2, 128, 130 in the census; bit 7 goes with the 25 Hz raw mode (INFERRED), bit 1 not yet explained.\n"

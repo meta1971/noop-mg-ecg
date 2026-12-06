@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): R of a report that carries the R method tag (meta ecg-rm, 0.116.0 on) is the table figure (meta ecg-r: the average-beat card, the trend R
+// and the usual-range card), not the fine-detail card's standard-band text; older reports keep the text figure. tableR().
 // FILE VERSION 0.73.0 (21 Nov 2026): QTc Fridericia is now the headline QT card value, from the same engine as the QT beside it (before it was the parameter-table value, 17 ms higher on the strap); the old value, PR, Tp-Te, ST J and 80, the QT range, beats and average-beat noise are new columns at the end of the csv.
 // FILE VERSION 0.54.0 (13 Nov 2026): every microvolt figure is shown at the ECG scale in use now (ScaleSetting; each reading stores the scale it was made with, older ones are re-based), the scale tag, and the context of every reading without a tap (hours awake, previous 24 h asleep, steps 30 min, minutes since a carb meal, HR against resting) with the band of your own similar readings. 0.42.0 (5 Nov 2026): this week and the streak, and your own typical range with the latest reading beside it, at the top of the screen. 0.41.0 (5 Nov 2026): the CSV also carries the strap's verdict, average HR, HRV release, the full event 118 / 119 numbers, the live noise by band and the notes of the reading page (where, run, why noisy). 0.33.0 (1 Nov 2026): "Your readings": one row per saved ECG reading with the measurements from its report (R, T, P, QRS, QTc, ST), the strap's own end-of-reading amplitude (event 118),
 // and the context the strap recorded around it (steps in the previous hour, still share, skin temperature, wrist orientation), plus the Polar H10 chest R when its ECG file covers the reading.
@@ -190,7 +192,7 @@ final class ReadingsTable {
         for (HealthModel.Reading rd : d.readings) {
             if (cnt++ >= max) break; if (rd.file == null) continue;
             String n = rd.file.getName(); long ts; try { ts = Long.parseLong(n.substring("ecg_report_".length(), n.length() - ".html".length())); } catch (Exception e) { continue; }
-            Row r = new Row(); r.ts = ts; fromText(r, plain(rd.file)); if (Double.isNaN(r.hr)) { r.hr = parse(rd.hr); } if (Double.isNaN(r.rmssd)) { r.rmssd = parse(rd.hrv); } if (r.grade.equals("-")) r.grade = rd.grade;
+            Row r = new Row(); r.ts = ts; fromText(r, plain(rd.file)); tableR(r, rd.file); if (Double.isNaN(r.hr)) { r.hr = parse(rd.hr); } if (Double.isNaN(r.rmssd)) { r.rmssd = parse(rd.hrv); } if (r.grade.equals("-")) r.grade = rd.grade;
             cal.setTimeInMillis(ts * 1000L); r.clock = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60.0;
             if (dir != null) { r.nt = ReadingNotes.forReading(dir, ts); }
             String un = r.nt == null ? null : r.nt.get("uv_per_count");      // 0.54.0: re-base the counts-linear figures (R, T, P, ST) to the scale in use now; E and the H10 are not made from counts
@@ -202,6 +204,16 @@ final class ReadingsTable {
         return out;
     }
     private static double parse(String s) { return grab(s == null ? "" : s, "(\\d+(?:\\.\\d+)?)"); }
+
+    /** 0.116.0 (audit item 3, N6): a report with the R method tag (ecg-rm) gives R as its table figure (ecg-r, uV at the scale it was made with; re-based after this like the
+     *  text figure), the R the report, the trends and the usual-range card show. A report without the tag keeps the fine-detail card's text figure. Never throws. */
+    static void tableR(Row r, File f) {
+        try {
+            String head = OwnBeat.readHead(f, 9000); if (head == null) return;
+            String rm = OwnRange.meta(head, "ecg-rm"); if (rm == null || rm.equals("-")) return;
+            double v = OwnBeat.num(OwnRange.meta(head, "ecg-r")); if (!Double.isNaN(v) && v > 0) r.R = v;
+        } catch (Throwable ignored) { }
+    }
 
     static String csv(List<Row> rows) {
         StringBuilder sb = new StringBuilder("time_local,grade,duration_s,hr,rmssd_ms,R_uV,T_uV,P_uV,QRS_ms,QT_ms,QTc_fridericia_ms,ST_uV,strap_E_uV,steps_previous_hour,still_share_previous_30min,skin_c,gravity_z,h10_R_uV,strap_over_h10,tag,hours_awake,expected_R_uV_your_line,R_vs_line_pct,result_code,strap_avg_hr,verdict_s,hrv_first_s,hrv_first_ms,ev_B_ms,ev_C,ev_D,ev_N,ev_n1,ev_n2,ev119_n2,ev119_q3_pct,where,position,run,why_noisy,stop,noise_0p5_5_uV,noise_8_25_uV,noise_25_48_uV,noise_mains_uV,noise_52_100_uV,contact_z,live_R_uV,live_QRS_ms,live_dip_uV,live_QT_ms,beats_live,app,scale_uv_per_count_reading,scale_uv_per_count_now,scale_provisional,asleep_previous_24h_h,steps_previous_30min,minutes_since_carb_meal,hr_minus_resting_bpm,qtc_fridericia_table_ms,pr_ms,tp_te_ms,st_j_uv,st_80_uv,qt_range_lo_ms,qt_range_hi_ms,qt_beats,avg_beat_noise_uv\n");

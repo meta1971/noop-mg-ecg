@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): Health > You > Research and tests > RESEARCH: row "Strap high-pass corner (this copy)" (number field 0.20-0.60 Hz, 3 decimals, stored per copy by EcgScenario.setCopyCorner, which also makes it the headline corner) with a one-line note. Home: a "STRAP SENSOR CHIP" card from AfeHealthPrefs.banner (prefs only, no file read, never blocks) when the last console read showed the AFE not taking its settings; the Restart strap button calls AfeHealthPrefs.restartSent before its "Restart sent." toast so the card hides until a newer console is read (N1).
 // FILE VERSION 0.114.0 (5 Dec 2026): text only: the ECG scale dialog (askScale) gives the 5 Dec held-run measurement (0.0636, 95 % 0.059-0.066), the strap's 64/1000 and the Apple Watch comparison; the 0.0763 claim is gone. The value stays 0.06358.
 // FILE VERSION 0.112.0 (5 Dec 2026): Health > You > Research and tests > RESEARCH: switch "Read opcodes during the next reading (read-only)" (research_opcode_inreading, default off) under the "Read opcodes (read-only)" button and its note (InReadingProbe).
 // FILE VERSION 0.111.0 (4 Dec 2026): Health > You > Research and tests > RESEARCH: button "Read opcodes (read-only)" under the AFE button (OpcodeReadProbe).
@@ -1996,6 +1997,8 @@ public class HealthActivity extends Activity {
         // ---- everything else, as it was
         View banner = loggerBanner(age);                       // 0.13.2: say so when the all-day log is not running
         if (banner != null) col.addView(banner, lp(-1, -2, 12));
+        try { String ab = AfeHealthPrefs.banner(this); if (ab != null) { LinearLayout c = card(16); c.addView(caps("STRAP SENSOR CHIP")); TextView t = tv(ab, 13, INK, 400);      // 0.116.0 (N1): from prefs only (no file read); never blocks
+            t.setLineSpacing(0, 1.25f); t.setPadding(0, dpi(8), 0, 0); c.addView(t); col.addView(c, lp(-1, -2, 12)); } } catch (Throwable ignored) { }
         try { col.addView(ecgHeroCard(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.97.0: the ECG (boards 16 and 19)
         try { col.addView(bpCard(), lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.98.0: blood pressure, a cuff log
         if (slot != 1) col.addView(wellbeingCard(slot), lp(-1, -2, 12));                // 0.58.0: the Morning brief card (0.61.0: "This evening" after 18:00, below the rings in the daytime), opens the wellbeing page
@@ -3645,6 +3648,7 @@ public class HealthActivity extends Activity {
                         .setPositiveButton("Restart", new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) {
                             int r = MainActivity.requestStrapRestart();
                             if (r != 0) { android.widget.Toast.makeText(HealthActivity.this, r == 1 ? "The strap is not connected." : r == 2 ? "A reading or a lead run is running or armed: try after it." : r == 3 ? "A probe or settings scan is running: try after it." : r == 4 ? "A history pull is running: try in a minute." : "A restart is already under way.", android.widget.Toast.LENGTH_LONG).show(); return; }
+                            try { AfeHealthPrefs.restartSent(HealthActivity.this); } catch (Throwable ignored) { }      // 0.116.0 (N1): hide the sensor-chip banner until a newer console is read
                             android.widget.Toast.makeText(HealthActivity.this, "Restart sent. The strap should drop the link and come back in about 30 s.", android.widget.Toast.LENGTH_LONG).show();
                             final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper()); final long t0 = System.currentTimeMillis();
                             hh.postDelayed(new Runnable() { @Override public void run() {
@@ -3659,6 +3663,9 @@ public class HealthActivity extends Activity {
             q.addView(toggleRow("Read opcodes during the next reading (read-only)", ctl, MainActivity.IN_READING_KEY, false), lp(-1, dpi(52), 6));      // 0.112.0: one reading, then it switches itself off
             q.addView(toggleRow("Scale lab (S) in the ECG Lab", ctl, "research_lab_s", false), lp(-1, dpi(52), 6));
             TextView ln = tv("Adds \"S: Scale and corner (needs the divider)\" to ECG > Lab. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3).", 11.5f, MUT, 400); ln.setLineSpacing(0, 1.2f); q.addView(ln, lp(-1, -2, 2));
+            final TextView cpV = tv(EcgScenario.copyShort(), 14, BLUE, 600);      // 0.116.0 (N3): this copy's strap corner, stored per copy
+            q.addView(valueRow("Strap high-pass corner (this copy)", cpV, new View.OnClickListener() { @Override public void onClick(View v) { askCopyCorner(cpV); } }), lp(-1, dpi(52), 6));
+            TextView cpn = tv(EcgScenario.copyNote(), 11.5f, MUT, 400); cpn.setLineSpacing(0, 1.2f); q.addView(cpn, lp(-1, -2, 2));
         } }, "Open");
         gR.body.addView(rf, lp(-1, -2, 10));
         // ---- Your numbers
@@ -3889,6 +3896,26 @@ public class HealthActivity extends Activity {
     }
 
     /** 0.79.0: one extra high-pass corner for the scenario list of every report (0 removes it). */
+    /** 0.116.0 (N3): this copy's strap high-pass corner, 0.20 to 0.60 Hz with 3 decimals; setting it also makes it the headline corner (EcgScenario.setCopyCorner). */
+    private void askCopyCorner(final TextView target) {
+        final EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setText(String.format(Locale.US, "%.3f", EcgIntervals.COPY_FC_HZ > 0 ? EcgIntervals.COPY_FC_HZ : EcgScenario.copyDefault()));
+        new AlertDialog.Builder(this).setTitle("Strap corner, copy " + EcgScenario.letter() + ", Hz")
+                .setMessage("The strap's own high-pass corner, 0.20 to 0.60 Hz, 3 decimals. Stored for this copy only. New readings, the report strip and the replay undo it (it becomes the headline corner).")
+                .setView(e)
+                .setPositiveButton("Set", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface di, int w) {
+                        try {
+                            double v = Double.parseDouble(e.getText().toString().trim().replace(',', '.'));
+                            if (EcgScenario.setCopyCorner(HealthActivity.this, v)) target.setText(EcgScenario.copyShort());
+                            else android.widget.Toast.makeText(HealthActivity.this, "A corner between 0.20 and 0.60 Hz only.", android.widget.Toast.LENGTH_SHORT).show();
+                        } catch (NumberFormatException ex) { android.widget.Toast.makeText(HealthActivity.this, "A number such as 0.393.", android.widget.Toast.LENGTH_SHORT).show(); }
+                    }
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
     private void askCustomCorner(final TextView target, final TextView head, final TextView note) {
         final EditText e = new EditText(this);
         e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);

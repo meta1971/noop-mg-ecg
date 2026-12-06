@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): RQS_WIDE on: table R, Q and S from the 0.5-150 Hz beat (strap roll-off and pole undone; audit item 3, R +4-6 % on the wrist); Result.rMethod ('wide' / '40Hz') is stored with every reading (report meta ecg-rm) so the R trend marks the step as it does for qtMethod.
+//   COPY_FC_HZ: this copy's own strap corner (A 0.393 Hz measured, B and C 0.40 until their cell steps; EcgScenario sets it); it is a row of the scenario list (scenarioFcs) and its name says so. Corners print with 3 decimals.
 // FILE VERSION 0.109.0 (3 Dec 2026, B3): averaged-beat accuracy, each step behind its own switch (measured on the LabD exact waveforms and his heart readings, B3/notes.txt).
 //   ON in 0.109.0: SKIP_PREMATURE, and the detail-card heights; OFF until W1 decides the body-reading method: BASELINE_FIX, HEADLINE_TABLE, RQS_WIDE. All off = 0.108.2 exactly.
 //   BASELINE_FIX (X3 M1b): the strap pole is undone ONCE on the continuous run (zero-phase 0.30 Hz high-pass first) and a line through the PR level of every beat is
@@ -80,6 +82,9 @@ public final class EcgIntervals {
      *  The 0.51 Hz second-order filter belongs to the strap's live stream (R17) relative to R16. Set to 1.5 to restore the old behaviour.
      *  0.54.4 (decode log 191): the chip's own input coupling is an EXTERNAL capacitor on CAPP / CAPN (ADI's board: 1 uF = 0.5 Hz); the strap's step decays need 10-22 uF, a corner of 0.02-0.05 Hz (INFERRED). That is far below the T wave's band, which is why 0 stays right. */
     public static volatile double STRAP_HP_FC_HZ = 0.40;
+    /** 0.116.0 (audit item 7, N3): this copy's own strap corner (Hz), set by EcgScenario.load from the stored per-copy value (default by copy: A 0.393 from its
+     *  start-up decays, ts 0.405 s; B and C 0.40 until their cell steps). It is one row of the scenario list (scenarioFcs) whatever the headline is. 0 = none. */
+    public static volatile double COPY_FC_HZ = 0;
     /*  0.79.0 (23 Nov 2026, addendum 414): the default is 0.40 Hz again, on three independent measurements (INFERRED, strong, not yet proven by a known step):
      *  (1) REAL SKIN, no phone: 282 natural start-ups; the unsaturated ones decay as ONE exponential, tau 0.39-0.41 s (0.40 Hz), amplitude 0.995-1.002 of the step, linear in step size (279.2, 280, 282);
      *  (2) tone rig: start-up decay 0.443-0.452 s; (3) tone curve 5..0.25 Hz: one pole 0.40-0.44 Hz that moved x0.949 with a 100.4 kOhm series resistor, equal to the amplitude loading 0.948:
@@ -108,19 +113,34 @@ public final class EcgIntervals {
     /** One more corner of the owner's choice for the table (0 = none). */
     public static volatile double SCEN_CUSTOM_HZ = 0;
 
+    /** The models of the scenario table: SCEN_FC, then (0.116.0) this copy's corner in its place by size when it is not one of them, then the custom corner. */
     public static double[] scenarioFcs() {
+        double[] o = SCEN_FC.clone();
+        double cp = COPY_FC_HZ;
+        boolean addCp = cp > 0;
+        for (double f : o) if (Math.abs(f - cp) < 1e-6) addCp = false;
+        if (addCp) {
+            int at = 0;
+            while (at < o.length && o[at] < cp) at++;
+            double[] n = new double[o.length + 1];
+            System.arraycopy(o, 0, n, 0, at);
+            n[at] = cp;
+            System.arraycopy(o, at, n, at + 1, o.length - at);
+            o = n;
+        }
         double cu = SCEN_CUSTOM_HZ;
         boolean add = cu > 0;
-        for (double f : SCEN_FC) if (Math.abs(f - cu) < 1e-6) add = false;
-        if (!add) return SCEN_FC.clone();
-        double[] o = Arrays.copyOf(SCEN_FC, SCEN_FC.length + 1);
-        o[SCEN_FC.length] = cu;
-        return o;
+        for (double f : o) if (Math.abs(f - cu) < 1e-6) add = false;
+        if (!add) return o;
+        double[] w = Arrays.copyOf(o, o.length + 1);
+        w[o.length] = cu;
+        return w;
     }
 
     public static String scenarioName(double fc) {
+        if (COPY_FC_HZ > 0 && Math.abs(COPY_FC_HZ - fc) < 1e-6) return String.format(Locale.US, "This strap's corner %.3f Hz (set for this copy)", fc);      // 0.116.0 (N3)
         for (int i = 0; i < SCEN_FC.length; i++) if (Math.abs(SCEN_FC[i] - fc) < 1e-6) return SCEN_NAME[i];
-        return String.format(Locale.US, "Custom corner %.2f Hz", fc);
+        return String.format(Locale.US, "Custom corner %.3f Hz", fc);
     }
 
     /** Strap response above 40 Hz measured with tones against 54 dB-below-full-scale (addenda 408-413): gain = exp(-(f / 213 Hz)^2)
@@ -154,7 +174,9 @@ public final class EcgIntervals {
     public static final boolean QT_GATE_BOTH = true;
     /** X8 P3: R, Q and S heights from the 0.5-150 Hz beat (strap roll-off undone) against the PR baseline; false = from the 40 Hz table beat.
      *  OFF in 0.109.0 until W1. Measured: skin sims R median error -13.9 -> +0.9 uV; his heart R +55 uV, R precision x1.42. */
-    public static final boolean RQS_WIDE = false;
+    public static final boolean RQS_WIDE = true;      // 0.116.0 (audit item 3): ON. Held pulls: table R +3.6..+6.0 % wrist, +11..+13 % ankle (B l7, l7b); averaged-beat noise 2-9 uV, so the wide peak bias is <= 9 uV
+    /** 0.116.0 (audit item 3, N6): Result.rMethod values, stored with every reading (report meta ecg-rm) so the R trend never joins the two. */
+    public static final String R_METHOD_WIDE = "wide", R_METHOD_40 = "40Hz";
     /** Zero-phase high-pass ahead of the run-level undo (X3 M1b; 0.67 Hz kept a step after T on the real beats, 0.30 Hz did not). */
     public static final double CHAIN_HP_HZ = 0.30;
     /** PR knot of each detected beat: placed at R - KNOT_POS samples, value = median of R - KNOT_A .. R - KNOT_B samples (R-110..R-76 ms). */
@@ -201,6 +223,11 @@ public final class EcgIntervals {
         public boolean usedBaselineFix, usedHeadlineTable, usedRqsWide;
         /** 0.109.0 (W1 via X7c): method of the QT / T shown (W1Port.METHOD_TAG or W1Port.METHOD_TAG_0108); store it with every stored QT / T so the trend can mark the step. */
         public String qtMethod = W1Port.METHOD_TAG_0108, tMethod = W1Port.METHOD_TAG_0108;
+        /** 0.116.0 (audit item 3, N6): the band the table R / Q / S (and the tile R) came from: R_METHOD_WIDE (0.5-150 Hz beat, RQS_WIDE) or R_METHOD_40 (the 40 Hz table beat).
+         *  Stored with every reading like qtMethod (EcgReport meta ecg-rm) so the R trend marks the step. */
+        public String rMethod = R_METHOD_40;
+        /** 0.116.0: the table R of the 40 Hz beat when RQS_WIDE replaced it (the scenario rows are all 40 Hz beats, so their R column keeps this one). NaN otherwise. */
+        public double rTable40Uv = Double.NaN;
         /** The W1 values as computed (signed T), NaN if not computed; for logs and checks. */
         public double w1QtMs = Double.NaN, w1TUv = Double.NaN;
 
@@ -775,12 +802,14 @@ public final class EcgIntervals {
         r.detailRWideUv = rw;
         r.detailSWideUv = bw - minOf(w, ri + 3, ri + 40);
         if (!RQS_WIDE) return;
+        r.rTable40Uv = s.rUv;
         s.rUv = rw;
         s.qUv = minOf(w, on, ri) - bw;
         s.sUv = minOf(w, ri, jp) - bw;
         s.tOverR = s.rUv != 0 ? s.tAmpUv / s.rUv : Double.NaN;
         s.rsRatio = Math.abs(s.sUv) >= 10.0 ? s.rUv / Math.abs(s.sUv) : Double.NaN;
         r.usedRqsWide = true;
+        r.rMethod = R_METHOD_WIDE;      // 0.116.0 (N6)
     }
 
     static double minOf(double[] a, int from, int to) {
@@ -803,7 +832,7 @@ public final class EcgIntervals {
             double fc = fcs[si];
             if (Math.abs(fc - r.headlineFcHz) < 1e-6) {
                 boolean ok = r.qtMs > 150 && r.qtMs < 600;
-                out[si] = new double[]{fc, ok ? r.qtMs : Double.NaN, ok ? r.qtcFMs : Double.NaN, r.tAmpUv, r.stUv, r.rAmpUv};
+                out[si] = new double[]{fc, ok ? r.qtMs : Double.NaN, ok ? r.qtcFMs : Double.NaN, r.tAmpUv, r.stUv, r.usedRqsWide && !Double.isNaN(r.rTable40Uv) ? r.rTable40Uv : r.rAmpUv};      // 0.116.0: R of the 40 Hz beat like every other row
                 continue;
             }
             double[] b = fc > 0 ? undoHighPass(avg, fc) : avg;

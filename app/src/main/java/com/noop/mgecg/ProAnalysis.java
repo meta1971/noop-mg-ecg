@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.116.0 (6 Dec 2026): (1) polarity: one decision per reading as EcgR16Analyzer (5-20 Hz band, -p0.5 > p99.5 per clean segment, length-weighted), the whole trace turned over before the segment loop (Result.inverted; B on the wrist gave R 21-45 uV, T negative); the R17 comparison is turned with it.
+// (2) the strap's first-order high-pass (EcgIntervals.STRAP_HP_FC_HZ, 0.40 Hz) is undone on every segment and on the PDF strip (StrapPole, 0.05 Hz pole in its place; the 0.5 Hz zero-phase high-pass / MCR baseline removes the DC): Result.proPoleHz = corner undone (0 = as recorded); held pulls T +20..+46 uV, QT +8..+17 ms, R +1..+2 %.
+// (3) a clean segment starts at least 3 s after any second with a fast-recovery, railed or lead-off sample (was 0.5 s; overload recovery runs 2-9 s). (4) tags(r) and methodNote(r) for the reading notes and the PDF.
+// (5) beats are still found, scored and timed on the trace as recorded (DETECT_AS_RECORDED: R-R, HRV and beat times as 0.115.0); only the averaged shape uses the undone pole. The quality-3 strip fills gaps (it could come out all NaN).
 // FILE VERSION 0.45.1 (9 Nov 2026): QRS delineation back on the 40 Hz low-pass with a 4 % slope rule (was 5 %; 0.45.0 tried 100 Hz and 8 %): on 180 LUDB records (500 Hz, lead I, cardiologists' marks) 40 Hz / 4 % had the lowest error (QRS onset +1.4 ms mean, 9.2 MAE; offset -0.1, 9.5), 100 Hz / 8 % the highest (+8.8 / -10.9); the R wave width at 50 / 25 / 10 % of the peak stays on a 100 Hz trace.
 // FILE VERSION 0.45.0 (8 Nov 2026): QRS delineation on a 100 Hz low-pass with the 8 % slope rule (was 40 Hz, 5 %) and the R wave width at 50 / 25 / 10 % of the peak (a); own beat selection by template correlation and amplitude instead of the strap's quality 3 (e);
 // beat timing from a 25 Hz low-passed stream with parabolic apex (g); MCR v1 beat pipeline: median-cascade baseline for detection, rho scoring, split-pair merging, step windows (h, ProMcr); the 40 best beats per reading for the personal beat bank (d).
@@ -59,6 +63,8 @@ final class ProAnalysis {
         double[] stripY; int[] stripPeaks; double stripStartS;
         double[] r17Mean; double r17Lag = Double.NaN, r17Height = Double.NaN, r17Width = Double.NaN;      // the filtered 100 Hz stream (R17) around the same beats, on a 2 ms grid from -300 ms
         boolean oldSelection;                                                                         // 0.45.0: the own selection left under 30 beats, so the strap's quality-3 rule was used
+        boolean inverted;                                                                             // 0.116.0: the lead was read inverted (strap polarity) and the trace turned over before measuring
+        double proPoleHz;                                                                             // 0.116.0: the strap high-pass corner undone (Hz); 0 = the trace as recorded
         int mcrSteps, mcrMerged, mcrRejected, ownKept, ownDisturbed, ownNoisy, ownAmp, ownCorr;      // 0.45.0 (h): steps found, split pairs merged, detections under rho 0.6, and why beats were left out of the average
         double[][] bankBeats = new double[0][];                                                      // 0.45.0 (d): the 40 cleanest kept beats (full band, PRE + POST samples, uV), for the personal beat bank
         double[] r16Grid; double[] beatTimes;        // beat times (s from the start of the reading) from the 40 Hz low-passed signal with parabolic peak refinement; used to pair with the H10
@@ -89,6 +95,27 @@ final class ProAnalysis {
     /** 0.26.1: noise weighting of the mean beat, tested and left OFF: across 9 readings (odd against even beats) it did not make QRS, PR or QT
      *  more repeatable (median disagreement 2, 4, 1.9 ms weighted against 0, 2, 1.9 ms equal); it helped only the two short noisy morning readings. */
     static final boolean WEIGHTED = false;
+    /** 0.116.0: turn an inverted lead over before measuring (one decision per reading, as EcgR16Analyzer). */
+    static volatile boolean POLARITY = true;
+    /** 0.116.0: undo the strap's first-order high-pass (EcgIntervals.STRAP_HP_FC_HZ) with StrapPole on the segments and the PDF strip. */
+    static volatile boolean POLE_UNDO = true;
+    /** 0.116.0: a clean segment starts this many seconds after a second with a fast-recovery, railed or lead-off sample (0.5 s before). */
+    static volatile int FLAG_GUARD_S = 3;      // 0 = the 0.115.0 rule
+    /** 0.116.0: find, score and time the beats on the trace as recorded; only the averaged shape uses the undone pole (false = everything on the undone trace, the audit's test copy). */
+    static volatile boolean DETECT_AS_RECORDED = true;
+    /** 0.116.0: the corner the next analysis will undo (Hz); 0 = none (switched off, or the scenario 'as recorded'). */
+    static double poleNow() { double fc = EcgIntervals.STRAP_HP_FC_HZ; return POLE_UNDO && fc > StrapPole.NEW_FC_HZ ? fc : 0; }
+    /** 0.116.0 (N6): the method tags of one Pro result, for the reading notes beside anything derived from it (so a trend can mark the step). */
+    static java.util.Map<String, String> tags(Result r) {
+        java.util.Map<String, String> m = new java.util.LinkedHashMap<>(); if (r == null) return m;
+        m.put("pro_pole_hz", String.format(java.util.Locale.US, "%.3f", r.proPoleHz)); m.put("pro_inverted", r.inverted ? "1" : "0"); return m;
+    }
+    /** 0.116.0: one line for the Pro PDF: the strap corner undone and, when set, the polarity. */
+    static String methodNote(Result r) {
+        if (r == null) return "";
+        String s = r.proPoleHz > 0 ? String.format(java.util.Locale.UK, "Strap high-pass %.3f Hz undone (a 0.05 Hz pole in its place, then this report's 0.5 Hz zero-phase filter).", r.proPoleHz) : "Strap high-pass not undone (trace as recorded).";
+        return r.inverted ? s + " Lead read inverted (strap polarity): the trace was turned over before measuring." : s;
+    }
     static Result analyse(byte[] bin) { return analyse(bin, null); }
 
     /** 0.26.1: rejectUnix = strap seconds with heavy wrist rotation (from the stored motion record); they are left out of the clean stretches. */
@@ -106,7 +133,7 @@ final class ProAnalysis {
         for (byte[] f : frames(bin)) { if (f.length == 1584 && crcOk(f)) fr.add(f); else if (f.length == 240 && crcOk(f)) fr17.add(f); }
         if (fr.size() < 20) { why = "only " + fr.size() + " live frames in the frame file (20 seconds are needed)"; return null; }
         Result R = new Result(); int sec = fr.size(); R.seconds = sec;
-        double[] x = new double[sec * 500]; int[] q = new int[sec]; double[] recT = new double[sec];
+        double[] x = new double[sec * 500]; int[] q = new int[sec]; double[] recT = new double[sec]; boolean[] flagged = new boolean[sec];      // 0.116.0: a fast-recovery, railed or lead-off sample in the second
         for (int s = 0; s < sec; s++) {
             byte[] f = fr.get(s); int n = (f[32] & 0xFF) | ((f[33] & 0xFF) << 8); q[s] = f[21] & 0xFF; if (q[s] < 4) R.qcount[q[s]]++;
             recT[s] = u32(f, 15) + u16(f, 19) / 32768.0;
@@ -116,7 +143,7 @@ final class ProAnalysis {
                 double v = Double.NaN;
                 if (k < n) {
                     int b0 = f[34 + 3 * k] & 0xFF, b1 = f[35 + 3 * k] & 0xFF, b2 = f[36 + 3 * k] & 0xFF; int r = ((b0 & 3) << 16) | (b1 << 8) | b2; if ((r & 0x20000) != 0) r -= 0x40000;
-                    if ((b0 & 0x80) != 0 && (b0 & 0x40) == 0 && Math.abs(r) < 126900) v = r * uvNow;
+                    if ((b0 & 0x80) != 0 && (b0 & 0x40) == 0 && Math.abs(r) < 126900) v = r * uvNow; else flagged[s] = true;
                 }
                 x[s * 500 + k] = v;
             }
@@ -144,26 +171,37 @@ final class ProAnalysis {
             if (!first.isEmpty()) { double[] a = new double[first.size()]; for (int i = 0; i < a.length; i++) a[i] = first.get(i); R.impIFirst10 = ProDsp.median(a); }
         }
         // clean segments
-        List<int[]> segs = new ArrayList<>(); int cur = -1;
+        List<int[]> segs = new ArrayList<>(); int cur = -1, lastFlag = -1, curFlag = -1;
         for (int s = 0; s < sec; s++) {
             boolean ok = OWN_SELECTION ? (q[s] >= 1 && s >= 13) : q[s] == 3; if (ok) for (int k = 0; k < 500; k++) if (Double.isNaN(x[s * 500 + k])) { ok = false; break; }      // 0.45.0 (e): any second with samples and no flagged ones; the beats are picked by shape and size below, not by the strap's quality byte
             if (ok && rejectUnix != null && rejectUnix.contains(u32(fr.get(s), 15))) { ok = false; R.motionDropped++; }
-            if (ok && cur < 0) cur = s;
-            if ((!ok || s == sec - 1) && cur >= 0) { int e = s + (ok && s == sec - 1 ? 1 : 0); if (e - cur >= 8) segs.add(new int[] {cur * 500 + 250, e * 500 - 250}); cur = -1; }
+            if (ok && cur < 0) { cur = s; curFlag = lastFlag; }
+            if ((!ok || s == sec - 1) && cur >= 0) { int e = s + (ok && s == sec - 1 ? 1 : 0); int a0 = cur * 500 + 250, b0 = e * 500 - 250; if (curFlag >= 0) a0 = Math.max(a0, (curFlag + 1 + FLAG_GUARD_S) * 500);      // 0.116.0: 3 s after the last flagged second (was 0.5 s)
+                if (b0 - a0 >= 7 * 500) segs.add(new int[] {a0, b0}); cur = -1; }      // 7 s of trace = the old 8 seconds less 0.5 s at each end
+            if (flagged[s]) lastFlag = s;
         }
         if (segs.isEmpty()) { why = "no stretch of 8 seconds with quality 3 and no flagged samples (" + R.qcount[3] + " seconds of quality 3 in " + sec + ")"; return null; }
+        {   // 0.116.0 (1): polarity, one decision per reading: EcgR16Analyzer.java:915-919 on every clean segment (5-20 Hz, p99.5 against -p0.5), weighted by its length; the whole trace is turned over
+            double wInv = 0, wAll = 0;
+            for (int[] sg : segs) { double[] yb = EcgR16Analyzer.filtfilt(Arrays.copyOfRange(x, sg[0], sg[1])); int n = yb.length; double hi = EcgR16Analyzer.percentile(yb, 0, n, 99.5), lo = -EcgR16Analyzer.percentile(yb, 0, n, 0.5); wAll += n; if (lo > hi) wInv += n; }
+            R.inverted = POLARITY && wAll > 0 && wInv * 2 > wAll;
+            if (R.inverted) for (int i = 0; i < x.length; i++) x[i] = -x[i];
+        }
+        final double poleHz = poleNow(); R.proPoleHz = poleHz;      // 0.116.0 (2): read once (the scenario can change during a reading's analysis)
         double[][] HP = ProDsp.butterHigh2(0.5, FS); double[][] NT = {ProDsp.notch(50, 35, FS)};
         List<Double> btAcc = new ArrayList<>(); List<double[]> beats = new ArrayList<>(); List<Integer> bpos = new ArrayList<>(); List<Double> rrAcc = new ArrayList<>(); List<Boolean> bDist = new ArrayList<>();
         List<Double> earlyT = new ArrayList<>(), earlyR1 = new ArrayList<>(), earlyR2 = new ArrayList<>(), rrTAcc = new ArrayList<>();
         int bestSeg = 0; for (int i = 1; i < segs.size(); i++) if (segs.get(i)[1] - segs.get(i)[0] > segs.get(bestSeg)[1] - segs.get(bestSeg)[0]) bestSeg = i;
         for (int si = 0; si < segs.size(); si++) {
             int a = segs.get(si)[0], b = segs.get(si)[1];
-            double[] xs = Arrays.copyOfRange(x, a, b);
+            double[] xs = Arrays.copyOfRange(x, a, b); final double[] xr = xs;                 // xr: as recorded (polarity turned)
+            if (poleHz > 0) xs = StrapPole.shift(xs, poleHz);                                   // 0.116.0 (2): the strap pole undone (DC gain about 8: removed by the 0.5 Hz zero-phase high-pass below)
             double[] y = ProDsp.filtfilt(ProDsp.filtfilt(xs, HP), NT);                        // the morphology trace (0.5 Hz high-pass, as before): the averages are cut from it
-            double[] ym = OWN_SELECTION ? ProMcr.trace(xs) : y;                               // 0.45.0 (h): the MCR trace (median-cascade baseline) finds and scores the beats
+            final double[] xd = DETECT_AS_RECORDED ? xr : xs;                                 // 0.116.0: beats are found, scored and timed on the trace as recorded (the undo moves only the shape below 1 Hz; on a lead left upside down it made the timing unstable)
+            double[] ym = OWN_SELECTION ? ProMcr.trace(xd) : (xd == xs ? y : ProDsp.filtfilt(ProDsp.filtfilt(xd, HP), NT));      // 0.45.0 (h): the MCR trace (median-cascade baseline) finds and scores the beats
             int[] pk = detectR(ym); if (pk.length < 10) continue;
             if (OWN_SELECTION) { ProMcr.Valid vb = ProMcr.validate(ym, pk, null); R.mcrRejected += vb.rejected; R.mcrMerged += vb.merged; pk = vb.idx; if (pk.length < 10) continue; }
-            int[] stp = OWN_SELECTION ? ProMcr.steps(xs) : new int[0]; R.mcrSteps += stp.length; boolean[] dist = ProMcr.disturbed(xs.length, stp);
+            int[] stp = OWN_SELECTION ? ProMcr.steps(xd) : new int[0]; R.mcrSteps += stp.length; boolean[] dist = ProMcr.disturbed(xs.length, stp);
             double[] ylp = ProDsp.filtfilt(ym, ProDsp.butterLow(4, 25, FS));                  // 0.45.0 (g): the beat timing stream, 25 Hz low-pass (best single-beat R-peak SNR, decode log 134.1)
             double[] tt = new double[pk.length]; for (int k = 0; k < pk.length; k++) tt[k] = ProMcr.apex(ylp, pk[k]);
             for (double t : tt) btAcc.add((a + t) / FS);
@@ -300,7 +338,8 @@ final class ProAnalysis {
         int[] sg = segs.get(bestSeg); int len = sg[1] - sg[0]; int want = 30 * 500; int a0 = len > want + 2000 ? sg[0] + (int) (len * 0.15) : sg[0]; int b0 = Math.min(sg[1], a0 + want);
         if (b0 - a0 >= 10 * 500) {
             int pa = Math.max(0, a0 - 500), pb = Math.min(x.length, b0 + 500);
-            double[] pre; if (OWN_SELECTION) { double[] sg0 = Arrays.copyOfRange(x, pa, pb); ProMcr.gapFill(sg0); pre = ProMcr.trace(sg0); } else pre = ProDsp.filtfilt(ProDsp.filtfilt(Arrays.copyOfRange(x, pa, pb), HP), NT);      // 0.45.0 (h): the strip is the MCR trace, gaps filled
+            double[] pre; if (OWN_SELECTION) { double[] sg0 = Arrays.copyOfRange(x, pa, pb); ProMcr.gapFill(sg0); if (poleHz > 0) sg0 = StrapPole.shift(sg0, poleHz); pre = ProMcr.trace(sg0); }      // 0.45.0 (h): the strip is the MCR trace, gaps filled; 0.116.0: the strap pole undone before the MCR baseline
+            else { double[] sg1 = Arrays.copyOfRange(x, pa, pb); ProMcr.gapFill(sg1); if (poleHz > 0) sg1 = StrapPole.shift(sg1, poleHz); pre = ProDsp.filtfilt(ProDsp.filtfilt(sg1, HP), NT); }      // 0.116.0: gaps filled here too (the 1 s margin can reach a flagged second: the strip came out all NaN)
             int[] pk = detectR(pre);
             double[] lp = ProDsp.filtfilt(pre, ProDsp.butterLow(4, 40, FS)); int o = a0 - pa; double[] sy = Arrays.copyOfRange(lp, o, o + (b0 - a0)); double md = ProDsp.median(sy); for (int i = 0; i < sy.length; i++) sy[i] -= md;
             List<Integer> pl = new ArrayList<>(); for (int p : pk) if (p >= o && p < o + sy.length) pl.add(p - o);
@@ -316,7 +355,8 @@ final class ProAnalysis {
     /** The filtered live stream (R17, 100 Hz, 1 uV per count) averaged around the same beats (phase correct, linear interpolation), its lag against the 500 Hz record, its R height and half-height width. */
     static void r17Compare(Result R, List<byte[]> fr17, List<Double> beatT) {
         List<double[]> pts = new ArrayList<>();
-        for (byte[] f : fr17) { int n = u16(f, 32); if (n != 100) continue; double t = u32(f, 15) + u16(f, 19) / 32768.0; for (int k = 0; k < n; k++) pts.add(new double[] {t + k * 0.01, (short) ((f[34 + 2 * k] & 0xFF) | (f[35 + 2 * k] << 8))}); }
+        final double sgn = R.inverted ? -1.0 : 1.0;      // 0.116.0: turned over with the 500 Hz trace
+        for (byte[] f : fr17) { int n = u16(f, 32); if (n != 100) continue; double t = u32(f, 15) + u16(f, 19) / 32768.0; for (int k = 0; k < n; k++) pts.add(new double[] {t + k * 0.01, sgn * (short) ((f[34 + 2 * k] & 0xFF) | (f[35 + 2 * k] << 8))}); }
         if (pts.size() < 3000 || beatT.size() < 30) return;
         pts.sort((p, q) -> Double.compare(p[0], q[0])); int n = pts.size(); double[] tt = new double[n], vv = new double[n]; for (int i = 0; i < n; i++) { tt[i] = pts.get(i)[0]; vv[i] = pts.get(i)[1]; }
         double[] g16 = new double[411]; for (int i = 0; i < 411; i++) g16[i] = R.meanLp40[PRE - 150 + i] - R.iv.base; R.r16Grid = g16;         // 2 ms grid from -300 ms
