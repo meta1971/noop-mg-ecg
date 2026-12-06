@@ -829,6 +829,7 @@ public class MainActivity extends NewLookActivity {
 
                 line("GATT CONNECTED");
                 logRaw("GATT_CONNECTED");
+                try { double rs = StrapRestart.reconnected(System.currentTimeMillis()); if (rs >= 0) logRaw(String.format(Locale.UK, "STRAP_RESTART reconnected after_s=%.1f reply=%d", rs, StrapRestart.replyCode())); } catch (Throwable ignored) { }      // 0.115.0
                 liveRxCount = 0;
                 clockRetried = false;
                 imuGuardDone = false;
@@ -849,6 +850,13 @@ public class MainActivity extends NewLookActivity {
 
                 line("GATT DISCONNECTED");
                 logRaw("GATT_DISCONNECTED");
+                try {      // 0.115.0: the strap acting on a restart; with the day logger off nothing else reconnects, so one reconnect at +30 s
+                    double ds = StrapRestart.dropped(System.currentTimeMillis());
+                    if (ds >= 0) {
+                        logRaw(String.format(Locale.UK, "STRAP_RESTART link_dropped after_s=%.1f reply=%d", ds, StrapRestart.replyCode()));
+                        if (!DayLog.enabled(MainActivity.this)) mainH.postDelayed(() -> { if (gatt == null && !isDestroyed() && (instance == MainActivity.this || headless == MainActivity.this)) connectBondedResearchStrap("strap_restart", false); }, 30000L);
+                    }
+                } catch (Throwable ignored) { }
                 try { inReadingDisarm("disconnected"); } catch (Throwable ignored) { }      // 0.112.0: the in-reading probe switch goes off and a running probe ends
                 updateStatus("○ DISCONNECTED");
 
@@ -1854,6 +1862,7 @@ public class MainActivity extends NewLookActivity {
                 if (envCmd == 145 && resultCode == 1) {
                     mainH.post(this::cleanupLeftoverEcgSessionIfGuarded);
                 }
+                if (envCmd == StrapRestart.OPCODE) { StrapRestart.reply(resultCode); logRaw("STRAP_RESTART reply code=" + resultCode); }      // 0.115.0
                 if (envCmd == 81) imuRawResp = resultCode;                                                // 0.50.0: the strap's answer to START_RAW_DATA (0 on 9 Nov with revision 1)
                 if (envCmd == 34 && resultCode == 1 && value.length == 84) noteDataRange(value);          // 0.16.0: flash ring pointers
                 if (envCmd == 11 && resultCode == 1) noteClockCheck(value);                              // 0.16.0: how far the strap clock is from the phone after a set
@@ -6460,6 +6469,7 @@ public class MainActivity extends NewLookActivity {
      */
     private static boolean isForbiddenOpcode(int op) {
         if (op < 0) return true;
+        if (StrapRestart.passesGuard(op)) return false;          // 0.115.0: 29 only, only around the one user-confirmed restart send (requestStrapRestart)
         if (op == 25 || op == 29 || op == 32 || op == 36 || op == 37 || op == 38
                 || op == 45 || op == 83 || op == 96 || op == 99 || op == 140) return true;
         if (op >= 129 && op <= 138) return true;
@@ -11043,6 +11053,45 @@ public class MainActivity extends NewLookActivity {
                 @Override public void later(Runnable r, long ms) { m.mainH.postDelayed(r, ms); }
                 @Override public void cancel(Runnable r) { m.mainH.removeCallbacks(r); }
             });
+        } });
+        return 0;
+    }
+
+    /** 0.115.0: why a restart may not be sent now (0 = it may): 1 no link, 2 a reading or a lead run (running or armed), 3 a probe or settings scan, 4 a history or stored-ECG pull, 5 a restart in flight. */
+    private int restartBlockedWhy(long now) {
+        if (gatt == null || cmdWrite == null) return 1;
+        if (ecgSessionRunning || LeadRun.active() || LeadRun.armPending(now)) return 2;
+        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active() || StrapConfigScan.active()) return 3;
+        if (pullAckActive || pendingEcgStoredAnalysis) return 4;
+        return StrapRestart.inFlight(now) ? 5 : 0;
+    }
+
+    /**
+     * 0.115.0: one user-confirmed strap restart (Health > You > Research and tests > RESEARCH > "Restart strap"): REBOOT_STRAP 29 with an
+     * empty body, the NOOP app's Restart frame (StrapRestart). Returns 0 = queued, else restartBlockedWhy's code; the queued send checks again
+     * on the main thread. Opcode 29 passes the guard only inside this one call.
+     */
+    static int requestStrapRestart() {
+        final MainActivity m = instance != null ? instance : headless;
+        if (m == null) return 1;
+        final long now = System.currentTimeMillis();
+        int why = m.restartBlockedWhy(now);
+        if (why != 0) return why;
+        StrapRestart.lastDone = false; StrapRestart.lastSummary = "";
+        m.mainH.post(new Runnable() { @Override public void run() {
+            int w = m.restartBlockedWhy(System.currentTimeMillis());      // re-checked on the main thread just before the send (a pull, probe or run may have started)
+            if (w != 0) { m.logRaw("STRAP_RESTART refused at send why=" + w); StrapRestart.lastSummary = "Not sent: the link, a reading or lead run, a pull or a probe changed just before the send (code " + w + ")."; StrapRestart.lastDone = true; return; }
+            m.logRaw("STRAP_RESTART request opcode=29 body=empty write=withResponse");
+            StrapRestart.begin(System.currentTimeMillis());
+            try { StrapRestart.sendingNow(true); m.sendPuffinPayload(StrapRestart.OPCODE, new byte[0], "REBOOT_STRAP (restart, user-confirmed)"); }
+            finally { StrapRestart.sendingNow(false); }
+            m.logRaw("STRAP_RESTART sent");
+            m.mainH.postDelayed(new Runnable() { @Override public void run() {
+                if (StrapRestart.noDisconnect(System.currentTimeMillis())) m.logRaw("STRAP_RESTART no_disconnect_12s reply=" + StrapRestart.replyCode());
+            } }, StrapRestart.NO_DISCONNECT_MS + 200L);
+            m.mainH.postDelayed(new Runnable() { @Override public void run() {
+                if (StrapRestart.notSettled(System.currentTimeMillis())) m.logRaw("STRAP_RESTART not_settled_60s");
+            } }, StrapRestart.SETTLE_MS + 200L);
         } });
         return 0;
     }

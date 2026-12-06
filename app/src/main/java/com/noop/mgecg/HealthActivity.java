@@ -3639,6 +3639,23 @@ public class HealthActivity extends Activity {
                 } }, 1500L);
             } }), lp(-1, dpi(44), 10));
             TextView on = tv("Sends only read (GET) opcodes with the documented bodies: 26 battery (control), 11 and 147 clock, 1, 152 gyro status, 84, 141, 67, 2 / 76 / 80 and 40 / 42 / 44 / 98 with a revision body (expected unsupported) and 132 reads of 62 (AFE parameters: 6 channels x 22 settings). Nothing is written. Needs the strap connected and no reading running; the table goes into the Full pull as opcode_probe.txt.", 11.5f, MUT, 400); on.setLineSpacing(0, 1.2f); q.addView(on, lp(-1, -2, 6));
+            q.addView(pillButton("Restart strap", 0x1AFFB020, 0xFFFFB020, new View.OnClickListener() { @Override public void onClick(View v) {      // 0.115.0: one user-confirmed REBOOT_STRAP (29)
+                new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Restart this strap?")
+                        .setMessage("Sends the strap's own restart command (29, no body), the same frame as the NOOP app's Restart strap. The strap drops the link for about 30 s and comes back by itself; its stored data stays on it. NOOP has seen it work on a WHOOP 5.0 with the same firmware; it has not been seen on an MG yet.\n\nTap Sync now first so nothing is waiting to be pulled. Not during a reading.")
+                        .setPositiveButton("Restart", new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) {
+                            int r = MainActivity.requestStrapRestart();
+                            if (r != 0) { android.widget.Toast.makeText(HealthActivity.this, r == 1 ? "The strap is not connected." : r == 2 ? "A reading or a lead run is running or armed: try after it." : r == 3 ? "A probe or settings scan is running: try after it." : r == 4 ? "A history pull is running: try in a minute." : "A restart is already under way.", android.widget.Toast.LENGTH_LONG).show(); return; }
+                            android.widget.Toast.makeText(HealthActivity.this, "Restart sent. The strap should drop the link and come back in about 30 s.", android.widget.Toast.LENGTH_LONG).show();
+                            final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper()); final long t0 = System.currentTimeMillis();
+                            hh.postDelayed(new Runnable() { @Override public void run() {
+                                if (isFinishing() || isDestroyed()) return;
+                                if (!StrapRestart.lastDone && System.currentTimeMillis() - t0 < 75000L) { hh.postDelayed(this, 1000L); return; }
+                                new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Strap restart").setMessage(StrapRestart.lastDone ? StrapRestart.lastSummary : "No result within 75 s.").setPositiveButton("OK", null).show();
+                            } }, 2000L);
+                        } })
+                        .setNegativeButton("Cancel", null).show();
+            } }), lp(-1, dpi(44), 10));
+            TextView rn = tv("Sends one command, REBOOT_STRAP (29), only after you confirm. Refused while a reading or lead run, a pull, a probe or a settings scan runs. The app log keeps STRAP_RESTART lines: the strap's answer, when the link dropped and when it came back.", 11.5f, MUT, 400); rn.setLineSpacing(0, 1.2f); q.addView(rn, lp(-1, -2, 6));
             q.addView(toggleRow("Read opcodes during the next reading (read-only)", ctl, MainActivity.IN_READING_KEY, false), lp(-1, dpi(52), 6));      // 0.112.0: one reading, then it switches itself off
             q.addView(toggleRow("Scale lab (S) in the ECG Lab", ctl, "research_lab_s", false), lp(-1, dpi(52), 6));
             TextView ln = tv("Adds \"S: Scale and corner (needs the divider)\" to ECG > Lab. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3).", 11.5f, MUT, 400); ln.setLineSpacing(0, 1.2f); q.addView(ln, lp(-1, -2, 2));
