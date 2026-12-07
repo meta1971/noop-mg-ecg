@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 2 / 4 / 7 / 8): HRV (tiles, ecg-hrv, own range, opinion, parameter table, beat panel, explain) only through hrvShown():
+//   rhythm word Regular or Early beats, NN set not in the AF regime, not inconclusive, and RMSSD from 30 NN pairs over 30 s (SDNN / pNN50 from 60 over 60 s, sdnnShown); new meta
+//   ecg-hrvn (the NN pairs behind ecg-hrv, for Baseline's scatter). The heart-rate tile says median (the clean-beat rate is 60000 / median gap; inconclusive: 60000 / mean gap).
+//   T as a share of R is labelled raw R (R is not moved for the time of day; held pulls: T 195-287 uV while R 611-1121 uV). Every analysis number is unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026, E1): (task 3) the Reading quality card carries CoachRules' one fix line after the noise line (coachLine; only where the measured share of the
 //   noise between the beats, or the contact counts, supports it); (task 4) the P wave and PR interval rows of the parameter table carry P_LEAD_TIP (lead II on the ankle, right fingertip: P about 2 x the wrist's).
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) words, colours and paper only (every analysis number unchanged; BUILD 0.117.0, set by the integrator, so ecg-ver and the page footers name this build). (1) Card "What your numbers mean" right after "In short" (MeaningBridge,
@@ -326,7 +330,8 @@ public final class EcgReport {
         StringBuilder b = new StringBuilder(32000);
         String[] rtMeta = rhythmTile(r);
         double hrMeta = usableReading ? reportHr(r) : Double.NaN;
-        String hrvMeta = (usableReading && !r.inconclusive && !Double.isNaN(r.rmssd)) ? String.valueOf(Math.round(r.rmssd)) : "-";
+        String hrvMeta = (usableReading && hrvShown(r)) ? String.valueOf(Math.round(r.rmssd)) : "-";      // 0.122.0: hrvShown (was !inconclusive)
+        String hrvnMeta = hrvMeta.equals("-") || r.nn == null ? "-" : String.valueOf(r.nn.pairs);      // 0.122.0: the NN pairs behind ecg-hrv (Baseline's short-reading scatter)
         // 0.94.0: noise (8 to 25 Hz, uV, the figure under the quality sentence) and R wave height (uV, the figure on the average-beat card) so the usual-range card can show them from 8 readings on
         final double nzUv = usableReading ? noiseQrsBandUv(strip) : Double.NaN;
         final double rUv = (usableReading && r.qt != null && r.qt.avg != null && !Double.isNaN(r.qt.rAmpUv)) ? Math.abs(r.qt.rAmpUv) : Double.NaN;
@@ -338,7 +343,7 @@ public final class EcgReport {
         // 0.117.0 (B1): the meaning layer, built once for the head tags, the card, the usual-range card, the noise line and the doctor page
         final long start0 = meta.startUnix != 0 ? meta.startUnix : (strip != null ? strip.startUnix : 0);
         java.util.Map<String, String> tagMeta = new java.util.LinkedHashMap<>();
-        tagMeta.put("grade", String.valueOf(g.letter)); tagMeta.put("hr", Double.isNaN(hrMeta) ? "-" : String.valueOf(Math.round(hrMeta))); tagMeta.put("hrv", hrvMeta);
+        tagMeta.put("grade", String.valueOf(g.letter)); tagMeta.put("hr", Double.isNaN(hrMeta) ? "-" : String.valueOf(Math.round(hrMeta))); tagMeta.put("hrv", hrvMeta); tagMeta.put("hrvn", hrvnMeta); tagMeta.put("rhythm", rtMeta[0].replace("&ndash;", "-"));
         tagMeta.put("noise", nzMeta); tagMeta.put("r", rMeta); tagMeta.put("rm", rmMeta); tagMeta.put("qt", qtMeta); tagMeta.put("qtm", qtmMeta); tagMeta.put("rr", rrMeta);
         tagMeta.put("ver", BUILD); tagMeta.put("uv", String.format(Locale.US, "%.5f", ScaleSetting.uv()));
         final Meaning mn = meaning(r, g, strip, start0, secs0(r), nzUv, rtMeta, tagMeta);
@@ -347,6 +352,7 @@ public final class EcgReport {
                 .append("<meta name=\"ecg-grade\" content=\"").append(g.letter).append("\">")
                 .append("<meta name=\"ecg-hr\" content=\"").append(Double.isNaN(hrMeta) ? "-" : String.valueOf(Math.round(hrMeta))).append("\">")
                 .append("<meta name=\"ecg-hrv\" content=\"").append(hrvMeta).append("\">")
+                .append("<meta name=\"ecg-hrvn\" content=\"").append(hrvnMeta).append("\">")      // 0.122.0
                 .append("<meta name=\"ecg-noise\" content=\"").append(nzMeta).append("\">")
                 .append("<meta name=\"ecg-r\" content=\"").append(rMeta).append("\">")
                 .append("<meta name=\"ecg-rm\" content=\"").append(rmMeta).append("\">")      // 0.116.0 (N6): R method tag (wide or 40Hz)
@@ -384,7 +390,7 @@ public final class EcgReport {
         {
             EcgIntervals.Result q0 = r.qt;
             double hrN = usableReading && !Double.isNaN(reportHr(r)) ? Math.round(reportHr(r)) : Double.NaN;
-            double hrvN = (usableReading && !r.inconclusive && !Double.isNaN(r.rmssd)) ? Math.round(r.rmssd) : Double.NaN;
+            double hrvN = (usableReading && hrvShown(r)) ? Math.round(r.rmssd) : Double.NaN;      // 0.122.0
             double qtN = usableReading && q0 != null && q0.status == EcgIntervals.Status.OK && !qtVetoed(q0) ? q0.qtMs : Double.NaN;      // 0.107.0: no QT row in the own-range card when the averaged-beat table did not accept it
             b.append(OwnRange.cardFor(hrN, hrvN, qtN, nzUv > 0 ? nzUv : Double.NaN, rUv > 0 ? rUv / 1000.0 : Double.NaN, mn.bands));      // 0.117.0 (B1): Baseline's usual (R: same method via ecg-rm or a known offset)
         }
@@ -397,11 +403,11 @@ public final class EcgReport {
         boolean showHr = usableReading && !Double.isNaN(hrShown);
         b.append("<div class=\"grid\">");
         b.append(tile("Heart rate", showHr ? String.valueOf(Math.round(hrShown)) : "&ndash;", showHr ? "bpm" : "",
-                showHr ? (r.inconclusive ? "Average of all measured beats." : "Average of the clean beats.") : "Not shown: the reading was not clean enough.", null));
-        boolean showHrv = showHr && !r.inconclusive && !Double.isNaN(r.rmssd);
+                showHr ? (r.inconclusive ? "From the mean gap of all measured beats." : "From the median gap between the clean beats.") : "Not shown: the reading was not clean enough.", null));      // 0.122.0: says median (was 'Average')
+        boolean showHrv = showHr && hrvShown(r);      // 0.122.0
         b.append(tile("HRV (RMSSD)", showHrv ? String.valueOf(Math.round(r.rmssd)) : "&ndash;", showHrv ? "ms" : "",
                 showHrv ? "How much the gap between beats varies. Compare with your own past readings, not other people's."
-                        : "Not shown: uneven timing makes this number unreliable.", null));
+                        : hrvWhyNot(r), null));
         String[] rt = rhythmTile(r);
         b.append(tile("Rhythm timing", rt[0], "", rt[1], rt[2]));
         b.append(tile("Early beats", usableReading ? String.valueOf(r.early) : "&ndash;", "", "Beats that came sooner than expected.", null));
@@ -418,7 +424,7 @@ public final class EcgReport {
 
         b = fRes;
         // ---- research-only reading
-        EcgOpinion.Result op = EcgOpinion.build(r, g);
+        EcgOpinion.Result op = EcgOpinion.build(r, g, femaleSetting());      // 0.122.0: the QTc limit of the sex set in the app
         b.append(opinionCard(op));
 
         b = fGraph;
@@ -565,8 +571,7 @@ public final class EcgReport {
         java.io.File dir = reportDir; java.util.Map<String, String> notes = new java.util.HashMap<>(); String posture = "";
         try { if (dir != null && start > 0) { notes = ReadingNotes.forReading(dir, start); posture = ReadingTag.forReading(dir, start); } } catch (Throwable ignored) { }
         String pos = notes.get("pos"); mn.position = pos == null ? "" : pos.trim();
-        boolean female = false;
-        try { if (appCtx != null) female = !appCtx.getSharedPreferences("healthspan", android.content.Context.MODE_PRIVATE).getBoolean("male", true); } catch (Throwable ignored) { }
+        boolean female = femaleSetting();      // 0.122.0: one helper (EcgOpinion uses it too)
         try {
             mn.x = MeaningBridge.fromResult(r, g, nzUv, female);
             if (mn.rs != null && mn.rs.kind == RhythmStatement.MIXED) mn.x.rhythm = ReadingSummary.MIXED;            // the card never says "regular" where the rhythm card says "mixed"
@@ -730,7 +735,7 @@ public final class EcgReport {
 
     static String summaryTiles(EcgR16Analyzer.Result r, boolean usable) {
         double hr = reportHr(r); boolean showHr = usable && !Double.isNaN(hr);
-        boolean showHrv = showHr && !r.inconclusive && !Double.isNaN(r.rmssd);
+        boolean showHrv = showHr && hrvShown(r);      // 0.122.0
         String[] rt = rhythmTile(r);
         final boolean sq = r.sqi != null && r.sqi.valid;
         return "<div class=\"grid\">"
@@ -798,7 +803,36 @@ public final class EcgReport {
 
     // ------------------------------------------------------------------ text
 
-    /** Heart rate for the report: the analyzer's clean-beat rate, else the mean of every plausible interval. */
+    /** Heart rate for the report: the analyzer's clean-beat rate (60000 / the median clean gap), else 60000 / the mean of every plausible interval (inconclusive readings). */
+    /** 0.122.0: the sex set in the app (Healthspan "male", default male), as the meaning card has read it since 0.117.0; false off the phone. */
+    static boolean femaleSetting() {
+        try { if (appCtx != null) return !appCtx.getSharedPreferences("healthspan", android.content.Context.MODE_PRIVATE).getBoolean("male", true); } catch (Throwable ignored) { }
+        return false;
+    }
+
+    /** 0.122.0 (B122E, AUD-ECG 2 + 4): HRV is defined on sinus NN intervals (Task Force 1996): shown only when the rhythm word is Regular or Early beats, the NN set is not in the
+     *  AF regime, the reading is not inconclusive, and RMSSD rests on NnFilter.RMSSD_MIN_PAIRS pairs over NnFilter.HRV_MIN_S s (Munoz 2015). Every HRV display and ecg-hrv go through this. */
+    static boolean hrvShown(EcgR16Analyzer.Result r) {
+        if (r == null || r.notHeart != null || r.inconclusive || Double.isNaN(r.rmssd)) return false;
+        if (EcgR16Analyzer.USE_X11_RULES) { if (r.nn == null || r.nn.afRegime || !NnFilter.rmssdOk(r.nn)) return false; }
+        String w = rhythmTile(r)[0];
+        return "Regular".equals(w) || "Early beats".equals(w);
+    }
+
+    /** 0.122.0: SDNN and pNN50 as hrvShown, from NnFilter.SDNN_SHOW_MIN kept intervals over NnFilter.SDNN_SHOW_MIN_S s. */
+    static boolean sdnnShown(EcgR16Analyzer.Result r) {
+        return hrvShown(r) && (!EcgR16Analyzer.USE_X11_RULES || NnFilter.sdnnOk(r.nn));
+    }
+
+    /** 0.122.0: why the HRV tile is empty, in plain words. */
+    static String hrvWhyNot(EcgR16Analyzer.Result r) {
+        if (r == null || Double.isNaN(r.rmssd) || r.inconclusive) return "Not shown: uneven timing makes this number unreliable.";
+        String w = rhythmTile(r)[0];
+        if (r.nn != null && r.nn.afRegime) return "Not shown: the beat timing looked AF-like, and HRV is measured only on a regular rhythm (Regular or Early beats).";
+        if (!("Regular".equals(w) || "Early beats".equals(w))) return "Not shown: HRV is measured only on a regular rhythm (Regular or Early beats), and this reading's rhythm was " + w.toLowerCase(Locale.UK) + ".";
+        return "Not shown: it needs at least " + NnFilter.RMSSD_MIN_PAIRS + " pairs of clean beat gaps over " + Math.round(NnFilter.HRV_MIN_S) + " s" + (r.nn != null ? " (this reading had " + r.nn.pairs + ")" : "") + ".";
+    }
+
     static double reportHr(EcgR16Analyzer.Result r) {
         if (r.notHeart != null) return Double.NaN;      // 0.109.0 (X7-17, V1): a record the app itself calls not a heartbeat shows no heart rate (was a number on 13-14 of 34 such LAB records)
         if (!r.inconclusive && !Double.isNaN(r.hr)) return r.hr;
@@ -984,12 +1018,12 @@ public final class EcgReport {
                 "The grade says how much of the recording could be trusted, not how healthy your heart is. It compares the seconds that were clean enough to measure with the seconds recorded, and counts heartbeats whose shape was distorted by movement or poor contact.",
                 "A: at least 80% clean and under 3% distorted beats. B: 60% and 6%. C: 30% or 25 seconds. D: anything less, or too noisy to tell beats apart."));
         b.append(why("Heart rate" + (Double.isNaN(hr) ? "" : " (" + Math.round(hr) + " bpm)"),
-                "Counted from the gaps between R peaks, the tall spikes of each beat, in the clean stretches. Shown as the average over those stretches.",
+                "Counted from the gaps between R peaks, the tall spikes of each beat, in the clean stretches: 60,000 divided by the median gap (the middle one, so a single missed or extra beat does not move it). When the reading was too uneven to pick clean beats, the mean of every plausible gap is used instead.",
                 "The usual adult resting range is 60 to 100 beats a minute. Fit people are often in the 40s and 50s. Recent activity, caffeine, stress, heat, illness, dehydration and standing up all raise it. Compare with your own readings taken in the same way."));
-        b.append(why("HRV, RMSSD" + (r.inconclusive || Double.isNaN(r.rmssd) ? "" : " (" + Math.round(r.rmssd) + " ms)"),
+        b.append(why("HRV, RMSSD" + (!hrvShown(r) ? "" : " (" + Math.round(r.rmssd) + " ms)"),
                 "Heart rate variability is how much the gap between beats changes from one beat to the next. RMSSD is the root mean square of those successive changes, in milliseconds. It mostly reflects the vagus nerve's calming influence, rising and falling with each breath.",
                 "Higher usually means more relaxed and better recovered; lower is expected with age, tiredness, poor sleep, alcohol, caffeine, illness, stress and shallow breathing. Healthy adults measured over 5 minutes average 42 ms (usual range 19 to 75 ms). Your recording is shorter and seated, and uneven beats or missed detections distort the number, so use it mainly to compare with your own readings.",
-                "How it was calculated: gaps between clean beats, with any gap that touches an odd-shaped beat or differs by more than 20% from its neighbours set aside first."));
+                "How it was calculated: gaps between clean beats, with any gap that touches an odd-shaped beat, differs by more than 32% from the median of its two neighbours on each side, belongs to an early beat and its pause, or starts or ends a clean stretch set aside first. Shown only on a regular rhythm (Regular or Early beats) and from at least 30 pairs of clean gaps over 30 s; SDNN and pNN50 need 60 gaps over 60 s."));
         b.append(why("Rhythm timing",
                 "Whether the gaps between beats form a steady pattern. It uses a published screen (Dash et al. 2009) that looks at three things together: how much successive gaps differ (above 0.10 of the average gap), how unpredictable the pattern is (entropy above 0.70), and whether the ups and downs look random.",
                 "Steady means none of the screen's AF-like signs were present. Irregular means the gaps were uneven, which early beats, mis-detected beats, movement or poor contact can all cause as well as an irregular rhythm. It looks only at timing, never at the shape of the beats."));
@@ -1406,8 +1440,8 @@ public final class EcgReport {
         b.append(prow("Q wave depth", f0(Math.abs(s.qUv)) + " &micro;V", "not checked"));
         b.append(prow("R wave height", f0(s.rUv) + " &micro;V", "not checked; depends on the lead and on contact. A wrist lead reads about 0.4 of the chest-lead R wave (middle half 0.3-0.5 in 51 healthy adults), and in one person it rose by about 30 microvolts for every hour since waking"));
         b.append(prow("S wave depth", f0(Math.abs(s.sUv)) + " &micro;V", "not checked"));
-        b.append(prow("T wave", Double.isNaN(s.tAmpUv) ? no : String.format(Locale.US, "%s &micro;V (%s), %.0f%% of R", sgn(s.tAmpUv), s.tAmpUv >= 0 ? "upright" : "inverted", 100.0 * Math.abs(s.tOverR)),
-                "height not checked; peak time checked: typical error 8 ms"));
+        b.append(prow("T wave", Double.isNaN(s.tAmpUv) ? no : String.format(Locale.US, "%s &micro;V (%s), %.0f%% of raw R", sgn(s.tAmpUv), s.tAmpUv >= 0 ? "upright" : "inverted", 100.0 * Math.abs(s.tOverR)),
+                "height not checked; peak time checked: typical error 8 ms. The share uses this reading's R as measured, not moved for the time of day: R rises through the day and T does not follow it, so the share is lower later in the day"));      // 0.122.0 (AUD-ECG 8)
         b.append(prow("U wave", s.uPresent ? String.format(Locale.US, "seen, %.0f &micro;V, %.0f ms after the T wave ends", s.uAmpUv, s.uAfterTEndMs) : "not seen",
                 "found in about half of the cases a cardiologist marks one, 17 of 32 below 70 bpm; timing within 40 ms in 95% of those"));
         b.append("<p class=\"hint\"><b>QRS complex</b></p>");
@@ -1455,11 +1489,11 @@ public final class EcgReport {
         b.append("<p class=\"hint\"><b>Rate and variability</b></p>");
         b.append(prow("Heart rate", String.format(Locale.US, "%.0f per minute", Double.isNaN(reportHr(res)) ? s.hrBpm : reportHr(res)),      // 0.109.0 (X7-10, X3 I5): = the headline
                 rr == null ? "" : String.format(Locale.US, "lowest %.0f, highest %.0f over %d beats", rr[3], rr[4], (int) rr[5])));
-        b.append(prow("HRV: RMSSD", Double.isNaN(res.rmssd) ? "n/a" : f0(res.rmssd) + " ms", strapHrvCheck(res.rmssd)));      // 0.109.0 (X7-9): was the fixed "agreed with the strap's own value in 13 of 13"
-        if (rr != null) {
+        b.append(prow("HRV: RMSSD", hrvShown(res) ? f0(res.rmssd) + " ms" : "not shown", hrvShown(res) ? strapHrvCheck(res.rmssd) : hrvWhyNot(res).replace("Not shown: ", "")));      // 0.109.0 (X7-9); 0.122.0: hrvShown
+        if (rr != null && sdnnShown(res)) {      // 0.122.0: SDNN / pNN50 from 60 clean gaps over 60 s, regular rhythm only
             b.append(prow("HRV: SDNN", f0(rr[1]) + " ms", "over the whole reading, so it reflects slow changes as well"));
             b.append(prow("HRV: pNN50", Double.isNaN(rr[2]) ? "n/a" : String.format(Locale.US, "%.1f%%", rr[2]), "share of beat-to-beat changes above 50 ms"));
-        }
+        } else if (rr != null) b.append(prow("HRV: SDNN, pNN50", "not shown", "they need a regular rhythm and at least " + NnFilter.SDNN_SHOW_MIN + " clean gaps over " + Math.round(NnFilter.SDNN_SHOW_MIN_S) + " s"));
         b.append("<p class=\"hint\"><b>Not possible with one lead</b></p>");
         b.append(prow("Electrical axis (QRS, P, T)", "not measured", "needs at least two leads at different angles"));
         b.append(prow("Voltage criteria for enlarged chambers", "not measured", "Sokolow-Lyon and Cornell need chest leads"));
@@ -1523,7 +1557,7 @@ public final class EcgReport {
         b.append(bt("Q", Double.isNaN(s.qUv) ? "n/a" : "-" + f0(Math.abs(s.qUv)), "not checked"));
         b.append(bt("R", f0(s.rUv), "not checked"));
         b.append(bt("S", Double.isNaN(s.sUv) ? "n/a" : "-" + f0(Math.abs(s.sUv)), "not checked"));
-        b.append(bt("T", Double.isNaN(s.tAmpUv) ? no : sgn(s.tAmpUv) + " (" + f0(100.0 * Math.abs(s.tOverR)) + "% of R)", "peak time checked, 8 ms"));
+        b.append(bt("T", Double.isNaN(s.tAmpUv) ? no : sgn(s.tAmpUv) + " (" + f0(100.0 * Math.abs(s.tOverR)) + "% of raw R)", "peak time checked, 8 ms; raw R: not moved for the time of day"));      // 0.122.0 (AUD-ECG 8)
         if (s.uPresent) b.append(bt("U", sgn(s.uAmpUv), "found in about half of marked cases"));
         b.append(bt("ST at J / 60 / 80 ms", sgn(s.stJUv) + " / " + sgn(s.st60Uv) + " / " + sgn(s.st80Uv), "measurement only"));
         b.append("</table>");
@@ -1541,9 +1575,9 @@ public final class EcgReport {
         double[] rr = res == null ? null : rrStats(res);
         b.append("<table class=\"bt\"><tr><th>Whole reading</th><th></th><th></th></tr>");
         double hr = res == null || Double.isNaN(reportHr(res)) ? s.hrBpm : reportHr(res);      // 0.109.0 (X7-10, X3 I5): the headline's heart rate (was res.hr, the median, also when the headline used the mean)
-        b.append(bt("Heart rate per minute: mean / lowest / highest", f0(hr) + (rr == null ? "" : " / " + f0(rr[3]) + " / " + f0(rr[4])), rr == null ? "" : (int) rr[5] + " beats"));
-        if (res != null && !Double.isNaN(res.rmssd)) b.append(bt("HRV RMSSD, ms", f0(res.rmssd), strapHrvCheck(res.rmssd)));      // 0.109.0 (X7-9)
-        if (rr != null) b.append(bt("HRV SDNN, ms / pNN50, %", f0(rr[1]) + " / " + (Double.isNaN(rr[2]) ? "n/a" : String.format(Locale.US, "%.1f", rr[2])), ""));
+        b.append(bt("Heart rate per minute: " + (res != null && !res.inconclusive && !Double.isNaN(res.hr) ? "median" : "mean") + " / lowest / highest", f0(hr) + (rr == null ? "" : " / " + f0(rr[3]) + " / " + f0(rr[4])), rr == null ? "" : (int) rr[5] + " beats"));      // 0.122.0: the headline rate is 60000 / median clean gap
+        if (res != null && hrvShown(res)) b.append(bt("HRV RMSSD, ms", f0(res.rmssd), strapHrvCheck(res.rmssd)));      // 0.109.0 (X7-9); 0.122.0: hrvShown
+        if (rr != null && res != null && sdnnShown(res)) b.append(bt("HRV SDNN, ms / pNN50, %", f0(rr[1]) + " / " + (Double.isNaN(rr[2]) ? "n/a" : String.format(Locale.US, "%.1f", rr[2])), ""));
         b.append(bt("Beats in the average", String.valueOf(s.beats), "noise of the average " + String.format(Locale.US, "%.1f", s.noiseUv) + " &micro;V"));
         b.append("</table>");
         b.append("<p class=\"cap\">Axis (QRS, P, T) and the chest-lead voltage indexes are not measured: one lead. The marks are the program's, not a cardiologist's.</p>");

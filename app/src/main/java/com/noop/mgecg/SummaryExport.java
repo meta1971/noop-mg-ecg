@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) mg_nights.csv: the SpO2 columns are the night's own (Spo2's gated rule over asleep seconds, SleepNight.Night.spo2); lowest5_hr,
+//   mean_hr, skin_c and breathing_per_min follow the 0.122.0 vitals (asleep seconds); ONE hidden column at the very end, lowest5_hr_old = the 0.121.0 resting heart rate
+//   (export only, for one release; Rows.moveColumnToEnd puts it after the night HRV check's four).
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) mg_nights.csv: the p60 rule, as on the screens (HealthModel.stagesForExport with the night): asleep_h, efficiency_pct and the stage
 //   minutes are the Rest page's (light + deep + REM = asleep); three columns at the END (read by name, nothing shifts): waso_min (awake after first sleep, wall clock),
 //   woke_5min (wakings of 5 min or more), sure_wake_min (frame asleep minutes the stager's sure wake took out; 0 without its trees). Nights outside the window are not staged.
@@ -40,7 +43,7 @@ import java.util.TreeMap;
 
 /**
  * "Export summary": writes small CSV files into Download/MGsummary so the big raw history files never have to leave the phone.
- * Files: mg_nights.csv and mg_ecg_readings.csv (same columns as the project files of the same name; 0.121.0: mg_nights.csv adds seven at the end, the p60 rule's three then the night HRV check's four), mg_idx_runs.csv (record counter
+ * Files: mg_nights.csv and mg_ecg_readings.csv (same columns as the project files of the same name; 0.121.0: mg_nights.csv adds seven at the end, the p60 rule's three then the night HRV check's four; 0.122.0: then lowest5_hr_old, one release), mg_idx_runs.csv (record counter
  * against strap clock), mg_strap_events.csv (strap events and 0x1D timer messages from the app log), mg_v26.csv (one row per optical
  * pulse record), mg_ecg_status.csv (one row per stored-ECG second: status block, lead-off, contact, fast-recovery share, noise proxy),
  * mg_export_info.csv (what was read). The row logic is in the pure nested class {@link Rows} so it can be tested off the phone.
@@ -66,9 +69,32 @@ final class SummaryExport {
                 + "contact_frac,fastrec_frac,hf_uv";
         static final String EVENT_HEADER = "log_ms,id,name,seq,src,strap_ts,sub_s,phone_minus_strap_s,payload_len,payload_hex";
         static final String IDX_HEADER = "start_ts,end_ts,n,missing_s,idx_first,idx_last,offset_first,offset_min,offset_max,reason,dt_prev_s,offset_step";
+        /** 0.122.0: the 0.121.0 resting heart rate (the strap's 1-s heart rate, every in-bed record; SleepNight.Night.hrLow5Old), one release, export only. */
+        static final String OLD_RHR_COL = "lowest5_hr_old";
+
+        /** 0.122.0: the column named name moved to the end of every row (nothing else moves); csv unchanged when there is no such column. */
+        static String moveColumnToEnd(String csv, String name) {
+            if (csv == null || csv.isEmpty()) return csv;
+            String[] lines = csv.split("\n", -1);
+            int k = java.util.Arrays.asList(lines[0].split(",", -1)).indexOf(name);
+            if (k < 0) return csv;
+            StringBuilder b = new StringBuilder(csv.length() + 16);
+            for (int i = 0; i < lines.length; i++) {
+                if (!lines[i].isEmpty()) {
+                    String[] p = lines[i].split(",", -1);
+                    StringBuilder r = new StringBuilder(lines[i].length());
+                    boolean first = true;
+                    for (int j = 0; j < p.length; j++) { if (j == k) continue; if (!first) r.append(','); r.append(p[j]); first = false; }
+                    r.append(',').append(k < p.length ? p[k] : "");
+                    b.append(r);
+                }
+                if (i < lines.length - 1) b.append('\n');
+            }
+            return b.toString();
+        }
         static final String NIGHTS_HEADER = "night_ending,bed_local,wake_local,bed_unix,wake_unix,asleep_h,in_bed_h,efficiency_pct,lowest5_hr,mean_hr,"
                 + "rmssd_optical_ms,skin_c,breathing_per_min,restless_spells,spo2_windows,spo2_median,spo2_min,spo2_max,stage_wake_min,"
-                + "stage_light_min,stage_deep_min,stage_rem_min,solid_bins,bins_total,logged_h,source_pull,waso_min,woke_5min,sure_wake_min";      // 0.121.0: the last three
+                + "stage_light_min,stage_deep_min,stage_rem_min,solid_bins,bins_total,logged_h,source_pull,waso_min,woke_5min,sure_wake_min," + OLD_RHR_COL;      // 0.121.0: waso..sure_wake; 0.122.0: OLD_RHR_COL (moved to the very end on export)
         static final String READINGS_HEADER = "start_local,start_unix,hr_bpm,hrv_ms,rhythm,grade,source_pull";
 
         /** Event ids left out because they are frequent and already decoded well enough: 3 battery, 29 condition report, 63 extended battery, 124 ECG state. */
@@ -380,7 +406,7 @@ final class SummaryExport {
         if (db != null) {
             // ---- nights (same columns as mg_nights.csv; logged_h = hours of per-second records in the analysed window)
             try {
-                files.put("mg_nights.csv", NightHrvCard.exportColumns(app, db, ExportCatalog.filterSince(nights(app, db, info, since), 4, 1, since)));      // 0.121.0 (HRV2): rmssd_app, rmssd_hrv1, rmssd_h10, h10_cover at the end
+                files.put("mg_nights.csv", Rows.moveColumnToEnd(NightHrvCard.exportColumns(app, db, ExportCatalog.filterSince(nights(app, db, info, since), 4, 1, since)), Rows.OLD_RHR_COL));      // 0.122.0: lowest5_hr_old last      // 0.121.0 (HRV2): rmssd_app, rmssd_hrv1, rmssd_h10, h10_cover at the end
             } catch (Throwable t) { info.append("error_nights,").append(Rows.q(String.valueOf(t))).append('\n'); }
             // ---- record counter against the strap clock, from the day-logger database
             try {
@@ -568,7 +594,6 @@ final class SummaryExport {
             if (n == null) continue;
             if (sinceSec > 0 && n.endTs < sinceSec) { rows++; continue; }          // 0.120.0: outside the window, its row is dropped below: not staged
             List<byte[]> nr = recsBetween(db, n.bedTs - 600L, n.endTs + 600L);
-            Spo2.Summary sp = Spo2.summarize(Spo2.windows(nr));
             HealthModel.Data d = new HealthModel.Data();
             List<double[]> h10 = null; long[] luxT = null; double[] lux = null;
             if (HealthModel.V3_MAIN) {                                             // 0.120.0 (SL11c): the Rest page's V3 inputs, so the file matches the screen
@@ -576,6 +601,7 @@ final class SummaryExport {
                 try { h10 = H10Hrv.beatsBetween(app, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
             }
             HealthModel.stagesForExport(nr, n.bedTs, n.endTs, d, h10, luxT, lux, n);      // 0.121.0: the p60 rule on n (asleep, efficiency, WASO, woke), stages follow it
+            Spo2.Summary sp = n.spo2;                                              // 0.122.0: the night's own (Spo2's rule over the p60 asleep seconds)
             int solid = 0;
             for (boolean s : d.binSure) if (s) solid++;
             b.append(day.format(new Date(n.endTs * 1000L))).append(',').append(mm.format(new Date(n.bedTs * 1000L))).append(',')
@@ -588,7 +614,8 @@ final class SummaryExport {
                     .append(Math.round(d.stageSecs[HealthModel.WAKE] / 60.0)).append(',').append(Math.round(d.stageSecs[HealthModel.LIGHT] / 60.0)).append(',')
                     .append(Math.round(d.stageSecs[HealthModel.DEEP] / 60.0)).append(',').append(Math.round(d.stageSecs[HealthModel.REM] / 60.0)).append(',')
                     .append(solid).append(',').append(d.binSure.length).append(',').append(Rows.num(recs.size() / 3600.0, 2)).append(",app,")
-                    .append(Rows.num(n.wasoMin, 0)).append(',').append(n.woke5 < 0 ? "" : String.valueOf(n.woke5)).append(',').append(Rows.num(n.stagerWakeMin, 1)).append('\n');
+                    .append(Rows.num(n.wasoMin, 0)).append(',').append(n.woke5 < 0 ? "" : String.valueOf(n.woke5)).append(',').append(Rows.num(n.stagerWakeMin, 1)).append(',')
+                    .append(Rows.num(n.hrLow5Old, 1)).append('\n');      // 0.122.0: OLD_RHR_COL
             rows++;
         }
         info.append("nights,").append(rows).append('\n');

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E): the one-page RMSSD goes through EcgReport.hrvShown (as the report). Nothing else.
 // FILE VERSION 0.119.0 (6 Dec 2026): (S2, review N3) the scale words as SCALE_TAG says them: the limits box gives PdfLayout.scaleStanding (the firmware's own constant, measured to about
 //   ±5 % on saved test runs, a check with a known voltage still to come; was "which has not yet been verified with a calibrator"), the R row PdfLayout.scaleShort (was "not verified with
 //   a calibrator"). Words only.
@@ -66,7 +67,7 @@ final class OnePage {
         d.position = position; d.inverted = res.inverted; d.poleUndoneHz = EcgIntervals.STRAP_HP_FC_HZ; d.device = "WHOOP MG, " + PdfLayout.leadShort(position);
         d.rhythm = RhythmStatement.of(DoctorPage.rhythmInput(res, strip));
         EcgReport.Grade g = EcgReport.grade(res); d.grade = g.letter; d.gradeWord = g.word; d.reliability = plain(EcgReport.reliabilityLine(g, res));
-        d.seconds = res.secondStates.length > 0 ? res.secondStates.length : res.recordsIn; d.usableSeconds = res.usableSeconds; d.early = res.early; d.hr = EcgReport.reportHr(res); d.rmssd = res.inconclusive ? Double.NaN : res.rmssd;
+        d.seconds = res.secondStates.length > 0 ? res.secondStates.length : res.recordsIn; d.usableSeconds = res.usableSeconds; d.early = res.early; d.hr = EcgReport.reportHr(res); d.rmssd = EcgReport.hrvShown(res) ? res.rmssd : Double.NaN;      /* 0.122.0 (B122E): the report's HRV gate */
         String[] rt = EcgReport.rhythmTile(res); d.rhythmWord = plain(rt[0]); d.rhythmCaption = plain(rt[1]);
         double nz = EcgReport.noiseQrsBandUv(strip);
         if (!Double.isNaN(nz)) {      // 0.110.1 (F1): the report's name and his own usual of the same quantity (OwnRange), not the fixed "usual 14 to 20 uV"

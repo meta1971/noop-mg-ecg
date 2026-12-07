@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) spo2() HOW states the 0.122.0 rule (pulse lock + still wrist, no 'signal-to-noise'; asleep seconds) and READ says windows, not time;
+//   monitor(): resting rate asleep from clean intervals, breathing decimals, skin after the warm-up.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) fatigue() SLEEP DEBT: the one sleep debt (nights of the last 7 days, partial nights left out; its sum = Rest's week figure).
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) sleepShape(true) / sleepNight(true) add one HOW row each: light + deep + REM = asleep, sure wake off asleep, hatched wake drawn as light.
 // FILE VERSION 0.120.0 (7 Dec 2026, review): sleepNight(true) says every 30 seconds (V3's steps as drawn), not every five minutes.
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleepShape(v3) / sleepNight(v3): with sleep stager V3 as the main estimate the hatching is its own confidence (below 60 %), not two estimates.
@@ -157,27 +160,27 @@ final class Explain {
     static String[][] spo2() {
         return new String[][] {
             {WHAT, "A blood-oxygen estimate from the strap's own readings during sleep."},
-            {HOW, "The strap measures in short windows of 30 seconds about every 20 minutes while you sleep. A second counts when the strap's value is from 76 to 99, its pulse signal is strong enough (signal-to-noise 30 or more) and it is not one of the first 4 seconds of the window. A window counts when it holds at least 8 counted seconds, and the night's value is the median of the window medians. Other values in the same byte are status codes, not readings, and are ignored. This is the strap's own estimate and has not been checked against a pulse oximeter."},
-            {READ, "Typical healthy sleepers sit around 94 to 98 %. A few windows slightly below is common."},
+            {HOW, "The strap measures in short windows of 30 seconds about every 20 minutes while you sleep. A second counts when the strap's value is from 76 to 99, the pulse is locked (the strap's pulse strength index is not at its floor), the wrist is still in that second and the seconds either side, and it is not one of the first 4 seconds of the window. A window counts when it holds at least 8 counted seconds, and the night's value is the median of the window medians, over the seconds you were asleep. Other values in the same byte are status codes, not readings, and are ignored. This is the strap's own estimate and has not been checked against a pulse oximeter."},
+            {READ, "Typical healthy sleepers sit around 94 to 98 %. A few windows slightly below is common. 'Windows below 94 %' counts the 30-second windows, not time: together the windows cover only a few % of the night."},
             {WATCH, "This is an estimate that has not been checked against a reference oximeter, so it is not a medical measurement. If you have symptoms or concerns, use a proper oximeter and ask a clinician."}
         };
     }
 
     static String[][] monitor(String name) {
         if ("Resting heart rate".equals(name)) return new String[][] {
-            {WHAT, "The lowest five-minute heart rate of the night: how slowly your heart ticked over when it was most at rest."},
+            {WHAT, "The lowest five-minute heart rate of the night while you were asleep, from the strap's clean beat-to-beat intervals: how slowly your heart ticked over when it was most at rest."},
             {READ, "Lower than your usual is good (more recovered); higher than your usual means the night was harder on you. The band shows your usual range; the dot is last night."}};
         if ("Heart rate variability".equals(name)) return new String[][] {
             {WHAT, "Overnight HRV (RMSSD) measured by the wrist's pulse sensor."},
             {READ, "Higher than your usual is good; lower means more strain. The wrist reads higher than a chest strap, so compare only with your own nights."}};
         if ("Breathing".equals(name)) return new String[][] {
-            {WHAT, "Breaths a minute through the night, from the rhythm of your heartbeat intervals."},
+            {WHAT, "Breaths a minute while you were asleep, from the rhythm of your clean heartbeat intervals. Shown to one decimal only when the night's windows agree closely enough; otherwise in whole breaths."},
             {READ, "Adults usually breathe about 12 to 16 times a minute asleep. A sudden rise on a night you were unwell or had been drinking is common."}};
         if ("Blood oxygen".equals(name)) return new String[][] {
             {WHAT, "The night's blood-oxygen estimate (see the SpO2 card in Rest)."},
             {READ, "Typical healthy sleepers sit around 94 to 98 %. Treat it as a trend, not a measurement."}};
         if ("Skin temperature".equals(name)) return new String[][] {
-            {WHAT, "The median skin temperature at the wrist during the night."},
+            {WHAT, "The median skin temperature at the wrist while you were asleep, after the first warm-up once the strap is on (up to 45 minutes)."},
             {READ, "It follows the room and the bedding as well as you, so look at the change from your own usual rather than the number. A rise of a degree or more across several nights can go with illness."}};
         return new String[][] {{WHAT, name}};
     }
@@ -275,7 +278,7 @@ final class Explain {
         return new String[][] {
             {WHAT, "One 0 to 100 estimate of how worn down you are: what has built up over the last few days (short sleep, a body running worse than your own usual, a run of stressful days) plus what today has added (effort and hours awake). 0 means nothing above your usual. 100 means a lot."},
             {READ, "Under 30 is low, 30 to 59 moderate, 60 and over high. Read it against yesterday and against how you feel, not against other people. It climbs through an ordinary day because effort and hours awake count, and it drops after a night near your goal. The pattern worth noticing is a slow climb over several mornings. 60 at 22:00 after a hard day is not the same signal as 60 at 08:00; the screen splits the score into what built up and what today added so you can tell them apart."},
-            {"SLEEP DEBT, 30 %", "The shortfall of each of the last 7 nights against your sleep goal, with recent nights counting more (a night fades by 15 % a day). A longer night does not cancel a short one, so the part only ever adds. It reaches 100 at an average shortfall of 2 hours a night. It needs 3 nights in the 7 days; a night with no data counts as no information, not as zero sleep. Naps are not credited."},
+            {"SLEEP DEBT, 30 %", "The shortfall of each night of the last 7 days against your sleep goal (a night that starts after midnight belongs to the evening before), with recent nights counting more (a night fades by 15 % a day). A longer night does not cancel a short one, so the part only ever adds. It reaches 100 at an average shortfall of 2 hours a night. It needs 3 nights in the 7 days; a night with no data counts as no information, not as zero sleep, and a night the log covers only in part is left out. Naps are not credited. The plain sum of the shortfalls is the sleep debt Rest shows for the week: one definition."},
             {"BODY SIGNS OVERNIGHT, 25 %", "The last 3 nights' resting heart rate and overnight HRV against your own usual, the same comparison the Recovery ring makes, but over three nights with the newest counted most (3, 2, 1). Only the part worse than your usual counts: a lower resting rate or a higher HRV does not subtract. It reaches 100 at 2.5 spreads worse. A spread is your own night-to-night change, so it adapts to you. It needs 2 of the 3 nights and 4 earlier nights as a baseline."},
             {"DAYTIME STRESS, 15 %", "The Stress ring's daily average over the last 3 finished days against the average of the days before them (up to 11). Only the part above your usual counts; it reaches 100 at 60 % above. It needs 2 of the 3 days with at least 2 hours scored and 3 earlier days. Stress here is heart rate above what your movement and the time of day explain, so it sees mental load, illness, heat, caffeine and alcohol, and it does not see emotion without a heart-rate rise."},
             {"EFFORT TODAY, 10 %", "Today's effort on its own 0 to 21 scale, counted from waking. 21 is 100. A hard morning therefore shows at once, and a rest day adds nothing."},

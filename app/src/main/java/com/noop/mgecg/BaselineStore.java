@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E): META also keeps ecg-rhythm (the HRV usual takes Regular and Early beats readings only) and ecg-hrvn (NN pairs behind ecg-hrv), and the text
+//   'Heartbeats found N in clean stretches' (hbeats: an older report's upper bound of its NN pairs); with
+//   Baseline.VERSION B4 in the header the store is made again once from the reports.
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) NEW. The readings behind "your usual" (Baseline): one line per saved report in baseline_readings.csv beside the reports, holding what the
 //   report itself says (meta tags ecg-grade, ecg-hr, ecg-hrv, ecg-noise, ecg-r, ecg-rm, ecg-qt, ecg-qtm, ecg-rr, ecg-ver, ecg-uv and, from 0.117.0, ecg-pr, ecg-qrs, ecg-qtc; older
 //   reports are back-filled from the report text with the readings-table and Trends patterns) and the posture tag. The reading notes (copy, lead run, afe_health, strap corner,
@@ -34,7 +37,7 @@ final class BaselineStore {
     /** Store format; with Baseline.VERSION in the header, a change of either rebuilds the store from the reports. */
     static final String FORMAT = "1";
     /** The meta tags kept (names without "ecg-"). */
-    static final String[] META = { "grade", "hr", "hrv", "noise", "r", "rm", "qt", "qtm", "rr", "ver", "uv", "pr", "qrs", "qtc" };
+    static final String[] META = { "grade", "hr", "hrv", "noise", "r", "rm", "qt", "qtm", "rr", "ver", "uv", "pr", "qrs", "qtc", "rhythm", "hrvn" };      // 0.122.0: + rhythm, hrvn
 
     /** What one report says, as stored (one line). */
     static final class Entry {
@@ -142,6 +145,7 @@ final class BaselineStore {
         put(e.text, "p", p.v[EcgSeg.P]); put(e.text, "t", p.v[EcgSeg.T]); put(e.text, "st", p.v[EcgSeg.ST]); put(e.text, "tpe", p.v[EcgSeg.TPE]);
         double beats = ReadingsTable.grab(txt, "(\\d+) clean beats laid on top"); if (Double.isNaN(beats)) beats = r.beats;
         put(e.text, "beats", beats); put(e.text, "avgNoise", r.avgNoise); put(e.text, "rText", r.R);
+        put(e.text, "hbeats", ReadingsTable.grab(txt, "Heartbeats found (\\d+) in clean stretches"));      // 0.122.0: for a report without ecg-hrvn, the upper bound of its NN pairs (Baseline.hrvOutWhy)
     }
 
     private static double tagOr(Map<String, String> meta, String k, double fallback) {

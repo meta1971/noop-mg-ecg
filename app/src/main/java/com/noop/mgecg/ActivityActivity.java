@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the maximum heart rate shown is the one profile's (HrProfile.source: measured peak, else Tanaka from the year of birth).
 // 0.55.0 (14 Nov 2026): YOUR DAY card gets an Expand the day graph button (ActivityDayFullActivity: landscape, pinch to zoom, drag to scroll, tap a minute).
 // FILE VERSION 0.99.0 (28 Nov 2026): the dial at the top is the thin goal arc around the day as 1,440 minute dots (DotRing.UnitRingView, RingUnits.active); the lit share no longer repeats the arc.
 // FILE VERSION 0.96.0 (28 Nov 2026): the dial at the top is the Active dot ring at full width (DotRing.BigRingView), as on the Active ring page.
@@ -262,8 +263,8 @@ public class ActivityActivity extends Activity {
             return;
         }
         final ActivityDetector.Result r = day.r;
-        subtitle.setText(String.format(Locale.UK, "resting %.0f bpm%s  \u00b7  max %.0f bpm (from age %d)", r.restHr,
-                r.restEstimated ? " (estimated)" : "", r.hrMax, settings.age));
+        subtitle.setText(String.format(Locale.UK, "resting %.0f bpm%s  \u00b7  max %.0f bpm (%s)", r.restHr,
+                r.restEstimated ? " (estimated)" : "", r.hrMax, HrProfile.source(this)));      // 0.122.0 (B122-R): the one maximum and where it comes from
 
         // ---- the dial: active time today (0.96.0: the Active dot ring)
         double avgLoad = averageLoad();
@@ -646,8 +647,8 @@ public class ActivityActivity extends Activity {
         TextView h = caps("HOW THIS WORKS");
         content.addView(h, lp(-2, -2, 22));
         String reserve = r == null ? "Your resting rate is learned from your quietest minutes over the last days, and your maximum is estimated from your age. The gap between them is your reserve."
-                : String.format(Locale.UK, "Your resting rate is about %.0f bpm and your maximum about %.0f (estimated from age %d), so your reserve is %.0f beats. 10%% of it is about %.0f bpm, 25%% about %.0f, 45%% about %.0f.",
-                r.restHr, r.hrMax, settings.age, r.hrMax - r.restHr, bpmAt(r, 0.10), bpmAt(r, 0.25), bpmAt(r, 0.45));
+                : String.format(Locale.UK, "Your resting rate is about %.0f bpm and your maximum about %.0f (%s), so your reserve is %.0f beats. 10%% of it is about %.0f bpm, 25%% about %.0f, 45%% about %.0f.",
+                r.restHr, r.hrMax, HrProfile.source(this), r.hrMax - r.restHr, bpmAt(r, 0.10), bpmAt(r, 0.25), bpmAt(r, 0.45));
         content.addView(explain("What counts as activity",
                 "A minute counts as active when your heart rate is at least 10% of the way from resting to maximum AND your wrist is moving, or when your wrist is clearly moving and your heart rate is a little raised.\n\n"
                         + "Activity is shown as periods. Pauses of up to " + params.mergeGapMin + " minutes (a tea break, a gap in the strap's data) stay inside the same period, so a morning's work is one block, not twenty. "
@@ -741,7 +742,7 @@ public class ActivityActivity extends Activity {
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), 0);
-        final EditText age = field("Age (sets your maximum heart rate)", String.valueOf(settings.age));
+        final EditText age = field("Age (sets your maximum heart rate unless a measured peak is saved)", String.valueOf(settings.age));
         final EditText rest = field("Resting heart rate (empty = automatic)", Double.isNaN(settings.restOverride) ? "" : String.valueOf(Math.round(settings.restOverride)));
         final EditText goal = field("Daily active-time goal (minutes)", String.valueOf(settings.activeGoalMin));
         box.addView(age);

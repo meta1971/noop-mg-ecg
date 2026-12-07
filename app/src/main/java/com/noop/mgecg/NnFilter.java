@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 4): minimum sizes before an HRV number is SHOWN (the statistics are still computed as before): RMSSD from at least
+//   RMSSD_MIN_PAIRS NN pairs whose kept intervals cover HRV_MIN_S s (Munoz et al. 2015, PLoS ONE 10:e0138921, 3,387 adults: 30-s RMSSD against 4-5 min r 0.93,
+//   Cohen's d 0.10; SDNN needs longer, d 0.52 at 30 s and 0.14 at 120 s), SDNN and pNN50 from at least SDNN_SHOW_MIN kept intervals covering SDNN_SHOW_MIN_S s. Before: RMSSD from 1 pair, SDNN from 3.
 // FILE VERSION 0.109.0 (3 Dec 2026, builder B1): NEW, pure Java (no Android). The ONE normal-to-normal (NN) interval set behind every HRV number of a reading:
 // RMSSD, SDNN, pNN50, SD1 / SD2, mean / lowest / highest heart rate. Before 0.109.0 RMSSD used the 20 % neighbour rule (EcgR16Analyzer.analyse0) while SDNN, pNN50 and
 // min / max HR came from EcgReport.rrStats (every interval 300-2000 ms) and SD1 / SD2 from the Poincare pairs, so the numbers disagreed (item 37: RMSSD 2 next to SDNN 119).
@@ -53,6 +56,13 @@ final class NnFilter {
     static final double AF_MIN_MS = 300, AF_MAX_MS = 2000;
     /** Minimum kept intervals for SDNN, minimum pairs for SD1 / SD2. */
     static final int SDNN_MIN = 3, POINCARE_MIN_PAIRS = 8;
+    /** 0.122.0: shown only from these sizes (see the file note): RMSSD 30 NN pairs over 30 s of kept intervals; SDNN and pNN50 60 kept intervals over 60 s. */
+    static final int RMSSD_MIN_PAIRS = 30, SDNN_SHOW_MIN = 60;
+    static final double HRV_MIN_S = 30.0, SDNN_SHOW_MIN_S = 60.0;
+    /** 0.122.0: enough NN pairs and kept time for an RMSSD to be shown. */
+    static boolean rmssdOk(Stats s) { return s != null && !Double.isNaN(s.rmssd) && s.pairs >= RMSSD_MIN_PAIRS && s.kept * s.meanRrMs >= HRV_MIN_S * 1000.0; }
+    /** 0.122.0: enough kept intervals and time for SDNN and pNN50 to be shown. */
+    static boolean sdnnOk(Stats s) { return s != null && !Double.isNaN(s.sdnn) && s.kept >= SDNN_SHOW_MIN && s.kept * s.meanRrMs >= SDNN_SHOW_MIN_S * 1000.0; }
     /** Two intervals belong to one run when the second starts within this of the first's end (s); the analyser's rrTimeS is on a 2 ms grid. */
     static final double CONTIGUOUS_S = 0.0015;
 

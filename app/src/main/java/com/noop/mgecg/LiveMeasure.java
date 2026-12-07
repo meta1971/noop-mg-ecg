@@ -20,7 +20,7 @@ final class LiveMeasure {
         double rUv = Double.NaN, qrsMs = Double.NaN, qrsHwMs = Double.NaN, qrsOnMs = Double.NaN, qrsOffMs = Double.NaN;
         double sDipUv = Double.NaN, sDipMs = Double.NaN;        // lowest point 14-28 ms after the R apex against the PR level (decode log 109.1)
         double postDipUv = Double.NaN, postDipMs = Double.NaN;  // lowest point 20-120 ms after R (the broad S / ST dip)
-        double expectedSDipUv = Double.NaN;      // 0.176 x R - 194 (decode log 109.1, this wrist and strap, 44 readings)
+        double expectedSDipUv = Double.NaN;      // 0.176 x R - 194 (decode log 109.1, this wrist and strap, 44 readings); 0.122.0: R is raw, not moved for the time of day (the screen says so)
         double st60Uv = Double.NaN, qtMs = Double.NaN, tAmpUv = Double.NaN, tPeakMs = Double.NaN, hr = Double.NaN, noiseUv = Double.NaN;
         boolean qrsOk, qtOk, valid;
         String note = "";

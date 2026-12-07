@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 6): no population rank of RMSSD or SDNN: the NSRDB percentiles (5-minute windows of people aged about 25 to 45) are gone from
+//   page 1, the summary table, the HRV page, page 8 panel B and rmssdSentence (every held Pro PDF said "below the 5th percentile"). No sourced age-matched reference for a 1-3 minute
+//   seated lead-I reading was found, so HRV is compared with his own readings only (as EcgOpinion.HRV_REF and MetricMeaning since 0.117.0). Words and one panel only; no number changes.
 // FILE VERSION 0.119.0 (6 Dec 2026): (S2, review N3) the scale words as SCALE_TAG says them (PdfLayout.scaleShort / scaleStanding): summary table 'scale measured ±5 %' (was 'scale
 //   unverified'), mean-beat notes 'Scale measured ±5 %; known-voltage check still to come' and Limitations 'The amplitude scale is 0.06358 µV per count (the strap
 //   firmware's own constant, ...), measured to about ±5 % on saved test runs; ...' (both were 'the design value, not checked with a calibrator'), QT / ST windows note likewise
@@ -77,11 +80,12 @@ final class ProPdf {
     static String f1(double v) { return Double.isNaN(v) ? "-" : String.format(Locale.UK, "%.1f", v); }
     /** 0.23.2: the spectrum is only computed from about 64 s of beats; without it LF, HF and the breathing peak are not values (they used to print as 0 and a first-bin artefact). */
     static boolean specOk(ProAnalysis.Hrv h) { return h != null && (h.lf > 0 || h.hf > 0); }
-    /** 0.23.2: states where this reading's RMSSD sits against the database, instead of a fixed sentence. */
+    /** 0.23.2: stated where this reading's RMSSD sat against the database. 0.122.0 (AUD-ECG 6): no rank: the database is 5-minute windows of younger people, so the sentence says why it is not used. */
     static String rmssdSentence(double v) {
-        String where = v < 21 ? "below the 5th percentile (21 ms)" : v < 40 ? "between the 5th percentile (21 ms) and the median (40 ms)" : v <= 64 ? "between the median (40 ms) and the 95th percentile (64 ms)" : "above the 95th percentile (64 ms)";
-        return "This reading's RMSSD (" + f1(v) + " ms) is " + where + " of the healthy-rhythm database (five-minute windows at 58 to 70 bpm).";
+        return "This reading's RMSSD (" + f1(v) + " ms) is not ranked against the healthy-rhythm database: that database holds 5-minute recordings of people aged about 25 to 45, RMSSD falls with age (to about half by the 50s) and a short seated reading reads lower again, so it is compared with your own readings only.";
     }
+    /** 0.122.0: the reference cell for RMSSD and SDNN. */
+    static final String HRV_REF_CELL = "your own readings only (no population range for a short seated reading)";
 
     static final class Ax {
         double x0, y0, w, h, xmin, xmax, ymin, ymax;
@@ -141,7 +145,7 @@ final class ProPdf {
         if (r.tag != null && !r.tag.isEmpty()) y = bullet(p, "Position or activity tag chosen before Start: " + r.tag + ".", 36, y, w, 9.3);
         y = bullet(p, String.format(Locale.UK, "Rhythm and rate: %.1f bpm, R-R %.0f to %.0f ms, irregularity (normalised RMSSD) %.3f; in the public AF database sinus windows have a median of 0.03 and AF windows 0.29.", r.hrv.hr, r.rrMin, r.rrMax, r.nrmssdMedian), 36, y, w, 9.3);
         y = bullet(p, String.format(Locale.UK, "Intervals on the mean beat: PR %s ms, QRS %s ms, QT %s ms, QTc Fridericia %s ms (Bazett %s, Framingham %s). P %s, R %s, S %s, T %s microvolts. QT is repeatable but only accurate to about 40 ms; the P boundary to about 25 ms.", f0(r.iv.pr), f0(r.iv.qrs), f0(r.iv.qt), f0(r.iv.qtcF), f0(r.iv.qtcB), f0(r.iv.qtcFr), f0(r.iv.pAmp), f0(r.iv.rAmp), f0(r.iv.sAmp), f0(r.iv.tAmp)), 36, y, w, 9.3);
-        y = bullet(p, String.format(Locale.UK, "Heart-rate variability: SDNN %.1f ms, RMSSD %.1f ms, breathing %s. Healthy sinus rhythm at 58 to 70 bpm in the Normal Sinus Rhythm Database: RMSSD median 40 ms, 5th percentile 21 ms.", r.hrv.sdnnDetr, r.hrv.rmssd, specOk(r.hrv) ? String.format(Locale.UK, "%.0f a minute", r.hrv.fpk * 60) : "not computed (needs about 3 minutes)"), 36, y, w, 9.3);
+        y = bullet(p, String.format(Locale.UK, "Heart-rate variability: SDNN %.1f ms, RMSSD %.1f ms, breathing %s. Compare these with your own readings at the same time of day: no population range fits a short seated reading at your age.", r.hrv.sdnnDetr, r.hrv.rmssd, specOk(r.hrv) ? String.format(Locale.UK, "%.0f a minute", r.hrv.fpk * 60) : "not computed (needs about 3 minutes)"), 36, y, w, 9.3);      // 0.122.0: no NSRDB percentile
         if (r.hrv.removed > 0) y = bullet(p, r.hrv.removed + " interval(s) were more than 20 % away from the running median and left out of the variability figures. Seen by both devices when an H10 was worn, such an interval is a real early or late beat, not noise.", 36, y, w, 9.3);
         y += 6; p.text("Is the signal above 40 Hz useful? (study of 26 to 28 Oct 2026 on this strap, 9 readings)", 36, y, 12.5, BLUE, true, 0); y += 16;
         y = bullet(p, String.format(Locale.UK, "Real: two independent halves of the beats agree in the 40 to 150 Hz band (this reading %.2f, QRS-free control %.2f; the study range 0.93 to 0.98 against -0.10 to 0.26). After averaging this reading's beats the QRS stays %.0f dB above the noise at 40 to 60 Hz and %.0f dB at 100 to 130 Hz.", r.splitQrs, r.splitCtl, r.snrAvg[2], r.snrAvg[5]), 36, y, w, 9.3);
@@ -167,7 +171,7 @@ final class ProPdf {
             {"INTERVALS (mean beat)", "", ""}, {"PR", ciTxt(v.pr, r.ci[1], "ms"), "120-200; P edge +-25"}, {"QRS", ciTxt(v.qrs, r.ci[0], "ms"), "<120; method based"}, {"QT", ciTxt(v.qt, r.ci[2], "ms"), "accuracy +-40 ms"},
             {"QTc Fridericia", ciTxt(v.qtcF, r.ci[3], "ms"), "<450 M, <460 F"}, {"QTc Bazett", f0(v.qtcB) + " ms", ""}, {"QTc Framingham", f0(v.qtcFr) + " ms", "QT + 154 (1 - R-R)"},
             {"AMPLITUDES", "", ""}, {"P / R / S / T", f0(v.pAmp) + " / " + f0(v.rAmp) + " / " + f0(v.sAmp) + " / " + f0(v.tAmp) + " uV", PdfLayout.scaleShort(ScaleSetting.verified())}, {"ST at J+60 ms", f0(v.st) + " uV", PdfLayout.scaleShort(ScaleSetting.verified())},
-            {"VARIABILITY", "", ""}, {"SDNN / RMSSD", f1(hv.sdnnDetr) + " / " + f1(hv.rmssd) + " ms", "NSRDB med 40, p5 21"}, {"LF / HF, breathing", specOk(hv) ? f0(hv.lf) + " / " + f0(hv.hf) + " ms2, " + f0(hv.fpk * 60) + "/min" : "not computed", specOk(hv) ? "short reading" : "needs about 3 min"}};
+            {"VARIABILITY", "", ""}, {"SDNN / RMSSD", f1(hv.sdnnDetr) + " / " + f1(hv.rmssd) + " ms", "your own usual only"}, {"LF / HF, breathing", specOk(hv) ? f0(hv.lf) + " / " + f0(hv.hf) + " ms2, " + f0(hv.fpk * 60) + "/min" : "not computed", specOk(hv) ? "short reading" : "needs about 3 min"}};
         for (int i = 0; i < rows.length; i++) { double yy = ty + i * rowH; if (rows[i][1].isEmpty()) { p.text(rows[i][0], tx, yy, 8, BLUE, true, 0); p.line(tx, yy + 3, W - 36, yy + 3, 0.5, 0xC8D3DF); } else { p.text(rows[i][0], tx + 6, yy, 8, INK, false, 0); p.text(rows[i][1], tx + 104, yy, 8, INK, true, 0); p.text(rows[i][2], tx + 236, yy, 6.4, GREY, false, 0); } }
         // lower panels
         drawTach(p, r, 36, 552, 250, 68, true); drawPoincare(p, r, 330, 484, 66); drawPsd(p, r, 450, 490, 190, 62);
@@ -241,13 +245,13 @@ final class ProPdf {
         p.text("R-R tachogram (blue: kept, red: removed)", 36, 96, 9, INK, true, 0); drawTach(p, r, 36, 245, 380, 130, false);
         drawPoincare(p, r, 450, 110, 140); drawPsd(p, r, 620, 120, 190, 120);
         String[][] rows = {{"Measure", "This reading", "Reference", "Source"},
-            {"SDNN (trend removed)", f1(r.hrv.sdnnDetr) + " ms", "NSRDB at 58 to 70 bpm: median 52 ms (30 to 80)", "computed from 859 five-minute windows"},
-            {"RMSSD", f1(r.hrv.rmssd) + " ms", "NSRDB: median 40 ms, 5th percentile 21, 95th 64", "same windows"},
+            {"SDNN (trend removed)", f1(r.hrv.sdnnDetr) + " ms", "your own readings only", "grows with the length of the reading"},
+            {"RMSSD", f1(r.hrv.rmssd) + " ms", "your own readings only", "falls with age; lower in short seated readings"},
             {"pNN50", f1(r.hrv.pnn50) + " %", "", "successive differences over 50 ms"}, {"SD1 / SD2", f1(r.hrv.sd1) + " / " + f1(r.hrv.sd2) + " ms", "", "Poincare plot"},
             {"LF / HF power", specOk(r.hrv) ? f0(r.hrv.lf) + " / " + f0(r.hrv.hf) + " ms2" : "not computed", "no norm quoted", specOk(r.hrv) ? "a short reading; LF is unreliable" : "needs about 3 minutes of beats"}, {"Breathing from the series", specOk(r.hrv) ? f0(r.hrv.fpk * 60) + " a minute" : "not computed", "12 to 20 awake", "spectral peak 0.1 to 0.4 Hz"}};
         double ty = 300; double[] cx = {36, 200, 330, 600};
         for (int i = 0; i < rows.length; i++) { if (i == 0) p.rect(36, ty - 11, W - 72, 15, LIGHT, -1, 0); for (int j = 0; j < 4; j++) p.text(rows[i][j], cx[j] + 3, ty, 8, i == 0 || j == 1 ? INK : (j == 3 ? GREY : INK), i == 0 || j == 1, 0); ty += 17; p.line(36, ty - 11, W - 36, ty - 11, 0.3, 0xC8D3DF); }
-        para(p, "Variability falls with age and after exertion, and a short reading is a snapshot: compare with your own readings taken at the same time of day and posture. Published short-term norms differ widely between studies and are lower than the 1996 Task Force values, so the healthy-rhythm database computed here is used as the main comparison. The reading is shorter than the 5 minute standard.", 36, ty + 16, W - 72, 8.5, 11, GREY, false);
+        para(p, "Variability falls with age and after exertion, and a short reading is a snapshot: compare with your own readings taken at the same time of day and posture. Published short-term norms differ widely between studies, come from 5-minute recordings of mostly younger people and are lower than the 1996 Task Force values, so no population range is used here (no sourced one exists for a 1 to 3 minute seated reading at your age). The reading is shorter than the 5 minute standard.", 36, ty + 16, W - 72, 8.5, 11, GREY, false);
     }
 
     static void pageBand(Pen p, ProAnalysis.Result r, Info info) {
@@ -416,12 +420,9 @@ final class ProPdf {
         Ax ax = new Ax(60, 122, 360, 100, 0, 10, 0.95, 0.99); ax.dec = 2; ax.frame(p, null, "AUC", 1, 0.01, true);
         for (int i = 0; i < 10; i++) { p.rect(ax.X(i) + 4, ax.Y(au[i]), ax.X(1) - ax.X(0) - 8, ax.y0 + ax.h - ax.Y(au[i]), au[i] > 0.975 ? BLUE : RED, -1, 0); p.text(String.format(Locale.UK, "%.3f", au[i]), ax.X(i) + 18, ax.Y(au[i]) - 3, 6.8, INK, false, 1); p.text(lb[i], ax.X(i) + 18, ax.y0 + ax.h + 10, 6.5, GREY, false, 1); }
         p.text("timing resolution (first six) and random timing error added at 250 Hz (last four)", ax.x0, ax.y0 + ax.h + 22, 7, GREY, false, 0);
-        // B: RMSSD vs NSRDB
-        p.text("B  RMSSD against healthy sinus rhythm", 440, 98, 9, INK, true, 0); p.text("Normal Sinus Rhythm DB, 859 five-minute windows at 58 to 70 bpm", 440, 108, 7.5, GREY, false, 0);
-        Ax bx = new Ax(480, 122, 300, 100, 0, 80, 0, 1); bx.frame(p, "RMSSD (ms)", null, 10, 1, false);
-        double[] pc = {21, 30, 40, 48, 64}; p.rect(bx.X(pc[0]), 140, bx.X(pc[4]) - bx.X(pc[0]), 40, 0xE0E9F3, -1, 0); p.rect(bx.X(pc[1]), 140, bx.X(pc[3]) - bx.X(pc[1]), 40, 0xBFD0E6, -1, 0); p.line(bx.X(pc[2]), 136, bx.X(pc[2]), 184, 1.5, INK);
-        p.text("5th 21", bx.X(pc[0]), 196, 7.5, GREY, false, 1); p.text("median 40", bx.X(pc[2]), 196, 7.5, GREY, false, 1); p.text("95th 64", bx.X(pc[4]), 196, 7.5, GREY, false, 1);
-        p.dot(bx.X(Math.min(79, r.hrv.rmssd)), 160, 5, GREEN, -1); p.text("this reading " + f1(r.hrv.rmssd), bx.X(Math.min(79, r.hrv.rmssd)) + 8, 148, 8, GREEN, true, 0);
+        // B: 0.122.0 (AUD-ECG 6): no rank against the healthy-rhythm database (was a box of its 5th to 95th percentiles with this reading's dot)
+        p.text("B  RMSSD: why it is not ranked against healthy people", 440, 98, 9, INK, true, 0); p.text("Normal Sinus Rhythm DB: 5-minute Holter windows, ages about 25 to 45", 440, 108, 7.5, GREY, false, 0);
+        para(p, "This reading: RMSSD " + f1(r.hrv.rmssd) + " ms. The database's windows are 5 minutes long and come from people aged about 25 to 45. RMSSD falls with age, to about half its 20s value by the 50s, and a 1 to 3 minute seated reading reads lower again, so a percentile would mostly measure age and posture. No sourced range for short seated readings at your age was found: compare with your own readings at the same time of day.", 440, 126, 366, 8.2, 10.6, INK, false);
         // C: QTDB table
         p.text("C  Delineation against cardiologists' marks (PhysioNet QT Database, 35 of 105 records)", 36, 262, 9, INK, true, 0);
         String[][] rows = {{"Boundary", "Mean error", "SD across records", "Records", "CSE tolerance on the SD"}, {"QRS onset", "+6.5 ms", "10.5 ms", "16 (held out)", "6.5 ms"}, {"QRS end", "-10.1 ms", "14.1 ms", "16 (held out)", "11.6 ms"}, {"T end", "+11.6 ms", "82.9 ms (median |error| 46 ms)", "14", "30.6 ms"}, {"P onset / end (single beats)", "", "25 and 27 ms", "35", "10.2 / 12.7 ms"}};
@@ -446,7 +447,7 @@ final class ProPdf {
             "One strap, one person, one lead; readings at rest or shortly after exertion. Nothing here is a diagnosis.",
             "The amplitude scale is " + PdfLayout.scaleStanding(ScaleSetting.uv(), ScaleSetting.verified()) + ". " + (poleTxt(r) != null ? "The strap's first-order high-pass is undone at " + poleTxt(r) + " on the mean beat, its windows and the strip (the corner set for this copy of the app: strap A measured 0.393 Hz, B and C 0.40 until measured), so T and ST depend on that corner; the beats are found and timed on the trace as recorded." : "The strap's first-order high-pass (about 0.40 Hz) is not undone in this report, so T and ST read low after a tall R.") + " ST levels are also altered slightly by the 0.5 Hz zero-phase high-pass of the analysis.",
             "The delineation was validated on single-lead Holter data of a different kind (QT Database, normal and abnormal records); the PR and the T end are not accurate enough for clinical measurement. The CSE tolerance limits are shown for orientation.",
-            "Reference values come from healthy volunteers (NSRDB, ages about 25 to 45) and published norms; a comparison with a different age or a post-work reading is only a rough guide.",
+            "Reference values come from public databases and published norms; heart-rate variability is compared with your own readings only, because no population range fits a short seated reading at your age (0.122.0).",
             "The signal above 40 Hz was tested for reality and for use in timing; its value for waveform morphology in disease was not tested."};
         for (String s : l) y = bullet(p, s, 36, y, w, 8.8);
     }

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the clause gives QTc's offset as 8.3 ms (it said 8, so 'QTc 441 ... compared as 450' read as a wrong sum).
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 3): PR, QRS and QTc are compared with the adult range as value + MetricMeaning.leadOffset (lead I reads shorter than a 12-lead;
+//   the red-edge confirmation of earlier readings too), and the clause says "compared as N because lead I reads about K ms short of a 12-lead". The value shown is unchanged.
 // FILE VERSION 0.117.0 (6 Dec 2026, U1): NEW. Four to six plain sentences for one ECG reading, from its numbers and the person's own usual, with one colour per number; no alarm words.
 //   Pure Java (no Android); the meaning texts are MetricMeaning's. Nothing here invents a figure: a sentence names only values it was given.
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) the colours as decided for 0.117.0. Own call = Baseline.judge (the reading's own uncertainty, root-sum-square with a method bridge's), passed in
@@ -102,12 +105,13 @@ final class ReadingSummary {
         if (Double.isNaN(raw)) { l.clause = m.label + " not measured"; l.text = l.clause + "."; return l; }
         double v = Double.parseDouble(String.format(Locale.US, "%." + m.dec + "f", raw));      // judge the number as shown
         l.value = v; l.u = own != null && !Double.isNaN(own.u) ? own.u : m.uncAt(v);
-        // adult range (MetricMeaning's edges and uncertainty)
+        // adult range (MetricMeaning's edges and uncertainty); 0.122.0: the value plus the lead-I offset (PR, QRS, QTc) is what is compared, the shown value stays as measured
+        double va = m.forRange(v);
         if (!m.hasRange()) l.adult = AD_NONE;
-        else if (!Double.isNaN(m.redLow) && v < m.redLow) l.adult = AD_OUT_LO;
-        else if (!Double.isNaN(m.redHigh) && v > m.redHigh) l.adult = AD_OUT_HI;
-        else if (!Double.isNaN(m.low) && v < m.low) l.adult = AD_EDGE_LO;
-        else if (!Double.isNaN(m.high) && v > m.high) l.adult = AD_EDGE_HI;
+        else if (!Double.isNaN(m.redLow) && va < m.redLow) l.adult = AD_OUT_LO;
+        else if (!Double.isNaN(m.redHigh) && va > m.redHigh) l.adult = AD_OUT_HI;
+        else if (!Double.isNaN(m.low) && va < m.low) l.adult = AD_EDGE_LO;
+        else if (!Double.isNaN(m.high) && va > m.high) l.adult = AD_EDGE_HI;
         else l.adult = AD_IN;
         // your own usual: the Baseline call as given
         if (own == null || own.code == NONE || own.code == Baseline.NO_VALUE) l.own = OWN_NONE;
@@ -125,7 +129,7 @@ final class ReadingSummary {
         boolean out = l.adult == AD_OUT_LO || l.adult == AD_OUT_HI, edge = l.adult == AD_EDGE_LO || l.adult == AD_EDGE_HI;
         if (out && CONFIRM.contains(m.id)) {
             int k = 1, n = 1;
-            if (own != null && own.recent != null) for (double x : own.recent) { if (Double.isNaN(x)) continue; n++; if (l.adult == AD_OUT_HI ? x > m.redHigh : x < m.redLow) k++; }
+            if (own != null && own.recent != null) for (double x : own.recent) { if (Double.isNaN(x)) continue; n++; if (l.adult == AD_OUT_HI ? m.forRange(x) > m.redHigh : m.forRange(x) < m.redLow) k++; }      // 0.122.0: + lead offset
             l.confirmK = k; l.confirmN = n;
             if (k >= 2) { l.colour = RED; l.confirmed = true; } else { l.colour = AMBER; l.single = true; }
         } else if (out) l.colour = RED;                                              // a red edge outside CONFIRM (none since review)
@@ -183,11 +187,12 @@ final class ReadingSummary {
     }
 
     private static String adultPhrase(MetricMeaning m, Line l) {
+        String off = m.leadOffset == 0 || Double.isNaN(l.value) ? "" : ", compared as " + m.fmt(Math.round(m.forRange(l.value))) + " because lead I reads about " + (m.leadOffset == Math.rint(m.leadOffset) ? String.valueOf(Math.round(m.leadOffset)) : String.format(Locale.UK, "%.1f", m.leadOffset)) + " ms short of a 12-lead";      // REV122: QTc's 8.3, not 8      // 0.122.0
         switch (l.adult) {
-            case AD_IN: return "inside the usual adult range (" + m.rangeShort + ")";
-            case AD_EDGE_LO: return "below the usual adult range (" + m.rangeShort + ")";
-            case AD_EDGE_HI: return "above the usual adult range (" + m.rangeShort + ")";
-            case AD_OUT_LO: case AD_OUT_HI: return "outside the usual adult range (" + m.rangeShort + ")";
+            case AD_IN: return "inside the usual adult range (" + m.rangeShort + ")" + off;
+            case AD_EDGE_LO: return "below the usual adult range (" + m.rangeShort + ")" + off;
+            case AD_EDGE_HI: return "above the usual adult range (" + m.rangeShort + ")" + off;
+            case AD_OUT_LO: case AD_OUT_HI: return "outside the usual adult range (" + m.rangeShort + ")" + off;
             default: return "";
         }
     }

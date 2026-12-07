@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F9) the morning summary waits for the final wake: the night's end (its last 10-min sleep run) and then 20 minutes of
+//   records with no SLEEP second (morningDue); a night already announced that grows by more than 20 minutes (back to sleep) updates the same notification. Was: the first
+//   10 minutes awake after 05:00, and a 4-h guard that then blocked the real wake-up.
 // FILE VERSION 0.56.0 (14 Nov 2026): tick() also runs AlertWatch.tick (Heart Watch) on its thread.
 // FILE VERSION 0.12.0 (26 Oct): the daily notifications: a morning summary once a night, and a strap-battery alert. Research only.
 
@@ -18,8 +21,8 @@ import java.util.Locale;
 /**
  * Two things a daily strap app should do without being opened. Called from the day-logger tick; does its work on its own thread and
  * at most once every ten minutes.
- *  - MORNING SUMMARY: once per night, after the strap's sleep state has ended (at least ten minutes ago), between 05:00 and 14:00 local
- *    time and only for a night of three hours or more: recovery, sleep against the goal, lowest five-minute heart rate and the plan.
+ *  - MORNING SUMMARY: once per night, after the final wake (0.122.0: the night's end and then 20 minutes of records with no SLEEP second), between 05:00 and 14:00 local
+ *    time and only for a night of three hours or more: recovery, sleep against the goal, lowest five-minute heart rate and the plan; updated once more if he goes back to sleep.
  *  - BATTERY: when the strap reports 15% or less, once, until it has been charged above 30% again.
  * Both can be switched off in the You tab. Estimates, not a medical record.
  */
@@ -58,11 +61,14 @@ final class Daily {
         Calendar cal = Calendar.getInstance();
         int hour = cal.get(Calendar.HOUR_OF_DAY);
         if (hour < 5 || hour >= 14) return;
-        long lastSleep = 0L;
+        long lastSleep = 0L, newest = 0L;
         Cursor q = DayLog.db(c).rawQuery("SELECT MAX(ts) FROM r18 WHERE state = 2", null);
         try { if (q.moveToFirst()) lastSleep = q.getLong(0); } finally { q.close(); }
-        if (lastSleep <= 0L || nowSec - lastSleep < 600L || nowSec - lastSleep > 12L * 3600L) return;
-        if (Math.abs(lastSleep - p.getLong("morning_last_sleep", 0L)) < 4L * 3600L) return;     // this night was already announced
+        q = DayLog.db(c).rawQuery("SELECT MAX(ts) FROM r18", null);
+        try { if (q.moveToFirst()) newest = q.getLong(0); } finally { q.close(); }
+        // 0.122.0 (F9): the records (not the phone's clock: a pull lags up to 30 min) must show 20 minutes after the last SLEEP second
+        if (lastSleep <= 0L || newest - lastSleep < FINAL_WAKE_S || nowSec - lastSleep > 12L * 3600L) return;
+        if (lastSleep == p.getLong("morning_seen_sleep", 0L)) return;                       // this last sleep second was judged already
         int maxHr = p.getInt("maxhr", 167);
         double goal = p.getFloat("goal", 8.0f);
         TodayModel.Day d = DayLog.today(c, maxHr, goal);
@@ -71,8 +77,25 @@ final class Daily {
             p.edit().putLong("morning_retry_ms", now + 30L * 60L * 1000L).apply();
             return;
         }
-        post(c, ID_MORNING, "Morning summary", summaryText(d, goal));
-        p.edit().putLong("morning_last_sleep", lastSleep).apply();
+        long postedEnd = p.getLong("morning_end", 0L);
+        if (postedEnd == 0L) postedEnd = p.getLong("morning_last_sleep", 0L);              // announced by 0.121.0 or earlier (the last SLEEP second then)
+        int due = morningDue(newest, lastSleep, n, postedEnd);
+        p.edit().putLong("morning_seen_sleep", lastSleep).apply();
+        if (due == 0) return;
+        post(c, ID_MORNING, "Morning summary", summaryText(d, goal));                       // a second post (due 2) replaces the first: same id
+        p.edit().putLong("morning_end", n.endTs).putLong("morning_last_sleep", lastSleep).apply();
+    }
+
+    /** 0.122.0 (F9): 20 minutes of records with no SLEEP second after the night's end = the final wake. */
+    static final long FINAL_WAKE_S = 1200L;
+
+    /** 0.122.0 (F9): 0 = not yet / nothing new, 1 = announce the night, 2 = announce it again (the announced night grew by more than FINAL_WAKE_S: he went back to sleep).
+     *  newestTs = the newest record, lastSleepTs = the newest SLEEP second, n = the latest night (DayLog.today), postedEnd = the end of the night announced last (0 = none). Pure. */
+    static int morningDue(long newestTs, long lastSleepTs, SleepNight.Night n, long postedEnd) {
+        if (n == null || n.tstH < 3.0 || n.endTs <= 0L) return 0;
+        if (newestTs - Math.max(n.endTs, lastSleepTs) < FINAL_WAKE_S) return 0;          // asleep, or not 20 minutes of records awake after the final wake
+        if (postedEnd <= 0L || n.bedTs > postedEnd) return 1;                               // a night not announced yet (nights do not overlap)
+        return n.endTs > postedEnd + FINAL_WAKE_S ? 2 : 0;                                  // the announced night: again only when it grew
     }
 
     /** One short block of text: recovery, sleep, lowest heart rate, HRV, and the plan. Pure, so it can be tested off the phone. */
@@ -82,6 +105,7 @@ final class Daily {
         if (Double.isNaN(d.recovery)) s.append("Recovery shows after ").append(TodayModel.MIN_BASELINE).append(" nights (").append(d.baselineNights).append(" so far). ");
         else s.append("Recovery ").append(Math.round(d.recovery)).append("%. ");
         s.append("Slept ").append(HealthModel.hm(n.tstH)).append(" (goal ").append(Math.round(goalH)).append(" h).");
+        if (n.partial) s.append(' ').append(SleepNight.partialNote(n));                    // 0.122.0 (F5)
         if (!Double.isNaN(n.hrLow5)) s.append(" Lowest five-minute heart rate ").append(Math.round(n.hrLow5)).append(".");
         if (!Double.isNaN(n.rmssd) && n.rmssd > 0) s.append(" HRV ").append(Math.round(n.rmssd)).append(" ms (optical).");
         s.append("\n").append(DailyViews.plan(d.recovery));

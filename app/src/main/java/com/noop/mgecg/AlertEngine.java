@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) NIGHT SIGNS judge each signal against THE usual (UsualRule): the 25th-75th percentile of the nights of 3 h or more in the 30 days before
+//   (at least 7 for Heart Watch), z = band widths beyond the nearer edge in the worse direction (0 inside). 'Away' (was robust z 2) = more than one band width out (= the Trends ring's
+//   'clearly outside'; 2.0 SD for normally spread nights), 'big' (was z 3) = 1.75 band widths (3.0 SD). Width floors = UsualRule's one table (= the old SD floors x 1.349, the IQR of
+//   a normal spread; HRV now in ms with a 20 % floor). A signal only 'a little' outside (within one band width) is never counted.
 // FILE VERSION 0.99.0 (28 Nov 2026): Result also keeps the clean and irregular 5-minute windows of the last 24 h by hour (hrUse, hrIrr, winNow) for the Heart Watch dot ring. Nothing else changes.
 // FILE VERSION 0.56.0 (14 Nov 2026): NEW. The HEART WATCH ring of the Today page, version 1. Pure Java, no Android (checked off the phone against MG_alert_drift.py, decode log 202).
 // It looks at three things, each with its own three levels, and shows the highest: 0 usual, 1 WATCH, 2 CHECK. It never says what is wrong. It says what is unusual for THIS person and, for the pulse, which test can tell (the strap's ECG).
@@ -31,7 +35,8 @@ final class AlertEngine {
     static final double[] FLOOR = { 2.0, 0.15, 0.30, 0.7, 1.0 };
     static final int[] SIGN = { 1, -1, 1, 1, -1 };
     static final int MIN_BASE = 7, MAX_BASE = 14, MIN_SIGNALS = 3;
-    static final double MIN_TST = 3.0, Z_DEV = 2.0, Z_BIG = 3.0;
+    static final double MIN_TST = 3.0, Z_DEV = UsualRule.CLEAR, Z_BIG = UsualRule.BIG;      // 0.122.0: band widths beyond the usual (were robust z 2 and 3)
+    static final double IQR_PER_SD = 1.349;
     static final long NIGHT_MAX_AGE_S = 60L * 3600L, PREV_MIN_GAP_S = 12L * 3600L, PREV_MAX_GAP_S = 4L * 86400L;
     static final long SPAN_S = 48L * 3600L; static final int WIN_S = 300, MIN_USABLE = 12, WATCH_IRR = 2, CHECK_RUN = 3, CHECK_IRR = 6;
     static final double HI_WATCH = 100, HI_CHECK = 120, LO_WATCH = 45, LO_CHECK = 40;
@@ -76,29 +81,36 @@ final class AlertEngine {
         }
     }
 
-    /** Robust z per signal for one night against its earlier nights (sorted oldest first, any length). z is positive when worse; NaN when fewer than MIN_BASE earlier values. median[k] and nBase[k] are filled when not null. */
+    /** Per signal, how far one night lies outside its usual (UsualRule: p25-p75 of the nights of 3 h or more in the 30 days before it), in band widths, positive when worse, 0 inside;
+     *  NaN when fewer than MIN_BASE earlier values. median[k] and nBase[k] are filled when not null. 0.122.0: was a robust z against up to 14 nights. */
     static double[] zs(TodayModel.NightStat night, List<TodayModel.NightStat> sorted, double[] medOut, int[] nOut) {
         List<TodayModel.NightStat> base = new ArrayList<TodayModel.NightStat>();
-        for (int i = sorted.size() - 1; i >= 0 && base.size() < MAX_BASE; i--) {
+        for (int i = sorted.size() - 1; i >= 0; i--) {
             TodayModel.NightStat s = sorted.get(i);
-            if (s.bed < night.bed && !Double.isNaN(s.tstH) && s.tstH >= MIN_TST) base.add(s);
+            if (s.bed < night.bed && s.bed >= night.bed - (long) (UsualRule.DAYS * 86400L) && !Double.isNaN(s.tstH) && s.tstH >= MIN_TST) base.add(s);
         }
         double[] z = new double[5];
         for (int k = 0; k < 5; k++) {
-            double v = val(night, k); double[] xs = new double[base.size()]; int n = 0;
-            for (TodayModel.NightStat s : base) { double x = val(s, k); if (!Double.isNaN(x)) xs[n++] = x; }
+            double v = lin(night, k); double[] xs = new double[base.size()]; int n = 0;      // 0.122.0: HRV in ms like every screen (UsualRule's 20 % floor stands for the old 0.15 log units)
+            for (TodayModel.NightStat s : base) { double x = lin(s, k); if (!Double.isNaN(x)) xs[n++] = x; }
             if (nOut != null) nOut[k] = n;
             if (Double.isNaN(v) || n < MIN_BASE) { z[k] = Double.NaN; if (medOut != null) medOut[k] = Double.NaN; continue; }
-            double[] a = Arrays.copyOf(xs, n); double m = median(a); double[] dev = new double[n];
-            for (int i = 0; i < n; i++) dev[i] = Math.abs(a[i] - m);
-            double sc = Math.max(median(dev) * 1.4826, FLOOR[k]);
-            z[k] = SIGN[k] * (v - m) / sc;
-            if (medOut != null) medOut[k] = m;
+            UsualRule.Band b = UsualRule.ofValues(xs, n);
+            z[k] = SIGN[k] * UsualRule.over(v, b, UsualRule.floor(SIG_RULE[k], b.med));      // the one floor table (= 1.349 x FLOOR)
+            if (medOut != null) medOut[k] = b.med;
         }
         return z;
     }
 
-    private static int count(double[] z, double thr) { int c = 0; for (double x : z) if (!Double.isNaN(x) && x >= thr) c++; return c; }
+    /** 0.122.0: UsualRule's measure of each signal. */
+    static final int[] SIG_RULE = { UsualRule.RHR, UsualRule.HRV, UsualRule.SKIN, UsualRule.BREATHING, UsualRule.SPO2 };
+    /** 0.122.0: the signal in its own unit (HRV RMSSD in ms, not log). */
+    static double lin(TodayModel.NightStat s, int k) { return k == 1 ? (s.rmssd > 0 ? s.rmssd : Double.NaN) : val(s, k); }
+
+    /** 0.122.0: a distance in band widths as the z of a normal spread (0.674 + 1.349 x widths outside, 0 inside), for the ring fill only. */
+    static double zEquivalent(double widths) { return widths > 0 ? 0.6745 + IQR_PER_SD * widths : 0.0; }
+
+    private static int count(double[] z, double thr) { int c = 0; for (double x : z) if (!Double.isNaN(x) && x > thr) c++; return c; }      // 0.122.0: MORE than the band widths (UsualRule's 'clearly')
     private static int have(double[] z) { int c = 0; for (double x : z) if (!Double.isNaN(x)) c++; return c; }
 
     static double stageScore(int tier, double raw01) {
@@ -163,13 +175,13 @@ final class AlertEngine {
             Sig g = R.sig[k]; g.nBase = nb[k]; g.z = z0[k];
             double v = val(n0, k);
             g.now = k == 1 ? n0.rmssd : v;
-            g.usual = Double.isNaN(med[k]) ? Double.NaN : (k == 1 ? Math.exp(med[k]) : med[k]);
+            g.usual = med[k];      // 0.122.0: zs gives every median in the signal's own unit (HRV in ms)
         }
         R.signals = have(z0);
         if (R.signals < MIN_SIGNALS) { S.line = "Learning your usual: needs " + MIN_BASE + " earlier nights of 3 hours or more for at least " + MIN_SIGNALS + " of the 5 night signs."; return; }
         int d0 = count(z0, Z_DEV), b0 = count(z0, Z_BIG), d1 = z1 == null ? 0 : count(z1, Z_DEV), b1 = z1 == null ? 0 : count(z1, Z_BIG);
         R.devNow = d0; R.devPrev = d1; R.bigNow = b0; R.bigPrev = b1;
-        double top = 0; { double[] p = new double[5]; int c = 0; for (double x : z0) if (!Double.isNaN(x)) p[c++] = Math.max(0.0, x); Arrays.sort(p, 0, c); for (int i = 0; i < Math.min(2, c); i++) top += p[c - 1 - i]; top /= 2.0; }
+        double top = 0; { double[] p = new double[5]; int c = 0; for (double x : z0) if (!Double.isNaN(x)) p[c++] = zEquivalent(x); Arrays.sort(p, 0, c); for (int i = 0; i < Math.min(2, c); i++) top += p[c - 1 - i]; top /= 2.0; }
         S.raw = top / 3.0;
         if (d0 >= 3 || (d0 >= 2 && d1 >= 2)) S.tier = CHECK;
         else if (d0 >= 2 || (b0 >= 1 && b1 >= 1)) S.tier = WATCH;
@@ -177,7 +189,7 @@ final class AlertEngine {
         if (S.tier == GREEN) { S.line = "Night signs are within your usual (" + R.signals + " of 5 compared)."; return; }
         StringBuilder sb = new StringBuilder("Away from your usual last night: ");
         boolean first = true;
-        for (int k = 0; k < 5; k++) if (R.sig[k].ok() && R.sig[k].z >= Z_DEV) {
+        for (int k = 0; k < 5; k++) if (R.sig[k].ok() && R.sig[k].z > Z_DEV) {
             if (!first) sb.append("; "); first = false;
             sb.append(SIG[k].toLowerCase(Locale.UK)).append(' ').append(delta(k, R.sig[k].now, R.sig[k].usual));
         }

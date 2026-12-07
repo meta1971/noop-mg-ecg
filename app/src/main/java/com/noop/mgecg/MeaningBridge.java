@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E): the summary's RMSSD goes through EcgReport.hrvShown (regular rhythm, not the AF regime, 30 NN pairs over 30 s; was !inconclusive).
 // FILE VERSION 0.117.0 (6 Dec 2026, U1): NEW. The glue between the analyser's result and the meaning layer, so the screens need one call each.
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) your usual is Baseline's (comparable earlier readings: same strap copy, lead, posture, grade A or B, not in a sensor-chip fault, same method,
 //   same time of day when that holds 8): target() makes this reading a Baseline.Reading from the very tags the report writes (so the report and the store read it the same way),
@@ -28,7 +29,7 @@ final class MeaningBridge {
         x.rhythmBeats = r.rhythm != null ? r.rhythm.intervals : -1;
         x.early = r.early;
         x.hr = EcgReport.reportHr(r);
-        x.rmssd = r.inconclusive ? Double.NaN : r.rmssd;
+        x.rmssd = EcgReport.hrvShown(r) ? r.rmssd : Double.NaN;      // 0.122.0 (B122E): the report's HRV gate (regular rhythm, 30 NN pairs over 30 s)
         x.noiseUv = noiseUv;
         EcgIntervals.Result q = r.qt;
         if (q != null && q.avg != null && EcgReport.finite(q.rAmpUv)) x.rMv = Math.abs(q.rAmpUv) / 1000.0;      // the figure of the average-beat card and the ecg-r tag

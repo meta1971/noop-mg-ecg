@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the heart-rate ring fills against the app's one maximum (HrProfile.maxHr), not the old 'today' maxhr (167).
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 8): the live S-dip line says its R is raw (not moved for the time of day; the 0.176 R - 194 line was fitted on raw R). Words only.
 // FILE VERSION 0.119.0 (6 Dec 2026): Lab sheet rows carry the badge of what they need (needLine, RunNeeds: guided tests A to G, T, every lead run, S); the lead runs are listed hands only first; leadStart("L12") asks for the chest pair (L12a V1 + V4, L12b V2 + V5, L12c V3 + V6) as L6 asks for its site. Nothing else changes.
 // FILE VERSION 0.117.0 (6 Dec 2026): screens only (plan117 F4, F5, F6, F9). Live coach: CoachRules steps once a second in update() from values the page already reads (Live500 counters lastN / lastFrN / lastRailN, LiveBands, LiveMotion, RingGuard, the missed-beat gate) and gives the live tip card and the classic status line (replaces LiveScreenLogic.tip). Done: card 'Making your report', then Open report and Share PDF (ReadingPdf.make(a, report, true)) once the report file exists (2 s check of 36 names, and NewLookActivity.reportReady). Research mode only: Lab row, NEXT TEST, the 3-lead and 6-lead pill, Send (zip) and its note, the band breakdown, raw failure names (Simple: 'Part of this page did not load; the rest works.'). Strap check in plain words in Simple (Labels.strapCheck), poor-contact line (Labels.poorContact, Live500.offSec). Noise: 'Signal noise 27 µV (good up to 27 µV)', µV everywhere on this page. Latest card: the report's summary colour and first heart sentence (MeaningBridge.latest). Ring sheets: 'What this number means' (MetricMeaning rows). After a reading the research-notes thread ends with BaselineStore.refresh. 48 dp targets, role Button, ring content descriptions. AFE banner path from AfeHealth.FIX. Notes, files, stop rules, commands and every measurement unchanged.
 // FILE VERSION 0.116.0 (6 Dec 2026): notes only, plus one banner. After a reading (research-notes thread): afe_health (AfeHealth on the console capture of yesterday and today,
@@ -129,7 +131,7 @@ final class EcgPage {
     // ------------------------------------------------------------------ helpers (the same looks as HealthActivity)
     int dp(int v) { return a.dp(v); }
     /** Ring fraction of a heart rate: against the max heart rate of the Today page (default 167). */
-    private float hrFrac(String hr) { try { int mx = a.getSharedPreferences("today", android.content.Context.MODE_PRIVATE).getInt("maxhr", 167); return Math.max(0f, Math.min(1f, Integer.parseInt(hr.trim()) / (float) Math.max(100, mx))); } catch (Throwable e) { return 0f; } }
+    private float hrFrac(String hr) { try { int mx = HrProfile.maxHr(a); return Math.max(0f, Math.min(1f, Integer.parseInt(hr.trim()) / (float) Math.max(100, mx))); } catch (Throwable e) { return 0f; } }
     private static float clamp01(double v) { return Double.isNaN(v) ? 0f : (float) Math.max(0.0, Math.min(1.0, v)); }
     TextView t(String s, float sp, int color, int weight) {
         TextView x = new TextView(a); x.setText(s); x.setTextSize(sp); x.setTextColor(color); x.setTypeface(HealthViews.font(a, weight)); x.setIncludeFontPadding(false); return x;
@@ -1522,7 +1524,7 @@ final class EcgPage {
         if (!Double.isNaN(o.qrsMs)) s.append(String.format(Locale.UK, "QRS %.0f ms", o.qrsMs)).append(o.qrsOk ? "" : " (settling)");
         if (!Double.isNaN(o.postDipUv)) s.append(s.length() > 0 ? "  \u00b7  " : "").append(String.format(Locale.UK, "S/ST dip %.0f uV at +%.0f ms", o.postDipUv, o.postDipMs));
         if (!Double.isNaN(o.sDipUv)) s.append(String.format(Locale.UK, "  \u00b7  at +%.0f ms %.0f uV", o.sDipMs, o.sDipUv));
-        if (!Double.isNaN(o.expectedSDipUv)) s.append(String.format(Locale.UK, "\nR %.0f uV  \u00b7  the +14 to +28 ms dip your R height predicts: %.0f uV (decode log 109.1)", o.rUv, o.expectedSDipUv));
+        if (!Double.isNaN(o.expectedSDipUv)) s.append(String.format(Locale.UK, "\nR %.0f uV raw (not moved for the time of day)  \u00b7  the +14 to +28 ms dip this raw R predicts: %.0f uV (decode log 109.1)", o.rUv, o.expectedSDipUv));
         if (!Double.isNaN(o.qtMs)) s.append(String.format(Locale.UK, "  \u00b7  QT %.0f ms", o.qtMs));
         String r0 = s.toString();
         return r0.contains(" uV") ? r0 + ScaleSetting.tag() : r0;

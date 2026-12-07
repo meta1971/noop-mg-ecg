@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) the read-out says 'Lowest five minutes on this chart' (the resting heart rate is the night's, SleepNight.hrLow5).
 // FILE VERSION 0.14.0 (26 Oct): the full-screen heart-rate graph with pinch zoom, drag, double-tap, fling and Expand. Research only.
 
 import android.app.Activity;
@@ -317,7 +318,7 @@ final class HeartGraph {
         SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.UK);
         StringBuilder sb = new StringBuilder();
         sb.append("Lowest ").append(Math.round(d.dmin)).append("  \u00b7  average ").append(Math.round(d.davg)).append("  \u00b7  highest ").append(Math.round(d.dmax)).append(" bpm");
-        if (!Float.isNaN(d.low5)) sb.append("\nLowest five minutes ").append(Math.round(d.low5)).append(" at ").append(f.format(new Date(d.low5T * 1000L)));
+        if (!Float.isNaN(d.low5)) sb.append("\nLowest five minutes on this chart ").append(Math.round(d.low5)).append(" at ").append(f.format(new Date(d.low5T * 1000L)));
         long span = d.t1 - d.t0;
         sb.append("\nAsleep ").append(String.format(Locale.UK, "%.1f", d.asleepH)).append(" h  \u00b7  ").append(Math.round(100.0 * d.total / span)).append("% of the window has records");
         if (d.liveSecs > 0) sb.append("  \u00b7  ").append(d.liveSecs).append(" s live");

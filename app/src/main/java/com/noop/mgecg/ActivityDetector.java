@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the app's ONE step rule (MgCalibrations.stepDelta: one second apart, 11 or less; it was 30 or less here) and ONE walking correction
+//   (MgCalibrations.walkHr) that the effort zones, the 24-hour zones and stress now use too; HRmax from age = HrProfile.tanaka (the callers pass HrProfile.maxHr: a measured peak first).
 // FILE VERSION 0.39.0 (3 Nov 2026): corrected steps (MgCalibrations cadence factors) beside the raw counter, and sustained-walking minutes (100 or more steps a
 // minute, where the strap read 24 bpm high against the H10 on 1 Nov) flagged and scored for intensity at heart rate minus 24, not at face value.
 // 0.1.0 (23 Oct 2026): first version. Pure Java, no Android, so it can be tested off the phone.
@@ -64,8 +66,8 @@ public final class ActivityDetector {
         public int mergeGapMin = 3;             // pauses up to this long stay inside a bout
         public int sustainedMin = 20;           // a bout this long is called sustained
         public double shortEffortPct = 0.30;
-        public int walkSteps = 100;             // 0.39.0: sustained walking, steps a minute (decode log 101, MgCalibrations)
-        public double walkHrBias = 24;          // 0.39.0: strap HR minus H10 HR in sustained walking, 1 Nov
+        public int walkSteps = MgCalibrations.WALK_SPM;             // 0.39.0: sustained walking, steps a minute (decode log 101, MgCalibrations)
+        public double walkHrBias = MgCalibrations.WALK_HR_BIAS;     // 0.39.0: strap HR minus H10 HR in sustained walking, 1 Nov
     }
 
     public static final class Epoch {
@@ -124,7 +126,7 @@ public final class ActivityDetector {
     public static Result analyse(long[] ts, int[] hr, double[] dynG, int[] steps, Params p) {
         if (p == null) p = new Params();
         Result r = new Result();
-        r.hrMax = Double.isNaN(p.hrMax) ? 208.0 - 0.7 * p.age : p.hrMax;
+        r.hrMax = Double.isNaN(p.hrMax) ? HrProfile.tanaka(p.age) : p.hrMax;
         int n = ts.length;
         if (n == 0) { r.restHr = Double.isNaN(p.restHr) ? p.fallbackRestHr : p.restHr; return r; }
 
@@ -148,7 +150,7 @@ public final class ActivityDetector {
                     if (!Double.isNaN(m)) { msum += m; mc++; }
                 }
                 if (steps != null) {
-                    if (prevSteps >= 0 && j > 0 && ts[j] == ts[j - 1] + 1) { int d = steps[j] - prevSteps; if (d < 0) d += 65536; if (d >= 0 && d <= 30) stp += d; }
+                    if (prevSteps >= 0 && j > 0) stp += MgCalibrations.stepDelta(ts[j - 1], prevSteps, ts[j], steps[j]);      // 0.122.0: the shared rule
                     prevSteps = steps[j];
                 }
                 j++;
@@ -187,7 +189,7 @@ public final class ActivityDetector {
         for (Epoch x : ep) {
             if (Double.isNaN(x.hr)) { x.kind = NO_DATA; r.noDataMin++; continue; }
             r.validMin++;
-            x.pct = ((x.walkFlag ? x.hr - p.walkHrBias : x.hr) - r.restHr) / reserve;      // 0.39.0
+            x.pct = (MgCalibrations.walkHr(x.hr, x.steps, p.walkSteps, p.walkHrBias) - r.restHr) / reserve;      // 0.39.0; 0.122.0: the shared correction (x.steps = this minute's steps)
             if (x.walkFlag) r.walkFlagMin++;
             x.level = x.pct >= p.levelHard ? L_HARD : x.pct >= p.levelModerate ? L_MODERATE : x.pct >= p.levelLight ? L_LIGHT : L_REST;
             boolean active = (x.pct >= p.activePct && x.motion >= p.stillMotion) || (x.motion >= p.clearMotion && x.pct >= 0.05);

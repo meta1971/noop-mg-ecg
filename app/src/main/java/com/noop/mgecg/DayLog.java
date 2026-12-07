@@ -1,5 +1,13 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (INT122) NIGHT_RULE 10 = B122-N1's and B122-N2's night_rule 9 together (each part alone bumped 8 -> 9); stored nights are rebuilt once.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F4 F5 F7) night_rule 9 (SleepNight night rule 9: frame bridge, main cluster, gap bridge, doze share, strap-off join).
+//   ingest() drops records stamped before 2024 or more than 10 min after the phone's clock (as StrapEvents and Export summary do) and notes the new r18 seconds' range;
+//   scanNewFiles() ingests the history files oldest first and once removes r18 rows already stored with a future stamp (logged). night_stats gains n_rec (the records of
+//   the night's window when it was stored) and partial: a stored night whose window gained records since (that range) is worked out again.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) night_rule 9: stored nights are rebuilt once (resting rate, breathing, skin and SpO2 now come from the night's asleep seconds, SleepNight
+//   vitals; SpO2 by Spo2's gated rule: nightStats stores the night's own Spo2 summary). today(): TodayModel.refreshNight after the p60 rule (the vitals follow the mask). summary():
+//   the 24-h SpO2 line is Spo2's alone (the ungated 'median value' of byte 82 70-100 is gone), skin needs skinOk.
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) night_rule 8 (NIGHT_RULE): stored nights are rebuilt once with the p60 rule (HealthModel.stagerWake: asleep minus sleep stager
 //   V3's sure wake after first sleep; one V3 run per stored night, on the caller's worker thread, cached), one rebuild at a time (NIGHTS_LOCK). today(), sleepReport() and
 //   sleepSeries() apply the same rule to their nights, so every screen and the morning note read one asleep figure. Table layout unchanged.
@@ -90,7 +98,7 @@ final class DayLog {
         @Override public void onUpgrade(SQLiteDatabase db, int o, int n) { if (o < 2) createV2(db); if (o < 3) createV3(db); if (o < 4) db.execSQL("DELETE FROM night_stats"); }   // 0.11.1: R-R words are milliseconds, so cached nightly RMSSD must be recomputed
         /** 0.119.0: every open (new file, old file, a file put back by a restore) gets table r26 if it lacks it. The version number stays 4, so an older
          *  build can still open the file (it ignores the extra table; a higher version would make an older build refuse it). */
-        @Override public void onOpen(SQLiteDatabase db) { try { db.execSQL(SQL_CREATE_R26); } catch (Throwable ignored) { } }
+        @Override public void onOpen(SQLiteDatabase db) { try { db.execSQL(SQL_CREATE_R26); } catch (Throwable ignored) { } nightCols(db); }
         /** v3 (0.11.0): every notification from the strap's standard Heart Rate service, beat-interval words kept raw. */
         private void createV3(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE IF NOT EXISTS live_hr (ms INTEGER PRIMARY KEY, hr INTEGER, flags INTEGER, rr TEXT)");
@@ -100,6 +108,61 @@ final class DayLog {
             db.execSQL("CREATE TABLE IF NOT EXISTS aux_sec (ts INTEGER PRIMARY KEY, acc_sd REAL, acc_mean REAL, gyro_dps REAL, green_ma REAL, green_dc REAL, green_sd REAL, amb_dc REAL)");
             db.execSQL("CREATE TABLE IF NOT EXISTS night_stats (bed INTEGER PRIMARY KEY, tst_h REAL, hr_low5 REAL, rmssd REAL, skin REAL, br REAL, spo2 INTEGER)");
         }
+    }
+
+    /** 0.122.0 (F5, F7): night_stats gets n_rec (records of the night's window when stored) and partial (1 = records cover under 90 % of the night) on every open if it lacks
+     *  them (new, old and restored files; the version stays 4, an older build ignores the columns). */
+    static void nightCols(SQLiteDatabase db) {
+        boolean ok = false;
+        try {
+            boolean nRec = false, part = false;
+            Cursor q = db.rawQuery("PRAGMA table_info(night_stats)", null);
+            try { while (q.moveToNext()) { String c = q.getString(1); if ("n_rec".equals(c)) nRec = true; else if ("partial".equals(c)) part = true; } } finally { q.close(); }
+            if (!nRec) db.execSQL("ALTER TABLE night_stats ADD COLUMN n_rec INTEGER");
+            if (!part) db.execSQL("ALTER TABLE night_stats ADD COLUMN partial INTEGER");
+            ok = true;
+        } catch (Throwable ignored) { }
+        nightColsOk = ok;
+    }
+
+    /** False when the two columns could not be added: nightStats then reads and writes the 0.121.0 columns only (no refresh, no partial). */
+    private static volatile boolean nightColsOk = false;
+
+    // ------------------------------------------------------------------ 0.122.0 (F4, F7): the clock gate and the range of new records
+    /** 0.122.0 (F4): records stamped before 1 Jan 2024 00:00 UTC or more than FUTURE_S after the phone's clock are dropped at ingest (the strap clock jumped to 2067 nine
+     *  times in September; StrapEvents and Export summary already drop such stamps). */
+    static final long TS_MIN = 1704067200L, FUTURE_S = 600L;
+
+    /** The phone's clock (ms). Tests on fixtures dated after the test machine's clock set -Dmg.now_ms; on the phone the property is never set. */
+    static long nowMs() { long o = Long.getLong("mg.now_ms", 0L); return o > 0 ? o : System.currentTimeMillis(); }
+
+    static boolean tsOk(long ts, long nowMs) { return ts >= TS_MIN && ts <= nowMs / 1000L + FUTURE_S; }
+
+    /** 0.122.0 (F4): records the last ingest() dropped by the clock gate (ingest runs on one thread, EXEC). */
+    static volatile int lastDropped;
+
+    /** 0.122.0 (F7): the strap seconds of r18 rows added since nightStats last looked: {lo, hi}, {0, 0} when none. Kept in prefs (a restart keeps it). */
+    static synchronized long[] newRange(Context c) { SharedPreferences p = p(c); return new long[] {p.getLong("ns_new_lo", 0L), p.getLong("ns_new_hi", 0L)}; }
+
+    static synchronized void addNewRange(Context c, long lo, long hi) {
+        if (lo <= 0 || hi < lo) return;
+        long[] r = newRange(c);
+        p(c).edit().putLong("ns_new_lo", r[0] > 0 ? Math.min(r[0], lo) : lo).putLong("ns_new_hi", Math.max(r[1], hi)).commit();
+    }
+
+    /** Clears the range nightStats has dealt with; a range that grew meanwhile (an ingest on the other thread) is kept for the next look. */
+    static synchronized void clearNewRange(Context c, long[] seen) {
+        long[] r = newRange(c);
+        if (r[0] == seen[0] && r[1] == seen[1]) p(c).edit().remove("ns_new_lo").remove("ns_new_hi").commit();
+    }
+
+    /** 0.122.0 (F4): deletes r18 rows stamped more than FUTURE_S after the phone's clock (once per install: prefs r18_future_clean). Returns the rows deleted, -1 on error. */
+    static int cleanFuture(Context c) {
+        try {
+            int n = db(c).delete("r18", "ts > ?", new String[] {String.valueOf(nowMs() / 1000L + FUTURE_S)});
+            if (n > 0) recountSoon();
+            return n;
+        } catch (Throwable t) { return -1; }
     }
 
     /** 0.36.0: closes the database handle (used before a restore replaces the file). */
@@ -188,6 +251,11 @@ final class DayLog {
                     if (fs == null) return;
                     SharedPreferences pr = p(app);
                     long now = System.currentTimeMillis();
+                    if (pr.getInt("r18_future_clean", 0) < 1) {                // 0.122.0 (F4): once, rows stored with a future stamp before the clock gate existed
+                        int gone = cleanFuture(app);
+                        if (gone >= 0) { pr.edit().putInt("r18_future_clean", 1).apply(); addEvent(app, "ingest", "clock check: removed " + gone + " stored per-second records stamped more than 10 min after the phone's clock"); }
+                    }
+                    Arrays.sort(fs, new java.util.Comparator<File>() { @Override public int compare(File a, File b) { return a.getName().compareTo(b.getName()); } });      // 0.122.0 (F7): oldest pull first (listFiles has no order)
                     for (File f : fs) {
                         String n = f.getName();
                         if (!n.startsWith("historical_bin_") || !n.endsWith(".bin")) continue;
@@ -196,7 +264,8 @@ final class DayLog {
                         if (pr.getLong(key, -1L) == f.length()) continue;
                         int[] r = ingest(app, f);
                         pr.edit().putLong(key, f.length()).apply();
-                        lastIngestNote = n + ": " + r[0] + " new per-second records, " + r[1] + " other records";
+                        int drop = lastDropped;
+                        lastIngestNote = n + ": " + r[0] + " new per-second records, " + r[1] + " other records" + (drop > 0 ? ", " + drop + " dropped (stamped before 2024 or after the phone's clock)" : "");
                         addEvent(app, "ingest", lastIngestNote);
                     }
                     try { IrregularWatch.evaluate(app); } catch (Throwable ignored) { }      // 0.28.0: irregular rhythm watch after every ingest
@@ -211,12 +280,16 @@ final class DayLog {
         final SQLiteDatabase db = db(c);
         byte[] data = Files.readAllBytes(f.toPath());
         final int[] cnt = {0, 0, 0};          // new r18 rows, new other_rec rows, new r26 rows (0.119.0)
+        final int[] dropped = {0};            // 0.122.0 (F4): records dropped by the clock gate (lastDropped; the returned array keeps its 3 counts)
+        final long nowMs = nowMs();
+        final long[] rng = {0L, 0L};          // 0.122.0 (F7): strap seconds of the new r18 rows
         db.beginTransaction();
         try {
             R18Codec.scan(data, new R18Codec.Visitor() {
                 @Override public void frame(byte[] fr) {
                     if (R18Codec.u8(fr, 8) != 47) return;
                     long ts = R18Codec.ts(fr);
+                    if (!tsOk(ts, nowMs)) { dropped[0]++; return; }           // 0.122.0 (F4): the clock gate
                     if (R18Codec.isR18(fr)) {
                         ContentValues v = new ContentValues();
                         v.put("ts", ts);
@@ -227,7 +300,7 @@ final class DayLog {
                         v.put("steps", R18Codec.steps(fr));
                         v.put("act", R18Codec.u8(fr, 63));
                         v.put("rec", fr);
-                        if (db.insertWithOnConflict("r18", null, v, SQLiteDatabase.CONFLICT_IGNORE) != -1) cnt[0]++;
+                        if (db.insertWithOnConflict("r18", null, v, SQLiteDatabase.CONFLICT_IGNORE) != -1) { cnt[0]++; if (rng[0] == 0 || ts < rng[0]) rng[0] = ts; if (ts > rng[1]) rng[1] = ts; }
                     } else {
                         ContentValues v = new ContentValues();
                         v.put("ts", ts);
@@ -242,6 +315,8 @@ final class DayLog {
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
         synchronized (DayLog.class) { if (cntN >= 0) cntN += cnt[0]; }          // 0.113.0: the cached row count follows ingest (same EXEC thread as the count, so nothing is counted twice)
+        if (cnt[0] > 0) addNewRange(c, rng[0], rng[1]);                       // 0.122.0 (F7): nightStats re-derives stored nights whose window gained records
+        lastDropped = dropped[0];
         long now = System.currentTimeMillis();
         if (now - lastR26PruneMs > R26_PRUNE_MS) { lastR26PruneMs = now; pruneR26(db, now / 1000L); }      // 0.119.0: 30 days, as live_hr
         return cnt;
@@ -347,8 +422,11 @@ final class DayLog {
         };
     }
 
-    /** 0.121.0: the rule the stored nights (night_stats) were made with; bump (and RhythmData.REST_RULE) whenever a night's numbers change. 8 = the p60 rule (SLP60). */
-    static final int NIGHT_RULE = 8;
+    /** 0.121.0: the rule the stored nights (night_stats) were made with; bump (and RhythmData.REST_RULE) whenever a night's numbers change. 8 = the p60 rule (SLP60).
+     *  9 (0.122.0, B122-N1) = SleepNight night rule 9 (frame bridge, main cluster, gap bridge, doze share, strap-off join) and the n_rec / partial columns.
+     *  9 (0.122.0, B122-N2) = the vitals over asleep seconds (SleepNight.vitals) and SpO2 by Spo2's gated rule.
+     *  10 (0.122.0, INT122) = both parts together (each part alone bumped 8 -> 9; 10 so a test build of either part also rebuilds its stored nights once). */
+    static final int NIGHT_RULE = 10;
     /** 0.121.0: one nightStats at a time: a rebuild now runs V3 once per stored night (about a second each), and two threads (Today's load, the daily thread, the ring
      *  pages) must not do it twice; a second caller waits, then reads the stored rows. */
     private static final Object NIGHTS_LOCK = new Object();
@@ -363,7 +441,7 @@ final class DayLog {
         List<TodayModel.NightStat> out = new ArrayList<>();
         try {
             SQLiteDatabase d = db(c);
-            try { android.content.SharedPreferences mp = c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE); if (mp.getInt("night_rule", 0) < NIGHT_RULE) { d.execSQL("DELETE FROM night_stats"); mp.edit().putInt("night_rule", NIGHT_RULE).apply(); } } catch (Throwable ignored) { }     // 0.121.0 (rule 8): asleep = the frame minus sleep stager V3's sure wake after first sleep (the p60 rule, SleepNight.applyStagerWake)     // 0.105.1 (rule 7): getting up during the night does not end it (SleepNight.upBridge), so a night's sleep time can change     // 0.33.0: cached nights are rebuilt once with the new sleep-time rule; 0.44.0 (rule 3): naps no longer merge into the night; 0.54.1 (rule 4): the nightly RMSSD skips seconds the strap marks as degraded (SleepNight.rrGateOk); 0.54.2 (rule 5): a night broken by a 30-60 minute wake is one night (SleepNight.clusters); 0.54.3 (rule 6): the RMSSD keep share is 0.05 instead of 0.12 (SleepNight.RMSSD_KEEP_SHARE)
+            try { android.content.SharedPreferences mp = c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE); if (mp.getInt("night_rule", 0) < NIGHT_RULE) { d.execSQL("DELETE FROM night_stats"); mp.edit().putInt("night_rule", NIGHT_RULE).apply(); } } catch (Throwable ignored) { }     // 0.122.0 (rule 10): SleepNight night rule 9 (B122-N1) and resting rate, breathing, skin and SpO2 over asleep seconds (SleepNight.vitals), SpO2 by Spo2's gated rule (B122-N2)     // 0.121.0 (rule 8): asleep = the frame minus sleep stager V3's sure wake after first sleep (the p60 rule, SleepNight.applyStagerWake)     // 0.105.1 (rule 7): getting up during the night does not end it (SleepNight.upBridge), so a night's sleep time can change     // 0.33.0: cached nights are rebuilt once with the new sleep-time rule; 0.44.0 (rule 3): naps no longer merge into the night; 0.54.1 (rule 4): the nightly RMSSD skips seconds the strap marks as degraded (SleepNight.rrGateOk); 0.54.2 (rule 5): a night broken by a 30-60 minute wake is one night (SleepNight.clusters); 0.54.3 (rule 6): the RMSSD keep share is 0.05 instead of 0.12 (SleepNight.RMSSD_KEEP_SHARE)
             Cursor q = d.rawQuery("SELECT ts FROM r18 WHERE state = 2 ORDER BY ts", null);
             List<Long> tl = new ArrayList<>();
             while (q.moveToNext()) tl.add(q.getLong(0));
@@ -371,9 +449,11 @@ final class DayLog {
             long[] st = new long[tl.size()];
             for (int i = 0; i < st.length; i++) st[i] = tl.get(i);
             List<long[]> cl = SleepNight.clusters(st, gapStates(d));      // 0.105.1: with the band states inside the gaps
+            long[] fresh = newRange(c);                                   // 0.122.0 (F7): r18 seconds ingested since the last look
             for (int k = 0; k < cl.size() - 1; k++) {            // the newest cluster is the night being scored
                 long[] cc = cl.get(k);
-                Cursor cs = d.rawQuery("SELECT tst_h, hr_low5, rmssd, skin, br, spo2 FROM night_stats WHERE bed = ?", new String[] {String.valueOf(cc[0])});
+                final boolean cols = nightColsOk;
+                Cursor cs = d.rawQuery("SELECT tst_h, hr_low5, rmssd, skin, br, spo2" + (cols ? ", n_rec, partial" : "") + " FROM night_stats WHERE bed = ?", new String[] {String.valueOf(cc[0])});
                 TodayModel.NightStat s = new TodayModel.NightStat();
                 s.bed = cc[0];
                 boolean have = false;
@@ -384,7 +464,15 @@ final class DayLog {
                     s.skin = cs.isNull(3) ? Double.NaN : cs.getDouble(3);
                     s.br = cs.isNull(4) ? Double.NaN : cs.getDouble(4);
                     s.spo2Median = cs.isNull(5) ? -1 : cs.getInt(5);
+                    s.partial = cols && !cs.isNull(7) && cs.getInt(7) != 0;
                     have = true;
+                    // 0.122.0 (F7): records arrived inside this night's window since it was stored (a late or out-of-order pull): the stored row is worked out again when
+                    // the window's record count differs from the one it was made with (a primary-key range count, only for windows the new records touch)
+                    if (cols && fresh[0] > 0 && fresh[0] <= cc[1] + 600L && fresh[1] >= cc[0] - 7200L) {
+                        long nRec = cs.isNull(6) ? -1L : cs.getLong(6);
+                        Cursor nq = d.rawQuery("SELECT COUNT(*) FROM r18 WHERE ts BETWEEN ? AND ?", new String[] {String.valueOf(cc[0] - 7200L), String.valueOf(cc[1] + 600L)});
+                        try { if (nq.moveToFirst() && nq.getLong(0) != nRec) have = false; } finally { nq.close(); }
+                    }
                 }
                 cs.close();
                 if (!have) {
@@ -395,7 +483,7 @@ final class DayLog {
                     SleepNight.Night n = SleepNight.analyse(recs);
                     if (n == null) continue;
                     HealthModel.stagerWake(c, d, n);                         // 0.121.0 (rule 8): the p60 rule, staged as the Rest page stages this night (frame totals without V3's trees)
-                    s = TodayModel.statOf(n, Spo2.summarize(Spo2.windows(recs)));
+                    s = TodayModel.statOf(n, n.spo2);                         // 0.122.0 (rule 9): the night's own SpO2 (Spo2's rule over its asleep seconds; the vitals follow the p60 mask)
                     s.bed = cc[0];
                     ContentValues v = new ContentValues();
                     v.put("bed", s.bed);
@@ -405,10 +493,12 @@ final class DayLog {
                     if (!Double.isNaN(s.skin)) v.put("skin", s.skin);
                     if (!Double.isNaN(s.br)) v.put("br", s.br);
                     if (s.spo2Median >= 0) v.put("spo2", s.spo2Median);
+                    if (cols) { v.put("n_rec", recs.size()); v.put("partial", s.partial ? 1 : 0); }      // 0.122.0 (F5, F7)
                     d.insertWithOnConflict("night_stats", null, v, SQLiteDatabase.CONFLICT_REPLACE);
                 }
                 out.add(s);
             }
+            clearNewRange(c, fresh);                                      // 0.122.0 (F7)
         } catch (Throwable ignored) { }
         return out;
     }
@@ -443,7 +533,7 @@ final class DayLog {
             if (day.night != null) {                                       // 0.121.0: the p60 rule on the latest night (Today, Rest, the morning note, Heart Watch read the same asleep)
                 try { HealthModel.stagerWake(c, d, day.night); } catch (Throwable ignored) { }
                 day.sleepPct = 100.0 * (day.night.tstH + day.napH) / sleepGoalH;
-                if (day.nowStat != null) day.nowStat.tstH = day.night.tstH;
+                TodayModel.refreshNight(day);                                  // 0.122.0: the vitals followed the p60 mask: the night's stat, SpO2, resting rate and recovery again
             }
             return day;
         } catch (Throwable t) {
@@ -549,7 +639,6 @@ final class DayLog {
                 int n = recs.size(), sleep = 0, still = 0, walk = 0, run = 0, raw = 0, win = 0;
                 List<Integer> hr = new ArrayList<>();
                 List<Double> skin = new ArrayList<>();
-                List<Integer> inband = new ArrayList<>();
                 int steps0 = -1, stepsSum = 0, prevSteps = -1;
                 int prevWin = 0, bursts = 0;
                 for (byte[] f : recs) {
@@ -559,9 +648,9 @@ final class DayLog {
                     if (act == 0) still++; else if (act == 1) walk++; else if (act == 2) run++;
                     if (R18Codec.rawActive(f)) raw++;
                     int h = R18Codec.hr(f); if (h > 0) hr.add(h);
-                    skin.add(R18Codec.skinC(f));
+                    if (R18Codec.skinOk(f)) skin.add(R18Codec.skinC(f));      // 0.122.0: skinOk (an unavailable reading is -50.0)
                     boolean w = R18Codec.spo2Window(f);
-                    if (w) { win++; int b = R18Codec.u8(f, 82); if (b >= 70 && b <= 100) inband.add(b); }
+                    if (w) win++;
                     if (w && prevWin == 0) bursts++;
                     prevWin = w ? 1 : 0;
                     int sc = R18Codec.steps(f);
@@ -580,9 +669,7 @@ final class DayLog {
                 if (!skin.isEmpty()) { Double[] a = skin.toArray(new Double[0]); Arrays.sort(a); s.append(String.format(Locale.US, "skin temperature median %.2f C (%.1f-%.1f)\n", a[a.length / 2], a[0], a[a.length - 1])); }
                 s.append(String.format(Locale.US, "band state SLEEP %.1f h | activity: still %.1f h, walk %d min, run %d min\n", sleep / 3600.0, still / 3600.0, walk / 60, run / 60));
                 s.append("step counter rose by ").append(stepsSum).append(" (partial coverage counts only what was pulled)\n");
-                s.append("sleep-only byte-82 measurement windows: ").append(bursts);
-                if (!inband.isEmpty()) { Integer[] a = inband.toArray(new Integer[0]); Arrays.sort(a); s.append(", median value ").append(a[a.length / 2]); }
-                s.append('\n');
+                s.append("sleep-only byte-82 measurement windows: ").append(bursts).append('\n');      // 0.122.0: the ungated 'median value' (byte 82 70-100) is gone: one SpO2 rule, the line below
                 s.append(Spo2.describe(Spo2.summarize(Spo2.windows(recs)))).append('\n');
                 s.append(String.format(Locale.US, "raw ECG/optical collection was active for %d s\n", raw));
             }
@@ -670,7 +757,7 @@ final class DayLog {
             SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.getDefault());
             s.index = k; s.count = cl.size();
             s.title = day.format(new Date(n.bedTs * 1000L)) + " to " + hm.format(new Date(n.endTs * 1000L))
-                    + (n.partialStart || n.partialEnd ? "  (partial night)" : "");
+                    + (n.partialStart || n.partialEnd || n.partial ? "  (partial night)" : "");      // 0.122.0 (F5): or records cover under 90 %
             s.report = SleepNight.describe(n, day, hm);
             return s;
         } catch (Throwable t) { return null; }

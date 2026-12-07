@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) nightRange(): the Rest and Heart answers and the Rest card judge a night against THE usual (UsualRule: the 25th-75th percentile of
+//   your nights in the 30 days before it, inside / outside at the printed precision: sleep to the minute, heart rate and HRV to the whole number); range() (p10-p90) stays for ECG readings.
 // FILE VERSION 0.61.0 (15 Nov 2026): NEW. The pure part of the 0.61.0 screen work (no Android calls, tested against the real nights and readings):
 //   slot(hour): morning / daytime / evening for the Today page; range(): "your usual range" of a nightly figure = the 10th to 90th percentile of the up to 30 nights before the one shown (needs 5);
 //   the one-sentence answers for the Heart, Rest, ECG and You tabs (words first, the numbers inside the words); the status line and the list of things that need attention;
@@ -31,6 +33,8 @@ final class UxLogic {
         int n;                                   // earlier nights used
         double lo = Double.NaN, med = Double.NaN, hi = Double.NaN;
         int pos = NONE;                          // BELOW, INSIDE, ABOVE, or NONE when there are too few nights or no value
+        boolean clear;                           // 0.122.0: nightRange: more than one band width outside (UsualRule)
+        boolean tiered; int level;              // 0.122.0: nightRange: words by the three tiers; level -2..2 (UsualRule.level)
         boolean ok() { return pos != NONE; }
     }
 
@@ -61,6 +65,29 @@ final class UxLogic {
         return r;
     }
 
+    /** 0.122.0 (B122-R): night all.get(k) (oldest first) against THE usual (UsualRule): lo / med / hi = the 25th / 50th / 75th percentile of figure m (0 hours asleep,
+     *  1 lowest 5-minute heart rate, 2 RMSSD) of the nights in the 30 days before its bed; today = this night's value; pos judged at the printed precision. clear = more than one band width out. */
+    static Range nightRange(List<TodayModel.NightStat> all, int k, int m, double today) {
+        Range r = new Range();
+        if (all == null || k < 0 || k >= all.size()) return r;
+        double[] day = new double[k], v = new double[k];
+        for (int i = 0; i < k; i++) { TodayModel.NightStat q = all.get(i); day[i] = q.bed / 86400.0; v[i] = m == 0 ? q.tstH * 60.0 : m == 1 ? q.hrLow5 : (q.rmssd > 0 ? q.rmssd : Double.NaN); }
+        UsualRule.Band b = UsualRule.of(day, v, all.get(k).bed / 86400.0, UsualRule.DAYS, -1);
+        r.n = b.n;
+        if (!b.enough || Double.isNaN(today)) return r;
+        double x = m == 0 ? today * 60.0 : today, sc = m == 0 ? 60.0 : 1.0;
+        r.lo = b.p25 / sc; r.med = b.med / sc; r.hi = b.p75 / sc;
+        int s = UsualRule.side(x, b, 0);
+        r.pos = s < 0 ? BELOW : s > 0 ? ABOVE : INSIDE;
+        double fl = m == 0 ? 60.0 * UsualRule.floor(UsualRule.SLEEP, Double.NaN) : m == 1 ? UsualRule.floor(UsualRule.RHR, Double.NaN) : UsualRule.floor(UsualRule.HRV, b.med);      // the one floor table
+        r.level = UsualRule.level(x, b, 0, fl); r.clear = Math.abs(r.level) == 2; r.tiered = true;
+        return r;
+    }
+
+    static String nightBasis(int n) {
+        return n >= UsualRule.MIN_N ? "Your usual is the middle half of your " + n + " nights in the 30 days before this one." : "";
+    }
+
     static String hmx(double h) {
         int m = (int) Math.round(h * 60.0);
         return (m / 60) + "h " + String.format(Locale.UK, "%02d", m % 60) + "m";
@@ -72,6 +99,10 @@ final class UxLogic {
 
     /** "inside your usual 52 to 58" / "higher than your usual 52 to 58" / "lower than your usual 52 to 58". */
     static String vs(Range r, String lo, String hi, String below, String above) {
+        if (r.tiered) {      // 0.122.0 (B122-R): 'within your usual 52 to 54' / 'a little higher than your usual 52 to 54' / 'clearly lower than your usual 52 to 54'
+            String w = r.level == 0 ? "within" : (Math.abs(r.level) == 2 ? "clearly " : "a little ") + (r.level > 0 ? above : below);
+            return w + " your usual " + lo + " to " + hi;
+        }
         String span = " your usual " + lo + " to " + hi;
         return r.pos == INSIDE ? "inside" + span : r.pos == BELOW ? below + span : above + span;
     }
@@ -92,7 +123,7 @@ final class UxLogic {
             hr = "Your lowest five-minute heart rate was " + num(lowHr) + " bpm, " + vs(rH, num(rH.lo), num(rH.hi), "lower than", "higher than") + ".";
         if (!Double.isNaN(rmssd) && rV != null && rV.ok())
             hv = "Your HRV (RMSSD) was " + num(rmssd) + " ms, " + vs(rV, num(rV.lo), num(rV.hi), "lower than", "higher than") + ".";
-        boolean hrOut = rH != null && rH.ok() && rH.pos != INSIDE, hvOut = rV != null && rV.ok() && rV.pos != INSIDE;
+        boolean hrOut = rH != null && rH.ok() && (rH.tiered ? rH.clear : rH.pos != INSIDE), hvOut = rV != null && rV.ok() && (rV.tiered ? rV.clear : rV.pos != INSIDE);      // 0.122.0: only 'clearly' leads
         if (hrOut) s.append(" ").append(hr);
         if (hvOut) s.append(" ").append(hv);
         if (!hrOut && !hvOut) {

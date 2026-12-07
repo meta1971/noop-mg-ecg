@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the night series' band-width floors (minSpread) come from UsualRule's one table (resting HR 2.7 bpm, HRV 20 % of the median, ...).
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) every ECG point carries its Baseline reading (EcgPoint.base: strap copy, lead, posture, grade, afe_health, method tags; BaselineStore.fill /
 // reading, the same mapping as the report and the store), so the Trends cards and the Trends ring judge the newest reading against Baseline's usual (comparable earlier readings).
 // EcgPoint.good() leaves out readings made while the strap's sensor chip was not taking its settings (afe_health AFE_NOT_APPLYING, or strap A from 5 Dec 13:08 to 6 Dec 14:02 UTC),
@@ -77,6 +78,7 @@ final class TrendSeries {
             double[] v = Trends.series(all, m); int n = 0; for (double x : v) if (!Double.isNaN(x)) n++;
             s.day = new double[n]; s.v = new double[n]; s.ts = new long[n]; s.bucket = new int[n]; int k = 0;
             for (int i = 0; i < v.length; i++) if (!Double.isNaN(v[i])) { s.day[k] = all.get(i).bed / 86400.0; s.v[k] = v[i]; s.ts[k] = all.get(i).bed; s.bucket[k] = -1; k++; }
+            s.minSpread = UsualRule.floor(m, m == UsualRule.HRV ? TrendStats.median(s.v, s.v.length) : Double.NaN);      // 0.122.0 (B122-R): the one band-width floor table (UsualRule; nights in Trends order = its ids)
             out.add(s);
         }
         return out;
@@ -215,8 +217,8 @@ final class TrendSeries {
             int b = s.bucket[s.size() - 1]; Series sb = s.onlyBucket(b);
             if (sb.size() >= 8) { j.used = sb; j.ctx = BUCKET[b] + " readings"; }
         }
-        j.r = TrendStats.analyse(j.used.day, j.used.v, winDays, 60.0, s.minSpread, s.slopeUnit);
-        if (s.size() > 0) { double tEnd = s.day[s.size() - 1]; for (int i = 0; i < s.size(); i++) if (s.day[i] >= tEnd - winDays) j.nAll++; }      // every point of the series in the window, whatever time of day the usual was taken from
+        j.r = TrendStats.analyse(j.used.day, j.used.v, winDays, 60.0, s.minSpread, s.slopeUnit, !s.ecg);      // 0.122.0 (F8): whole days
+        if (s.size() > 0) { double tEnd = s.day[s.size() - 1], w0 = TrendStats.windowStart(tEnd, winDays, !s.ecg); for (int i = 0; i < s.size(); i++) if (s.day[i] >= w0) j.nAll++; }      // every point of the series in the window, whatever time of day the usual was taken from
         return j;
     }
 }

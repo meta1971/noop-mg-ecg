@@ -1,5 +1,12 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F8) windows of whole local days: analyse(..., night) keeps the values of the last winDays days ending with the newest
+// value's day (windowStart: a night's day is the evening it began, noon to noon; a reading's the calendar day), so '7 days' holds 7 nights (it held 8 on 49-100 % of days:
+// the window was closed at both ends); trailing(..., night) groups the same local days (it grouped UTC days).
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the usual is UsualRule (one rule for every screen): usual(..., dec) judges inside / outside at the printed precision; analyse()
+//   ('what changed') now judges the recent median against the same band (25th-75th percentile of the 30 days before the recent days; status 1 outside, 2 clearly outside =
+//   more than one band width; z = band widths beyond the edge, 0 inside; spread = the band width) instead of median +- 1.4826 MAD of 60 days. baseDays is no longer used there.
+//   Three tiers (UsualRule): status +-1 = 'a little' (shown, not counted), +-2 = 'clearly' (counted by what changed); Usual.clear for night cards.
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) Usual carries Baseline's usual for the ECG cards (ofBand): p10 and p90 (the band "your usual" means: the middle 80 % of comparable earlier
 // readings), p25 to p75 (the middle half, drawn darker), the side and clear from Baseline.judge (outside by more than the reading's own error), how many readings and from which time of day.
 // FILE VERSION 0.108.0 (2 Dec 2026): usual(): YOUR usual as the owner defined it for the Trends cards: the middle half (25th to 75th percentile) of your own values in the 30 days before the newest one, with its median, the newest value and the change from that median. pct() (linear between ranks). Display only; analyse() unchanged.
@@ -56,14 +63,18 @@ final class TrendStats {
      * @param minSpread the smallest spread worth believing (the unit of the metric), so a very steady person does not get a hairline band
      * @param slopeUnit the smallest slope per week worth calling a trend
      */
-    static Result analyse(double[] day, double[] v, double winDays, double baseDays, double minSpread, double slopeUnit) {
+    static Result analyse(double[] day, double[] v, double winDays, double baseDays, double minSpread, double slopeUnit) { return analyse(day, v, winDays, baseDays, minSpread, slopeUnit, true); }
+
+    /** 0.122.0 (F8): night = the values are nights (day = bed time, unix days), else readings: the display window is the last winDays whole local days (windowStart). */
+    static Result analyse(double[] day, double[] v, double winDays, double baseDays, double minSpread, double slopeUnit, boolean night) {
         Result r = new Result(); int N = day.length; if (N == 0) return r;
         int last = -1; for (int i = N - 1; i >= 0; i--) if (!Double.isNaN(v[i])) { last = i; break; }
         if (last < 0) return r;
         double tEnd = day[last]; r.last = v[last]; r.lastDay = tEnd;
         // display window
         List<Integer> win = new ArrayList<>();
-        for (int i = 0; i <= last; i++) if (!Double.isNaN(v[i]) && day[i] >= tEnd - winDays) win.add(i);
+        double w0 = windowStart(tEnd, winDays, night);                      // 0.122.0 (F8): was day >= tEnd - winDays (winDays + 1 nights)
+        for (int i = 0; i <= last; i++) if (!Double.isNaN(v[i]) && day[i] >= w0) win.add(i);
         r.n = win.size();
         if (r.n > 0) { r.min = 1e300; r.max = -1e300; for (int i : win) { r.min = Math.min(r.min, v[i]); r.max = Math.max(r.max, v[i]); } }
         // recent values and the personal usual (earlier values only, so a new shift is not absorbed into the usual)
@@ -71,16 +82,14 @@ final class TrendStats {
         for (int i = 0; i <= last; i++) {
             if (Double.isNaN(v[i])) continue;
             if (day[i] > tEnd - RECENT_DAYS) rec[nr++] = v[i];
-            else if (day[i] >= tEnd - RECENT_DAYS - baseDays) base[nb++] = v[i];
+            else if (day[i] >= tEnd - RECENT_DAYS - USUAL_DAYS) base[nb++] = v[i];      // 0.122.0: the one usual's 30 days (was baseDays, 60)
         }
         r.recent = nr > 0 ? median(rec, nr) : r.last; r.nBase = nb;
-        if (nb >= MIN_BASE) {
-            r.enough = true; r.base = median(base, nb);
-            double[] dev = new double[nb]; for (int i = 0; i < nb; i++) dev[i] = Math.abs(base[i] - r.base);
-            double mad = median(dev, nb); r.spread = Math.max(1.4826 * mad, minSpread);
-            r.lo = r.base - r.spread; r.hi = r.base + r.spread;
-            r.delta = r.recent - r.base; r.z = r.delta / r.spread;
-            double az = Math.abs(r.z); int s = az >= 2.0 ? 2 : az >= 1.0 ? 1 : 0; r.status = r.z < 0 ? -s : s;
+        UsualRule.Band ub = UsualRule.ofValues(base, nb);                                    // 0.122.0: the one usual (UsualRule)
+        if (ub.enough) {
+            r.enough = true; r.base = ub.med; r.lo = ub.p25; r.hi = ub.p75; r.spread = ub.width(minSpread);
+            r.delta = r.recent - r.base; r.z = UsualRule.over(r.recent, ub, minSpread);
+            r.status = UsualRule.level(r.recent, ub, -1, minSpread);
         }
         // trend over the display window: Theil-Sen slope and the Mann-Kendall test
         if (r.n >= 6 && day[win.get(win.size() - 1)] - day[win.get(0)] >= winDays / 3.0) {
@@ -97,6 +106,21 @@ final class TrendStats {
             }
         }
         return r;
+    }
+
+    /** 0.122.0 (F8): the local day of a time (unix days) in the phone's time zone: for a night the evening it belongs to (noon to noon, so a bed after midnight belongs
+     *  to the evening before, as YOUR LAST SEVEN slots it), for a reading its calendar day. */
+    static long localDay(double day, boolean night) {
+        long ms = Math.round(day * 86400000.0);
+        return Math.floorDiv(ms + java.util.TimeZone.getDefault().getOffset(ms) - (night ? 12L * 3600000L : 0L), 86400000L);
+    }
+
+    /** 0.122.0 (F8): the start (unix days) of the last winDays whole local days ending with the day of tEnd: local noon (nights) or midnight (readings) of the first of them. */
+    static double windowStart(double tEnd, double winDays, boolean night) {
+        long d0 = localDay(tEnd, night) - Math.max(1L, Math.round(winDays)) + 1L;
+        long ms = d0 * 86400000L + (night ? 12L * 3600000L : 0L);
+        ms -= java.util.TimeZone.getDefault().getOffset(ms - 43200000L);       // the zone's offset half a day earlier: right on both sides of a clock change (01:00-02:00)
+        return ms / 86400000.0;
     }
 
     // ------------------------------------------------------------------ 0.108.0: the usual of the Trends cards
@@ -142,30 +166,39 @@ final class TrendStats {
      * @param cutDay   only values strictly before this time make the usual (the newest value's own time for nights, the start of its calendar day for ECG readings, so today's other readings are left out)
      * @param baseDays how far back before cutDay the usual reaches (USUAL_DAYS)
      */
-    static Usual usual(double[] day, double[] v, double cutDay, double baseDays) {
+    static Usual usual(double[] day, double[] v, double cutDay, double baseDays) { return usual(day, v, cutDay, baseDays, -1); }
+
+    /** 0.122.0 (B122-R): the same, with inside / outside judged at the printed precision (dec decimals, as TrendText prints the value and the band; -1 = raw). UsualRule. */
+    static Usual usual(double[] day, double[] v, double cutDay, double baseDays, int dec) { return usual(day, v, cutDay, baseDays, dec, 0.0); }
+
+    /** 0.122.0 (B122-R): ... and clear = more than one band width out (width floored at minWidth, UsualRule's floor): the 'clearly' tier. */
+    static Usual usual(double[] day, double[] v, double cutDay, double baseDays, int dec, double minWidth) {
         Usual u = new Usual(); int N = day == null ? 0 : Math.min(day.length, v.length); int last = -1;
         for (int i = N - 1; i >= 0; i--) if (!Double.isNaN(v[i])) { last = i; break; }
         if (last < 0) return u;
         u.last = v[last]; u.lastDay = day[last];
-        double[] b = new double[N]; int nb = 0;
-        for (int i = 0; i < N; i++) if (i != last && !Double.isNaN(v[i]) && day[i] < cutDay && day[i] >= cutDay - baseDays) b[nb++] = v[i];
-        u.n = nb;
-        if (nb >= USUAL_MIN) {
-            Arrays.sort(b, 0, nb); u.enough = true;
-            u.p25 = pct(b, nb, 0.25); u.med = pct(b, nb, 0.5); u.p75 = pct(b, nb, 0.75);
-            u.delta = u.last - u.med; u.side = u.last > u.p75 ? 1 : u.last < u.p25 ? -1 : 0;
+        UsualRule.Band b = UsualRule.of(day, v, cutDay, baseDays, last);
+        u.n = b.n;
+        if (b.enough) {
+            u.enough = true;
+            u.p25 = b.p25; u.med = b.med; u.p75 = b.p75;
+            u.delta = u.last - u.med; u.side = UsualRule.side(u.last, b, dec);
+            u.clear = u.side != 0 && Math.abs(UsualRule.over(u.last, b, minWidth)) > UsualRule.CLEAR;
         }
         return u;
     }
 
     /** 0.101.0: trailing mean over the last span days, one point per calendar day that holds at least one of the first n values (day = unix days, ascending). Returns {x[], y[]}; x is the mean day of that calendar day's values, y the mean of every value on that calendar day and the span-1 calendar days before it. */
-    static double[][] trailing(double[] day, double[] v, int n, double span) {
+    static double[][] trailing(double[] day, double[] v, int n, double span) { return trailing(day, v, n, span, false); }
+
+    /** 0.122.0 (F8): the same over local days (localDay: evenings for nights, calendar days for readings); before, UTC days. */
+    static double[][] trailing(double[] day, double[] v, int n, double span, boolean night) {
         double[] gx = new double[n], gy = new double[n]; int g = 0;
         for (int i = 0; i < n; ) {
-            long fd = (long) Math.floor(day[i]); double sx = 0; int c = 0; int j = i;
-            while (j < n && (long) Math.floor(day[j]) == fd) { sx += day[j]; c++; j++; }
+            long fd = localDay(day[i], night); double sx = 0; int c = 0; int j = i;
+            while (j < n && localDay(day[j], night) == fd) { sx += day[j]; c++; j++; }
             double x = sx / c, sum = 0; int m = 0;
-            for (int q = 0; q < n; q++) if (day[q] >= fd - span + 1 && day[q] < fd + 1) { sum += v[q]; m++; }      // whole calendar days: this day and the span-1 before it
+            for (int q = 0; q < n; q++) { long dq = localDay(day[q], night); if (dq >= fd - (long) span + 1 && dq <= fd) { sum += v[q]; m++; } }      // whole local days: this day and the span-1 before it
             gx[g] = x; gy[g] = m == 0 ? Double.NaN : sum / m; g++; i = j;
         }
         return new double[][] { java.util.Arrays.copyOf(gx, g), java.util.Arrays.copyOf(gy, g) };

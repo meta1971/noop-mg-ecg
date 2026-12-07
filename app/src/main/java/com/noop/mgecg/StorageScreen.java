@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (REV122) stamp(): the last 10- or 13-digit run of a name (else an 8-digit yyyyMMdd), 2023-2031 only. It joined every digit and read the first 10,
+//   so 'h10_...' names read as 2002: Trim H10 ECG / auto-trim deleted every h10_ecg_ file (app folder and MGbackup copies) and Archive packed every h10_* file. Nothing else changed.
 // FILE VERSION 0.39.0 (3 Nov 2026): ARCHIVE card: files older than 3 / 7 / 14 days packed into files/archive zips (each entry verified by size and CRC32 before the original goes), and put back. 0.36.0 (1 Nov 2026): Storage. What takes the space (the app's folder by kind, the database, the backup folder), buttons that trim the H10 ECG files (keeping the minutes around
 // readings) and old raw history in the app and in the backup copies, a shorter run of database snapshots, an optional nightly auto-trim, ONE backup zip of everything (compact or full), and a Restore from
 // such a zip. Deleting is irreversible, so every button first says what it will remove and asks. The per-second records stay in the database whatever is trimmed.
@@ -57,7 +59,30 @@ final class StorageScreen {
         if (n.startsWith("h10_ecg_")) return 0; if (n.startsWith("historical_bin_")) return 1; if (n.startsWith("realtime_ecg_bin_")) return 2;
         if (n.startsWith("ecg_report_") || n.startsWith("ecg_strip_")) return 3; if (n.startsWith("h10_")) return 4; return 5;
     }
-    static long stamp(String name) { try { String d = name.replaceAll("[^0-9]", ""); return d.length() >= 10 ? Long.parseLong(d.substring(0, 10)) : 0L; } catch (Exception e) { return 0L; } }
+    /** 0.122.0 (REV122): the time in a file name, unix seconds: the LAST run of exactly 10 digits (seconds) or 13 digits (milliseconds, / 1000); without one, the last run of
+     *  exactly 8 digits read as yyyyMMdd (local midnight); otherwise 0. Only STAMP_MIN to STAMP_MAX (2023 to 2031, as EcgReport's report names) counts, else 0. A mirror copy
+     *  'h10_rr_<s> (1).csv' still gives <s>. Before, every digit of the name was joined and the first 10 read: the '10' of 'h10_' (and the '188' of 'reconstructed_waveform188_')
+     *  led, so every H10 file read as 2002 and Trim H10 ECG, the nightly auto-trim and Archive took them all; 'unknown_frames_<yyyyMMdd>' read as a future time and was never archived. */
+    static long stamp(String name) {
+        if (name == null) return 0L;
+        long sec = -1L, day = -1L; int i = 0, n = name.length();
+        while (i < n) {
+            char ch = name.charAt(i); if (ch < '0' || ch > '9') { i++; continue; }
+            int j = i; while (j < n && name.charAt(j) >= '0' && name.charAt(j) <= '9') j++;
+            int len = j - i;
+            try { if (len == 10) sec = Long.parseLong(name.substring(i, j)); else if (len == 13) sec = Long.parseLong(name.substring(i, j)) / 1000L; else if (len == 8) day = dayStamp(name.substring(i, j)); } catch (Exception ignored) { }
+            i = j;
+        }
+        long v = sec >= 0L ? sec : day;
+        return v >= STAMP_MIN && v <= STAMP_MAX ? v : 0L;
+    }
+    /** 0.122.0 (REV122): the stamps stamp() accepts: 2023-01-01 to 2031-01-01 00:00 UTC (= EcgReport's report-name bounds). */
+    static final long STAMP_MIN = 1672531200L, STAMP_MAX = 1924992000L;
+    /** yyyyMMdd (strict) to local midnight in unix seconds; -1 when it is not a date. */
+    static long dayStamp(String d8) {
+        try { SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd", Locale.UK); f.setLenient(false); java.text.ParsePosition pp = new java.text.ParsePosition(0); Date t = f.parse(d8, pp); return t == null || pp.getIndex() != d8.length() ? -1L : t.getTime() / 1000L; }
+        catch (Exception e) { return -1L; }
+    }
 
     // ------------------------------------------------------------------ pure rules (tested off the phone)
     /** H10 ECG file: keep when younger than 24 h or when it can overlap a reading (a file runs at most 30 minutes from its stamp). */

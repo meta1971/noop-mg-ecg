@@ -4,6 +4,9 @@ package com.noop.mgecg;
 //   the last 14 nights from the day log with the H10 beats of the app folder (H10Hrv.beatsBetween), one cache line per night in files/night_hrv_check.txt (a night is worked out
 //   again when its records, its H10 files or NightHrvCheck.RULE change), and the four columns at the end of Export summary's mg_nights.csv. Every database and file read runs
 //   on a worker thread ('night-hrv' for the card, the export's own thread for the file); the main thread only builds the card and sets its text.
+// 0.122.0 (7 Dec 2026): (B122S) You is drawn again at each 60 s refresh, so the result goes to the card drawn now (it went to the card drawn when the button was pressed,
+//   no longer on screen) and a card drawn during a check says 'Working…'; a tap on the selectable text no longer scrolls the page to it, and a tapped text loses its
+//   focus before the result is set (a focused selectable text scrolls the page to its first line when its text changes).
 
 import android.content.Context;
 import android.database.Cursor;
@@ -32,6 +35,8 @@ final class NightHrvCard {
     static final int CACHE_MAX = 60;
     private static volatile boolean busy;
     private static volatile String lastText;
+    private static volatile java.lang.ref.WeakReference<TextView> shownOut;      // 0.122.0 (B122S): the card's text as drawn now
+    static final String WORKING = "Working… the first time up to a minute; after that only new or changed nights are worked out.";
     /** Nights worked out (not taken from the cache) since the process started: for the tests. */
     static volatile int computed;
 
@@ -47,8 +52,10 @@ final class NightHrvCard {
             int pad = Math.round(14 * k); card.setPadding(pad, pad, pad, pad);
             TextView title = text(a, "NIGHT HRV CHECK", 11, HealthViews.MUT, 400); title.setLetterSpacing(0.16f); card.addView(title);
             card.addView(text(a, "Your nightly HRV (RMSSD) as the app works it out now and by the proposed HRV1 rule, against a Polar H10 worn all night. Last 14 nights.", 11.5f, HealthViews.MUT, 400));
-            final TextView out = text(a, lastText != null ? lastText : NightHrvCheck.HOW, 12, HealthViews.INK, 400);
+            final TextView out = text(a, busy ? WORKING : lastText != null ? lastText : NightHrvCheck.HOW, 12, HealthViews.INK, 400);
             out.setLineSpacing(0, 1.2f); out.setTextIsSelectable(true);
+            out.setRevealOnFocusHint(false);      // 0.122.0 (B122S): a tap (focus) does not scroll the page to the text
+            shownOut = new java.lang.ref.WeakReference<TextView>(out);
             final TextView go = text(a, "Check the last 14 nights", 14, HealthViews.INK, 600);
             go.setGravity(Gravity.CENTER); go.setMinHeight(Math.round(48 * k));
             GradientDrawable g = new GradientDrawable(); g.setColor(0x1AFFFFFF); g.setCornerRadius(21 * k); go.setBackground(g);
@@ -58,7 +65,7 @@ final class NightHrvCard {
             go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 if (busy) return;
                 busy = true;
-                out.setText("Working… the first time up to a minute; after that only new or changed nights are worked out.");
+                out.setText(WORKING);
                 new Thread(new Runnable() { @Override public void run() {
                     String s;
                     try { s = NightHrvCheck.cardText(lastNights(app, NightHrvCheck.NIGHTS), TimeZone.getDefault()); }
@@ -66,7 +73,7 @@ final class NightHrvCard {
                     lastText = s;
                     final String fs = s;
                     busy = false;
-                    h.post(new Runnable() { @Override public void run() { out.setText(fs); } });
+                    h.post(new Runnable() { @Override public void run() { show(out, fs); } });
                 } }, "night-hrv").start();
             } });
             LinearLayout.LayoutParams lg = new LinearLayout.LayoutParams(-1, -2); lg.topMargin = Math.round(10 * k); card.addView(go, lg);
@@ -74,6 +81,14 @@ final class NightHrvCard {
             LinearLayout.LayoutParams lc = new LinearLayout.LayoutParams(-1, -2); lc.topMargin = Math.round(10 * k);
             parent.addView(card, lc);
         } catch (Throwable ignored) { }
+    }
+
+    /** 0.122.0 (B122S): the result goes to the card drawn now (the one the button belonged to when no newer card is on screen); a focused text loses its focus first (touch mode only, so no other row takes it). */
+    private static void show(TextView pressed, String s) {
+        TextView t = shownOut == null ? null : shownOut.get();
+        if (t == null || !t.isAttachedToWindow()) t = pressed;
+        try { if (t.isFocused() && t.isInTouchMode()) t.clearFocus(); } catch (Throwable ignored) { }
+        t.setText(s);
     }
 
     private static TextView text(Context c, String s, float sp, int color, int weight) {

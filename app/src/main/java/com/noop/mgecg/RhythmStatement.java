@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 5): the band classifies AF only at 50 to 150 bpm (WHOOP's FDA clearance K243236; StrapVerdict: code 4 or 5 at 151-200 bpm =
+//   "High heart rate"): such a result reads "fast heart rate, AF not assessed at this rate" (was "fast heart rate, no AF pattern"), does not count as agreeing with the app's Regular,
+//   and says why. strapClass is unchanged (S_FAST); Statement.strapAfNotAssessed carries the case.
 // FILE VERSION 0.119.0 (6 Dec 2026): (S2, review RhythmStatement:157) the AF-like detail asks for a doctor on the same condition as SAFETY: "if this rhythm is new to you and shows again
 //   on the repeat, it is worth showing to a doctor" (was "see a doctor if it comes again or is new to you": either alone was enough, SAFETY needs both). Words only.
 // FILE VERSION 0.117.0 (6 Dec 2026): B3 on U3's class: SAFETY is the plan's text (repeat first, then the standard line as a literal, so the code zip needs no MetricMeaning); API unchanged.
@@ -68,6 +71,7 @@ final class RhythmStatement {
         List<String> why = new ArrayList<String>();      // why it could not be judged / why the confidence is lower
         List<String> tips = new ArrayList<String>();     // what fixes it next time
         String safety = SAFETY;
+        boolean strapAfNotAssessed;      // 0.122.0: band code 4 or 5 above 150 bpm: a fast rate, AF not assessed (WHOOP classifies AF at 50-150 bpm)
         boolean judged() { return kind != NOT_JUDGED; }
         boolean afLike() { return kind == AF_LIKE; }
         boolean irregular() { return kind == AF_LIKE || kind == EARLY_BEATS || kind == UNEVEN || kind == MIXED; }
@@ -99,6 +103,14 @@ final class RhythmStatement {
         return A_NONE;
     }
 
+    /** 0.122.0: the band's AF check works at 50 to 150 bpm only (WHOOP, FDA K243236): a code 4 or 5 at 151 to 200 bpm is a fast rate with AF not assessed. */
+    static boolean afNotAssessed(int code, int hr) { return (code == 4 || code == 5) && hr >= 151 && hr <= 200; }
+    static final String AF_NA = "fast heart rate, AF not assessed at this rate";
+    static final String AF_NA_WHY = "the band does not judge AF above 150 bpm";
+
+    /** 0.122.0: the band's words with its heart rate (above 150 bpm: AF not assessed). */
+    static String strapWords(int sc, boolean afNa) { return sc == S_FAST && afNa ? AF_NA : strapWords(sc); }
+
     static String strapWords(int sc) {
         switch (sc) {
             case S_REGULAR: return "regular";
@@ -125,8 +137,8 @@ final class RhythmStatement {
     static Statement of(Input in) {
         Statement s = new Statement();
         int sc = strapClass(in.strapCode, in.strapHr), ac = appClass(in.appWord);
-        s.strapClass = sc; s.appClass = ac;
-        s.sources = "The app's beat-timing check: " + appWords(ac) + ". The band's own check: " + strapWords(sc)
+        s.strapClass = sc; s.appClass = ac; s.strapAfNotAssessed = afNotAssessed(in.strapCode, in.strapHr);      // 0.122.0
+        s.sources = "The app's beat-timing check: " + appWords(ac) + ". The band's own check: " + strapWords(sc, s.strapAfNotAssessed)
                 + (in.strapCode > 0 ? " (code " + in.strapCode + ")" : "") + ".";
         // ---- the kind
         if (ac == A_AF) s.kind = AF_LIKE;
@@ -193,6 +205,7 @@ final class RhythmStatement {
             else s.why.add("the band gave a result code this app does not know (" + in.strapCode + ")");
         }
         else if (sc == S_INCONCLUSIVE && s.kind != REGULAR) s.why.add("the band's check was inconclusive");
+        else if (s.strapAfNotAssessed && ac == A_NONE) s.why.add(AF_NA_WHY);      // 0.122.0
         if (ac == A_NONE || in.grade == 'D') {
             if (in.usableS >= 0 && in.totalS > 0 && in.usableS * 2 < in.totalS) s.why.add("only " + in.usableS + " of " + in.totalS + " seconds were clean");
             if (in.intervals >= 0 && in.intervals < 10) s.why.add("the app found " + in.intervals + " clean beat gaps, and it needs 10");
@@ -211,12 +224,13 @@ final class RhythmStatement {
         if (in.grade == 'A' || in.grade == 'B') w.add("clean signal"); else if (in.grade == 'C') w.add("fair signal"); else if (in.grade == 'D') w.add("poor signal");
         if (in.usableS >= 0 && in.usableS < 20) { q = Math.min(q, 1); w.add("only " + in.usableS + " clean seconds"); }
         if (in.intervals >= 0 && in.intervals < 30) { q = Math.min(q, 2); w.add("only " + in.intervals + " clean beat gaps"); }
-        boolean strapSays = sc == S_REGULAR || sc == S_AF || sc == S_FAST || sc == S_SLOW, appSays = ac != A_NONE;
+        boolean afNa = s.strapAfNotAssessed;      // 0.122.0: above 150 bpm the band gave a rate, not a rhythm
+        boolean strapSays = sc == S_REGULAR || sc == S_AF || (sc == S_FAST && !afNa) || sc == S_SLOW, appSays = ac != A_NONE;
         boolean contradict = (sc == S_AF && (ac == A_REGULAR || ac == A_EARLY)) || (sc == S_REGULAR && ac == A_AF);
-        boolean agree = (sc == S_AF && ac == A_AF) || (sc == S_REGULAR && ac == A_REGULAR) || ((sc == S_FAST || sc == S_SLOW) && ac == A_REGULAR);
+        boolean agree = (sc == S_AF && ac == A_AF) || (sc == S_REGULAR && ac == A_REGULAR) || (((sc == S_FAST && !afNa) || sc == S_SLOW) && ac == A_REGULAR);
         if (contradict) { q = 1; w.add("the two checks disagree"); }
         else if (agree) w.add("both checks agree");
-        else if (appSays && !strapSays) { q = Math.max(1, q - 1); w.add(sc == S_NONE ? "the band gave no result" : sc == S_INCONCLUSIVE ? "the band's check was inconclusive" : "the band could not read it"); }
+        else if (appSays && !strapSays) { q = Math.max(1, q - 1); w.add(sc == S_NONE ? "the band gave no result" : sc == S_INCONCLUSIVE ? "the band's check was inconclusive" : afNa ? AF_NA_WHY : "the band could not read it"); }
         else if (strapSays && !appSays) { q = Math.max(1, q - 1); w.add("only the band's check judged it"); }
         else if (sc == S_AF && ac == A_UNEVEN) { q = Math.max(1, q - 1); w.add("the app saw uneven gaps but not the AF pattern"); }
         else if ((sc == S_FAST || sc == S_SLOW) && ac == A_AF) { q = Math.max(1, q - 1); w.add("the band saw a " + (sc == S_FAST ? "fast" : "slow") + " rate without the AF pattern"); }

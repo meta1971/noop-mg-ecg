@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) usualOf passes the series' decimals: inside / outside judged at the printed precision (UsualRule).
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) ECG cards on Baseline's usual (ecgUsual, used by cardUsual so the Trends ring follows): the newest reading against the middle 80 % of its
 //   comparable earlier readings (same strap, lead, posture, grade A or B, sensor chip working, same method; the same time of day when that holds 8 in 30 days, else 90; then every time
 //   of day), drawn as a light band with the middle half darker; the card says "Your usual (evening readings): 61 to 69 bpm, the middle 80 % of 14 comparable readings in 30 days. Darker
@@ -82,7 +83,7 @@ final class TrendsScreen {
 
     static TrendStats.Usual usualOf(TrendSeries.Series s) {
         if (s == null || s.size() == 0) return new TrendStats.Usual();
-        return TrendStats.usual(s.day, s.v, cutDay(s), TrendStats.USUAL_DAYS);
+        return TrendStats.usual(s.day, s.v, cutDay(s), TrendStats.USUAL_DAYS, s.dec, s.minSpread);      // 0.122.0 (B122-R): inside / outside at the printed precision, clear = > 1 band width (UsualRule)
     }
 
     /** 0.110.0: the usual a card is built round: ECG measures the usual of the same time of day when the judge chose it (TrendSeries.judge) and that time of day has enough values, otherwise every reading. One rule for the cards and the Trends ring. */
@@ -312,7 +313,7 @@ final class TrendsScreen {
      */
     private static View card(final Activity a, final TrendSeries.Series s, final TrendSeries.Judged j, double win) {
         CardUsual cu = cardUsual(s, j); TrendSeries.Series us = cu.used; String ctx = cu.ctx; TrendStats.Usual u = cu.u;      // 0.110.0: one rule with the Trends ring
-        TrendStats.Result r = us == j.used ? j.r : TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit);      // review C: the trend line and count follow the readings the card now shows
+        TrendStats.Result r = us == j.used ? j.r : TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit, !s.ecg);      // review C: the trend line and count follow the readings the card now shows
         final int bk = u.baseline ? u.bucket : us != s && s.ecg && s.size() > 0 ? s.bucket[s.size() - 1] : -1;      // the detail opens on the same time of day as the card
         Object[] ch = TrendText.usualChip(s, u); final int cc = kindColour((Integer) ch[1]);
         LinearLayout c = card(a); c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { try { detail(a, s, bk); } catch (Throwable ignored) { } } });
@@ -343,13 +344,13 @@ final class TrendsScreen {
         @Override protected void onDraw(Canvas cv) { try { paintIt(cv); } catch (Throwable ignored) { } }
         private void paintIt(Canvas cv) {
             if (s == null || u == null || s.size() == 0 || Double.isNaN(u.lastDay)) return; Context c = getContext(); float w = getWidth(), h = getHeight(), padY = dp(c, 7), padX = dp(c, 4);
-            double tEnd = u.lastDay, t0 = tEnd - win; int n = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) n++;
+            double tEnd = u.lastDay, t0 = tEnd - win, w0 = TrendStats.windowStart(tEnd, win, !s.ecg); int n = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= w0 && s.day[i] <= tEnd) n++;      // 0.122.0 (F8): whole days (7 days = 7 nights)
             if (n == 0) return; float[] xs = new float[n], ys = new float[n]; double[] dA = new double[n], vA = new double[n]; int[] pi = new int[n]; int k = 0;
-            double lo = 1e300, hi = -1e300; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) { lo = Math.min(lo, s.v[i]); hi = Math.max(hi, s.v[i]); }
+            double lo = 1e300, hi = -1e300; for (int i = 0; i < s.size(); i++) if (s.day[i] >= w0 && s.day[i] <= tEnd) { lo = Math.min(lo, s.v[i]); hi = Math.max(hi, s.v[i]); }
             if (u.enough) { lo = Math.min(lo, u.p25); hi = Math.max(hi, u.p75); }
             if (u.enough && u.baseline) { lo = Math.min(lo, u.p10); hi = Math.max(hi, u.p90); }      // 0.117.0 (B1)
             double span = Math.max(hi - lo, 1e-6), padv = span * 0.12; lo -= padv; hi += padv; span = hi - lo;
-            for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) { xs[k] = (float) (padX + (w - 2 * padX) * (s.day[i] - t0) / win); ys[k] = (float) (padY + (h - 2 * padY) * (1 - (s.v[i] - lo) / span)); dA[k] = s.day[i]; vA[k] = s.v[i]; pi[k] = i; k++; }
+            for (int i = 0; i < s.size(); i++) if (s.day[i] >= w0 && s.day[i] <= tEnd) { xs[k] = (float) (padX + (w - 2 * padX) * (s.day[i] - t0) / win); ys[k] = (float) (padY + (h - 2 * padY) * (1 - (s.v[i] - lo) / span)); dA[k] = s.day[i]; vA[k] = s.v[i]; pi[k] = i; k++; }
             if (u.enough && u.baseline) {      // 0.117.0 (B1): your usual = the middle 80 % (light); the middle half is drawn darker below
                 float o1 = (float) (padY + (h - 2 * padY) * (1 - (u.p90 - lo) / span)), o2 = (float) (padY + (h - 2 * padY) * (1 - (u.p10 - lo) / span)); if (o2 - o1 < dp(c, 2)) { float m = (o1 + o2) / 2f; o1 = m - dp(c, 1); o2 = m + dp(c, 1); }
                 cv.drawRoundRect(new RectF(0, o1, w, o2), dp(c, 5), dp(c, 5), paint(alpha(color, 0.09f)));
@@ -365,7 +366,7 @@ final class TrendsScreen {
                 if (ps == 1) { Path dm = new Path(); float q = rd * 1.4f; dm.moveTo(xs[i], ys[i] - q); dm.lineTo(xs[i] + q, ys[i]); dm.lineTo(xs[i], ys[i] + q); dm.lineTo(xs[i] - q, ys[i]); dm.close(); cv.drawPath(dm, paint(alpha(0xFF8E93E8, 0.85f))); }
                 else cv.drawCircle(xs[i], ys[i], rd, paint(ps == 0 ? alpha(GOLD, 0.85f) : alpha(color, 0.55f)));
             }
-            double[][] av = TrendStats.trailing(dA, vA, n, 7.0); int na = av[0].length;
+            double[][] av = TrendStats.trailing(dA, vA, n, 7.0, !s.ecg); int na = av[0].length;
             if (na >= 2) {
                 float[] ax = new float[na], ay = new float[na]; for (int q = 0; q < na; q++) { ax[q] = (float) (padX + (w - 2 * padX) * (av[0][q] - t0) / win); ay[q] = (float) (padY + (h - 2 * padY) * (1 - (av[1][q] - lo) / span)); }
                 Path ap = new Path(); Trends.smoothPath(ap, ax, ay, na);
@@ -421,7 +422,7 @@ final class TrendsScreen {
             }
             try {      // 0.108.0: a failure leaves a line, never a crash
             TrendSeries.Series s = s0.ecg && dBucket >= 0 ? s0.onlyBucket(dBucket) : s0; double win = RANGE_D[range];
-            TrendStats.Result r = TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit);
+            TrendStats.Result r = TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit, !s.ecg);
             TrendStats.Usual u = usualOf(s);      // 0.108.0: the same usual as the card
             { TrendStats.Usual bu = null; try { bu = ecgUsual(s, dBucket >= 0); } catch (Throwable ignored) { } if (bu != null) u = bu; }      // 0.117.0 (B1): ECG on Baseline's usual (All times = every time of day)
             String ctx = s0.ecg && dBucket >= 0 ? " of your " + TrendSeries.BUCKET[dBucket] + " readings" : "";
@@ -460,8 +461,8 @@ final class TrendsScreen {
             if (s == null || r == null || r.n == 0) return true; int a = e.getActionMasked();
             try {
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
-                getParent().requestDisallowInterceptTouchEvent(true); double t0 = r.lastDay - win; float w = getWidth(); int best = -1; float bd = 1e9f;
-                for (int i = 0; i < s.size(); i++) { if (s.day[i] < t0 || s.day[i] > r.lastDay) continue; float dd = Math.abs(xOf(s.day[i], t0, w) - e.getX()); if (dd < bd) { bd = dd; best = i; } }
+                getParent().requestDisallowInterceptTouchEvent(true); double t0 = r.lastDay - win, w0 = TrendStats.windowStart(r.lastDay, win, !s.ecg); float w = getWidth(); int best = -1; float bd = 1e9f;
+                for (int i = 0; i < s.size(); i++) { if (s.day[i] < w0 || s.day[i] > r.lastDay) continue; float dd = Math.abs(xOf(s.day[i], t0, w) - e.getX()); if (dd < bd) { bd = dd; best = i; } }
                 if (best >= 0) { touchX = xOf(s.day[best], t0, w); SimpleDateFormat f = new SimpleDateFormat(s.ecg ? "EEE d MMM, HH:mm" : "EEE d MMM", Locale.UK); String z = u.enough ? "   (" + (s.v[best] >= u.med ? "+" : "\u2212") + fmt(s, Math.abs(s.v[best] - u.med)) + " vs your usual middle)" : "";
                     if (ro != null) ro.show(f.format(new Date(s.ts[best] * 1000L)) + "  \u00b7  " + fmtU(s, s.v[best]) + (s.ecg && s.bucket[best] >= 0 ? "  \u00b7  " + TrendSeries.BUCKET[s.bucket[best]] : "") + z); invalidate(); }
             }
@@ -470,25 +471,25 @@ final class TrendsScreen {
         }
         @Override protected void onDraw(Canvas cv) { try { paintIt(cv); } catch (Throwable ignored) { } }
         private void paintIt(Canvas cv) {
-            if (s == null || r == null || r.n == 0) return; Context c = getContext(); float w = getWidth(), h = getHeight(), ch = h - dp(c, 22), top = dp(c, 8); double t0 = r.lastDay - win;
+            if (s == null || r == null || r.n == 0) return; Context c = getContext(); float w = getWidth(), h = getHeight(), ch = h - dp(c, 22), top = dp(c, 8); double t0 = r.lastDay - win, w0 = TrendStats.windowStart(r.lastDay, win, !s.ecg);      // 0.122.0 (F8)
             double lo = r.min, hi = r.max; if (u.enough) { lo = Math.min(lo, u.p25); hi = Math.max(hi, u.p75); } double sp = Math.max(hi - lo, 1e-6); lo -= sp * 0.15; hi += sp * 0.15; sp = hi - lo; final double flo = lo, fsp = sp;
             Paint g = paint(0x14FFFFFF); g.setStrokeWidth(dp(c, 1)); Paint tx = paint(MUT); tx.setTextSize(dp(c, 10)); tx.setTypeface(font(c, 400)); tx.setTextAlign(Paint.Align.RIGHT);
             for (int k = 0; k < 5; k++) { float y = top + (ch - top) * k / 4f; cv.drawLine(0, y, w, y, g); cv.drawText(String.format(Locale.UK, "%." + Math.max(0, s.dec) + "f", lo + sp * (4 - k) / 4.0), w - dp(c, 2), y - dp(c, 3), tx); }
             if (u.enough) { float y1 = (float) (top + (ch - top) * (1 - (u.p75 - flo) / fsp)), y2 = (float) (top + (ch - top) * (1 - (u.p25 - flo) / fsp)); if (y2 - y1 < dp(c, 2)) { float m = (y1 + y2) / 2f; y1 = m - dp(c, 1); y2 = m + dp(c, 1); } cv.drawRoundRect(new RectF(0, y1, w, y2), dp(c, 8), dp(c, 8), paint(alpha(s.color, 0.14f)));      // 0.108.0: the middle half of the 30 days before
                 Paint mid = paint(alpha(s.color, 0.4f)); mid.setStrokeWidth(dp(c, 1)); mid.setPathEffect(new android.graphics.DashPathEffect(new float[] { dp(c, 4), dp(c, 5) }, 0)); float ym = (float) (top + (ch - top) * (1 - (u.med - flo) / fsp)); cv.drawLine(0, ym, w, ym, mid);
                 Paint cmp = paint(MUT); cmp.setTextSize(dp(c, 10)); cmp.setTypeface(font(c, 400)); cmp.setTextAlign(Paint.Align.LEFT); cv.drawText("Your usual " + fmt(s, u.p25) + "\u2013" + fmtU(s, u.p75), dp(c, 6), y1 - dp(c, 4), cmp); }
-            int n = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) n++;
-            float[] xs = new float[n], ys = new float[n]; int k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) { xs[k2] = xOf(s.day[i], t0, w); ys[k2] = (float) (top + (ch - top) * (1 - (s.v[i] - flo) / fsp)); k2++; }
+            int n = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= w0 && s.day[i] <= r.lastDay) n++;
+            float[] xs = new float[n], ys = new float[n]; int k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= w0 && s.day[i] <= r.lastDay) { xs[k2] = xOf(s.day[i], t0, w); ys[k2] = (float) (top + (ch - top) * (1 - (s.v[i] - flo) / fsp)); k2++; }
             if (n >= 6 && !Double.isNaN(r.slopePerWeek)) {          // the Theil-Sen line through the window
-                double sl = r.slopePerWeek / 7.0; double[] ic = new double[n]; k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) ic[k2++] = s.v[i] - sl * (s.day[i] - t0);
+                double sl = r.slopePerWeek / 7.0; double[] ic = new double[n]; k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= w0 && s.day[i] <= r.lastDay) ic[k2++] = s.v[i] - sl * (s.day[i] - t0);
                 double b0 = TrendStats.median(ic, n); float ya = (float) (top + (ch - top) * (1 - (b0 - flo) / fsp)), yb = (float) (top + (ch - top) * (1 - (b0 + sl * win - flo) / fsp));
                 Paint tl = paint(alpha(INK, 0.5f)); tl.setStrokeWidth(dp(c, 1.4f)); tl.setPathEffect(new android.graphics.DashPathEffect(new float[] { dp(c, 7), dp(c, 5) }, 0)); cv.drawLine(xOf(t0, t0, w), ya, xOf(t0 + win, t0, w), yb, tl);
             }
             // 0.101.0: a thin straight line through the daily values, and the 7-day average as the bold line (trailing mean, one point per day)
             Path dl = new Path(); for (int q = 0; q < n; q++) { if (q == 0) dl.moveTo(xs[q], ys[q]); else dl.lineTo(xs[q], ys[q]); }
             Paint dly = new Paint(Paint.ANTI_ALIAS_FLAG); dly.setStyle(Paint.Style.STROKE); dly.setStrokeWidth(dp(c, 1f)); dly.setColor(alpha(s.color, 0.38f)); cv.drawPath(dl, dly);
-            double[] dA = new double[n], vA = new double[n]; k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) { dA[k2] = s.day[i]; vA[k2] = s.v[i]; k2++; }
-            double[][] av = TrendStats.trailing(dA, vA, n, 7.0); int na = av[0].length;
+            double[] dA = new double[n], vA = new double[n]; k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= w0 && s.day[i] <= r.lastDay) { dA[k2] = s.day[i]; vA[k2] = s.v[i]; k2++; }
+            double[][] av = TrendStats.trailing(dA, vA, n, 7.0, !s.ecg); int na = av[0].length;
             if (na >= 2) {
                 float[] ax = new float[na], ay = new float[na]; for (int q = 0; q < na; q++) { ax[q] = xOf(av[0][q], t0, w); ay[q] = (float) (top + (ch - top) * (1 - (av[1][q] - flo) / fsp)); }
                 Path ap = new Path(); Trends.smoothPath(ap, ax, ay, na);
@@ -496,7 +497,7 @@ final class TrendsScreen {
                 Paint bold = new Paint(Paint.ANTI_ALIAS_FLAG); bold.setStyle(Paint.Style.STROKE); bold.setStrokeCap(Paint.Cap.ROUND); bold.setStrokeJoin(Paint.Join.ROUND); bold.setStrokeWidth(dp(c, 3.2f)); bold.setColor(s.color); cv.drawPath(ap, bold);
             }
             java.util.Calendar cal = java.util.Calendar.getInstance(); cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0); cal.set(java.util.Calendar.SECOND, 0); long today0 = cal.getTimeInMillis() / 1000L;
-            k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= r.lastDay) {
+            k2 = 0; for (int i = 0; i < s.size(); i++) if (s.day[i] >= w0 && s.day[i] <= r.lastDay) {
                 boolean out = u.enough && (s.v[i] < u.p25 || s.v[i] > u.p75); int dc = !out || s.good == 0 ? s.color : ((s.good * (s.v[i] - u.med) > 0) ? GREEN : GOLD);      // 0.108.0: outside your usual: green the better way, amber the other way
                 float rd = dp(c, n > 45 ? 2.4f : 4.2f); int ps = s.ecg && i < s.pos.length ? s.pos[i] : -1;
                 if (ps == 1) { Path dm = new Path(); float q = rd * 1.35f; dm.moveTo(xs[k2], ys[k2] - q); dm.lineTo(xs[k2] + q, ys[k2]); dm.lineTo(xs[k2], ys[k2] + q); dm.lineTo(xs[k2] - q, ys[k2]); dm.close(); cv.drawPath(dm, paint(0xFF8E93E8)); }

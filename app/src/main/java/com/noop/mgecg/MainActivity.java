@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the legacy lines follow the report's HRV gate (EcgReport.hrvShown: Regular / Early beats, not the AF regime, 30 NN pairs over 30 s):
+//   the history entry stores hrvShown and its line says 'HRV not shown' when false (older entries without the flag print as before), the STORED 500 Hz log line and the
+//   strip PNG header print RMSSD only when hrvShown. The stored rmssd value is kept. Nothing else changed.
 // FILE VERSION 0.116.0 (6 Dec 2026): the ECG history entry stores the R method of the reading (rMethod: 'wide' = 0.5-150 Hz averaged beat, '40Hz' = the 40 Hz table beat) and where the
 // headline R came from (rAmpFrom: 'table' / 'beats'), beside qtMethod. Nothing else changed.
 // FILE VERSION 0.112.0 (5 Dec 2026): InReadingProbe (read-only GETs 11 / 26 / 62 / 84 / 147 / 152 during ONE reading, armed by the research switch research_opcode_inreading, default off, switches itself off at the strap's reply to the START): inReadingReply() + inReadingIo() next to requestOpcodeProbe(); hooks: onCharacteristicChanged (replies), logRaw (the app's own TX lines, only while the probe runs), GATT disconnect (disarm), isForbiddenOpcode (147 / 152 only inside this probe's own send, as for OpcodeReadProbe); the idle probes refuse to start while it runs. The capture path, start sequence, stop rules, saving and pulls are untouched.
@@ -4239,6 +4242,7 @@ public class MainActivity extends NewLookActivity {
                 r.put("noise", stored.noiseFraction);
                 if (!Double.isNaN(stored.hr)) r.put("hr", stored.hr);
                 if (!Double.isNaN(stored.rmssd)) r.put("rmssd", stored.rmssd);
+                try { r.put("hrvShown", EcgReport.hrvShown(stored)); } catch (Throwable ignored) { }      // 0.122.0 (REV122): the report's HRV gate, for the history line
                 r.put("early", stored.early);
                 r.put("screenRun", stored.screenRun);
                 r.put("afLike", stored.afLike);
@@ -4317,8 +4321,8 @@ public class MainActivity extends NewLookActivity {
                 b.append("<br><small>Stored 500 Hz: inconclusive (").append(r.optInt("usableS"))
                         .append(" s usable)</small>");
             } else if (r.has("hr")) {
-                b.append(String.format(Locale.UK, "<br><small>Stored 500 Hz: HR %.0f &middot; HRV %.0f ms",
-                        r.optDouble("hr"), r.optDouble("rmssd")));
+                b.append(r.optBoolean("hrvShown", true) ? String.format(Locale.UK, "<br><small>Stored 500 Hz: HR %.0f &middot; HRV %.0f ms",
+                        r.optDouble("hr"), r.optDouble("rmssd")) : String.format(Locale.UK, "<br><small>Stored 500 Hz: HR %.0f &middot; HRV not shown", r.optDouble("hr")));      // 0.122.0 (REV122): the report's HRV gate
                 if (r.optBoolean("shapeBlocked")) b.append(r.optBoolean("blockedUneven") ? " &middot; rhythm inconclusive (uneven gaps, odd-shaped beats)" : " &middot; rhythm not judged (signal not clean enough)");
                 if (r.has("notHeart")) b.append(" &middot; not a heartbeat record");
                 else if (r.optBoolean("screenRun")) b.append(r.optBoolean("afLike")
@@ -12714,7 +12718,7 @@ public class MainActivity extends NewLookActivity {
                 "%.0f s at 500 Hz, 0.67-40 Hz zero-phase, %.4f uV/count  |  HR %s bpm, RMSSD %s ms, %d R peaks",
                 totalSec, ScaleSetting.uv(),
                 Double.isNaN(r.hr) ? "-" : String.format(Locale.UK, "%.1f", r.hr),
-                Double.isNaN(r.rmssd) ? "-" : String.format(Locale.UK, "%.1f", r.rmssd),
+                !EcgReport.hrvShown(r) ? "-" : String.format(Locale.UK, "%.1f", r.rmssd),      // 0.122.0 (REV122): the report's HRV gate
                 s.beats.length) + (flipStrip ? "  |  drawn flipped (came in upside down)" : ""), 16, 68, p);
         p.setColor(0xFF555555);
         p.setTextSize(16f);
@@ -12958,7 +12962,7 @@ public class MainActivity extends NewLookActivity {
                         android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_LEGACY));
                 line("*** STORED 500 Hz ECG: " + (r.inconclusive ? "inconclusive" :
                         (Double.isNaN(r.hr) ? "not enough data" :
-                                String.format(Locale.UK, "HR %.0f, RMSSD %.0f ms", r.hr, r.rmssd))) +
+                                (EcgReport.hrvShown(r) ? String.format(Locale.UK, "HR %.0f, RMSSD %.0f ms", r.hr, r.rmssd) : String.format(Locale.UK, "HR %.0f, RMSSD not shown", r.hr)))) +      // 0.122.0 (REV122): the report's HRV gate
                         (r.afState == AfScreen.AF_LIKE ? ", AF-LIKE pattern (research screen)"
                                 : r.afState == AfScreen.IRREGULAR ? ", irregular rhythm, cause unclear"
                                 : r.afState == AfScreen.NOT_AF_LIKE ? ", no AF-like pattern"

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F8) weekSummary (Rest THIS WEEK) = the nights of the last 7 calendar days (evenings, noon to noon) ending with the
+//   newest night's, not the last 7 entries (2 nights missing: 'over 7 nights' had averaged 9 calendar days).
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) weekSummary's sleep debt is THE sleep debt (SleepDebt.of: nights dated in the 7 days up to the newest night, partial nights left out).
 // FILE VERSION 0.49.0 (9 Nov 2026): the screen moved to TrendsScreen; this file keeps the night helpers (allNights, series, stats, weekSummary) and the smooth curve used by several screens.
 // FILE VERSION 0.12.0 (26 Oct): trends over 7, 30 and 90 nights. Research only.
 
@@ -96,7 +99,8 @@ final class Trends {
     static String weekSummary(List<TodayModel.NightStat> all, double goalH) {
         int n = all.size();
         if (n < 2) return "Needs two nights of records.";
-        int from = Math.max(0, n - 7);
+        int from = n - 1; long lastDay = TrendStats.localDay(all.get(n - 1).bed / 86400.0, true);      // 0.122.0 (F8): the last 7 evenings, not the last 7 entries
+        while (from > 0 && TrendStats.localDay(all.get(from - 1).bed / 86400.0, true) > lastDay - 7) from--;
         double sum = 0, debt = 0;
         int k = 0;
         double[] bedMin = new double[n - from];
@@ -113,8 +117,10 @@ final class Trends {
         double q = 0; for (double x : bedMin) q += (x - mean) * (x - mean);
         double sd = bedMin.length > 1 ? Math.sqrt(q / (bedMin.length - 1)) : 0;
         String steady = sd <= 30 ? "steady" : sd <= 60 ? "fairly steady" : "irregular";
-        return String.format(Locale.UK, "Average %s over %d nights. Sleep debt against the %.0f h goal: %s. Bedtime spread about %d min (%s).",
-                HealthModel.hm(sum / k), k, goalH, HealthModel.hm(debt), Math.round(sd), steady);
+        SleepDebt.Out dbt = SleepDebt.of(all, goalH, all.get(n - 1).bed + 12 * 3600L);      // 0.122.0: the one sleep debt (the week up to the newest night)
+        debt = dbt.totalH;
+        return String.format(Locale.UK, "Average %s over %d nights. Sleep debt against the %.0f h goal: %s%s. Bedtime spread about %d min (%s).",
+                HealthModel.hm(sum / k), k, goalH, HealthModel.hm(debt), dbt.skippedPartial > 0 ? " (" + dbt.skippedPartial + " partial night" + (dbt.skippedPartial == 1 ? "" : "s") + " left out)" : "", Math.round(sd), steady);
     }
 
     // ------------------------------------------------------------------ screen

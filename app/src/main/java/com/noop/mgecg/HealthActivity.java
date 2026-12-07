@@ -1,5 +1,15 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (REV122) Heart Watch's night-sign rows and note say band widths of the one usual (UsualRule), not 'spreads' (median absolute deviation);
+//   the KEY STATISTICS note gives the three tiers (green within or a little off, amber clearly off), not 'amber two spreads, red further'.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) night vitals words: breathing with 1 decimal only when precise (SleepNight.brText), SpO2 'windows below 94 %' as 'N of M' with the share of the
+//   night, one resting heart rate (the night's) on Today / Heart, skin '(min to max, asleep after the warm-up)'; Rest (Research mode): NightPerfusion's pulse-wave snapshot card.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) maximum heart rate = HrProfile.maxHr (a measured peak, else Tanaka from the year of birth; 'Maximum heart rate' in Your numbers now
+//   saves a measured peak, blank = the formula) and a 'Heart-rate-lowering medicine' row (labels formula zones); EFFORT card: the zone bar is the effort's own zones and window
+//   (TodayModel zoneMin, Edwards 50-90 %, since wake-up or 04:00; it drew the 24-hour 5-zone seconds) and the caption says 'since hh:mm'; steps = the corrected estimate (raw in
+//   the details); the effort ring's hours = the effort minutes (RingUnits.effort(day)); 'Lowest five minutes' = the night resting heart rate; the Rest and Heart answers and the
+//   Rest card use THE usual (UxLogic.nightRange, UsualRule); ages from HrProfile.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122S) every tab keeps its scroll position when it is drawn again: the load at the 60 s refresh, on return and after Sleep goal (was: Rest and ring pages only; You, Today, Heart and ECG went to the top), the import notes on You, the alarm sheet on Today, an earlier night on Rest (shown as drawn before while it is read again; the night-load end keeps the place). renderKeepScroll restores through ScrollKeep (before the first frame, no frame at the top).
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the p60 rule: Rest shows 'Asleep 7 h 20 · awake 25 min after you first fell asleep · woke twice for 5 minutes or more.' under the
 //   ring; the Sleep ring page's 'Awake in bed (not counted as sleep)' becomes 'Awake after you first fell asleep' and 'Woke for 5 minutes or more'; restless spells are
 //   Research only (ring page, recovery page); THE SHAPE OF IT says light + deep + REM = asleep. Numbers come from SleepNight / HealthModel (stagerWake, staged).
@@ -330,7 +340,7 @@ public class HealthActivity extends Activity {
     private void openGraph(int rangeIdx) { HeartGraph.show(this, rangeIdx, maxHr(), ecgSecs()); }
 
     private SharedPreferences sp() { return getSharedPreferences("today", MODE_PRIVATE); }
-    private int maxHr() { return sp().getInt("maxhr", 167); }
+    private int maxHr() { try { return HrProfile.maxHr(this); } catch (Throwable t) { return 171; } }      // 0.122.0 (B122-R): the one maximum (measured peak, else Tanaka)
     private float goal() { return sp().getFloat("goal", 8.0f); }
     private String name() { return sp().getString("name", "Ame"); }
 
@@ -395,7 +405,7 @@ public class HealthActivity extends Activity {
                     if (gen == loadGen) loading = false;
                     if (gen < shownGen) return;                           // review: a replaced (stuck) load that ends late must not put older data back on screen
                     shownGen = gen;
-                    loadedOnce = true; StartupClock.healthLoaded(); if (!isFinishing()) { data = dd; if (ringPage >= 0 || tab == 3) renderKeepScroll(); else render(); } } });
+                    loadedOnce = true; StartupClock.healthLoaded(); if (!isFinishing()) { data = dd; renderKeepScroll(); } } });      // 0.122.0 (B122S): every tab keeps its place (0.121.0: Rest and ring pages only; You, Today, Heart and ECG went to the top at each 60 s refresh)
             }
         }, "health-load").start();
     }
@@ -434,7 +444,7 @@ public class HealthActivity extends Activity {
         return "on the night of " + new SimpleDateFormat("EEE d MMM", Locale.UK).format(new Date(q.bed * 1000L));
     }
 
-    /** The neutral range bar: the band is the middle 80 % of the earlier nights, the tick is their median, the dot is this night. */
+    /** The neutral range bar: the band is the usual (0.122.0: UsualRule, the middle half of the nights in the 30 days before), the tick is their median, the dot is this night. */
     static final class RangeBarView extends View {
         private final double lo, hi, med, val; private final int col;
         RangeBarView(Context c, UxLogic.Range r, double val, int col) { super(c); this.lo = r.lo; this.hi = r.hi; this.med = r.med; this.val = val; this.col = col; }
@@ -460,6 +470,11 @@ public class HealthActivity extends Activity {
         row.addView(tv(label, 13.5f, INK, 400), new LinearLayout.LayoutParams(0, -2, 1f));
         row.addView(tv(valTxt, 14, INK, 600));
         c.addView(row, lp(-1, -2, 14));
+        if (r.tiered) {      // 0.122.0 (B122-R): nights, the three tiers of the one usual: only 'clearly' is coloured
+            c.addView(new RangeBarView(this, r, val, r.clear ? GOLD : TEAL), lp(-1, dpi(24), 4));
+            c.addView(tv("usual " + rangeTxt + "  ·  " + UsualRule.words(r.level) + "  ·  " + r.n + " " + what + " in 30 days", 11.5f, MUT, 400), lp(-2, -2, 2));
+            return;
+        }
         c.addView(new RangeBarView(this, r, val, r.pos == UxLogic.INSIDE ? TEAL : GOLD), lp(-1, dpi(24), 4));
         c.addView(tv("usual " + rangeTxt + "  ·  " + (r.pos == UxLogic.INSIDE ? "inside" : r.pos == UxLogic.BELOW ? "below" : "above") + "  ·  last " + r.n + " " + what, 11.5f, MUT, 400), lp(-2, -2, 2));
     }
@@ -476,7 +491,7 @@ public class HealthActivity extends Activity {
         if (rT.ok()) rangeRow(c, "Sleep", HealthModel.hm(tst), HealthModel.hm(rT.lo) + " to " + HealthModel.hm(rT.hi), rT, tst);
         if (rH.ok()) rangeRow(c, "Lowest 5-minute heart rate", UxLogic.num(hr) + " bpm", UxLogic.num(rH.lo) + " to " + UxLogic.num(rH.hi), rH, hr);
         if (rV.ok()) rangeRow(c, "HRV (RMSSD, wrist)", UxLogic.num(hv) + " ms", UxLogic.num(rV.lo) + " to " + UxLogic.num(rV.hi), rV, hv);
-        TextView cap = tv("The band is the middle 80 % of your own earlier nights (the 10th to the 90th percentile of up to 30), the tick is their median. Outside the band means unusual for you, not good or bad.", 11, MUT, 400);
+        TextView cap = tv("The band is your usual: the middle half of your own nights in the 30 days before this one (the 25th to the 75th percentile), the tick is their median. Just outside it is 'a little' off (about a third of ordinary nights); more than one band width out is 'clearly' off, the only tier worth acting on. Off means unusual for you, not good or bad.", 11, MUT, 400);
         cap.setLineSpacing(0, 1.2f);
         c.addView(cap, lp(-2, -2, 12));
         return c;
@@ -540,10 +555,9 @@ public class HealthActivity extends Activity {
     /** Rebuilds the tab and puts the scroll position back (the You tab is long; a setting must not throw the person to the top). */
     private void renderKeepScroll() {
         int y = 0;
-        try { View c0 = content.getChildAt(0); if (c0 instanceof ScrollView) y = c0.getScrollY(); } catch (Throwable ignored) { }
+        try { y = ScrollKeep.wanted(content.getChildAt(0)); } catch (Throwable ignored) { }      // 0.122.0 (B122S): or where a restore still running on this page was going
         render();
-        final int fy = y;
-        content.post(new Runnable() { @Override public void run() { try { View c0 = content.getChildAt(0); if (c0 instanceof ScrollView) c0.scrollTo(0, fy); } catch (Throwable ignored) { } } });
+        ScrollKeep.restore(content.getChildAt(0), y);      // 0.122.0 (B122S): put back before the first frame of the new page (was a post after it: one frame at the top), and again while late cards fill in
     }
 
     // ---- display settings (You tab)
@@ -970,11 +984,11 @@ public class HealthActivity extends Activity {
         final android.net.Uri uri = data2.getData();
         final Context app = getApplicationContext();
         importNote = "Importing\u2026";
-        render();
+        renderKeepScroll();      // 0.122.0 (B122S): the note sits at the bottom of You; drawing it must not throw the page to the top
         new Thread(new Runnable() {
             @Override public void run() {
                 final String msg = importZip(app, uri);
-                ui.post(new Runnable() { @Override public void run() { importNote = msg; render(); } });
+                ui.post(new Runnable() { @Override public void run() { importNote = msg; renderKeepScroll(); } });
                 long[] waits = {3000L, 7000L, 12000L, 20000L, 30000L};          // the history is read in the background
                 for (long w : waits) {
                     try { Thread.sleep(w); } catch (InterruptedException ignored) { }
@@ -1292,9 +1306,9 @@ public class HealthActivity extends Activity {
         yours(p);
         kv(p, "Now", hr > 0 ? hr + " bpm  (" + ZONE_NAME[HealthModel.zoneOfHr(hr, mh)] + ")" : "\u2014");
         if (d.hr24Max > 0) kv(p, "Last 24 hours", d.hr24Min + " low, " + Math.round(d.hr24Mean) + " average, " + d.hr24Max + " high");
-        if (!Double.isNaN(day.restingHr)) kv(p, "Lowest five minutes", Math.round(day.restingHr) + " bpm");
+        if (!Double.isNaN(day.restingHr)) kv(p, "Resting (last night's lowest 5 minutes asleep)", Math.round(day.restingHr) + " bpm");      // 0.122.0: one resting rate
         int[] ze = HealthModel.zoneEdges(mh);
-        kv(p, "Zone edges (maximum " + mh + ")", ze[0] + " / " + ze[1] + " / " + ze[2] + " / " + ze[3] + " bpm");
+        kv(p, "Zone edges (maximum " + mh + ")", ze[0] + " / " + ze[1] + " / " + ze[2] + " / " + ze[3] + " bpm" + (HrProfile.zonesUnreliable(this) ? "  (" + HrProfile.MED_LABEL + ")" : ""));
         rows(p, Explain.heartNow(mh));
     }
 
@@ -1320,7 +1334,7 @@ public class HealthActivity extends Activity {
             kv(p, "Active hours (10 min or more moving)", String.valueOf(s.activeHours));
         }
         if (d != null && d.day != null) {
-            kv(p, "Steps today", String.valueOf(d.day.steps));
+            kv(p, "Steps today (estimate)", d.day.steps + "  (strap counter " + d.day.stepsRaw + ")");      // 0.122.0: corrected estimate, raw beside it
             kv(p, "Walking / running (strap's class)", d.day.walkMin + " / " + d.day.runMin + " min");
         }
         note(p, "Tap the card for the whole Activity screen: the hour-by-day map, your usual days and the rhythm of your active minutes.");
@@ -1397,7 +1411,7 @@ public class HealthActivity extends Activity {
         if (d == null || d.day == null) return;
         yours(p);
         if (d.hr24Max > 0) { kv(p, "Lowest", d.hr24Min + " bpm"); kv(p, "Average", Math.round(d.hr24Mean) + " bpm"); kv(p, "Highest", d.hr24Max + " bpm"); }
-        if (!Double.isNaN(d.day.restingHr)) kv(p, "Lowest five minutes", Math.round(d.day.restingHr) + " bpm");
+        if (!Double.isNaN(d.day.restingHr)) kv(p, "Resting (last night's lowest 5 minutes asleep)", Math.round(d.day.restingHr) + " bpm");      // 0.122.0: one resting rate
         for (int i = 0; i < 5; i++) if (d.zoneSec[i] > 0) kv(p, ZONE_NAME[i], HealthModel.hm(d.zoneSec[i] / 3600.0));
         rows(p, Explain.hrChart());
     }
@@ -1406,7 +1420,7 @@ public class HealthActivity extends Activity {
         int mh = maxHr();
         int[] ze = HealthModel.zoneEdges(mh);
         yours(p);
-        kv(p, "Maximum heart rate", mh + " bpm");
+        kv(p, "Maximum heart rate", mh + " bpm (" + HrProfile.source(this) + ")");
         kv(p, "Resting", "under " + ze[0] + " bpm");
         kv(p, "Easy", ze[0] + " to " + ze[1] + " bpm");
         kv(p, "Steady", ze[1] + " to " + ze[2] + " bpm");
@@ -1488,7 +1502,7 @@ public class HealthActivity extends Activity {
         kv(p, "Night value", d.day.spo2.median + " %");
         kv(p, "Windows used", String.valueOf(d.day.spo2.validWindows));
         kv(p, "Lowest / highest window", d.day.spo2.min + " / " + d.day.spo2.max + " %");
-        kv(p, "Windows below 94 %", String.valueOf(d.day.spo2.below94));
+        kv(p, "Windows below 94 %", Spo2.belowText(d.day.spo2, d.day.spo2.below94));      // 0.122.0: 'N of M', the share of the night the windows cover
         rows(p, Explain.spo2());
     }
 
@@ -1496,7 +1510,7 @@ public class HealthActivity extends Activity {
         int st = mt.status();
         kv(p, "Last night", mt.valueText());
         kv(p, "Your usual", mt.rangeText());
-        kv(p, "Against your usual", st < 0 ? "not enough nights yet" : st == 0 ? "inside the usual range" : st == 1 ? "a little outside (worth noting)" : "well outside");
+        kv(p, "Against your usual", st < 0 ? "not enough nights yet" : mt.tierText() + (st == 2 ? " (more than one band width out)" : ""));      // 0.122.0: the three tiers (UsualRule)
         rows(p, Explain.monitor(mt.name));
     }
 
@@ -1633,7 +1647,7 @@ public class HealthActivity extends Activity {
         TodayModel.Day day = d.day;
         switch (i) {
             case 0: return RingUnits.recovery(d.nights, 30);
-            case 1: return RingUnits.effort(day.hrT, day.hrV, day.trimp, day.dayStart, day.newestTs, day.maxHr);
+            case 1: return RingUnits.effort(day);      // 0.122.0: the effort minutes themselves (walking-corrected)
             case 2: {
                 ActivityPlus.DayStats s = actToday;
                 if (actMin < 0 || s == null) return RingUnits.none("Not shown yet. It needs today's per-second records from the day logger.");
@@ -1682,7 +1696,7 @@ public class HealthActivity extends Activity {
             kv(c, "Estimate", Math.round(day.recovery) + " %");
             kv(c, "Compared with", "your last " + day.baselineNights + " nights");
             if (n != null) {
-                kv(c, "Resting heart rate (lowest 5 min of the night)", Math.round(n.hrLow5) + " bpm");
+                kv(c, "Resting heart rate (lowest 5 min asleep)", Math.round(n.hrLow5) + " bpm");
                 note(c, zText("Against your usual", day.zRhr, "lower", "higher"));
                 kv(c, "Overnight HRV (RMSSD, optical)", Math.round(n.rmssd) + " ms");
                 note(c, zText("Against your usual", day.zHrv, "higher", "lower"));
@@ -1697,7 +1711,7 @@ public class HealthActivity extends Activity {
             kv(c, "Slept", HealthModel.hm(n.tstH) + (n.effPct > 0 ? ", " + Math.round(n.effPct) + " % of the time in bed" : ""));
             if (n.settleMin > 0) kv(c, "Settled after", Math.round(n.settleMin) + " min");
             kv(c, "Records present", Math.round(n.coveragePct) + " % of the seconds in bed" + (n.coveragePct < 90 ? " (gaps lower the confidence)" : ""));
-            if (!Double.isNaN(n.brMedian)) kv(c, "Breathing", String.format(Locale.UK, "%.1f a minute", n.brMedian));
+            if (!Double.isNaN(n.brMedian)) kv(c, "Breathing", SleepNight.brText(n) + " a minute");      // 0.122.0: 1 decimal only when the median is that precise
             if (!Double.isNaN(n.skinMedian)) kv(c, "Skin temperature (night median)", String.format(Locale.UK, "%.1f \u00b0C", n.skinMedian));
             kv(c, "Not in the score", "sleep, breathing, skin, SpO2");
             StringBuilder miss = new StringBuilder();      // 0.74.0: inputs this night did not have
@@ -1810,8 +1824,9 @@ public class HealthActivity extends Activity {
             kv(c, nm[z] + "  " + (z == 0 ? "under " + (Math.round(50 * day.maxHr / 100f)) : a + " to " + b) + " bpm  (x" + z + ")", day.zoneMin[z] + " min");
         }
         kv(c, "Load (minutes x zone weight)", String.format(Locale.UK, "%.0f", day.trimp));
-        note(c, "Effort = 21 x (1 - e^(-load / 150)). A minute counts when the strap logged at least 20 heart-rate seconds in it; its median sets the zone from your maximum heart rate of " + day.maxHr + " bpm.");
-        kv(c, "Steps", String.valueOf(day.steps));
+        note(c, "Effort = 21 x (1 - e^(-load / 150)). A minute counts when the strap logged at least 20 heart-rate seconds in it; its median sets the zone from your maximum heart rate of " + day.maxHr + " bpm (" + HrProfile.source(this) + "). A minute of 100 or more steps is zoned at its heart rate minus 24, as on the Activity screen (the strap read 24 bpm high in sustained walking against a chest strap): " + day.walkCorrectedMin + " minutes today.");
+        kv(c, "Steps (estimate)", String.valueOf(day.steps));
+        kv(c, "Strap step counter", day.stepsRaw + "  (the estimate weights each minute by its pace: the wrist over-counts when you are not walking steadily)");
         kv(c, "Walking / running (strap's class)", day.walkMin + " / " + day.runMin + " min");
         rows(c, Explain.effortScale());
     }
@@ -1934,10 +1949,11 @@ public class HealthActivity extends Activity {
                 if (!g.ok()) { kv(c, g.name, "needs " + AlertEngine.MIN_BASE + " earlier nights (has " + g.nBase + ")"); continue; }
                 String now = k == 1 || k == 0 || k == 4 ? String.format(Locale.UK, "%.0f", g.now) : String.format(Locale.UK, "%.1f", g.now);
                 String usual = k == 1 || k == 0 || k == 4 ? String.format(Locale.UK, "%.0f", g.usual) : String.format(Locale.UK, "%.1f", g.usual);
-                String how = Math.abs(g.z) < 0.5 ? "as usual" : String.format(Locale.UK, "%.1f spreads %s", Math.abs(g.z), g.z > 0 ? "worse" : "better");
-                kv(c, g.name, now + " " + g.unit + "  (usual " + usual + ", " + how + ")");
+                double az = Math.abs(g.z); String wSide = g.z > 0 ? "worse" : "better";      // REV122: z = band widths beyond the usual (UsualRule, 0 inside), no longer spreads (robust z)
+                String how = !(az > 0) ? "within your usual" : az > AlertEngine.Z_DEV ? String.format(Locale.UK, "clearly off: %.1f band widths outside, the %s side", az, wSide) : "a little off, the " + wSide + " side: not counted";
+                kv(c, g.name, now + " " + g.unit + "  (usual middle " + usual + ", " + how + ")");
             }
-            note(c, "A spread is how much that sign normally varies from night to night for you (the median absolute deviation, with a floor). WATCH needs two signs at 2 spreads worse or more; CHECK needs three, or two on two nights running.");
+            note(c, "Your usual for each sign is the middle half (25th to 75th percentile) of your nights of 3 hours or more in the 30 days before, at least " + AlertEngine.MIN_BASE + " of them; 'usual middle' is its median and a band width is the width of that middle half (with a floor). A sign counts only when it is more than one band width outside on the worse side. WATCH needs two such signs, or a sign more than 1.75 band widths out on each of two nights running; CHECK needs three, or two on two nights running.");
         }
         c.addView(caps("WHAT TO DO"), lp(-2, -2, 16));
         note(c, r.advice);
@@ -1965,6 +1981,7 @@ public class HealthActivity extends Activity {
             kv(c, "Awake after you first fell asleep", HealthModel.hm(n.wasoMin / 60.0));
             kv(c, "Woke for 5 minutes or more", n.woke5 == 0 ? "no" : n.woke5 == 1 ? "once" : n.woke5 == 2 ? "twice" : n.woke5 + " times");
             note(c, SleepNight.wakeLine(n));
+            if (n.partial) note(c, SleepNight.partialNote(n));                                // 0.122.0 (F5)
             if (UxKit.research(this) && n.stagerApplied) kv(c, "Taken off asleep: wake at 60 % confidence or more",Math.round(n.stagerWakeMin) + " min  (the frame alone: " + HealthModel.hm(n.tstFrameH) + ", awake after first sleep " + Math.round(n.wasoFrameMin) + " min, woke " + n.woke5Frame + ")");
         } else kv(c, "Awake in bed (not counted as sleep)", HealthModel.hm(Math.max(0.0, n.tibH - n.tstH)) + "  (settling " + Math.round(n.settleMin) + " min)");
         if (!Double.isNaN(n.hrFirst3) || !Double.isNaN(n.hrLast3)) kv(c, "Heart rate, first 3 h / last 3 h", (Double.isNaN(n.hrFirst3) ? "-" : String.valueOf(Math.round(n.hrFirst3))) + " / " + (Double.isNaN(n.hrLast3) ? "-" : String.valueOf(Math.round(n.hrLast3))) + " bpm");
@@ -1977,8 +1994,8 @@ public class HealthActivity extends Activity {
         if (!Double.isNaN(n.hrLow5)) kv(c, "Lowest 5-minute heart rate", Math.round(n.hrLow5) + " bpm" + (n.hrLow5Ts > 0 ? " at " + hhmm(n.hrLow5Ts) : ""));
         if (!Double.isNaN(n.hrMean)) kv(c, "Average heart rate", Math.round(n.hrMean) + " bpm");
         if (!Double.isNaN(n.rmssd)) kv(c, "HRV (RMSSD, optical)", Math.round(n.rmssd) + " ms");
-        if (!Double.isNaN(n.brMedian)) kv(c, "Breathing", String.format(Locale.UK, "%.1f a minute", n.brMedian));
-        if (!Double.isNaN(n.skinMedian)) kv(c, "Skin temperature", String.format(Locale.UK, "%.1f \u00b0C (%.1f to %.1f)", n.skinMedian, n.skinMin, n.skinMax));
+        if (!Double.isNaN(n.brMedian)) kv(c, "Breathing", SleepNight.brText(n) + " a minute");      // 0.122.0
+        if (!Double.isNaN(n.skinMedian)) kv(c, "Skin temperature", String.format(Locale.UK, "%.1f \u00b0C (%.1f to %.1f, asleep after the warm-up)", n.skinMedian, n.skinMin, n.skinMax));
         if (day.spo2 != null && day.spo2.validWindows > 0) kv(c, "SpO2 (sleep-only windows)", day.spo2.median + " %  (" + day.spo2.validWindows + " windows)");
         kv(c, "Records present", Math.round(n.coveragePct) + " %" + (n.partialStart || n.partialEnd ? "  (partial night)" : ""));
         note(c, "From the strap's own sleep state (awake, still, sleep, up): an envelope, not a stage split. The Rest tab shows the estimated stages.");
@@ -2139,7 +2156,7 @@ public class HealthActivity extends Activity {
                 } });
                 if (openCards.contains(mkey)) { fillMonitorPanel(mp, mtf); mp.setVisibility(View.VISIBLE); }
             }
-            TextView hn = tv("Tap a line to see what it means. Green is inside your usual range, amber about two spreads out, red further. HRV here comes from the wrist's optical intervals. A guide, not a diagnosis.", 11, MUT, 400);
+            TextView hn = tv("Tap a line to see what it means. Green is within your usual (the middle half of your nights in the 30 days before) or a little off it; amber is clearly off, more than one band width outside. HRV here comes from the wrist's optical intervals. A guide, not a diagnosis.", 11, MUT, 400);
             hn.setLineSpacing(0, 1.2f);
             hmc.addView(hn, lp(-2, -2, 10));
             col.addView(hmc, lp(-1, -2, 12));
@@ -2158,11 +2175,11 @@ public class HealthActivity extends Activity {
         wkc.addView(wkh);
         final ActivityPlus.DayStats ast = actToday;
         if (ast != null && ast.awakeMin >= 30) {
-            wkc.addView(tv("Still while awake " + ActivityPlus.hm(ast.stillMin) + "  \u00b7  longest still stretch " + (ast.longestStillMin == 0 ? "none" : ActivityPlus.hm(ast.longestStillMin)) + (day.steps > 0 ? "  \u00b7  " + day.steps + " steps" : ""), 12, INK, 400), lp(-2, -2, 6));
+            wkc.addView(tv("Still while awake " + ActivityPlus.hm(ast.stillMin) + "  \u00b7  longest still stretch " + (ast.longestStillMin == 0 ? "none" : ActivityPlus.hm(ast.longestStillMin)) + (day.steps > 0 ? "  \u00b7  about " + day.steps + " steps" : ""), 12, INK, 400), lp(-2, -2, 6));
             wkc.addView(new ActivityPlus.HourBars(this, ast.movingByHour, 60, TEAL), lp(-1, dpi(80), 10));
             wkc.addView(tv("Moving minutes by hour, from 04:00", 11, MUT, 400), lp(-2, -2, 3));
         } else {
-            wkc.addView(tv(actLine.isEmpty() ? "Moving time, still stretches and steps through the day" : actLine + (day.steps > 0 ? "  \u00b7  " + day.steps + " steps" : ""), 12, INK, 400), lp(-2, -2, 6));
+            wkc.addView(tv(actLine.isEmpty() ? "Moving time, still stretches and steps through the day" : actLine + (day.steps > 0 ? "  \u00b7  about " + day.steps + " steps" : ""), 12, INK, 400), lp(-2, -2, 6));
         }
         wkc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, ActivityActivity.class)); } });
         expandable("t_act", wkc, new Filler() { @Override public void fill(LinearLayout p) { fillActivityPanel(p); } });
@@ -2191,8 +2208,8 @@ public class HealthActivity extends Activity {
         todayHrNum = tv(shownHr(d) > 0 ? shownHr(d) + " bpm" : "\u2014", 20, INK, 300);
         nowRow.addView(todayHrNum);
         nowCard.addView(nowRow);
-        todayHrSub = tv(shownLabel(d).replace("bpm, ", "") + (n != null && !Double.isNaN(day.restingHr) ? "  \u00b7  lowest five minutes " + Math.round(day.restingHr) : ""), 11, MUT, 400);
-        todayHrSubTail = (n != null && !Double.isNaN(day.restingHr) ? "  \u00b7  lowest five minutes " + Math.round(day.restingHr) : "");
+        todayHrSub = tv(shownLabel(d).replace("bpm, ", "") + (n != null && !Double.isNaN(day.restingHr) ? "  \u00b7  resting " + Math.round(day.restingHr) + " last night" : ""), 11, MUT, 400);      // 0.122.0: the night's resting rate
+        todayHrSubTail = (n != null && !Double.isNaN(day.restingHr) ? "  \u00b7  resting " + Math.round(day.restingHr) + " last night" : "");
         nowCard.addView(todayHrSub, lp(-2, -2, 4));
         nowCard.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { go(1); } });
         expandable("t_hr", nowCard, new Filler() { @Override public void fill(LinearLayout p) { fillHrNow(p); } });
@@ -2219,8 +2236,8 @@ public class HealthActivity extends Activity {
         efh.addView(spacer());
         efh.addView(tv(String.format(Locale.UK, "%.1f of 21", day.effort), 13, INK, 600));
         efc.addView(efh);
-        efc.addView(new ZoneBarView(this, d.zoneSec), lp(-1, dpi(10), 10));
-        efc.addView(tv("Time in heart-rate zones over the last 24 hours, weighted into a 0 to 21 effort." + (day.steps > 0 ? " " + day.steps + " steps." : "") + " This is not WHOOP's strain.", 11, MUT, 400), lp(-2, -2, 8));
+        efc.addView(new TodayActivity.ZoneBar(this, day.zoneMin), lp(-1, dpi(10), 10));      // 0.122.0 (B122-R): the effort's own zones and window (it drew the 24-hour seconds)
+        efc.addView(tv("Minutes in heart-rate zones since " + hhmm(day.dayStart) + ", weighted into a 0 to 21 effort." + (day.steps > 0 ? " About " + day.steps + " steps (estimate)." : "") + (HrProfile.zonesUnreliable(this) ? " Zones from the age formula: " + HrProfile.MED_LABEL + "." : "") + " This is not WHOOP's strain.", 11, MUT, 400), lp(-2, -2, 8));
         expandable("t_effort", efc, new Filler() { @Override public void fill(LinearLayout p) { TodayModel.Day dd = data == null ? null : data.day; if (dd != null) fillEffort(p, dd); } });
         col.addView(efc, lp(-1, -2, 12));
 
@@ -2255,7 +2272,7 @@ public class HealthActivity extends Activity {
         expandable("t_ecg", egc, new Filler() { @Override public void fill(LinearLayout p) { fillEcgPanel(p); } });
         col.addView(egc, lp(-1, -2, 10));
         if (n != null) {
-            String sub = (Double.isNaN(n.brMedian) ? "" : "Breathing " + String.format(Locale.UK, "%.1f", n.brMedian) + " a minute") + (Double.isNaN(n.skinMedian) ? "" : ", skin " + String.format(Locale.UK, "%.1f", n.skinMedian) + " \u00b0C");
+            String sub = (Double.isNaN(n.brMedian) ? "" : "Breathing " + SleepNight.brText(n) + " a minute") + (Double.isNaN(n.skinMedian) ? "" : ", skin " + String.format(Locale.UK, "%.1f", n.skinMedian) + " \u00b0C");
             String napLine = day.napH > 0 ? "Nap " + HealthModel.hmShort((long) (day.napH * 3600)) + "\n" : "";
             col.addView(rowCard("Last night \u00b7 " + HealthModel.hm(n.tstH) + " asleep" + (day.spo2 != null && day.spo2.validWindows > 0 ? " \u00b7 SpO2 " + day.spo2.median + "%" : ""), napLine + (sub.isEmpty() ? "Open Rest for the whole night" : sub),
                     new View.OnClickListener() { @Override public void onClick(View v) { go(3); } }), lp(-1, -2, 10));
@@ -2315,7 +2332,7 @@ public class HealthActivity extends Activity {
             List<TodayModel.NightStat> an = restNights();
             if (!an.isEmpty()) {
                 TodayModel.NightStat lt = an.get(an.size() - 1);
-                UxLogic.Range r5 = UxLogic.range(nightVals(an, an.size() - 1, 1), lt.hrLow5);
+                UxLogic.Range r5 = UxLogic.nightRange(an, an.size() - 1, 1, lt.hrLow5);      // 0.122.0 (B122-R): THE usual (UsualRule)
                 String ans = UxLogic.heartAnswer(nightWhen(lt), lt.hrLow5, r5);
                 if (ans != null) col.addView(answerLine(ans), lp(-1, -2, 12));
                 else if (!Double.isNaN(lt.hrLow5)) col.addView(tv("No comparison yet: your usual range needs " + UxLogic.RANGE_MIN_N + " earlier nights with a heart-rate low, and there " + (r5.n == 1 ? "is " : "are ") + r5.n + ".", 12, MUT, 400), lp(-2, -2, 10));
@@ -2517,7 +2534,7 @@ public class HealthActivity extends Activity {
     }
 
     /** The Today page is rebuilt so the small row shows the new next alarm. */
-    private void refreshAlarmCardSoon() { try { if (tab == 0) render(); } catch (Throwable ignored) { } }
+    private void refreshAlarmCardSoon() { try { if (tab == 0) renderKeepScroll(); } catch (Throwable ignored) { } }      // 0.122.0 (B122S): Today keeps its place when the alarm dialog closes
 
     private void fillAlarmSheet(final LinearLayout box) {
         box.removeAllViews();
@@ -3247,6 +3264,7 @@ public class HealthActivity extends Activity {
     // ------------------------------------------------------------------ REST
     // 0.53.1: the Rest page shows ONE night at a time: the latest (restSel 0) or an earlier one; swipe left for the previous night, right for the next; the ‹ › buttons and the date do the same
     private int restSel = 0; private HealthModel.Data nightOwner; private final java.util.HashMap<Long, HealthModel.Data> nightCache = new java.util.HashMap<>(); private final java.util.HashSet<Long> nightMiss = new java.util.HashSet<>(); private long nightLoading = 0;
+    private java.util.HashMap<Long, HealthModel.Data> nightStale = new java.util.HashMap<>();      // 0.122.0 (B122S): the earlier nights as drawn before the last refresh, shown while they are read again
 
     private List<TodayModel.NightStat> restNights() {
         List<TodayModel.NightStat> out = new ArrayList<>();
@@ -3264,7 +3282,7 @@ public class HealthActivity extends Activity {
             addRestResearch(col, new View[1]);      // 0.71.0: the sleep research does not need a complete night
             return wrap(col);
         }
-        if (nightOwner != base) { nightCache.clear(); nightMiss.clear(); nightOwner = base; nightLoading = 0; }
+        if (nightOwner != base) { if (!nightCache.isEmpty()) nightStale = new java.util.HashMap<>(nightCache); nightCache.clear(); nightMiss.clear(); nightOwner = base; nightLoading = 0; }      // 0.122.0 (B122S): nightStale
         List<TodayModel.NightStat> all = restNights();
         if (restSel >= all.size()) restSel = Math.max(0, all.size() - 1);
         if (restSel > 0) {
@@ -3272,6 +3290,8 @@ public class HealthActivity extends Activity {
             HealthModel.Data nd = nightCache.get(tgt.bed);
             if (nd != null) return restPage(nd, false, all);
             if (!nightMiss.contains(tgt.bed)) loadNight(tgt.bed);
+            HealthModel.Data old = nightStale.get(tgt.bed);
+            if (old != null) return restPage(old, false, all);      // 0.122.0 (B122S): after a refresh the night stays drawn (and the page keeps its place) until it is read again; was 'Reading that night...' (the page went to the top)
             LinearLayout col = screen();
             col.addView(head(dayName(tgt.bed), "Rest", null));
             col.addView(restNav(all, tgt.bed), lp(-1, -2, 14));
@@ -3331,7 +3351,7 @@ public class HealthActivity extends Activity {
                 if (nightOwner != base) return;
                 if (nd != null) nightCache.put(bed, nd); else nightMiss.add(bed);
                 if (nightLoading == bed) nightLoading = 0;
-                if (!isFinishing() && tab == 3) render();
+                if (!isFinishing() && tab == 3) renderKeepScroll();      // 0.122.0 (B122S): an earlier night drawn after a refresh keeps the place (was: the top every 60 s)
             } });
         } }, "night-load").start();
     }
@@ -3390,7 +3410,7 @@ public class HealthActivity extends Activity {
             if (k >= 0) {
                 TodayModel.NightStat q = all.get(k);
                 double rm = q.rmssd > 0 ? q.rmssd : Double.NaN;
-                UxLogic.Range rT = UxLogic.range(nightVals(all, k, 0), n.tstH), rH = UxLogic.range(nightVals(all, k, 1), q.hrLow5), rV = UxLogic.range(nightVals(all, k, 2), rm);
+                UxLogic.Range rT = UxLogic.nightRange(all, k, 0, n.tstH), rH = UxLogic.nightRange(all, k, 1, q.hrLow5), rV = UxLogic.nightRange(all, k, 2, rm);      // 0.122.0 (B122-R): THE usual (UsualRule)
                 String ans = UxLogic.restAnswer(n.tstH, rT, q.hrLow5, rH, rm, rV);
                 if (ans != null) col.addView(answerLine(ans), lp(-1, -2, 12));
                 rangeC = rangeCard(n.tstH, rT, q.hrLow5, rH, rm, rV);
@@ -3413,6 +3433,7 @@ public class HealthActivity extends Activity {
         capt.setGravity(Gravity.CENTER);
         col.addView(capt, lp(-1, -2, 8));
         if (!Double.isNaN(n.wasoMin) && n.woke5 >= 0) { TextView wl = tv(SleepNight.wakeLine(n), 13.5f, INK, 400); wl.setGravity(Gravity.CENTER); wl.setLineSpacing(0, 1.2f); col.addView(wl, lp(-1, -2, 10)); }      // 0.121.0 (SLP60)
+        if (n.partial) { TextView pt = tv(SleepNight.partialNote(n), 12.5f, GOLD, 400); pt.setGravity(Gravity.CENTER); col.addView(pt, lp(-1, -2, 6)); }      // 0.122.0 (F5): the strap did not log part of the night
         if (!nightB.isEmpty()) { col.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 12)); TextView slg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); slg.setLineSpacing(0, 1.2f); slg.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(slg, lp(-1, -2, 8)); }
         if (d.day.napH > 0) { TextView napT = tv("Nap " + HealthModel.hmShort((long) (d.day.napH * 3600)), 13, BLUE, 600); napT.setGravity(Gravity.CENTER); col.addView(napT, lp(-1, -2, 12)); }
         if (rangeC != null) col.addView(rangeC, lp(-1, -2, 12));
@@ -3535,7 +3556,7 @@ public class HealthActivity extends Activity {
 
         if (tot > 0) {
             // 0.34.0: stage confidence and age check, architecture, and the by-night screen
-            final double ageF = getSharedPreferences("healthspan", MODE_PRIVATE).getFloat("age", 53f);
+            final double ageF = HrProfile.age(this);      // 0.122.0: the profile's age (year of birth)
             LinearLayout cf = card(16); cf.addView(caps("STAGE CONFIDENCE AND AGE CHECK"));
             final Boolean maleB = Boolean.valueOf(getSharedPreferences("healthspan", MODE_PRIVATE).getBoolean("male", true));      // 0.120.0: SL8's deep band by sex (Healthspan's setting and default)
             for (String[] row : SleepArch.confidenceRows(d, ageF, sureBins(d), maleB)) { if (row[0].equals("Reading")) note(cf, row[1]); else kv(cf, row[0], row[1]); }      // 0.119.0 review: the same agreement rule as the ring and the agree rows
@@ -3555,12 +3576,13 @@ public class HealthActivity extends Activity {
             sh2.addView(tv(d.day.spo2.median + "%", 20, 0xFF46E0C8, 300));
             so.addView(sh2);
             so.addView(new SpoView(this, d.spo2Windows), lp(-1, dpi(96), 10));
-            TextView t = tv(d.day.spo2.validWindows + " windows, " + d.day.spo2.min + " to " + d.day.spo2.max + "%. " + (d.day.spo2.below94 == 0 ? "None below 94. " : d.day.spo2.below94 + " below 94. ") + "Not calibrated against an oximeter.", 12, MUT, 400);
+            TextView t = tv(d.day.spo2.validWindows + " windows, " + d.day.spo2.min + " to " + d.day.spo2.max + "%. Windows below 94 %: " + Spo2.belowText(d.day.spo2, d.day.spo2.below94) + ". A count of 30-s windows, not time below 94 %. Not calibrated against an oximeter.", 12, MUT, 400);      // 0.122.0
             t.setPadding(0, dpi(8), 0, 0);
             so.addView(t);
             expandable("r_spo2", so, new Filler() { @Override public void fill(LinearLayout p) { fillSpo2Panel(p); } });
             col.addView(so, lp(-1, -2, 12));
         }
+        if (UxKit.research(this)) NightPerfusion.add(this, col, n.bedTs, n.endTs);      // 0.122.0 (B122-N2): 'Pulse-wave snapshots: N · perfusion vs usual' + chart, only with 3 runs or more
         // ---- this week: average sleep, sleep debt and bedtime spread
         List<TodayModel.NightStat> wk = Trends.allNights(d);
         if (wk.size() >= 2) {
@@ -3861,8 +3883,10 @@ public class HealthActivity extends Activity {
         gN.body.addView(valueRow("Sleep goal", goalV, new View.OnClickListener() {
             @Override public void onClick(View v) { float g = goal() + 0.5f; if (g > 9.5f) g = 6.5f; sp().edit().putFloat("goal", g).apply(); goalV.setText(String.format(Locale.UK, "%.1f h", g)); load(); }
         }), lp(-1, dpi(52), 0));
-        final TextView mxV = tv(maxHr() + " bpm", 14, INK, 600);
+        final TextView mxV = tv(maxHr() + " bpm" + (HrProfile.peak(this) > 0 ? " (measured)" : ""), 14, INK, 600);
         gN.body.addView(valueRow("Maximum heart rate", mxV, new View.OnClickListener() { @Override public void onClick(View v) { askMaxHr(mxV); } }), lp(-1, dpi(52), 0));
+        final TextView medV = tv(HrProfile.onMedicine(this) ? "Yes" : "No", 14, INK, 600);      // 0.122.0 (B122-R): the profile switch (also in Healthspan's details)
+        gN.body.addView(valueRow("I take a medicine that lowers heart rate", medV, new View.OnClickListener() { @Override public void onClick(View v) { HrProfile.setMedicine(HealthActivity.this, !HrProfile.onMedicine(HealthActivity.this)); medV.setText(HrProfile.onMedicine(HealthActivity.this) ? "Yes" : "No"); load(); } }), lp(-1, dpi(52), 0));
         // 0.54.0: the ECG scale as one versioned setting, shown on every microvolt figure until a known voltage has decided it
         if (res) {      // 0.117.0: set.scale, set.chain, set.strap_model, set.custom_corner, set.hf are research rows
         final TextView scV = tv(String.format(Locale.UK, "%.5f", ScaleSetting.uv()), 14, BLUE, 600);
@@ -4155,15 +4179,18 @@ public class HealthActivity extends Activity {
     private void askMaxHr(final TextView target) {
         final EditText e = new EditText(this);
         e.setInputType(InputType.TYPE_CLASS_NUMBER);
-        e.setText(String.valueOf(maxHr()));
-        new AlertDialog.Builder(this).setTitle("Maximum heart rate (bpm)")
-                .setMessage("Used only for the heart-rate zones. 220 minus your age is a rough guess; use a measured value if you have one.")
+        e.setText(HrProfile.peak(this) > 0 ? String.valueOf(HrProfile.peak(this)) : "");
+        e.setHint(String.valueOf(maxHr()));
+        new AlertDialog.Builder(this).setTitle("Measured peak heart rate (bpm)")
+                .setMessage("The highest heart rate you have reached in a hard, all-out effort (a chest strap reads it best). Leave blank to use 208 - 0.7 x age (Tanaka), worked out from your year of birth (Healthspan details). Used by the zones, effort, Activity and Healthspan.")
                 .setView(e)
                 .setPositiveButton("Save", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface di, int w) {
+                        String t = e.getText().toString().trim();
                         try {
-                            int v = Integer.parseInt(e.getText().toString().trim());
-                            if (v >= 120 && v <= 230) { sp().edit().putInt("maxhr", v).apply(); target.setText(v + " bpm"); load(); }
+                            if (t.isEmpty()) { HrProfile.setPeak(HealthActivity.this, 0); target.setText(maxHr() + " bpm"); load(); return; }
+                            int v = Integer.parseInt(t);
+                            if (v >= 120 && v <= 230) { HrProfile.setPeak(HealthActivity.this, v); target.setText(v + " bpm (measured)"); load(); }
                         } catch (NumberFormatException ignored) { }
                     }
                 }).setNegativeButton("Cancel", null).show();

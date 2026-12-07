@@ -16,6 +16,13 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F8) YOUR LAST SEVEN: lastSevenBed holds each slot's own evening (local noon of the noon-to-noon day the slot
+//   is), so a bed after midnight is labelled with the evening before and an empty slot with its own day (before: the bed's weekday, empty slots counted back from the last bed).
+//   The p60 mask is bridged inside SleepNight.analyse (gap bridge, MG_sleep124 124.4), so stagerWake and the stages see it.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) load / forNight: the night's SpO2 and windows are its own (SleepNight.Night.spo2 / spo2Windows: Spo2's rule over asleep seconds) and
+//   load takes the Today numbers again after the p60 rule (TodayModel.refreshNight: the vitals follow the mask).
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the 24-hour zones (zoneSec) are worked out by zonesFor: each second at its minute's walking-corrected heart rate (MgCalibrations.walkHr,
+//   the Activity screen's correction: minutes of 100 or more steps by the app's one step rule read at heart rate minus 24); maxHr is the profile's (HrProfile.maxHr). Low, mean, high stay raw.
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the p60 rule (POST HOC): with V3's trees, asleep = the frame's asleep seconds minus V3's sure wake (WAKE at >= 0.6) after first sleep
 //   (SleepNight.applyStagerWake) and the stages follow that mask (SleepNight.staged: light + deep + REM = asleep). stagerWake() applies it to a night from the day log (the Rest
 //   page's V3 inputs and cache); load / forNight / stagesForExport take the night along. Without the trees the frame's totals stand.
@@ -289,6 +296,16 @@ final class HealthModel {
         return 0;
     }
 
+    /** 0.122.0 (B122-R): seconds in each of the five zones (zoneOfHr) of per-second records in time order (ts ascending, hr 0 = none, steps = the strap's counter): each heart
+     *  rate over 30 is taken at its minute's walking-corrected value (MgCalibrations.walkHr; the minute's steps by MgCalibrations.MinuteSteps, UTC minutes). Pure. */
+    static long[] zonesFor(long[] ts, int[] hr, int[] steps, int maxHr) {
+        long[] z = new long[5]; int n = Math.min(ts.length, Math.min(hr.length, steps.length));
+        MgCalibrations.MinuteSteps ms = new MgCalibrations.MinuteSteps(0L);
+        for (int i = 0; i < n; i++) ms.feed(ts[i], steps[i]);
+        for (int i = 0; i < n; i++) { if (hr[i] <= 30) continue; z[zoneOfHr((int) Math.round(MgCalibrations.walkHr(hr[i], ms.steps(ms.bucket(ts[i])))), maxHr)]++; }
+        return z;
+    }
+
     // ------------------------------------------------------------------ database wrapper (call off the main thread)
     static Data load(Context c, int maxHr, double goalH) {
         Data d = new Data();
@@ -305,17 +322,20 @@ final class HealthModel {
                 q = db.rawQuery("SELECT hr FROM r18 WHERE ts = ?", new String[] {String.valueOf(newest)});
                 if (q.moveToFirst()) d.nowHr = q.getInt(0);
                 q.close();
-                // zones, min, mean and max over the last 24 h
-                q = db.rawQuery("SELECT hr FROM r18 WHERE ts >= ? AND hr > 30", new String[] {String.valueOf(newest - 86400L)});
+                // zones, min, mean and max over the last 24 h (0.122.0: every record, for the steps of each minute; zones walking-corrected by zonesFor)
+                q = db.rawQuery("SELECT ts, hr, steps FROM r18 WHERE ts >= ? ORDER BY ts", new String[] {String.valueOf(newest - 86400L)});
+                int nr = q.getCount(); long[] zt = new long[Math.max(0, nr)]; int[] zh = new int[zt.length], zs = new int[zt.length]; int k = 0;
                 long sum = 0, cnt = 0, mn = Long.MAX_VALUE, mx = 0;
-                while (q.moveToNext()) {
-                    int h = q.getInt(0);
-                    d.zoneSec[zoneOfHr(h, maxHr)]++;
+                while (q.moveToNext() && k < zt.length) {
+                    zt[k] = q.getLong(0); int h = q.getInt(1); zh[k] = h; zs[k] = q.getInt(2); k++;
+                    if (h <= 30) continue;
                     sum += h; cnt++;
                     if (h < mn) mn = h;
                     if (h > mx) mx = h;
                 }
                 q.close();
+                if (k < zt.length) { zt = java.util.Arrays.copyOf(zt, k); zh = java.util.Arrays.copyOf(zh, k); zs = java.util.Arrays.copyOf(zs, k); }
+                d.zoneSec = zonesFor(zt, zh, zs, maxHr);
                 if (cnt > 0) { d.hr24Mean = sum / (double) cnt; d.hr24Min = mn; d.hr24Max = mx; }
             }
             // stages for the latest night
@@ -330,8 +350,8 @@ final class HealthModel {
                 List<double[]> h10 = null; try { h10 = H10Hrv.beatsBetween(c, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
                 stagesFor(recs, n.bedTs, n.endTs, d, h10, (long[]) lx[0], (double[]) lx[1], n);          // 0.121.0: the p60 rule on the night (DayLog.today applied it already: same V3, cached)
                 d.day.sleepPct = 100.0 * (n.tstH + d.day.napH) / goalH;
-                if (d.day.nowStat != null) d.day.nowStat.tstH = n.tstH;
-                d.spo2Windows = Spo2.windows(recs);
+                TodayModel.refreshNight(d.day);                                                         // 0.122.0: stat, SpO2, resting rate, recovery from the p60 night (= DayLog.today's)
+                d.spo2Windows = n.spo2Windows;                                                          // 0.122.0: the night's own windows (asleep seconds, Spo2's rule)
             }
             // last seven nights
             d.nights = earlier;                                                // 0.113.0: the same nightStats result as today() used
@@ -348,7 +368,7 @@ final class HealthModel {
                     int slot = 6 - (int) (lastDay - dayIndex(s.bed));
                     if (slot >= 0 && slot < 7) { d.lastSeven[slot] = s.tstH; d.lastSevenBed[slot] = s.bed; }
                 }
-                for (int i = 0; i < 7; i++) if (d.lastSevenBed[i] == 0) d.lastSevenBed[i] = d.nights.get(d.nights.size() - 1).bed - (6 - i) * 86400L;
+                for (int i = 0; i < 7; i++) d.lastSevenBed[i] = dayNoon(lastDay - (6 - i));      // 0.122.0 (F8): every slot labelled by its own evening (the bed's date, after midnight the day before)
             }
         } catch (Throwable ignored) { }
         d.readings = readings(c);
@@ -370,20 +390,27 @@ final class HealthModel {
             SleepNight.Night n = SleepNight.analyse(recs); if (n == null) return null;
             Data d = new Data(); d.nowHr = base.nowHr; d.nowTs = base.nowTs; d.zoneSec = base.zoneSec; d.hr24Min = base.hr24Min; d.hr24Max = base.hr24Max; d.hr24Mean = base.hr24Mean;
             d.lastSeven = base.lastSeven; d.lastSevenBed = base.lastSevenBed; d.nights = base.nights; d.stress = base.stress; d.readings = base.readings;
-            TodayModel.Day dy = new TodayModel.Day(); dy.sleepGoalH = goalH; dy.maxHr = base.day != null ? base.day.maxHr : 167; dy.night = n; dy.spo2 = Spo2.summarize(Spo2.windows(recs)); dy.napH = 0; dy.sleepPct = 100.0 * n.tstH / goalH;
-            d.day = dy; d.spo2Windows = Spo2.windows(recs);
+            TodayModel.Day dy = new TodayModel.Day(); dy.sleepGoalH = goalH; dy.maxHr = base.day != null ? base.day.maxHr : 167; dy.night = n; dy.spo2 = n.spo2; dy.napH = 0; dy.sleepPct = 100.0 * n.tstH / goalH;
+            d.day = dy; d.spo2Windows = n.spo2Windows;                                                 // 0.122.0: the night's own SpO2 (Spo2's rule over asleep seconds)
             q = db.rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(n.bedTs - 600L), String.valueOf(n.endTs + 600L)});
             List<byte[]> nr = new ArrayList<>(); while (q.moveToNext()) nr.add(q.getBlob(0)); q.close();
             Object[] lx = phoneLux(db, n.bedTs - 600L, n.endTs + 600L);                              // 0.119.0 (SL11)
             List<double[]> h10 = null; try { h10 = H10Hrv.beatsBetween(c, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
             stagesFor(nr, n.bedTs, n.endTs, d, h10, (long[]) lx[0], (double[]) lx[1], n);            // 0.121.0: the p60 rule (asleep, efficiency, WASO, woke; stages follow)
             dy.sleepPct = 100.0 * n.tstH / goalH;
+            dy.spo2 = n.spo2; d.spo2Windows = n.spo2Windows; dy.restingHr = n.hrLow5;                  // 0.122.0: the vitals followed the p60 mask
             return d;
         } catch (Throwable t) { return null; }
     }
 
-    private static long dayIndex(long unix) {
+    static long dayIndex(long unix) {
         return (unix + new java.util.GregorianCalendar().getTimeZone().getOffset(unix * 1000L) / 1000L - 12 * 3600L) / 86400L;
+    }
+
+    /** 0.122.0 (F8): unix seconds of local noon of the day dayIndex names (the evening a slot of YOUR LAST SEVEN stands for). */
+    static long dayNoon(long dayIdx) {
+        long t = dayIdx * 86400L + 12 * 3600L;
+        return t - new java.util.GregorianCalendar().getTimeZone().getOffset(t * 1000L) / 1000L;
     }
 
     // ------------------------------------------------------------------ ECG readings saved by the app

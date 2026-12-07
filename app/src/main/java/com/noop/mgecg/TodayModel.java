@@ -7,6 +7,17 @@ import java.util.Comparator;
 import java.util.GregorianCalendar;
 import java.util.List;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (INT122) NightStat.partial = B122-N1's statOf (records under 90 % of the night, or the log starts / ends inside it), the flag B122-R's
+//   SleepDebt skips; Day.restingHr = the night's hrLow5 (B122-N2's asleep rule), the 24-h lowest 5-minute median kept apart as low24 (B122-R).
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) one resting heart rate: Day.restingHr = the latest night's hrLow5 (SleepNight: the lowest 5-min median of gate-ok interval heart rate
+//   over asleep seconds, 0.1 bpm); the rolling 24-h 'lowest 5-minute median' of the strap's 1-s heart rate is gone (the 24-h chart keeps its 5-min medians). Day.spo2 = the night's
+//   own (SleepNight.Night.spo2: Spo2's rule over its asleep seconds). refreshNight(day): after the p60 rule changed the night's mask (DayLog.today / HealthModel.load), the
+//   night's stat, SpO2, resting rate and recovery are taken again.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) effort minutes use the Activity screen's walking correction (MgCalibrations.walkHr: minutes of 100 or more steps read at heart rate
+//   minus 24; walkCorrectedMin counts them) and trimpHour (the effort each hour from 04:00, for the effort ring) comes from the same minutes; steps = the corrected (Helio-equivalent)
+//   ESTIMATE by the app's one step rule (MgCalibrations.MinuteSteps), stepsRaw = the counter by that rule (it added any jump up to 2000, also across gaps);
+//   restingHr = THE night resting heart rate (the latest night's hrLow5, the rule of SleepNight / B122-N2) and NaN without a night; the lowest 5-minute bin of the last 24 h
+//   is low24 (it was called 'resting' and 'last night's lowest'). NightStat.partial (a night whose log starts or ends inside it): left out of the sleep debt (SleepDebt).
 /**
  * What the Today screen shows, computed from the per-second records (R18). Pure Java so it can be tested off the phone.
  *
@@ -30,18 +41,23 @@ final class TodayModel {
         long bed;
         double tstH = Double.NaN, hrLow5 = Double.NaN, rmssd = Double.NaN, skin = Double.NaN, br = Double.NaN;
         int spo2Median = -1;
+        boolean partial;                         // 0.122.0 (B122-N1 F5 + B122-R): part of the night is missing: records cover under 90 % of it (Night.partial) or the log starts / ends inside it (partialStart / partialEnd); left out of the sleep debt (SleepDebt)
     }
 
     static final class Day {
         SleepNight.Night night;                 // latest complete night, or null
         Spo2.Summary spo2;                      // that night's SpO2 windows, or null
         double sleepGoalH = 8.0, sleepPct = Double.NaN;
-        double restingHr = Double.NaN;          // lowest 5-minute median heart rate in the last 24 h
+        double restingHr = Double.NaN;          // 0.122.0: THE night resting heart rate = night.hrLow5 (NaN without a night); was the lowest 5-minute bin of the last 24 h
+        double low24 = Double.NaN;              // 0.122.0: the lowest 5-minute median heart rate in the last 24 h (naps and evenings included)
         long[] hrT = new long[0];               // 5-minute medians over the last 24 h
         float[] hrV = new float[0];
         int[] zoneMin = new int[6];             // minutes in zones 0 (<50 %), 1 (50-60 %) ... 5 (90 % and over)
         double trimp, effort;
-        int steps, walkMin, runMin;
+        int steps, walkMin, runMin;             // 0.122.0: steps = corrected estimate (MgCalibrations), the headline
+        int stepsRaw;                           // 0.122.0: the strap's counter by the app's one rule
+        int walkCorrectedMin;                   // 0.122.0: effort minutes of 100 or more steps, zoned at heart rate minus 24
+        double[] trimpHour = new double[24];    // 0.122.0: load per hour from local 04:00 (dayStartOf(newestTs)), the same minutes as trimp
         long dayStart;                          // effort and steps count from here
         double loggedH;
         long newestTs, oldestTs;
@@ -167,7 +183,24 @@ final class TodayModel {
         s.bed = n.bedTs;
         s.tstH = n.tstH; s.hrLow5 = n.hrLow5; s.rmssd = n.rmssd; s.skin = n.skinMedian; s.br = n.brMedian;
         s.spo2Median = sp == null ? -1 : sp.median;
+        s.partial = n.partial || n.partialStart || n.partialEnd;
         return s;
+    }
+
+    /** 0.122.0: after the night's asleep mask changed (SleepNight.applyStagerWake: the vitals follow it), take the night's stat, SpO2, resting rate and recovery again
+     *  (the same rules as compute; the sleep ring % is left to the caller, as before). */
+    static void refreshNight(Day d) {
+        if (d == null || d.night == null) return;
+        if (d.night.spo2 != null) d.spo2 = d.night.spo2;
+        d.restingHr = d.night.hrLow5;
+        NightStat now = statOf(d.night, d.spo2);
+        if (d.nowStat != null) now.bed = d.nowStat.bed;
+        d.nowStat = now;
+        List<NightStat> earlier = d.earlierNights == null ? new ArrayList<NightStat>() : d.earlierNights;
+        double[] rec = recovery(now, earlier);
+        d.recovery = Double.NaN; d.zRhr = Double.NaN; d.zHrv = Double.NaN;
+        if (rec != null) { d.recovery = rec[0]; d.zRhr = rec[1]; d.zHrv = rec[2]; d.baselineNights = (int) rec[3]; }
+        else { int c = 0; for (NightStat s : earlier) if (s.bed < now.bed && !Double.isNaN(s.hrLow5) && !Double.isNaN(s.rmssd)) c++; d.baselineNights = c; }
     }
 
     /**
@@ -205,7 +238,7 @@ final class TodayModel {
                 d.naps = SleepNight.naps(Arrays.copyOf(st, ns), Math.max(d.night.endTs, cc[1]), d.newestTs);      // 0.105.1: the end of the JOINED night (a block joined over an up gap is never a nap)
                 double napSec = 0; for (long[] nb : d.naps) napSec += nb[2];
                 d.napH = napSec / 3600.0;
-                d.spo2 = Spo2.summarize(Spo2.windows(nr));
+                d.spo2 = d.night.spo2 != null ? d.night.spo2 : Spo2.summarize(Spo2.windows(nr));      // 0.122.0: the night's own (Spo2's rule over its asleep seconds)
                 d.sleepPct = 100.0 * (d.night.tstH + d.napH) / sleepGoalH;                  // 0.44.0: the sleep ring shows night plus naps
                 NightStat now = statOf(d.night, d.spo2);
                 d.nowStat = now; d.earlierNights = earlier;
@@ -219,7 +252,7 @@ final class TodayModel {
             }
         }
 
-        // last 24 h: 5-minute median heart rate, resting heart rate, logged hours
+        // last 24 h: 5-minute median heart rate (the chart), logged hours; 0.122.0: the resting heart rate is the night's (restingHr below)
         long from24 = d.newestTs - 86400L;
         int nBins = 288;
         double[][] bins = new double[nBins][];
@@ -238,7 +271,7 @@ final class TodayModel {
         d.loggedH = logged / 3600.0;
         List<Long> ht = new ArrayList<>();
         List<Float> hv = new ArrayList<>();
-        double rest = Double.NaN;
+        double rest = Double.NaN;                                         // 0.122.0 (B122-R): the lowest 5-minute median of the last 24 h, kept as low24 (B122-N2 dropped it as 'resting')
         for (int i = 0; i < nBins; i++) {
             if (cnt[i] < 120) continue;
             double m = median(bins[i], cnt[i]);
@@ -246,7 +279,8 @@ final class TodayModel {
             hv.add((float) m);
             if (Double.isNaN(rest) || m < rest) rest = m;
         }
-        d.restingHr = rest;
+        d.low24 = rest;                                                   // 0.122.0 (B122-R): the 24-h low kept apart, not called resting
+        d.restingHr = d.night != null ? d.night.hrLow5 : Double.NaN;      // 0.122.0: one resting heart rate, the night's (B122-N2's hrLow5 over asleep seconds)
         d.hrT = new long[ht.size()];
         d.hrV = new float[hv.size()];
         for (int i = 0; i < d.hrT.length; i++) { d.hrT[i] = ht.get(i); d.hrV[i] = hv.get(i); }
@@ -259,26 +293,31 @@ final class TodayModel {
         double[][] mb = new double[Math.max(1, minutes + 1)][];
         int[] mc = new int[mb.length];
         for (int i = 0; i < mb.length; i++) mb[i] = new double[60];
-        int prevSteps = -1;
         long walk = 0, run = 0;
+        MgCalibrations.MinuteSteps ms = new MgCalibrations.MinuteSteps(ds);      // 0.122.0: the app's one step rule, minutes counted from ds like the effort minutes
         for (byte[] f : u) {
             long t = R18Codec.ts(f);
-            if (t < ds) { prevSteps = R18Codec.steps(f); continue; }
+            ms.feed(t, R18Codec.steps(f));                                     // records before ds only set the counter the first step of the day is counted from
+            if (t < ds) continue;
             int h = R18Codec.hr(f);
             int m = (int) ((t - ds) / 60L);
             if (h > 30 && m >= 0 && m < mb.length && mc[m] < 60) mb[m][mc[m]++] = h;
-            int sc = R18Codec.steps(f);
-            if (prevSteps >= 0) { int dl = sc - prevSteps; if (dl < 0) dl += 65536; if (dl >= 0 && dl <= 2000) d.steps += dl; }
-            prevSteps = sc;
             int act = R18Codec.u8(f, 63);
             if (act == 1) walk++; else if (act == 2) run++;
         }
         d.walkMin = (int) (walk / 60L); d.runMin = (int) (run / 60L);
+        double[] st2 = ms.totals(0, mb.length - 1);
+        d.stepsRaw = (int) Math.round(st2[0]); d.steps = (int) Math.round(st2[1]);
+        long ds4 = dayStartOf(d.newestTs);
         for (int i = 0; i < mb.length; i++) {
             if (mc[i] < 20) continue;
-            int z = zoneOf(median(mb[i], mc[i]), maxHr);
+            int sm = ms.steps(i);
+            if (sm >= MgCalibrations.WALK_SPM) d.walkCorrectedMin++;
+            int z = zoneOf(MgCalibrations.walkHr(median(mb[i], mc[i]), sm), maxHr);      // 0.122.0: the Activity screen's walking correction
             d.zoneMin[z]++;
             d.trimp += z;               // zone 0 weighs 0, zones 1-5 weigh 1-5 per minute
+            long mt = ds + 60L * i; int hk = (int) Math.floorDiv(mt - ds4, 3600L);
+            if (hk >= 0 && hk < 24) d.trimpHour[hk] += z;
         }
         d.effort = effortOf(d.trimp);
         return d;

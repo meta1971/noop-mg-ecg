@@ -4,6 +4,8 @@ package com.noop.mgecg;
 // pill says "Just above your usual" when the newest reading is outside it by no more than its own error and "Above your usual" for a clear change; usualLine() and afeLine() are the
 // card's two lines ("Your usual (evening readings): 61 to 69 bpm, the middle 80 % of 14 comparable readings in 30 days. Darker band: the middle half, 63 to 67 bpm." and the readings left
 // out for the strap's sensor chip).
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) three tiers of the one usual (UsualRule) for night cards and 'what changed': 'Within your usual', 'A little higher / lower than usual'
+//   (NEUTRAL, grey words, not counted), 'Clearly higher / lower than usual' (more than one band width: coloured, counted). ECG cards on Baseline keep their words.
 // FILE VERSION 0.108.0 (2 Dec 2026): headline(): the card line "today 62 bpm · usual 58–64 · up 3 on your usual" (Part list; the up / down words carry the kind the screen colours: green the better way, amber the other way, grey where the measure has no better direction or the value sits inside your usual band); usualChip(): the card's status pill from the same usual (TrendStats.usual), NEUTRAL = moved, no better direction.
 // FILE VERSION 0.94.0 (26 Nov 2026): week(): the one sentence "what changed this week" (Part list, so the screen can colour the changed figures).
 // FILE VERSION 0.49.0 (9 Nov 2026): the words of the Trends screen (status chips, trend lines, the pattern summary), pure Java so they can be tested off the phone.
@@ -23,7 +25,7 @@ final class TrendText {
     /** 0.108.0: Part kind of the up / down word: 1 the better way (green), 2 the other way (amber), 3 grey (no better direction, inside the band, or no usual yet). */
     static int moveKind(TrendSeries.Series s, TrendStats.Usual u) {
         if (u == null || !u.enough || s.good == 0 || Double.isNaN(u.delta)) return 3;
-        if (u.side == 0 && !TINT_INSIDE) return 3;
+        if ((u.side == 0 || (!u.baseline && !u.clear)) && !TINT_INSIDE) return 3;      // 0.122.0: 'a little' outside is not coloured either (UsualRule tiers)
         int f = favour(s, u.delta); return f > 0 ? 1 : f < 0 ? 2 : 3;
     }
 
@@ -47,7 +49,9 @@ final class TrendText {
     /** 0.108.0: {text, kind} of the card pill from the usual band: Learning your usual / In your usual range / Above (Below) your usual, kind BETTER, WATCH or NEUTRAL by the measure's better direction. */
     static Object[] usualChip(TrendSeries.Series s, TrendStats.Usual u) {
         if (u == null || !u.enough) return new Object[] { "Learning your usual", LEARNING };
-        if (u.side == 0) return new Object[] { "In your usual range", USUAL };
+        if (u.side == 0) return new Object[] { u.baseline ? "In your usual range" : "Within your usual", USUAL };
+        if (!u.baseline && !u.clear) return new Object[] { u.side > 0 ? "A little higher than usual" : "A little lower than usual", NEUTRAL };      // 0.122.0 (B122-R): no colour alert
+        if (!u.baseline) { int f0 = s.good == 0 ? 0 : favour(s, u.side); return new Object[] { u.side > 0 ? "Clearly higher than usual" : "Clearly lower than usual", f0 > 0 ? BETTER : f0 < 0 ? WATCH : NEUTRAL }; }
         int f = s.good == 0 ? 0 : favour(s, u.side);
         String w = u.baseline && !u.clear ? (u.side > 0 ? "Just above your usual" : "Just below your usual") : (u.side > 0 ? "Above your usual" : "Below your usual");      // 0.117.0 (B1): within the reading's own error
         return new Object[] { w, f > 0 ? BETTER : f < 0 ? WATCH : NEUTRAL };
@@ -85,10 +89,11 @@ final class TrendText {
     /** {text, kind}. */
     static Object[] chip(TrendSeries.Series s, TrendStats.Result r) {
         if (!r.enough) return new Object[] { "Learning your usual", LEARNING };
-        if (r.status == 0) return new Object[] { "In your usual range", USUAL };
-        int f = favour(s, r.z); boolean well = Math.abs(r.status) == 2;
-        String t = well ? (r.status > 0 ? "Well above usual" : "Well below usual") : (r.status > 0 ? "Higher than usual" : "Lower than usual");
-        int kind = f > 0 ? BETTER : f < 0 ? (well ? WARN : WATCH) : WATCH;
+        if (r.status == 0) return new Object[] { "Within your usual", USUAL };
+        if (Math.abs(r.status) == 1) return new Object[] { r.status > 0 ? "A little higher than usual" : "A little lower than usual", NEUTRAL };      // 0.122.0 (B122-R): shown, not an alert
+        int f = favour(s, r.z);
+        String t = r.status > 0 ? "Clearly higher than usual" : "Clearly lower than usual";
+        int kind = f > 0 ? BETTER : f < 0 ? WARN : WATCH;
         return new Object[] { t, kind };
     }
 
@@ -114,7 +119,7 @@ final class TrendText {
         for (int i = 0; i < all.size(); i++) {
             TrendStats.Result r = js.get(i).r;
             if (r.n == 0 || !r.enough) continue;
-            if (r.status != 0) moved.add(new int[] { i }); else same.add(i);
+            if (Math.abs(r.status) == 2) moved.add(new int[] { i }); else same.add(i);      // 0.122.0: what changed counts only 'clearly' (UsualRule tiers)
         }
         if (moved.isEmpty() && same.isEmpty()) { out.add(new Part("Not enough history yet to say what changed. Each measure needs 5 earlier values to have a usual.", 0)); return out; }
         java.util.Collections.sort(moved, new java.util.Comparator<int[]>() {
@@ -125,18 +130,18 @@ final class TrendText {
             TrendSeries.Series s = all.get(moved.get(k)[0]); TrendStats.Result r = js.get(moved.get(k)[0]).r;
             int f = favour(s, r.delta);
             out.add(new Part((k == 0 ? s.name : lowerFirst(s.name)) + " is ", 0));
-            out.add(new Part(fmtU(s, Math.abs(r.delta)) + (r.delta > 0 ? " higher" : " lower"), f > 0 ? 1 : f < 0 ? 2 : 3));
-            out.add(new Part(k == 0 ? " than your usual" : "", 0));
+            out.add(new Part("clearly " + (r.delta > 0 ? "higher" : "lower") + " (" + fmtU(s, Math.abs(r.delta)) + ")", f > 0 ? 1 : f < 0 ? 2 : 3));
+            out.add(new Part(k == 0 ? " than usual" : "", 0));
             out.add(new Part(k < m - 2 ? ", " : k == m - 2 ? " and " : ".", 0));
         }
-        if (moved.size() > m) out.add(new Part(" " + (moved.size() - m) + " more " + (moved.size() - m == 1 ? "measure is" : "measures are") + " outside your usual too.", 0));
+        if (moved.size() > m) out.add(new Part(" " + (moved.size() - m) + " more " + (moved.size() - m == 1 ? "measure is" : "measures are") + " clearly outside your usual too.", 0));
         if (!same.isEmpty()) {
             int q = Math.min(2, same.size());
             StringBuilder b = new StringBuilder(moved.isEmpty() ? "" : " ");
             b.append("Your ");
             for (int k = 0; k < q; k++) { String nm = all.get(same.get(k)).name; b.append(k == 0 ? lowerFirst(nm) : lowerFirst(nm)); if (k < q - 2) b.append(", "); else if (k == q - 2) b.append(" and "); }
-            b.append(q == 1 ? " is where it usually sits." : " are where they usually sit.");
-            if (same.size() > q) b.append(" ").append(same.size() - q).append(" more ").append(same.size() - q == 1 ? "is" : "are").append(" inside your usual too.");
+            b.append(q == 1 ? " is within or a little off your usual." : " are within or a little off your usual.");
+            if (same.size() > q) b.append(" ").append(same.size() - q).append(" more ").append(same.size() - q == 1 ? "is" : "are").append(" too.");
             out.add(new Part(b.toString(), 0));
         }
         return out;
@@ -155,8 +160,8 @@ final class TrendText {
             if (s.ecg) ne = Math.max(ne, js.get(i).nAll); else nn = Math.max(nn, js.get(i).nAll);
             if (!r.enough) { learning++; continue; }
             String nm = s.name;
-            if (r.status != 0) {
-                int f = favour(s, r.z); String how = signed(s, r.delta) + " " + (r.z > 0 ? "above" : "below") + " your usual";
+            if (Math.abs(r.status) == 2) {      // 0.122.0: only 'clearly' outside is told as a change
+                int f = favour(s, r.z); String how = "clearly " + (r.z > 0 ? "higher" : "lower") + " than usual (" + signed(s, r.delta) + " on its median)";
                 if (f > 0) good.add(nm + " is " + how); else watch.add(nm + " is " + how);
             } else if (r.trend != 0) {
                 int f = favour(s, r.slopePerWeek); String how = (r.trend > 0 ? "rising " : "falling ") + String.format(Locale.UK, "%.1f", Math.abs(r.slopePerWeek)) + " a week";

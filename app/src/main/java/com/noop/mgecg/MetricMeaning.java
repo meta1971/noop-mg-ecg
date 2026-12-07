@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 3 + 4): (1) leadOffset: lead I from wrist to finger reads intervals shorter than the 12-lead global values the adult limits are
+//   made for; PTB-XL lead I through the strap chain (EcgIntervals + W1Beats + 0.40 Hz pole + his wrist noise) against 12SL global: QTcF -8.3 ms (178 records), QRS -10 ms (453), PR -10 ms (55).
+//   The value shown stays as measured; ReadingSummary and EcgOpinion compare value + leadOffset with the limits and say so. QTc limit by sex (qtcFor: 450 men, 460 women).
+//   (2) RMSSD / SDNN texts describe the NN rules of 0.109.0 (32 % neighbour rule, early-beat pairs and runs, run edges; was "20 %" and "30 % of the median") and the 0.122.0 minimum sizes;
+//   the RMSSD uncertainty text is the NSRDB short-reading scatter (was the app-vs-strap agreement on the same beats).
 // FILE VERSION 0.117.0 (6 Dec 2026, U1): NEW. The meaning layer: one entry for every heart, ECG, HRV and rhythm number the app shows (id, label, unit), with
 //   what it means, how this wrist strap (lead I: left wrist under the band, right fingertip on the clasp) measures it and where that is weak, the usual adult range
 //   as used in ECG practice (labelled "usual adult range", never a diagnosis; where there is no firm range the text says so and the bounds are NaN), what moves it,
@@ -39,6 +44,10 @@ final class MetricMeaning {
     double low = Double.NaN, high = Double.NaN;
     /** RED edges: RED only when v < redLow or v > redHigh; NaN = never RED on that side. Set beyond the adult range by the strap's uncertainty unless noted. */
     double redLow = Double.NaN, redHigh = Double.NaN;
+    /** 0.122.0: added to the value before it is compared with the usual adult range (lead I reads this much shorter than the 12-lead global value; PTB-XL through the strap chain). 0 = none. */
+    double leadOffset = 0;
+    /** 0.122.0: the value compared with the adult range (shown value + leadOffset). */
+    double forRange(double v) { return v + leadOffset; }
     /** Typical uncertainty of one reading on this strap: absolute (unit) and relative (fraction of the value); the larger applies. */
     double unc = 0, uncRel = 0;
     /** Own-band sanity: a band wider than this (unit), or with p90 / p10 above maxBandRatio, is not used as "your usual". NaN = no check. */
@@ -87,7 +96,7 @@ final class MetricMeaning {
         if (!female) return b;
         MetricMeaning w = new MetricMeaning(b.id, b.label, b.unit); w.say = b.say;
         w.meaning = b.meaning; w.strap = b.strap; w.range = b.range; w.moves = b.moves; w.repeat = b.repeat; w.doctor = b.doctor; w.uncText = b.uncText; w.explainedBy = b.explainedBy; w.noRange = b.noRange;
-        w.low = b.low; w.redLow = b.redLow; w.unc = b.unc; w.uncRel = b.uncRel; w.bandMaxWidth = b.bandMaxWidth; w.maxBandRatio = b.maxBandRatio; w.lowWhy = b.lowWhy; w.highWhy = b.highWhy; w.dec = b.dec;
+        w.low = b.low; w.redLow = b.redLow; w.unc = b.unc; w.uncRel = b.uncRel; w.bandMaxWidth = b.bandMaxWidth; w.maxBandRatio = b.maxBandRatio; w.lowWhy = b.lowWhy; w.highWhy = b.highWhy; w.dec = b.dec; w.leadOffset = b.leadOffset;      // 0.122.0
         w.high = 460; w.redHigh = 460 + b.unc; w.rangeShort = "390 to 460 ms for women";
         return w;
     }
@@ -112,8 +121,8 @@ final class MetricMeaning {
 
         m = add(RMSSD, "HRV (RMSSD)", "ms");
         m.meaning = "How much the gap from one beat to the next changes, beat to beat. It mostly reflects the calming (vagal) pull on the heart, which rises and falls with each breath.";
-        m.strap = "From the same exact beat times as heart rate, over the clean part of a one to three minute seated reading. Gaps next to an odd-shaped beat, or jumping more than 20 % from their neighbours, are set aside first. A short reading is a snapshot: one missed or extra beat can move it by several ms.";
-        m.uncText = "Typical uncertainty about 3 ms: the app's and the strap's own RMSSD differed by 0 to 3 ms on the same readings, and the 2 ms timing grid adds under 1 % at 11 to 20 ms.";
+        m.strap = "From the same exact beat times as heart rate, over the clean part of a one to three minute seated reading. Set aside first: gaps next to an odd-shaped beat, gaps more than 32 % away from the median of their two neighbours on each side, an early beat with its pause (and runs of up to 4 early beats), and the first and last gap of each clean stretch. Shown only when the rhythm is Regular or Early beats and at least 30 pairs of clean gaps over 30 seconds are left. A short reading is a snapshot: one missed or extra beat can move it by several ms.";
+        m.uncText = "Typical uncertainty: a short stretch of a healthy heart reads about 24 % away from the same 5 minutes at 30 pairs of gaps, 17 % at 90 and 15 % at 120 (2,499 five-minute stretches of the Normal Sinus Rhythm Database); the app's and the strap's own RMSSD on the same beats agree within 0 to 3 ms, which is not this.";
         m.range = "There is no single adult range. Five-minute recordings in healthy adults average 42 ms (usual 19 to 75 ms), and RMSSD falls with age, to about half its value in the 20s by the 50s. Short seated readings in the 50s often sit below 19 ms without meaning anything, so compare only with your own readings at the same time of day.";
         m.noRange = "people differ too much for one adult range, and short seated readings in the 50s often sit below the 19 to 75 ms quoted for younger adults";
         m.unc = 3; m.maxBandRatio = 6; m.bandMaxWidth = 60;
@@ -124,7 +133,7 @@ final class MetricMeaning {
 
         m = add(SDNN, "HRV (SDNN)", "ms");
         m.meaning = "The spread of all the beat gaps over the reading, so it carries slow swings as well as the beat-to-beat change.";
-        m.strap = "From the clean beat gaps of the reading (gaps within 30 % of the median). It grows with the length of the recording, so a one to three minute reading is not comparable with 5-minute or 24-hour values.";
+        m.strap = "From the same clean beat gaps as RMSSD (the rules there), shown from 60 clean gaps over 60 seconds on a regular rhythm. It grows with the length of the recording, so a one to three minute reading is not comparable with 5-minute or 24-hour values.";
         m.range = "No firm adult range for short readings. Five-minute values in healthy adults average about 50 ms (32 to 93); men aged 45 to 54 average about 37 ms.";
         m.noRange = "it depends on the length of the recording";
         m.unc = 3; m.bandMaxWidth = 60;
@@ -234,8 +243,8 @@ final class MetricMeaning {
         m.meaning = "The time from the start of the P wave to the start of the main spike: how long each beat takes to pass from the top chambers to the bottom ones.";
         m.strap = "Measured on the averaged beat. The P wave is small on a wrist lead and its start is hard to place, so PR is withheld when the P wave cannot be placed.";
         m.uncText = "Typical error 10 ms against annotated ECGs, and about one value in four is off by more than 20 ms.";
-        m.range = "Usual adult range 120 to 200 ms.";
-        m.rangeShort = "120 to 200 ms"; m.low = 120; m.high = 200; m.unc = 10;
+        m.range = "Usual adult range 120 to 200 ms, on a 12-lead ECG. Lead I through this strap read PR about 10 ms shorter than the 12-lead value (55 public records), so the app adds 10 ms before comparing; the number shown is the one measured.";
+        m.rangeShort = "120 to 200 ms"; m.low = 120; m.high = 200; m.unc = 10; m.leadOffset = 10;      // 0.122.0
         // 0.117.0 (review): no red edges, so PR is amber at most: the P onset is weak on a wrist lead (p97 PR 92 ms) and a steady bias would confirm itself
         m.lowWhy = "On a wrist lead the start of the small P wave is hard to place, so a short PR here is often a measuring limit, not the heart.";
         m.highWhy = "A long PR is often harmless; on this lead a P start placed too early, or noise before the P wave, can also lengthen it.";
@@ -249,8 +258,8 @@ final class MetricMeaning {
         m.meaning = "How long the main spike lasts: the time the bottom chambers take to fire.";
         m.strap = "Slope rule on the averaged beat (40 Hz). On this strap it usually reads 75 to 100 ms. One lead can miss the earliest or latest part another lead sees, and the live figure reads 2 to 8 ms shorter than the report.";
         m.uncText = "Typical error 8 ms against 104 annotated ECGs.";
-        m.range = "Usual adult range: under 120 ms.";
-        m.rangeShort = "under 120 ms"; m.high = 120; m.unc = 8; m.redHigh = 120 + 8;
+        m.range = "Usual adult range: under 120 ms, on a 12-lead ECG. Lead I through this strap read QRS about 10 ms shorter than the 12-lead value (453 public records), so the app adds 10 ms before comparing; the number shown is the one measured.";
+        m.rangeShort = "under 120 ms"; m.high = 120; m.unc = 8; m.redHigh = 120 + 8; m.leadOffset = 10;      // 0.122.0
         m.highWhy = "Noise or a shifted finger can widen the measured spike.";
         m.bandMaxWidth = 30;
         m.moves = "Not everyday habits. Finger placement and noise move the measured value; a sudden shift is more likely those than the heart.";
@@ -272,15 +281,16 @@ final class MetricMeaning {
         m.meaning = "The QT corrected to what it would be at 60 bpm (QT divided by the cube root of the beat gap in seconds), so readings at different heart rates compare.";
         m.strap = "From the QT above. In 51 healthy adults this code gave lead I (what a wrist gives) a median of 400 ms, middle half 390 to 412. Smartwatch QT studies differ from a 12-lead by up to about 60 ms.";
         m.uncText = "Typical error 12 ms, plus this reading's own range; the strap-filter model can move it 8 to 36 ms.";
-        m.range = QTC_REF + " The same statement calls 390 ms or less short, but short-QT syndrome itself is only considered at about 340 ms or less, so 340 to 390 ms on this lead is mostly the method.";
+        m.range = QTC_REF + " The same statement calls 390 ms or less short, but short-QT syndrome itself is only considered at about 340 ms or less, so 340 to 390 ms on this lead is mostly the method. "
+                + "Lead I through this strap read QTc about 8 ms shorter than the 12-lead value (178 public records), so the app adds 8 ms before comparing, and uses the limit of the sex set in Settings; the number shown is the one measured.";
         m.rangeShort = "390 to 450 ms for men"; m.low = 390; m.high = 450; m.unc = 12;
-        m.redLow = 340; m.redHigh = 450 + 12;      // stated rule: low side at the short-QT threshold (lead I median 400, a quarter of healthy readings are under 390); high side past 450 by the 12 ms typical error
+        m.redLow = 340; m.redHigh = 450 + 12; m.leadOffset = 8.3;      // 0.122.0: leadOffset      // stated rule: low side at the short-QT threshold (lead I median 400, a quarter of healthy readings are under 390); high side past 450 by the 12 ms typical error
         m.lowWhy = "Single-lead QT readings can sit a few tens of ms from a 12-lead measurement, and a true short QT is rare.";
         m.highWhy = "A noisy T wave end or a fast rate can lengthen it on this lead, and some medicines and low potassium lengthen it for real.";
         m.bandMaxWidth = 60;
         m.moves = "The time of day (longer asleep), meals (up to about 8 ms shorter 2 hours after breakfast in one study), low potassium or magnesium, and many medicines, some over the counter.";
         m.repeat = "Outside your usual or the adult range: repeat at the same time of day, sitting still.";
-        m.doctor = "If repeat readings stay at or above 450 ms (460 for women), or below 340 ms, show the reports to a doctor and ask for a 12-lead ECG with a measured QT; tell them about any medicines you take. Do not stop a prescribed medicine because of this. " + SAFETY;
+        m.doctor = "If repeat readings stay at or above 450 ms (460 for women) once the app's 8 ms lead offset is added, or below 340 ms, show the reports to a doctor and ask for a 12-lead ECG with a measured QT; tell them about any medicines you take. Do not stop a prescribed medicine because of this. " + SAFETY;
         m.explainedBy = "EcgReport.explainSection 'QT interval and corrected QT', EcgOpinion, Explain.trend('QTc')";
 
         m = add(QTCB, "QTc (Bazett)", "ms");

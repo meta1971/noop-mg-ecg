@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) ONE step-counting rule and ONE walking heart-rate correction for the whole app (AUD-REC 2, 3): stepDelta / MinuteSteps (a counter rise
+//   counts only between records one second apart and only when it is 11 or less; a minute's steps count when it holds 30 seconds of records) is used here, by Today / Health
+//   (TodayModel: the steps headline is now the corrected estimate, raw in the detail) and by Activity (ActivityDetector); walkHr (minutes of 100 or more steps: heart rate
+//   minus 24) is used by Activity, the effort zones (TodayModel), the 24-hour zones (HealthModel) and stress (StressModel).
 // FILE VERSION 0.38.0 (1 Nov 2026): corrections for the MG wrist strap, fitted against the other devices on 26 Oct to 1 Nov 2026 (Helio and WHOOP 5 on the biceps, Polar H10 on the chest). Personal to this strap and this person; shown as
 // a second opinion beside the raw numbers, never in place of them.
 //  - STEPS: the wrist counter over-counts when you are not walking steadily. Helio steps over MG steps by MG steps a minute: 1-19 0.27, 20-39 0.42, 40-59 0.58, 60-79 0.63, 80-99 0.70, 100 or more 0.80; weighting each minute by these
@@ -23,6 +27,52 @@ final class MgCalibrations {
 
     static double stepFactor(int perMin) { return perMin < 1 ? 0.0 : perMin < 20 ? 0.27 : perMin < 40 ? 0.42 : perMin < 60 ? 0.58 : perMin < 80 ? 0.63 : perMin < 100 ? 0.70 : 0.80; }
 
+    // ------------------------------------------------------------------ 0.122.0 (B122-R): the app's one step rule and one walking heart-rate correction
+    /** A rise of the step counter counts only between records one second apart and only when it is at most this (a bigger jump is a glitch or a refilled gap). */
+    static final int MAX_STEPS_PER_S = 11;
+    /** A minute's steps count only when the minute holds at least this many records. */
+    static final int MIN_MINUTE_RECORDS = 30;
+    /** Sustained walking: this many steps in a minute. In such minutes the strap read 24 bpm high against the Polar H10 on 1 Nov (decode log 101). */
+    static final int WALK_SPM = 100;
+    static final double WALK_HR_BIAS = 24.0;
+
+    /** Steps between two records by the rule above (0 when they are not one second apart or the counter jumped). The counter is 16 bit and wraps. */
+    static int stepDelta(long prevT, long prevCounter, long t, long counter) {
+        if (prevT < 0 || t != prevT + 1) return 0;
+        long d = (counter - prevCounter) & 0xFFFFL;
+        return d <= MAX_STEPS_PER_S ? (int) d : 0;
+    }
+
+    /** The corrected (Helio-equivalent) steps of one minute with this many counted steps. */
+    static double corrected(int stepsInMinute) { return stepsInMinute * stepFactor(stepsInMinute); }
+
+    /** The Activity screen's walking correction: heart rate minus 24 in a minute of 100 or more steps, else unchanged. */
+    static double walkHr(double hr, int stepsInMinute) { return walkHr(hr, stepsInMinute, WALK_SPM, WALK_HR_BIAS); }
+    static double walkHr(double hr, int stepsInMinute, int walkSteps, double bias) { return stepsInMinute >= walkSteps ? hr - bias : hr; }
+
+    /** Steps per minute bucket by the rule above, fed in time order. bucket(t) = (t - origin) / 60 (origin 0 = UTC minutes). */
+    static final class MinuteSteps {
+        private final long origin; private long prevT = -1, prevS;
+        private final java.util.HashMap<Long, int[]> m = new java.util.HashMap<Long, int[]>();      // bucket -> {steps, records}
+        MinuteSteps(long origin) { this.origin = origin; }
+        long bucket(long t) { return Math.floorDiv(t - origin, 60L); }
+        void feed(long t, long counter) {
+            int d = stepDelta(prevT, prevS, t, counter); prevT = t; prevS = counter;
+            long b = bucket(t); int[] a = m.get(b); if (a == null) { a = new int[2]; m.put(b, a); }
+            a[0] += d; a[1]++;
+        }
+        /** Steps counted in the bucket (for the walking flag; any number of records). */
+        int steps(long bucket) { int[] a = m.get(bucket); return a == null ? 0 : a[0]; }
+        /** True when the bucket's steps enter a step total (MIN_MINUTE_RECORDS records). */
+        boolean counted(long bucket) { int[] a = m.get(bucket); return a != null && a[1] >= MIN_MINUTE_RECORDS; }
+        /** {raw, corrected} totals over the buckets in [fromBucket, toBucket]. */
+        double[] totals(long fromBucket, long toBucket) {
+            double raw = 0, cor = 0;
+            for (java.util.Map.Entry<Long, int[]> e : m.entrySet()) { long b = e.getKey(); int[] a = e.getValue(); if (b < fromBucket || b > toBucket || a[1] < MIN_MINUTE_RECORDS) continue; raw += a[0]; cor += corrected(a[0]); }
+            return new double[] { raw, cor };
+        }
+    }
+
     /** ECG-equivalent RMSSD (ms) from the median absolute successive difference (ms) of optical intervals. */
     static double eqRmssd(double medAbsDiffMs) { return 3.867 * Math.pow(medAbsDiffMs, 0.548); }
 
@@ -36,17 +86,17 @@ final class MgCalibrations {
     static Result steps(List<long[]> secs, long nowSec) {
         Result r = new Result(); TreeMap<Long, int[]> minute = new TreeMap<Long, int[]>(); long prevT = -1, prevS = 0;       // minute start -> {steps, seconds, lost seconds, hr sum, hr n}
         for (long[] s : secs) {
-            if (prevT >= 0 && s[0] == prevT + 1) { long d = (s[1] - prevS) & 0xFFFFL; if (d < 12) { int[] m = minute.get(s[0] / 60); if (m == null) { m = new int[5]; minute.put(s[0] / 60, m); } m[0] += (int) d; } }
+            int d = stepDelta(prevT, prevS, s[0], s[1]); if (d > 0) { int[] m = minute.get(s[0] / 60); if (m == null) { m = new int[5]; minute.put(s[0] / 60, m); } m[0] += d; }      // 0.122.0: the shared rule (same as before: one second apart, under 12)
             int[] m = minute.get(s[0] / 60); if (m == null) { m = new int[5]; minute.put(s[0] / 60, m); } m[1]++; if (s[2] == 1) m[2]++; if (s[3] > 30) { m[3] += (int) s[3]; m[4]++; }
             prevT = s[0]; prevS = s[1];
         }
         Calendar cal = Calendar.getInstance(); Map<Long, Day> days = new TreeMap<Long, Day>(); List<Double> hr24 = new ArrayList<Double>();
         for (Map.Entry<Long, int[]> e : minute.entrySet()) {
-            long t = e.getKey() * 60L; int[] m = e.getValue(); if (m[1] < 30) continue;
+            long t = e.getKey() * 60L; int[] m = e.getValue(); if (m[1] < MIN_MINUTE_RECORDS) continue;
             cal.setTimeInMillis(t * 1000L); cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0); cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0); long d0 = cal.getTimeInMillis() / 1000L;
             Day dy = days.get(d0); if (dy == null) { dy = new Day(); dy.dayStart = d0; days.put(d0, dy); }
-            dy.raw += m[0]; dy.corrected += m[0] * stepFactor(m[0]);
-            if (m[0] >= 100) { dy.sustainedMin++; if (m[2] >= m[1] / 2) dy.sustainedLost++; if (t >= nowSec - 86400L) { r.sustainedMin24++; if (m[2] >= m[1] / 2) r.sustainedLost24++; if (m[4] > 0) hr24.add((double) m[3] / m[4]); } }
+            dy.raw += m[0]; dy.corrected += corrected(m[0]);
+            if (m[0] >= WALK_SPM) { dy.sustainedMin++; if (m[2] >= m[1] / 2) dy.sustainedLost++; if (t >= nowSec - 86400L) { r.sustainedMin24++; if (m[2] >= m[1] / 2) r.sustainedLost24++; if (m[4] > 0) hr24.add((double) m[3] / m[4]); } }
         }
         r.days.addAll(days.values()); r.sustainedHr24 = median(hr24); return r;
     }

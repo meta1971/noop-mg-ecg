@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) part 1 (sleep debt) is THE sleep debt of the app (SleepDebt.of): the nights dated in the 7 days before today, partial nights left out;
+//   its 'plain total' is the figure Rest's THIS WEEK line shows. The score is unchanged in form (recency-weighted mean shortfall, 100 = 2 h a night, needs 3 nights).
 // FILE VERSION 0.54.4 (14 Nov 2026): NEW. The FATIGUE ring of the Today page, version 1. An ESTIMATE of how worn down you are: what has built up over the last days PLUS what today has added.
 // It is a transparent composite of five things this strap can see, each turned into 0-100 (0 = nothing above your usual, 100 = a lot) and combined with fixed weights. There is NO ground truth for "fatigue"
 // on this strap: nothing here was fitted to how anyone felt, the weights and the full-scale points are choices (below), and the ring says so on screen. Pure Java, no Android.
@@ -67,16 +69,14 @@ final class FatigueModel {
 
         // 1 sleep debt
         {
-            Part p = R.parts[0]; double sw = 0, ss = 0, sum = 0; int n = 0;
-            for (TodayModel.NightStat s : ns) {
-                if (Double.isNaN(s.tstH) || s.bed > nowTs || nowTs - s.bed > SLEEP_DAYS * 86400L) continue;
-                double w = Math.pow(NIGHT_DECAY_PER_DAY, (nowTs - s.bed) / 86400.0), sf = Math.max(0.0, goalH - s.tstH);
-                sw += w; ss += w * sf; sum += sf; n++;
-            }
-            if (n >= MIN_SLEEP_NIGHTS && sw > 0) {
-                double mean = ss / sw; p.score = 100.0 * clamp01(mean / DEBT_FULL_H);
-                p.detail = String.format(Locale.UK, "%d nights in the last %d days; recent-weighted shortfall %.1f h a night against your %.1f h goal (plain total %.1f h)", n, SLEEP_DAYS, mean, goalH, sum);
-            } else p.detail = "needs " + MIN_SLEEP_NIGHTS + " nights in the last " + SLEEP_DAYS + " days; has " + n;
+            Part p = R.parts[0];
+            SleepDebt.Out sd = SleepDebt.of(ns, goalH, nowTs);      // 0.122.0: the one sleep debt
+            int n = sd.nights;
+            String part = sd.skippedPartial > 0 ? " (" + sd.skippedPartial + " partial left out)" : "";
+            if (n >= MIN_SLEEP_NIGHTS && !Double.isNaN(sd.weightedH)) {
+                double mean = sd.weightedH; p.score = 100.0 * clamp01(mean / DEBT_FULL_H);
+                p.detail = String.format(Locale.UK, "%d nights in the last %d days%s; recent-weighted shortfall %.1f h a night against your %.1f h goal (sleep debt %.1f h)", n, SLEEP_DAYS, part, mean, goalH, sd.totalH);
+            } else p.detail = "needs " + MIN_SLEEP_NIGHTS + " nights in the last " + SLEEP_DAYS + " days; has " + n + part;
         }
 
         // 2 body signs: the last BODY_NIGHTS nights against the baseline before each (TodayModel.recovery)

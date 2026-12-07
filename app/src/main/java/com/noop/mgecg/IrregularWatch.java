@@ -1,12 +1,18 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (REV122) statusLine says when most rest windows were not judged (too few clean intervals: no alert then does not mean a regular rhythm);
+//   the screen text names strap B's 20 % clean share and fixes the 'such seconds' sentence.
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 1 + AUD-NIGHT 11): the rest gate's heart-rate ceiling is 130 (was 100): on the public AF database the 100 cap kept only 61 % of
+//   AF windows (fast AF at rest, median 115-118 bpm, was never flagged); stillness, movement and activity gates already define rest. The pulse-signal gate is the share of the window's beat
+//   intervals that come from gate-ok seconds (byte 33 high nibble 0 and pulse lock kept, b108 != -128; SL10's gate), at least GOK_MIN (was a median b108 of 20 or more, which 98-100 % of
+//   locked still seconds pass, so it did nothing). b108 is still stored in rhythm_win.snr. The one-time rhythm_win backfill runs again once (key backfilled122). flags unchanged.
 // FILE VERSION 0.56.0 (14 Nov 2026): a window is irregular only when the robust statistic rob (median |successive difference| / 0.6745 / mean interval) is at least 0.09 as well as nr above 0.12; a window with a high nr and a low rob (isolated early beats) is flagged with bit 16 (ectopy pattern) and is NOT irregular. Nothing else changed. flags: 1 rest, 2 irregular, 4 usable, 8 asleep, 16 ectopy pattern.
 // FILE VERSION 0.50.1 (10 Nov 2026): the one-time rhythm_win backfill no longer starts after a history ingest (it slowed the opening screen); it starts when the Trends screen is opened, and waits 40 ms between 6-hour blocks.
 // FILE VERSION 0.50.0 (10 Nov 2026): the rule and the alert keep the 0.30.0 behaviour and gain what the held data showed (decode log 141): a window also needs a clean pulse signal (median pulse SNR 20 or more), little movement, no activity flag, lock lost in at most 10 % of seconds and an interval median that matches the heart rate (double-counted beats); an alert whose windows ended during sleep waits until the strap says awake (or 9 hours); every window is stored in daylog.db table rhythm_win (Trends row, export mg_rhythm_screen.csv).
 // FILE VERSION 0.30.0 (31 Oct 2026): irregular rhythm watch (rest gate = the strap's own STILL flag). Runs after every history ingest of the day logger. Research only, not a medical device.
 // Rule (settled on the public AF database and on 24 h of this strap, see the screen text): per-second records whose pulse lock is lost or whose byte 33 high nibble
 // is not 0 are dropped; beat intervals (R18 bytes 23-31, milliseconds) outside 300-2000 ms or more than 40 % from the median of the previous 11 are dropped;
-// a 5-minute window with at least 100 intervals, heart rate 100 or less and the strap's sleep state (byte 81 bits 4-5) STILL, sleep or up in at least 80 % of its seconds is "irregular" when RMSSD / mean interval is above 0.12;
+// a 5-minute window with at least 100 intervals, heart rate 130 or less (100 before 0.122.0) and the strap's sleep state (byte 81 bits 4-5) STILL, sleep or up in at least 80 % of its seconds is "irregular" when RMSSD / mean interval is above 0.12;
 // the alert needs 3 irregular windows in a row (15 minutes), and at most one alert per 6 hours. The alert says: take an ECG.
 
 import android.app.Activity;
@@ -40,14 +46,17 @@ import static com.noop.mgecg.HealthViews.*;
 final class IrregularWatch {
     private IrregularWatch() {}
 
-    static final int WIN_S = 300, MIN_INTERVALS = 100, NEED = 3, MAX_REST_HR = 100;
+    static final int WIN_S = 300, MIN_INTERVALS = 100, NEED = 3, MAX_REST_HR = 130;      // 0.122.0: was 100 (AFDB: 61 % of AF windows kept at 100, 94 % at 130)
     static final double THR = 0.12, FILTER = 0.40, MIN_STILL = 0.80;
     private static final String PREFS = "irrwatch", CH = "irregular_watch";
 
-    static final class Win { long start; int n; double nr, rob; int hr; boolean rest, flag, ecto; double mot = 1, lost = 1, sleep, snr = -999, medm; boolean act, gate; }
+    static final class Win { long start; int n; double nr, rob; int hr; boolean rest, flag, ecto; double mot = 1, lost = 1, sleep, snr = -999, medm, gok; boolean act, gate; }      // 0.122.0: gok = gate-ok interval share
     /** 0.56.0: robust companion of nr = median |successive difference| / 0.6745 / mean interval. Isolated early beats raise nr but not rob; an irregular rhythm raises both. A window counts as irregular only when rob >= ROB_MIN (held data: largest rob in 1,816 clean rest windows 0.082; synthetic AF-like variability with a 8 % spread has median 0.113; decode log 202). */
     static final double ROB_MIN = 0.09;
-    static final double SNR_MIN = 20, MOT_MAX = 0.10, LOST_MAX = 0.10, MOT_G = 0.05, CONSIST = 0.2, SLEEP_SHARE = 0.80;
+    static final double MOT_MAX = 0.10, LOST_MAX = 0.10, MOT_G = 0.05, CONSIST = 0.2, SLEEP_SHARE = 0.80;
+    /** 0.122.0: the window's beat intervals (300-2000 ms) that come from gate-ok seconds (byte 33 high nibble 0, b108 != -128: SL10's gate), as a share of all its intervals, at least this.
+     *  Replaces SNR_MIN 20 (a median b108 that 98-100 % of locked still seconds pass: AUD-NIGHT 11). SL10: gate-fail intervals sit within 10 % of 60000 / HR in 55-70 % of cases, gate-ok in 81-97 %. */
+    static final double GOK_MIN = 0.80;
     static final int MIN_RECS = 270;
     /** 0.50.0: false = only windows in which the strap says asleep (state 2 in 80 % of seconds) can be irregular (default; held data: no alert in 42 nights); true = also still windows while awake (Settings below; more alerts). Set from the stored choice before each evaluation. */
     static volatile boolean awakeToo = false;
@@ -64,12 +73,15 @@ final class IrregularWatch {
         long[] its = new long[cap]; double[] irr = new double[cap];
         long[] sts = new long[recs.size() + 1]; int[] shr = new int[recs.size() + 1]; long[] ats = new long[recs.size() + 1]; boolean[] ast = new boolean[recs.size() + 1]; int a = 0;
         boolean[] amot = new boolean[recs.size() + 1], alost = new boolean[recs.size() + 1], aact = new boolean[recs.size() + 1], asl = new boolean[recs.size() + 1]; int[] asnr = new int[recs.size() + 1];
+        int[] aint = new int[recs.size() + 1]; boolean[] aok = new boolean[recs.size() + 1];      // 0.122.0: valid intervals per second and whether the second is gate-ok
         long first = Long.MAX_VALUE, last = 0;
         for (byte[] f : recs) {
             if (!R18Codec.isR18(f)) continue;
             long t = R18Codec.ts(f); if (t < first) first = t; if (t > last) last = t;
             ats[a] = t; ast[a] = R18Codec.state(f) >= 1;                                                // every second: still share of a window
-            float dyn = R18Codec.f32(f, 41); amot[a] = dyn >= MOT_G; int sn = (byte) R18Codec.u8(f, 108); alost[a] = sn == -128; asnr[a] = sn; aact[a] = R18Codec.u8(f, 63) > 0; asl[a] = R18Codec.state(f) == 2; a++;      // 0.50.0: window quality gates
+            float dyn = R18Codec.f32(f, 41); amot[a] = dyn >= MOT_G; int sn = (byte) R18Codec.u8(f, 108); alost[a] = sn == -128; asnr[a] = sn; aact[a] = R18Codec.u8(f, 63) > 0; asl[a] = R18Codec.state(f) == 2;      // 0.50.0: window quality gates
+            { int nv = 0, nn = Math.min(R18Codec.u8(f, 23), 4); for (int k = 0; k < nn; k++) { int v = R18Codec.u16(f, 24 + 2 * k); if (v >= 300 && v <= 2000) nv++; } aint[a] = nv; aok[a] = (R18Codec.u8(f, 33) & 0xF0) == 0 && sn != -128; }      // 0.122.0
+            a++;
             if ((R18Codec.u8(f, 33) & 0xF0) != 0 || (byte) R18Codec.u8(f, 108) == -128) continue;     // pulse lock lost or byte 33 level above 0
             sts[s] = t; shr[s] = R18Codec.hr(f); s++;
             int n = Math.min(R18Codec.u8(f, 23), 4);
@@ -93,15 +105,16 @@ final class IrregularWatch {
             w1.rob = median(ad, 0, c - 1) / 0.6745 / mean;
             List<Double> hrs = new ArrayList<Double>();
             for (int i = 0; i < s; i++) if (sts[i] >= w && sts[i] < w + WIN_S && shr[i] > 0) hrs.add((double) shr[i]);
-            int tot = 0, still = 0, mo = 0, lo = 0, sl = 0; boolean ac = false; List<Double> sns = new ArrayList<Double>();
-            for (int i = 0; i < a; i++) if (ats[i] >= w && ats[i] < w + WIN_S) { tot++; if (ast[i]) still++; if (amot[i]) mo++; if (alost[i]) lo++; else sns.add((double) asnr[i]); if (aact[i]) ac = true; if (asl[i]) sl++; }
+            int tot = 0, still = 0, mo = 0, lo = 0, sl = 0, iAll = 0, iOk = 0; boolean ac = false; List<Double> sns = new ArrayList<Double>();
+            for (int i = 0; i < a; i++) if (ats[i] >= w && ats[i] < w + WIN_S) { tot++; if (ast[i]) still++; if (amot[i]) mo++; if (alost[i]) lo++; else sns.add((double) asnr[i]); if (aact[i]) ac = true; if (asl[i]) sl++; iAll += aint[i]; if (aok[i]) iOk += aint[i]; }
+            w1.gok = iAll > 0 ? iOk / (double) iAll : 0;      // 0.122.0
             double[] h = new double[hrs.size()]; for (int i = 0; i < h.length; i++) h[i] = hrs.get(i);
             w1.hr = h.length == 0 ? 0 : (int) Math.round(median(h, 0, h.length));
             w1.rest = tot >= 150 && still >= MIN_STILL * tot && w1.hr > 0 && w1.hr <= MAX_REST_HR;
             w1.mot = tot > 0 ? mo / (double) tot : 1; w1.lost = tot > 0 ? lo / (double) tot : 1; w1.sleep = tot > 0 ? sl / (double) tot : 0; w1.act = ac;
             if (!sns.isEmpty()) { double[] sa = new double[sns.size()]; for (int i = 0; i < sa.length; i++) sa[i] = sns.get(i); w1.snr = median(sa, 0, sa.length); }
             w1.medm = w1.hr > 0 ? median(x, 0, c) * w1.hr / 60000.0 : 0;
-            w1.gate = w1.rest && tot >= MIN_RECS && w1.mot <= MOT_MAX && w1.lost <= LOST_MAX && !w1.act && w1.snr >= SNR_MIN && Math.abs(w1.medm - 1) < CONSIST;
+            w1.gate = w1.rest && tot >= MIN_RECS && w1.mot <= MOT_MAX && w1.lost <= LOST_MAX && !w1.act && w1.gok >= GOK_MIN && Math.abs(w1.medm - 1) < CONSIST;      // 0.122.0: gate-ok interval share (was median b108 >= 20)
             w1.ecto = w1.gate && w1.nr > THR && w1.rob < ROB_MIN;                                  // 0.56.0: high score from isolated early beats: not counted as irregular
             w1.flag = w1.gate && w1.nr > THR && w1.rob >= ROB_MIN && (awakeToo || w1.sleep >= SLEEP_SHARE);
             out.add(w1);
@@ -179,9 +192,9 @@ final class IrregularWatch {
 
     private static volatile boolean backfilling = false;
 
-    static boolean backfillDone(Context c) { return sp(c).getBoolean("backfilled50", false); }
+    static boolean backfillDone(Context c) { return sp(c).getBoolean("backfilled122", false); }
 
-    /** 0.50.0: one-time background fill of rhythm_win from the stored per-second records (last 100 days, 6-hour blocks, same rule as the live check). */
+    /** 0.50.0: one-time background fill of rhythm_win from the stored per-second records (last 100 days, 6-hour blocks, same rule as the live check). 0.122.0: key backfilled122, so it runs once more with the 130 ceiling and the gate-ok share. */
     static void startBackfill(final Context c) {
         if (backfilling) return; backfilling = true;
         Thread t = new Thread(new Runnable() { @Override public void run() {
@@ -197,7 +210,7 @@ final class IrregularWatch {
                     if (rs.size() >= MIN_RECS) store(c, windows(rs));
                     try { Thread.sleep(40); } catch (InterruptedException ie) { return; }
                 }
-                sp(c).edit().putBoolean("backfilled50", true).apply();
+                sp(c).edit().putBoolean("backfilled122", true).apply();
             } catch (Throwable ignored) { } finally { backfilling = false; }
         } }, "rhythm-backfill");
         t.setPriority(Thread.MIN_PRIORITY); t.start();
@@ -270,7 +283,8 @@ final class IrregularWatch {
         if (!on(c)) return "Off";
         int[] k = last24(c);
         if (k[0] == 0) return "On. Waiting for the next history pull to check your pulse.";
-        return "On. Last 24 hours: " + k[0] + " windows checked (" + k[1] + " at rest, " + k[4] + " with a clean signal), " + k[2] + " irregular";
+        return "On. Last 24 hours: " + k[0] + " windows checked (" + k[1] + " at rest, " + k[4] + " with a clean signal), " + k[2] + " irregular"
+            + (k[1] >= 3 && 2 * k[4] < k[1] ? ". Most rest windows did not have a clean enough pulse signal to be judged, so no alert does not mean the rhythm was regular" : "");      // 0.122.0 (REV122): the 80 % clean-interval test can leave most windows unjudged (held strap B: 20 % of its intervals from clean seconds)
     }
 
     static void show(final Activity a) {
@@ -302,10 +316,11 @@ final class IrregularWatch {
         TextView how = HeartGraph.label(a,
             "HOW IT WORKS\n"
             + "After each history pull from the strap the app takes the last 6 hours of per-second records. It drops seconds where the strap's pulse lock is lost or its signal level (byte 33) is not clean, and any beat interval more than 40 % away from the recent median.\n\n"
-            + "A 5-minute window with at least 100 intervals, heart rate 100 or less and the strap's own STILL flag in at least 80 % of its seconds counts as irregular when RMSSD divided by the mean interval is above 0.12 (about 0.02 on your normal days). Three irregular windows in a row (15 minutes) raise one notification, at most one every 6 hours. It says: take an ECG.\n\n"
-            + "SINCE 0.50.0\nBy default only windows in which the strap says you are asleep can count as irregular; the switch Awake checks adds still windows while awake (more alerts: in held strap data they gave several irregular-looking runs with no known cause). A window must also have a clean pulse signal (median pulse SNR 20 or more), movement above 0.05 g in at most 10 % of its seconds, no walking or running flag, pulse lock lost in at most 10 % of seconds, and a median interval that matches the heart rate within 20 % (this removes windows where the strap counted beats twice). Held strap data (decode log 141) showed that irregular-looking windows with a weak pulse signal were artefacts. If the three windows end while the strap says you are asleep, the alert waits until you are awake (or 9 hours). Every window is stored for the Trends row Sleep pulse scatter and the export file mg_rhythm_screen.csv.\n\n"
+            + "A 5-minute window with at least 100 intervals, heart rate 130 or less and the strap's own STILL flag in at least 80 % of its seconds counts as irregular when RMSSD divided by the mean interval is above 0.12 (about 0.02 on your normal days). Three irregular windows in a row (15 minutes) raise one notification, at most one every 6 hours. It says: take an ECG.\n\n"
+            + "SINCE 0.50.0\nBy default only windows in which the strap says you are asleep can count as irregular; the switch Awake checks adds still windows while awake (more alerts: in held strap data they gave several irregular-looking runs with no known cause). A window must also have a clean pulse signal (since 0.122.0: at least 80 % of its beat intervals from seconds where the strap kept its pulse lock and its signal level was clean), movement above 0.05 g in at most 10 % of its seconds, no walking or running flag, pulse lock lost in at most 10 % of seconds, and a median interval that matches the heart rate within 20 % (this removes windows where the strap counted beats twice). Held strap data (decode log 141) showed that irregular-looking windows with a weak pulse signal were artefacts. If the three windows end while the strap says you are asleep, the alert waits until you are awake (or 9 hours). Every window is stored for the Trends row Sleep pulse scatter and the export file mg_rhythm_screen.csv.\n\n"
             + "WHAT IS MEASURED\n"
-            + "Public AF database, 23 recordings, 5-minute windows from ECG R-R with the same rule: atrial fibrillation windows flagged 99 % (429 windows); windows of other rhythms flagged 40 % (2,063 windows, many with frequent early beats). So an alert means irregular, not necessarily atrial fibrillation.\n"
+            + "Public AF database, 25 recordings, 5-minute windows of ECG beat intervals through the same rule (0.122.0): atrial fibrillation windows flagged 94 to 97 % (987 windows; the heart-rate ceiling of 100 used before 0.122.0 kept only 61 to 69 %, because atrial fibrillation at rest often runs at 100 to 130); normal-rhythm windows of the same recordings flagged 4.7 to 4.9 % (1,670 windows); Normal Sinus Rhythm Database, 18 people over about a day each: 1.9 % of 4,602 windows. The two figures of each pair are two ways of reading the heart rate from the beats. So an alert means irregular, not necessarily atrial fibrillation.\n"
+            + "Clean pulse signal (0.122.0): the old test, median pulse level 20 or more, passed 98 to 100 % of the locked still seconds in your held records, so it removed almost nothing. The new test counts the beat intervals from seconds the strap marks clean. At night the seconds it does not mark clean held about 5 % of beat pairs over 23 earlier sleeps; in daytime checks against the strap's own ECG their intervals were off by a median 38 ms, against 6 ms for clean seconds. In the held records strap B gave only about 20 % of its beat intervals from clean seconds (61 still seconds), so on strap B most windows may not be judged: the line at the top says how many had a clean signal. Measured on the AF database with a fifth of the seconds marked unclean in short bursts, about 40 % of windows fail it; with a tenth, about 4 %.\n"
             + "Your strap, 10 days (20 to 31 Oct): 1,013 still windows of 1,320 with enough intervals: median 0.019, 99th percentile 0.081, none above 0.12, so no alert. The 307 windows where the strap was not still gave median 0.050, and the 6 windows above 0.12 under the older movement rule were all of that kind. Without the signal-level gate the same days give 156 windows above 0.12: the gates are what make it usable; together they drop about 23 % of windows.\n"
             + "Not measured: the strap has never recorded atrial fibrillation, so the sensitivity of the optical pulse is unknown. Pulse intervals arrive with each pull (every 30 minutes), so an alert can be up to about 45 minutes late.\n\n"
             + "Research only. Not a medical device. If you feel unwell, get help; do not wait for this.", 13, MUT, 400);

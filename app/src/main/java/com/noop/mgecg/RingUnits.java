@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) effort(Day): the effort ring's hours from the day's own effort minutes (TodayModel.Day.trimpHour, walking-corrected) instead of the 5-minute medians.
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleep(binStage, binSure, v3): with sleep stager V3 driving the night the paler bins are those under 60 % confidence; legend says so.
 // FILE VERSION 0.119.0 (6 Dec 2026): STAGE_COL is StageRingLayout.COL (the colour-blind-safe stage palette: awake warm white, light sky blue, deep indigo, REM orange) and the sleep legend names
 //   those colours. The night itself is now drawn by NightRingView (Rest, the Sleep ring page, Today's LAST NIGHT card); sleep() stays for any other caller. Units unchanged.
@@ -93,6 +94,17 @@ final class RingUnits {
             if (hrT[i] < ds4 || k < 0 || k >= 24) continue;
             tr[k] += TodayModel.zoneOf(hrV[i], maxHr) * 5.0;
         }
+        return effortHours(tr, trimp, newestTs);
+    }
+
+    /** 0.122.0 (B122-R): the hours from the day's own effort minutes (TodayModel.Day.trimpHour: walking-corrected, exactly the minutes the effort number counts). */
+    static Units effort(TodayModel.Day d) {
+        if (d == null || d.newestTs <= 0 || d.trimpHour == null) return none("No heart rate yet today.");
+        return effortHours(d.trimpHour.clone(), d.trimp, d.newestTs);
+    }
+
+    private static Units effortHours(double[] tr, double trimp, long newestTs) {
+        long ds4 = TodayModel.dayStartOf(newestTs);
         double tot = 0; for (double v : tr) tot += v;
         double scale = tot > 0 && trimp > 0 ? trimp / tot : 0.0;
         double[] eff = new double[24]; double cum = 0, prev = 0, mx = 0;

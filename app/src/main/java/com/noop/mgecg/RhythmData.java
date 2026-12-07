@@ -105,7 +105,7 @@ final class RhythmData {
 
     // ------------------------------------------------------------------ 0.71.3: one source for the night
     /** Bump together with DayLog's night_rule whenever SleepNight's night rules change: it keys the stored nights. */
-    static final int REST_RULE = 3;      // 0.105.1: 2 (the up bridge, SleepNight.upBridge); 0.121.0: 3 (the p60 asleep, with DayLog.NIGHT_RULE 8)
+    static final int REST_RULE = 4;      // 0.105.1: 2 (the up bridge, SleepNight.upBridge); 0.121.0: 3 (the p60 asleep, with DayLog.NIGHT_RULE 8); 0.122.0: 4 (night rule 9, with DayLog.NIGHT_RULE 10: INT122)
 
     interface RecLoader { List<byte[]> load(long fromTs, long toTs); }
     /** 0.121.0: applied to each analysed night before its asleep seconds are taken (the p60 rule on the phone); null = the frame alone. */

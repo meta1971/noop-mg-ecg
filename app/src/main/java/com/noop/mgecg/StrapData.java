@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) bytes 108 / 109 are named 'Pulse strength index' (a log pulse-power index, SL12), not 'Pulse signal-to-noise'.
 // FILE VERSION 0.119.0 (6 Dec 2026): (SL13) RECORD TYPES row "Pulse-wave snapshots": 'pulse-wave snapshots stored: N, last at hh:mm' from daylog.db table r26 (DayLog.r26Count, on the strapdata thread).
 // FILE VERSION 0.117.0 (6 Dec 2026): Simple mode only (UxKit.research false): group headings in plain words (Labels.plain), notes without their leading strap byte offsets (simpleNote), no record-layout group or live raw 500 Hz test row (simpleHides); pills 48 dp; raw exception text only in Research mode. Rows, values, Copy text and the row builders unchanged.
 // FILE VERSION 0.116.0 (6 Dec 2026): STATUS row "Sensor chip (AFE)": whether the strap's sensor chip (MAX86176) takes its settings, from the strap console the app saved yesterday and
@@ -248,7 +249,7 @@ final class StrapData {
         r.add(row(H, "Second heart-rate estimate", R18Codec.u8(f, 37) + " bpm", "byte 37"));
         r.add(row(H, "Beat intervals this second", n == 0 ? "none" : rr + " ms", "bytes 23 to 31; read as milliseconds; optical, so HRV from them reads high"));
         r.add(row(H, "Optical quality", R18Codec.u8(f, 40) + " of 255", "byte 40"));
-        r.add(row(H, "Pulse signal-to-noise", (byte) R18Codec.u8(f, 108) + " / " + (byte) R18Codec.u8(f, 109), "bytes 108 and 109 (int8); -128 means the pulse lock is lost"));
+        r.add(row(H, "Pulse strength index", (byte) R18Codec.u8(f, 108) + " / " + (byte) R18Codec.u8(f, 109), "bytes 108 and 109 (int8): the log pulse power of the green slots B / A (SL12); -128 means the pulse lock is lost"));      // 0.122.0 (B122-N2)
         r.add(row(H, "Detector level", String.valueOf(R18Codec.u16(f, 106)), "bytes 106 and 107"));
         r.add(row(H, "Lock-loss value", String.valueOf(R18Codec.u8(f, 105)), "byte 105; non-zero almost only when the pulse lock is lost; meaning of the number open"));
         {   int w1 = R18Codec.u8(f, 75) | (R18Codec.u8(f, 76) << 8), led = (w1 >> 8) & 15, sat = (w1 >> 12) & 15;      // 0.27.1: gain word 1 (OpenStrap layout, checked on 438,764 s)
@@ -335,7 +336,7 @@ final class StrapData {
         }
         r.add(row(G, "Heart rate", hn == 0 ? "\u2014" : String.format(L, "%d to %d, average %.0f bpm", hmin, hmax, hs / hn), "byte 22"));
         r.add(row(G, "Beat intervals", rrN + " in " + withRr + " seconds", String.format(L, "%.0f %% of seconds carry at least one", 100.0 * withRr / n)));
-        r.add(row(G, "Pulse lock lost", String.format(L, "%.0f %% of seconds", 100.0 * lockLost / n), "pulse signal-to-noise at its floor"));
+        r.add(row(G, "Pulse lock lost", String.format(L, "%.0f %% of seconds", 100.0 * lockLost / n), "pulse strength index at its floor (-128)"));
         r.add(row(G, "Optical quality", String.format(L, "average %.0f of 255", optSum / (double) n), null));
         if (sk > 0) {
             double[] s2 = Arrays.copyOf(skin, sk); Arrays.sort(s2);

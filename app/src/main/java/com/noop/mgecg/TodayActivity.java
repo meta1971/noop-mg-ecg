@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) breathing with 1 decimal only when the night median is that precise (SleepNight.brText); SpO2 'windows below 94 % / 90 %' as
+//   '2 of 21' with the share of the night the windows cover, from the night's own windows (no database read on the main thread); one resting heart rate (the night's).
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) maximum heart rate = HrProfile.maxHr (the Max HR chip saves a measured peak, blank = Tanaka); steps = the corrected estimate; resting = the night's.
 // FILE VERSION 0.113.0 (5 Dec 2026): the subtitle's strap battery text (DayLog.statusLine) is read on the load thread with the day, not in render() on the main thread.
 // FILE VERSION 0.108.2 (3 Dec 2026): RingView is a sphere (SphereRing), the dot field stays as the fallback.
 // FILE VERSION 0.95.0 (28 Nov 2026): RingView is a dot field (DotRing).
@@ -96,7 +99,7 @@ public class TodayActivity extends Activity {
 
     // ------------------------------------------------------------------ settings
     private SharedPreferences sp() { return getSharedPreferences(PREFS, MODE_PRIVATE); }
-    private int maxHr() { return sp().getInt("maxhr", 167); }                 // 220 minus age, an assumption, editable
+    private int maxHr() { try { return HrProfile.maxHr(this); } catch (Throwable t) { return 171; } }      // 0.122.0 (B122-R): the one maximum (measured peak, else Tanaka from the year of birth)
     private float sleepGoal() { return sp().getFloat("goal", 8.0f); }
 
     // ------------------------------------------------------------------ load and render
@@ -189,7 +192,7 @@ public class TodayActivity extends Activity {
             rc.addView(statRow(new String[] {"RESTING HR", "HRV (OPTICAL)", "BREATHING", "SKIN TEMP"},
                     new String[] {Double.isNaN(n.hrLow5) ? "\u2014" : String.format(Locale.UK, "%.0f", n.hrLow5) + " bpm",
                             Double.isNaN(n.rmssd) ? "\u2014" : String.format(Locale.UK, "%.0f ms", n.rmssd),
-                            Double.isNaN(n.brMedian) ? "\u2014" : String.format(Locale.UK, "%.1f /min", n.brMedian),
+                            Double.isNaN(n.brMedian) ? "\u2014" : SleepNight.brText(n) + " /min",      // 0.122.0: 1 decimal only when the night median is that precise
                             Double.isNaN(n.skinMedian) ? "\u2014" : String.format(Locale.UK, "%.1f \u00b0C", n.skinMedian)}), lp(-1, -2, 12));
             if (!Double.isNaN(d.zRhr)) rc.addView(tv(String.format(Locale.UK, "Resting HR %+.1f and HRV %+.1f standard deviations from your baseline.", d.zRhr, d.zHrv), 11, DIM, false), lp(-2, -2, 8));
             rc.addView(tv("HRV here comes from the strap's optical beat intervals, which read about 1.5 times higher than an ECG chest strap did on the validation night. Use it for your own trend, not against other people's numbers.", 11, DIM, false), lp(-2, -2, 8));
@@ -199,8 +202,9 @@ public class TodayActivity extends Activity {
             LinearLayout sc = card("SPO2  (STRAP ESTIMATE, NOT CALIBRATED)");
             if (d.spo2 != null && d.spo2.validWindows > 0) {
                 sc.addView(rowBig(d.spo2.median + "%", " median  \u00b7  " + d.spo2.validWindows + " windows " + hm(d.spo2.first) + " to " + hm(d.spo2.last), TEXT));
-                sc.addView(statRow(new String[] {"LOWEST WINDOW", "HIGHEST", "BELOW 94%", "BELOW 90%"},
-                        new String[] {d.spo2.min + "%", d.spo2.max + "%", String.valueOf(d.spo2.below94), String.valueOf(d.spo2.below90)}), lp(-1, -2, 10));
+                sc.addView(statRow(new String[] {"LOWEST WINDOW", "HIGHEST", "WINDOWS <94%", "WINDOWS <90%"},
+                        new String[] {d.spo2.min + "%", d.spo2.max + "%", d.spo2.below94 + " of " + d.spo2.validWindows, d.spo2.below90 + " of " + d.spo2.validWindows}), lp(-1, -2, 10));
+                sc.addView(tv("Counts of the strap's 30-s windows, not time below 94 %." + (d.spo2.nightSeconds > 0 ? " The " + d.spo2.validWindows + " windows cover " + Spo2.sharePct(d.spo2) + " of the night." : ""), 11, DIM, false), lp(-2, -2, 6));      // 0.122.0
                 try {
                     List<Spo2.Window> ws = nightSpo2(n);
                     if (ws != null && ws.size() > 1) sc.addView(new SpoView(this, ws), lp(-1, dp(86), 12));
@@ -215,15 +219,15 @@ public class TodayActivity extends Activity {
         LinearLayout ec = card("EFFORT TODAY  (ESTIMATE)");
         ec.addView(rowBig(String.format(Locale.UK, "%.1f", d.effort), " of 21  \u00b7  since " + hm(d.dayStart), EFFORT));
         ec.addView(new ZoneBar(this, d.zoneMin), lp(-1, dp(14), 12));
-        ec.addView(tv("Minutes by heart-rate zone: " + d.zoneMin[1] + " easy, " + d.zoneMin[2] + " light, " + d.zoneMin[3] + " moderate, " + d.zoneMin[4] + " hard, " + d.zoneMin[5] + " peak (max HR " + d.maxHr + " bpm).", 11, MUTED, false), lp(-2, -2, 8));
-        ec.addView(statRow(new String[] {"STEPS", "WALKING", "RUNNING", "LOGGED"},
+        ec.addView(tv("Minutes by heart-rate zone: " + d.zoneMin[1] + " easy, " + d.zoneMin[2] + " light, " + d.zoneMin[3] + " moderate, " + d.zoneMin[4] + " hard, " + d.zoneMin[5] + " peak (max HR " + d.maxHr + " bpm, " + HrProfile.source(this) + "). Minutes of 100 or more steps are zoned at heart rate minus 24 (" + d.walkCorrectedMin + " today).", 11, MUTED, false), lp(-2, -2, 8));
+        ec.addView(statRow(new String[] {"STEPS (EST.)", "WALKING", "RUNNING", "LOGGED"},
                 new String[] {String.valueOf(d.steps), d.walkMin + " min", d.runMin + " min", String.format(Locale.UK, "%.1f h", d.loggedH)}), lp(-1, -2, 10));
         ec.addView(tv("Effort is zone minutes weighted 1 to 5, squeezed onto 0 to 21. It is not WHOOP's strain.", 11, DIM, false), lp(-2, -2, 8));
         addCard(ec);
 
         // ---- heart rate, last 24 h
         LinearLayout hc = card("HEART RATE, LAST 24 HOURS");
-        hc.addView(rowBig(Double.isNaN(d.restingHr) ? "\u2014" : String.format(Locale.UK, "%.0f", d.restingHr), " bpm resting (lowest 5-minute median)", TEXT));
+        hc.addView(rowBig(Double.isNaN(d.restingHr) ? "\u2014" : String.format(Locale.UK, "%.0f", d.restingHr), " bpm resting (last night's lowest 5 minutes asleep)", TEXT));
         if (d.hrT.length > 3) hc.addView(new HrView(this, d), lp(-1, dp(150), 12));
         addCard(hc);
 
@@ -282,28 +286,24 @@ public class TodayActivity extends Activity {
         addFooter();
     }
 
-    private List<Spo2.Window> nightSpo2(SleepNight.Night n) {
-        android.database.sqlite.SQLiteDatabase db = DayLog.db(this);
-        android.database.Cursor q = db.rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts",
-                new String[] {String.valueOf(n.bedTs - 600L), String.valueOf(n.endTs + 600L)});
-        List<byte[]> recs = new ArrayList<>();
-        while (q.moveToNext()) recs.add(q.getBlob(0));
-        q.close();
-        return Spo2.windows(recs);
-    }
+    /** 0.122.0: the night's own windows (SleepNight: Spo2's rule over its asleep seconds); was a database read here on the main thread. */
+    private List<Spo2.Window> nightSpo2(SleepNight.Night n) { return n.spo2Windows; }
 
     private void askMaxHr() {
         final EditText e = new EditText(this);
         e.setInputType(InputType.TYPE_CLASS_NUMBER);
-        e.setText(String.valueOf(maxHr()));
-        new AlertDialog.Builder(this).setTitle("Maximum heart rate (bpm)")
-                .setMessage("Used only for the effort estimate. 220 minus your age is a rough guess; use a measured value if you have one.")
+        e.setText(HrProfile.peak(this) > 0 ? String.valueOf(HrProfile.peak(this)) : "");
+        e.setHint(String.valueOf(maxHr()));
+        new AlertDialog.Builder(this).setTitle("Measured peak heart rate (bpm)")
+                .setMessage("The highest heart rate you have reached in an all-out effort. Leave blank to use 208 - 0.7 x age (Tanaka) from your year of birth. Used by the zones, effort, Activity and Healthspan.")
                 .setView(e)
                 .setPositiveButton("Save", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
+                        String t = e.getText().toString().trim();
                         try {
-                            int v = Integer.parseInt(e.getText().toString().trim());
-                            if (v >= 120 && v <= 230) { sp().edit().putInt("maxhr", v).apply(); load(); }
+                            if (t.isEmpty()) { HrProfile.setPeak(TodayActivity.this, 0); load(); return; }
+                            int v = Integer.parseInt(t);
+                            if (v >= 120 && v <= 230) { HrProfile.setPeak(TodayActivity.this, v); load(); }
                         } catch (NumberFormatException ignored) { }
                     }
                 }).setNegativeButton("Cancel", null).show();

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) cache version 4: age from the profile (HrProfile, year of birth), hrMax = HrProfile.maxHr (a measured peak, else Tanaka) in the params and the
+//   fingerprint, the shared step rule (ActivityDetector); an age typed in Activity settings moves the profile's year of birth.
 // FILE VERSION 0.39.0 (3 Nov 2026): cache version 3 (new intensity rule for sustained walking). 0.2.0 (23 Oct 2026): loads days from the day log (per-second rows and, for old days, the one-minute rows kept after compaction),
 // keeps the Activity settings and your edits, caches finished days, compacts old days safely (archive first, then keep one row a minute),
 // and exports a day for tuning. Research only.
@@ -34,7 +36,7 @@ final class ActivityStore {
     private ActivityStore() {}
 
     static final String PREFS = "activity";
-    static final String CACHE_VERSION = "3";      // 0.39.0: sustained-walking minutes scored at HR - 24, so cached days are recomputed
+    static final String CACHE_VERSION = "4";      // 0.122.0 (B122-R): the shared step rule and the profile's maximum heart rate; was "3"       // 0.39.0: sustained-walking minutes scored at HR - 24, so cached days are recomputed
     static final String EXPORT_FOLDER = "MGactivity" + CopyB.SFX;
 
     // ---- SQL, kept as constants so they can be checked against a real SQLite file off the phone
@@ -81,7 +83,7 @@ final class ActivityStore {
     static Settings settings(Context c) {
         SharedPreferences p = sp(c);
         Settings s = new Settings();
-        s.age = p.getInt("age", 53);
+        s.age = (int) Math.floor(HrProfile.age(c));      // 0.122.0 (B122-R): the one profile (year of birth), not a number of its own
         float ro = p.getFloat("rest_override", Float.NaN);
         s.restOverride = Float.isNaN(ro) ? Double.NaN : ro;
         s.activeGoalMin = p.getInt("goal_min", 240);
@@ -93,6 +95,7 @@ final class ActivityStore {
     static void save(Context c, Settings s) {
         SharedPreferences.Editor e = sp(c).edit();
         e.putInt("age", s.age);
+        try { HrProfile.setAge(c, s.age); } catch (Throwable ignored) { }      // 0.122.0: the age typed here moves the profile's year of birth
         e.putFloat("rest_override", Double.isNaN(s.restOverride) ? Float.NaN : (float) s.restOverride);
         e.putInt("goal_min", s.activeGoalMin);
         e.putBoolean("auto_compact", s.autoCompact);
@@ -104,6 +107,7 @@ final class ActivityStore {
     static ActivityDetector.Params params(Context c, Settings s) {
         ActivityDetector.Params p = new ActivityDetector.Params();
         p.age = s.age;
+        try { p.hrMax = HrProfile.maxHr(c); } catch (Throwable ignored) { }      // 0.122.0 (B122-R): one maximum heart rate (measured peak, else Tanaka from today's age)
         if (!Double.isNaN(s.restOverride)) p.restHr = s.restOverride;
         else {
             double b = baseline(c);
@@ -114,7 +118,7 @@ final class ActivityStore {
 
     /** Fingerprint of everything that changes a day's numbers, so cached days are redone when a setting changes. */
     static String fingerprint(ActivityDetector.Params p) {
-        return CACHE_VERSION + ":" + p.age + ":" + (Double.isNaN(p.restHr) ? "auto" : String.valueOf(Math.round(p.restHr)));
+        return CACHE_VERSION + ":" + p.age + ":" + (Double.isNaN(p.restHr) ? "auto" : String.valueOf(Math.round(p.restHr))) + (Double.isNaN(p.hrMax) ? "" : ":" + Math.round(p.hrMax));
     }
 
     // ================================================================ resting HR baseline

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 5): strapNote words: the strap's result 6 is WHOOP's "Inconclusive" (StrapVerdict), not "irregular" (constant STRAP_INCONCLUSIVE,
+//   STRAP_IRREGULAR kept as its old name). strapNote has no caller in the app at 0.122.0 (words only).
 // FILE VERSION 0.109.0 (3 Dec 2026, builder B1): NEW, pure Java (no Android). The rhythm word and the early-beat count of a reading, X11 R1 (+ R1d):
 //   E1 early beat (replaces AfScreen.earlyBeats for Result.early), E2 uneven count, R1 word order (early beats and uneven gaps are judged AHEAD of the timing model),
 //   R1d (post hoc): no early-beat count when the word is "AF-like pattern"; a shape-blocked reading says "Early beats" only when the gaps are not uneven,
@@ -43,7 +45,7 @@ final class RhythmRule {
     /** R1d patches on (X11 I2d / I3d: SHIP). */
     static final boolean R1D = true;
     // ---- E strap note
-    static final int STRAP_IRREGULAR = 6;
+    static final int STRAP_INCONCLUSIVE = 6, STRAP_IRREGULAR = STRAP_INCONCLUSIVE;      // 0.122.0: code 6 is WHOOP's "Inconclusive" (StrapVerdict.category); the old name kept
     static final double STRAP_HR_EXCESS_BPM = 2.0;
 
     /** Word codes. */
@@ -241,8 +243,8 @@ final class RhythmRule {
     // ------------------------------------------------------------------ E: strap-disagreement note (report only)
 
     /**
-     * Optional caption when the strap's own verdict (R16 result byte) is 6 (irregular). X11/method.txt E, X11 I4.
-     * @param strapResult  strap result code (6 = irregular); anything else -> null
+     * Optional caption when the strap's own verdict (R16 result byte) is 6 (Inconclusive: the strap could not classify the reading). X11/method.txt E, X11 I4.
+     * @param strapResult  strap result code (6 = Inconclusive); anything else -> null
      * @param word         decide(...).word
      * @param strapHrByte  the strap's HR byte of its verdict record (bpm), NaN if none
      * @param ourHrBpm     our HR over the same window (windowHr), NaN if none
@@ -251,15 +253,15 @@ final class RhythmRule {
      * @return the sentence, or null when nothing should be shown
      */
     static String strapNote(int strapResult, int word, double strapHrByte, double ourHrBpm, int strapN1, int ourBeats) {
-        if (strapResult != STRAP_IRREGULAR) return null;
-        if (word == EARLY_BEATS || word == INCONCLUSIVE) return "The strap also saw uneven beats.";
+        if (strapResult != STRAP_INCONCLUSIVE) return null;
+        if (word == EARLY_BEATS || word == INCONCLUSIVE) return "The strap's own check could not classify this reading either (its result: inconclusive).";
         if (word != REGULAR) return null;
         double ex = strapHrByte - ourHrBpm;
         if (!Double.isNaN(ex) && ex >= STRAP_HR_EXCESS_BPM)
-            return "The strap marked this reading irregular; it counted about " + Math.round(ex) + " bpm more than the beats we found, which usually means it counted extra beats.";
+            return "The strap could not classify this reading (its result: inconclusive); it counted about " + Math.round(ex) + " bpm more than the beats we found, which usually means it counted extra beats.";
         if (strapN1 >= 0 && ourBeats >= 0 && strapN1 > ourBeats) {
             int k = strapN1 - ourBeats;
-            return "The strap marked this reading irregular; it counted " + k + (k == 1 ? " beat" : " beats") + " more than we found in the same 30 seconds, which usually means it counted extra beats.";
+            return "The strap could not classify this reading (its result: inconclusive); it counted " + k + (k == 1 ? " beat" : " beats") + " more than we found in the same 30 seconds, which usually means it counted extra beats.";
         }
         return null;
     }

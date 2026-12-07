@@ -15,6 +15,19 @@ import java.util.List;
  * lying down (heart rate and posture stay as in sleep), not standing, and no staging method has been validated
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.122.0 (7 Dec 2026): (INT122, POST HOC) DOZE_SHARE 0.60 -> 0.30 after B122-N1's lab bench: 0.60 called real sleep a nap on 4 of 60 HMC nights, 0.30 on 1;
+//   sleep-accel 0 of 31 at both. The two 0.122.0 blocks below are merged as written (night rule 9 frame + asleep-second vitals); DayLog.NIGHT_RULE is 10.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F1 F2 F5) night rule 9. (1) analyse(): a break of under 60 s (no record or a non-SLEEP second) between two SLEEP
+//   seconds no longer ends a 10-min SLEEP run (sleepRuns, BRIDGE_MAX_S); the night is the main sleep cluster of its window (mainCluster): a doze before it is never its
+//   start; the gap bridge of MG_sleep124 124.4 (bridgeGaps, S124_4/gap_rule.txt) fills holes of 1-59 s in the asleep mask; Night.partial when records cover under 90 %
+//   of bed..end. (2) clusters(): an earlier block joins a later one over more than 30 min only when it holds 30 % or more of the later one's sleep (DOZE_SHARE; B122-N1 had 60 %, INT122 30 %), else it
+//   is a nap; a gap the strap did not log (records for under half of it, 10 % or less awake) joins within 3 h (bridgeKind OFF: the night goes on, flagged partial).
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) the night's vitals come from its ASLEEP seconds (Night.mark; after applyStagerWake the p60 mask) and are worked out again by
+//   applyStagerWake from a compact per-night store (Night.vit, vitals()): resting heart rate = the lowest 5-minute median of gate-ok interval heart rate (0.1 bpm; the strap's
+//   1-s heart rate only when no window has enough intervals; the 0.121.0 value stays in hrLow5Old for the export, one release), mean and by-hour heart rate; breathing from
+//   gate-ok intervals with a 20 % local-median filter, a gap test that includes the window edges (20 s), no peak in an edge bin and a parabolic peak (brCi: the median's 95 %
+//   half-width; brText shows 1 decimal only when it is 0.25 a minute or less); skin after the wear-on warm-up (45 min, or less once the 5-min rise is under 0.05 C), skinOk
+//   everywhere; SpO2 by Spo2's gated rule (spo2, spo2Windows; windows / validN / b82Median / b82Min from it). RMSSD, the first / last 30 min and 3 h are unchanged.
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the p60 rule, POST HOC: Night.mark (the asleep mask per second), wake() (WASO wall clock, woke >= 5 min on 30-s epochs, as MG_sleep124
 //   124.3 frame_numbers), applyStagerWake (asleep minus the stager's sure wake after first sleep), staged() (stages that add up to asleep), wakeLine(); describe() adds one line.
 //   analyse()'s own numbers are unchanged (tstH / effPct are the frame's until applyStagerWake runs).
@@ -36,6 +49,8 @@ final class SleepNight {
         int windows, validN, b82Median, b82Min;
         boolean partialStart, partialEnd;                     // log begins / ends while the band is still in sleep
         double coveragePct = 100.0;                           // records present over the seconds between bed and end
+        boolean partial;                                      // 0.122.0 (F5): coveragePct under PARTIAL_COVER_PCT (the strap did not log part of the night): 'Part of this night is missing'
+        int bridgedS;                                         // 0.122.0: seconds with no record made asleep by the gap bridge (bridgeGaps), inside asleepFrameS
         double minStill, minWake, minUp;                      // minutes between bed and end in each non-SLEEP band state
         double[] hrByHour = new double[0];
         double hrFirst3 = Double.NaN, hrLast3 = Double.NaN, rmFirst3 = Double.NaN, rmLast3 = Double.NaN;   // 0.33.0: heart rate (bpm) and optical RMSSD (ms) over the first and last 3 hours in bed
@@ -57,7 +72,41 @@ final class SleepNight {
         double wasoFrameMin = Double.NaN; int woke5Frame = -1;  // the same by the frame alone
         double stagerWakeMin;                                 // frame asleep time the stager's sure wake took out, minutes (0 when not applied)
         boolean stagerApplied;                                // applyStagerWake ran with the stager's trees (else the frame's totals stand)
+        // 0.122.0 (B122-N2): vitals over asleep seconds (vitals(); applyStagerWake works them out again on the p60 mask)
+        /** The 0.121.0 resting heart rate (5-min medians of the strap's 1-s heart rate over every in-bed record from the 1800th, every 60 records; the lowest) and its time. Export only, one release. */
+        double hrLow5Old = Double.NaN; long hrLow5OldTs;
+        /** Where hrLow5 came from: RHR_NONE, RHR_RR (gate-ok beat intervals) or RHR_B22 (the strap's 1-s heart rate: no 5-min window had enough intervals). */
+        int hrLow5Src;
+        int hrLow5Windows;                                    // 5-min windows (every 60 s) that qualified for hrLow5
+        double brCi = Double.NaN;                             // 95 % half-width of brMedian (1.58 x IQR / sqrt(windows), McGill 1978), breaths a minute
+        double skinWarmMin = Double.NaN;                      // minutes of skin left out as the warm-up at the start of the night
+        int skinN;                                            // seconds behind skinMedian / skinMin / skinMax
+        long asleepS;                                         // asleep seconds of the mask the vitals were taken over
+        Spo2.Summary spo2 = new Spo2.Summary();               // Spo2's rule over the asleep window seconds (nightSeconds = asleepS)
+        List<Spo2.Window> spo2Windows = new ArrayList<>();
+        Vit vit;                                              // the inputs of vitals(), kept so applyStagerWake can work them out again
     }
+
+    /** 0.122.0: hrLow5Src codes. */
+    static final int RHR_NONE = 0, RHR_RR = 1, RHR_B22 = 2;
+    /** 0.122.0: a resting-heart-rate window: 5 minutes, started every 60 s from bed, with at least RHR_MIN_BEATS gate-ok intervals from asleep seconds and at least RHR_MIN_ASLEEP_S asleep seconds. */
+    static final int RHR_WIN_S = 300, RHR_STEP_S = 60, RHR_MIN_BEATS = 144, RHR_MIN_ASLEEP_S = 240;
+    /** 0.122.0: skin warm-up after a wear-on (bed, or skin back after 5 minutes or more without it): it ends when the 5-min change of the 1-min medians is under SKIN_SETTLE_C, 45 min at most. */
+    static final int SKIN_WARM_MAX_S = 2700, SKIN_GAP_S = 300; static final double SKIN_SETTLE_C = 0.05;
+    /** 0.122.0: brText shows one decimal only when the night median's 95 % half-width is at most this (breaths a minute) and there are BR_FINE_MIN windows; otherwise whole numbers. */
+    static final double BR_FINE_CI = 0.25; static final int BR_FINE_MIN = 12;
+    static final short SKIN_NONE = Short.MIN_VALUE;
+
+    /** 0.122.0: the inputs of the night's vitals, per second from bedTs (index = ts - bedTs, endTs - bedTs + 1 long), about 0.3 MB for a 10-h night. */
+    static final class Vit {
+        byte[] hr;                     // the strap's 1-s heart rate (byte 22), 0 = none or no record
+        short[] skin;                  // skin temperature x 100, SKIN_NONE = no record or not available (skinOk false)
+        int[] rrO = new int[0]; short[] rrV = new short[0]; int nrr;      // gate-ok intervals 300-2000 ms: time = bedTs + rrO / 4 + (rrO % 4) x 0.01 s, value ms
+        int[] spO = new int[0]; byte[] spB = new byte[0]; boolean[] spOk = new boolean[0]; int nsp;      // SpO2-window seconds: offset, byte 82, Spo2.gateOk
+    }
+
+    /** 0.122.0 (F5): a night whose records cover under this share of bed..end is flagged partial. */
+    static final double PARTIAL_COVER_PCT = 90.0;
 
     /** 0.121.0: mark codes (Night.mark). */
     static final byte M_NONE = 0, M_AWAKE = 1, M_ASLEEP = 2, M_SURE_WAKE = 3;
@@ -148,6 +197,31 @@ final class SleepNight {
         return 5 * (c[2] + c[3]) >= 4 * n && 10 * c[0] <= n;               // 80 % or more up or sleep, 10 % or less awake
     }
 
+    // ------------------------------------------------------------------ 0.122.0 (7 Dec 2026, B122-N1): night rule 9 (AUD-TRENDS F1, F5)
+    /** F1: an earlier block joins a later one over a gap of more than 30 minutes only when it holds at least this share of the later one's sleep; otherwise it is a nap
+     *  (AudNight: a 40-min doze 1-2.5 h before bed became the night's start: in bed +1.7..+3.2 h, efficiency 93 -> 66-76 %). The share was set by the coordinator before the
+     *  bench (not tuned). Lab bench (B122N1/bench/f1_bench.py; every lab block is real night sleep, so a block left out is a false nap): sleep-accel 0 of 31 nights;
+     *  HMC 4 of 60 (sleep clinic; first parts of 1.1-2.0 h before 31-130 min wakes; shares 0.2 / 0.3 would lose 1 of 60, 0.4 2).
+     *  0.122.0 (INT122, POST HOC): 0.60 -> 0.30, chosen AFTER the bench above: 0.60 called real sleep a nap on 4 of 60 HMC nights, 0.30 on 1 (SN003: 3.88 -> 3.81 h);
+     *  sleep-accel 0 of 31 at both. A doze before bed is still a nap when it holds under 30 % of the night's sleep (a 40-min doze before a 7.6-h night: 9 %). */
+    static final double DOZE_SHARE = 0.3;
+    static final int BR_NONE = 0, BR_UP = 1, BR_OFF = 2;
+
+    /** F5: what the records between two sleep blocks say. BR_UP = upBridge (the strap kept its sleep session); BR_OFF = the strap logged under half of the gap and at most 10 %
+     *  of what it logged is awake (strap off the wrist, flat or not pulled while asleep: the night goes on through the hole and records cover less of it, Night.partial);
+     *  both only within NIGHT_JOIN_S. Never throws. */
+    static int bridgeKind(long endTs, long startTs, GapStates g) {
+        if (g == null) return BR_NONE;
+        long gap = startTs - endTs - 1;
+        if (gap <= 0 || startTs - endTs > NIGHT_JOIN_S) return BR_NONE;
+        long[] c;
+        try { c = g.counts(endTs, startTs); } catch (Throwable t) { return BR_NONE; }
+        if (c == null || c.length < 4) return BR_NONE;
+        long n = c[0] + c[1] + c[2] + c[3];
+        if (2 * n < gap) return 10 * c[0] <= n ? BR_OFF : BR_NONE;
+        return 5 * (c[2] + c[3]) >= 4 * n && 10 * c[0] <= n ? BR_UP : BR_NONE;
+    }
+
     /** Clusters of sleep: {startTs, endTs, sleepSeconds}. Input: timestamps of every record whose band state is SLEEP, sorted. No knowledge of the gaps: the rules before 0.105.1 alone. */
     static List<long[]> clusters(long[] sleepTs) { return clusters(sleepTs, null); }
 
@@ -168,7 +242,14 @@ final class SleepNight {
             // A shorter block more than 30 minutes after the night is a nap (SleepNight.naps), not part of the night: before 0.44.0 it was merged and inflated the time in bed.
             boolean bigBlock = nightSized(b);
             // 0.105.1: or within 3 hours when the strap stayed in its sleep session through the gap (upBridge).
-            if (cur != null && (b[0] - cur[1] <= (bigBlock ? NIGHT_JOIN_S : NAP_GUARD_S) || upBridge(cur[1], b[0], gaps))) { cur[1] = b[1]; cur[2] += b[2]; }
+            // 0.122.0 (F1): over more than 30 minutes only when the earlier part holds DOZE_SHARE of the block's sleep (else it is a nap); (F5) a gap the strap did not log joins (BR_OFF).
+            boolean join = false;
+            if (cur != null) {
+                long gap = b[0] - cur[1];
+                int bk = gap <= NAP_GUARD_S ? BR_NONE : bridgeKind(cur[1], b[0], gaps);
+                join = gap <= NAP_GUARD_S || bk == BR_OFF || ((bigBlock && gap <= NIGHT_JOIN_S || bk == BR_UP) && cur[2] >= DOZE_SHARE * b[2]);
+            }
+            if (join) { cur[1] = b[1]; cur[2] += b[2]; }
             else { if (cur != null) out.add(cur); cur = new long[] {b[0], b[1], b[2]}; }
         }
         if (cur != null) out.add(cur);
@@ -185,7 +266,9 @@ final class SleepNight {
             long[] p = joined.isEmpty() ? null : joined.get(joined.size() - 1);
             boolean twoNights = p != null && nightSized(p) && nightSized(c);
             boolean twoHalves = p != null && !nightSized(p) && !nightSized(c) && p[2] >= SPLIT_PIECE_MIN_S && c[2] >= SPLIT_PIECE_MIN_S && nightSized(new long[] {p[0], c[1], p[2] + c[2]});
-            if (p != null && (twoNights || twoHalves) && c[0] - p[1] <= NIGHT_JOIN_S) { p[1] = c[1]; p[2] += c[2]; }
+            boolean near = p != null && c[0] - p[1] <= NIGHT_JOIN_S, share = p != null && p[2] >= DOZE_SHARE * c[2];      // 0.122.0 (F1)
+            if (near && (twoNights || twoHalves) && share) { p[1] = c[1]; p[2] += c[2]; }
+            else if (near && twoNights) joined.set(joined.size() - 1, c);        // 0.122.0 (F1): a night-sized sleep under 30 % (DOZE_SHARE) of the night 3 h or less after it is a nap before that night
             else joined.add(c);
         }
         List<long[]> keep = new ArrayList<>();
@@ -213,6 +296,60 @@ final class SleepNight {
         if (v.size() < 3) return Double.NaN; Collections.sort(v); int m = v.size(); return m % 2 == 1 ? v.get(m / 2) : 0.5 * (v.get(m / 2 - 1) + v.get(m / 2));
     }
 
+    // ------------------------------------------------------------------ 0.122.0 (B122-N1): the frame bridge, the main cluster, the gap bridge
+    /** 0.122.0: the gap bridge's longest hole, 59 s (shorter than 60 s): MG_sleep124 124.4 BRIDGE_MAX_S (S124_4/gap_rule.txt). The frame bridge (sleepRuns) uses the same constant. */
+    static final int BRIDGE_MAX_S = 59;
+
+    /** 0.122.0 (F2): {first, last} record indices of the first and last run of 600 SLEEP seconds or more whose SLEEP seconds lie in [lo, hi]; null when none. In a run, two
+     *  SLEEP seconds follow each other when at most BRIDGE_MAX_S seconds lie between them (seconds with no record or with another band state: the frame bridge, B122N1/gap_rule.txt);
+     *  before 0.122.0 one non-SLEEP second or a hole of 2 s or more ended the run (AudNight: 1 % single STILL seconds -> a night of 7.08 h asleep shown as 2.99 h or lost). */
+    static int[] sleepRuns(long[] ts, int[] st, long lo, long hi) {
+        int n = ts.length, first = -1, last = -1, i = 0;
+        while (i < n) {
+            if (st[i] == 2 && ts[i] >= lo && ts[i] <= hi) {
+                int j = i, sl = 1, k = i + 1;
+                while (k < n && ts[k] - ts[j] <= BRIDGE_MAX_S + 1 && ts[k] <= hi) { if (st[k] == 2) { j = k; sl++; } k++; }
+                if (sl >= 600) { if (first < 0) first = i; last = j; }
+                i = j + 1;
+            } else i++;
+        }
+        return first < 0 ? null : new int[] {first, last};
+    }
+
+    /** 0.122.0 (F1): the window's main sleep: of the night-sized clusters (clusters() with the window's own gap states) the one with the most sleep, the later on a tie;
+     *  null when there is none. ts sorted, st the band states. */
+    static long[] mainCluster(long[] ts, int[] st) {
+        int ns = 0; long[] sl = new long[ts.length]; byte[] s8 = new byte[ts.length];
+        for (int i = 0; i < ts.length; i++) { s8[i] = (byte) st[i]; if (st[i] == 2) sl[ns++] = ts[i]; }
+        long[] best = null;
+        try { for (long[] c : clusters(Arrays.copyOf(sl, ns), gapsOf(ts, s8))) if (best == null || c[2] >= best[2]) best = c; } catch (Throwable t) { return null; }
+        return best;
+    }
+
+    /** 0.122.0 gap bridge (MG_sleep124 124.4 gap_rule.txt, S124BridgeParity.bridgeGaps): a hole of 1-59 s with no record between two records of [o0, o1] takes their state when
+     *  they agree (both asleep: asleep; both awake: present, not asleep); neighbours that differ leave it (awake by the wall clock, not counted in its epoch). Returns the seconds made asleep. */
+    static int bridgeGaps(byte[] m, int o0, int o1) {
+        int added = 0, o = o0 + 1;
+        while (o < o1) {
+            if (m[o] != M_NONE) { o++; continue; }
+            int b = o;
+            while (b + 1 < o1 && m[b + 1] == M_NONE) b++;
+            int len = b - o + 1;
+            byte l = m[o - 1], r = m[b + 1];
+            if (len <= BRIDGE_MAX_S && l == r && (l == M_ASLEEP || l == M_AWAKE)) {
+                for (int q = o; q <= b; q++) m[q] = l;
+                if (l == M_ASLEEP) added += len;
+            }
+            o = b + 1;
+        }
+        return added;
+    }
+
+    /** 0.122.0 (F5): 'Part of this night is missing: the strap logged 73 % of it.' for a partial night, else "". */
+    static String partialNote(Night n) {
+        return n == null || !n.partial ? "" : String.format(java.util.Locale.UK, "Part of this night is missing: the strap logged %.0f %% of it.", Math.floor(n.coveragePct));
+    }
+
     /** Records must be sorted by time and cover the night with a little margin either side. */
     static Night analyse(List<byte[]> recs) { return analyse(recs, 0L, 0L); }
 
@@ -224,17 +361,13 @@ final class SleepNight {
         int[] st = new int[n];
         for (int i = 0; i < n; i++) { ts[i] = R18Codec.ts(recs.get(i)); st[i] = R18Codec.state(recs.get(i)); }
         // contiguous SLEEP runs of 10 minutes or more
-        int first = -1, last = -1;
-        int i = 0;
-        while (i < n) {
-            if (st[i] == 2) {
-                int j = i;
-                while (j + 1 < n && st[j + 1] == 2 && ts[j + 1] - ts[j] <= 2) j++;
-                if (j - i + 1 >= 600) { if (first < 0) first = i; last = j; }
-                i = j + 1;
-            } else i++;
-        }
-        if (first < 0) return null;
+        // 0.122.0 (F2): of 600 SLEEP seconds or more, a break of under 60 s (no record or non-SLEEP seconds) between two SLEEP seconds bridged (sleepRuns); (F1) inside the
+        // window's main sleep cluster (mainCluster), so a doze before it is not the night's start; a window without a night-sized cluster is searched whole, as before.
+        long[] main = mainCluster(ts, st);
+        int[] fl = main == null ? null : sleepRuns(ts, st, main[0], main[1]);
+        if (fl == null) fl = sleepRuns(ts, st, Long.MIN_VALUE, Long.MAX_VALUE);
+        if (fl == null) return null;
+        int first = fl[0], last = fl[1];
         int bed = first;
         while (bed > 0 && (st[bed - 1] == 1 || st[bed - 1] == 2) && ts[bed] - ts[bed - 1] <= 2) bed--;
         int end = last;
@@ -270,6 +403,8 @@ final class SleepNight {
             }
             asleep += credit;
         }
+        nt.bridgedS = bridgeGaps(mk, (int) (ts[first] - ts[bed]), (int) (ts[end] - ts[bed]));      // 0.122.0: the gap bridge (MG_sleep124 124.4, S124_4/gap_rule.txt)
+        asleep += nt.bridgedS;
         nt.tstH = asleep / 3600.0;
         nt.effPct = 100.0 * nt.tstH / nt.tibH;
         nt.mark = mk; nt.asleepFrameS = asleep; nt.tstFrameH = nt.tstH; nt.effFramePct = nt.effPct;      // 0.121.0
@@ -278,6 +413,7 @@ final class SleepNight {
         nt.partialStart = logStartTs > 0 && bed == 0 && ts[0] <= logStartTs + 120 && (st[0] == 1 || st[0] == 2);
         nt.partialEnd = logEndTs > 0 && end == n - 1 && ts[n - 1] >= logEndTs - 120;
         nt.coveragePct = Math.min(100.0, 100.0 * len / (double) (ts[end] - ts[bed] + 1));
+        nt.partial = nt.coveragePct < PARTIAL_COVER_PCT;                    // 0.122.0 (F5)
         int cStill = 0, cWake = 0, cUp = 0;
         for (int q = bed; q <= end; q++) { if (st[q] == 1) cStill++; else if (st[q] == 0) cWake++; else if (st[q] == 3) cUp++; }
         nt.minStill = cStill / 60.0; nt.minWake = cWake / 60.0; nt.minUp = cUp / 60.0;
@@ -292,31 +428,19 @@ final class SleepNight {
                 k = j + 1;
             } else k++;
         }
-        // heart rate
+        // heart rate: the first and last 30 minutes in bed (every in-bed record, unchanged) and the 0.121.0 lowest 5 minutes (hrLow5Old: export only, one release)
         List<Double> hv = new ArrayList<>(); List<Long> ht = new ArrayList<>();
         for (int q = bed; q <= end; q++) { int h = R18Codec.hr(recs.get(q)); if (h > 0) { hv.add((double) h); ht.add(ts[q]); } }
         if (hv.size() > 2400) {
             double[] h = new double[hv.size()];
-            double sum = 0;
-            for (int q = 0; q < h.length; q++) { h[q] = hv.get(q); sum += h[q]; }
-            nt.hrMean = sum / h.length;
+            for (int q = 0; q < h.length; q++) h[q] = hv.get(q);
             double best = 1e9; int bi = 1800;
             for (int q = 1800; q + 300 <= h.length; q += 60) { double m = median(h, q, q + 300); if (m < best) { best = m; bi = q; } }
-            nt.hrLow5 = best; nt.hrLow5Ts = ht.get(bi);
+            nt.hrLow5Old = best; nt.hrLow5OldTs = ht.get(bi);
             nt.hrFirst30 = median(h, 0, 1800); nt.hrLast30 = median(h, h.length - 1800, h.length);
         }
-        // heart rate by hour (median per clock hour counted from bed)
-        int hrHours = (int) nt.tibH + 1;
-        nt.hrByHour = new double[hrHours];
-        for (int hh = 0; hh < hrHours; hh++) {
-            long a = ts[bed] + hh * 3600L, b = a + 3600;
-            List<Double> in = new ArrayList<>();
-            for (int q = 0; q < ht.size(); q++) { long t = ht.get(q); if (t >= a && t < b) in.add(hv.get(q)); }
-            if (in.size() > 600) { double[] w = new double[in.size()]; for (int q = 0; q < w.length; q++) w[q] = in.get(q); nt.hrByHour[hh] = median(w, 0, w.length); }
-            else nt.hrByHour[hh] = Double.NaN;
-        }
         // R-R words -> RMSSD overall and by hour
-        List<double[]> rr = rrWords(recs, ts, bed, end, false);      // every interval (the breathing estimate keeps using these)
+        List<double[]> rr = rrWords(recs, ts, bed, end, false);      // every interval (rmssdAll, rrKeptPct)
         List<double[]> rrG = rrWords(recs, ts, bed, end, true);      // 0.54.1: only seconds the strap does not mark as degraded or pulse-lock-lost (the RMSSD uses these)
         nt.rmssd = rmssd(rrG, 0, rrG.size(), 100);
         nt.rmssdAll = rmssd(rr, 0, rr.size(), 100);
@@ -329,45 +453,9 @@ final class SleepNight {
             for (int q = 0; q < rrG.size(); q++) { double t = rrG.get(q)[0]; if (t >= a && t < b) { if (lo < 0) lo = q; hi = q + 1; } }
             nt.rmssdByHour[hh] = (lo >= 0 && hi - lo > 200) ? rmssd(rrG, lo, hi, 100) : Double.NaN;
         }
-        // breathing rate from the R-R tachogram
-        List<double[]> clear = breathing(rr, ts[bed], ts[end] + 1);
-        nt.brWindows = clear.size();
-        if (clear.size() >= 3) {
-            double[] bv = new double[clear.size()];
-            for (int q = 0; q < bv.length; q++) bv[q] = clear.get(q)[1];
-            nt.brMedian = median(bv, 0, bv.length);
-        }
-        nt.brByHour = new double[hours];
-        for (int hh = 0; hh < hours; hh++) {
-            long a = ts[bed] + hh * 3600L, b = a + 3600;
-            List<Double> in = new ArrayList<>();
-            for (double[] w : clear) if (w[0] >= a && w[0] < b) in.add(w[1]);
-            if (in.size() >= 2) { double[] w = new double[in.size()]; for (int q = 0; q < w.length; q++) w[q] = in.get(q); nt.brByHour[hh] = median(w, 0, w.length); }
-            else nt.brByHour[hh] = Double.NaN;
-        }
-        // skin temperature after the first 45 minutes
-        if (len > 2800) {
-            double[] sk = new double[len - 2700];
-            double mn = 1e9, mx = -1e9;
-            for (int q = 0; q < len; q++) { double s = R18Codec.skinC(recs.get(bed + q)); mn = Math.min(mn, s); mx = Math.max(mx, s); if (q >= 2700) sk[q - 2700] = s; }
-            nt.skinMedian = median(sk, 0, sk.length); nt.skinMin = mn; nt.skinMax = mx;
-        }
-        // byte-82 windows
-        List<Integer> vals = new ArrayList<>();
-        int prev = 0, wins = 0;
-        for (int q = bed; q <= end; q++) {
-            byte[] f = recs.get(q);
-            boolean w = R18Codec.spo2Window(f);
-            if (w && (prev == 0)) wins++;
-            prev = w ? 1 : 0;
-            if (w) { int v = R18Codec.u8(f, 82); if (v >= 70 && v <= 100) vals.add(v); }
-        }
-        nt.windows = wins; nt.validN = vals.size();
-        if (!vals.isEmpty()) {
-            double[] v = new double[vals.size()]; int mn = 1000;
-            for (int q = 0; q < v.length; q++) { v[q] = vals.get(q); mn = Math.min(mn, vals.get(q)); }
-            nt.b82Median = (int) Math.round(median(v, 0, v.length)); nt.b82Min = mn;
-        }
+        // 0.122.0: resting, mean and by-hour heart rate, breathing, skin and SpO2 over the asleep seconds (the frame's mask here; applyStagerWake works them out again on the p60 mask)
+        nt.vit = store(recs, ts, bed, end, nt.bedTs, span);
+        vitals(nt);
         try {                                                                // 0.33.0: first and last 3 hours of the night
             long b3 = nt.bedTs + 3 * 3600L, e3 = nt.endTs - 3 * 3600L;
             nt.hrFirst3 = meanHr(recs, ts, bed, end, nt.bedTs, b3); nt.hrLast3 = meanHr(recs, ts, bed, end, e3, nt.endTs + 1);
@@ -375,6 +463,182 @@ final class SleepNight {
         } catch (Throwable ignored) { }
         return nt;
     }
+
+    // ------------------------------------------------------------------ 0.122.0 (B122-N2): the night's vitals over its asleep seconds
+    // AUD-NIGHT (7 Dec 2026) found the vitals taken over every in-bed second (awake, moving and gate-fail ones included), the resting rate from the strap's smoothed integer
+    // heart rate (byte 22 minus interval heart rate in gate-fail seconds: p10 / p90 -28 / +17 bpm), breathing from ungated intervals with edge-bin peaks on a 0.47-a-minute grid,
+    // skin min / max inside the warm-up and without skinOk, and a second SpO2 rule. vitals() reads only the store and the mask, so applyStagerWake can run it again.
+
+    /** The vitals' inputs from recs[bed..end] (sorted, one record a second), per second from bedTs over span seconds. */
+    static Vit store(List<byte[]> recs, long[] ts, int bed, int end, long bedTs, int span) {
+        Vit v = new Vit();
+        v.hr = new byte[span]; v.skin = new short[span]; Arrays.fill(v.skin, SKIN_NONE);
+        int cap = Math.max(64, 2 * (end - bed + 1)), n = recs.size();
+        int[] rrO = new int[cap]; short[] rrV = new short[cap]; int nrr = 0;
+        int[] spO = new int[256]; byte[] spB = new byte[256]; boolean[] spOk = new boolean[256]; int nsp = 0;
+        for (int q = bed; q <= end; q++) {
+            byte[] f = recs.get(q);
+            long o = ts[q] - bedTs;
+            if (o < 0 || o >= span) continue;
+            int oi = (int) o;
+            v.hr[oi] = (byte) R18Codec.hr(f);
+            if (R18Codec.skinOk(f)) v.skin[oi] = (short) R18Codec.i16(f, 73);
+            if (rrGateOk(f)) {
+                int c = Math.min(R18Codec.u8(f, 23), 4);
+                for (int w = 0; w < c; w++) {
+                    double val = R18Codec.rr(f, w);
+                    if (!(val > 300 && val < 2000)) continue;
+                    if (nrr == rrO.length) { rrO = Arrays.copyOf(rrO, 2 * nrr); rrV = Arrays.copyOf(rrV, 2 * nrr); }
+                    rrO[nrr] = 4 * oi + w; rrV[nrr] = (short) val; nrr++;
+                }
+            }
+            if (R18Codec.spo2Window(f)) {
+                if (nsp == spO.length) { spO = Arrays.copyOf(spO, 2 * nsp); spB = Arrays.copyOf(spB, 2 * nsp); spOk = Arrays.copyOf(spOk, 2 * nsp); }
+                spO[nsp] = oi; spB[nsp] = (byte) R18Codec.u8(f, 82); spOk[nsp] = Spo2.gateOk(q > 0 ? recs.get(q - 1) : null, f, q + 1 < n ? recs.get(q + 1) : null); nsp++;
+            }
+        }
+        v.rrO = Arrays.copyOf(rrO, nrr); v.rrV = Arrays.copyOf(rrV, nrr); v.nrr = nrr;
+        v.spO = Arrays.copyOf(spO, nsp); v.spB = Arrays.copyOf(spB, nsp); v.spOk = Arrays.copyOf(spOk, nsp); v.nsp = nsp;
+        return v;
+    }
+
+    /** The vitals of night n over its asleep seconds (n.mark == M_ASLEEP): hrMean, hrByHour, hrLow5 (+ Ts, Src, Windows), brMedian / brWindows / brByHour / brCi, skinMedian / Min / Max
+     *  (+ N, WarmMin), spo2 / spo2Windows and the byte-82 fields. Needs n.vit (set by analyse); does nothing without it. */
+    static void vitals(Night n) {
+        Vit v = n == null ? null : n.vit;
+        if (v == null) return;
+        int span = v.hr.length;
+        byte[] m = n.mark;
+        boolean[] as = new boolean[span]; int[] cumA = new int[span + 1]; int asl = 0;
+        for (int o = 0; o < span; o++) { as[o] = o < m.length && m[o] == M_ASLEEP; if (as[o]) asl++; cumA[o + 1] = asl; }
+        n.asleepS = asl;
+        // heart rate: mean and by hour (the strap's 1-s heart rate) over asleep seconds
+        double sum = 0; int c = 0;
+        for (int o = 0; o < span; o++) if (as[o]) { int h = v.hr[o] & 0xff; if (h > 0) { sum += h; c++; } }
+        n.hrMean = c > 2400 ? sum / c : Double.NaN;
+        int hours = (int) n.tibH + 1;
+        n.hrByHour = new double[hours];
+        double[] hb = new double[3600];
+        for (int hh = 0; hh < hours; hh++) {
+            int k = 0;
+            for (int o = hh * 3600; o < Math.min(span, hh * 3600 + 3600); o++) if (as[o]) { int h = v.hr[o] & 0xff; if (h > 0) hb[k++] = h; }
+            n.hrByHour[hh] = k > 600 ? median(hb, 0, k) : Double.NaN;
+        }
+        restingHr(n, v, as, cumA);
+        // breathing from the gate-ok intervals of asleep seconds
+        List<double[]> rrA = new ArrayList<>();
+        for (int i = 0; i < v.nrr; i++) { int o = v.rrO[i] >> 2; if (o < span && as[o]) rrA.add(new double[] {n.bedTs + o + (v.rrO[i] & 3) * 0.01, v.rrV[i]}); }
+        List<double[]> clear = breathing(rrA, n.bedTs, n.endTs + 1);
+        n.brWindows = clear.size(); n.brMedian = Double.NaN; n.brCi = Double.NaN;
+        if (clear.size() >= 3) {
+            double[] bv = new double[clear.size()];
+            for (int q = 0; q < bv.length; q++) bv[q] = clear.get(q)[1];
+            Arrays.sort(bv);
+            n.brMedian = median(bv, 0, bv.length);
+            n.brCi = 1.58 * (quantile(bv, 0.75) - quantile(bv, 0.25)) / Math.sqrt(bv.length);
+        }
+        n.brByHour = new double[hours];
+        for (int hh = 0; hh < hours; hh++) {
+            long a = n.bedTs + hh * 3600L, b = a + 3600;
+            List<Double> in = new ArrayList<>();
+            for (double[] w : clear) if (w[0] >= a && w[0] < b) in.add(w[1]);
+            if (in.size() >= 2) { double[] w = new double[in.size()]; for (int q = 0; q < w.length; q++) w[q] = in.get(q); n.brByHour[hh] = median(w, 0, w.length); }
+            else n.brByHour[hh] = Double.NaN;
+        }
+        skin(n, v, as);
+        // SpO2: Spo2's rule over the asleep window seconds
+        long[] sts = new long[v.nsp]; int[] sb = new int[v.nsp]; boolean[] sok = new boolean[v.nsp]; int k = 0;
+        for (int i = 0; i < v.nsp; i++) { int o = v.spO[i]; if (o < span && as[o]) { sts[k] = n.bedTs + o; sb[k] = v.spB[i] & 0xff; sok[k] = v.spOk[i]; k++; } }
+        n.spo2Windows = Spo2.windows(sts, sb, sok, k);
+        n.spo2 = Spo2.summarize(n.spo2Windows);
+        n.spo2.nightSeconds = asl;
+        int counted = 0; for (Spo2.Window w : n.spo2Windows) counted += w.valid;
+        n.windows = n.spo2Windows.size(); n.validN = counted;
+        n.b82Median = Math.max(0, n.spo2.median); n.b82Min = Math.max(0, n.spo2.min);
+    }
+
+    /** Linear-interpolated quantile of a sorted array. */
+    static double quantile(double[] sorted, double p) {
+        if (sorted.length == 0) return Double.NaN;
+        double x = p * (sorted.length - 1); int i = (int) Math.floor(x); if (i >= sorted.length - 1) return sorted[sorted.length - 1];
+        return sorted[i] + (x - i) * (sorted[i + 1] - sorted[i]);
+    }
+
+    /** The resting heart rate: 5-min windows started every 60 s from bed with RHR_MIN_ASLEEP_S asleep seconds and RHR_MIN_BEATS gate-ok intervals from asleep seconds;
+     *  a window's value = the median of 60000 / interval, rounded to 0.1 bpm; the night's = the lowest (the first if tied), its time the window's start. With no such window:
+     *  the same windows on the strap's 1-s heart rate (whole bpm, RHR_B22). */
+    static void restingHr(Night n, Vit v, boolean[] as, int[] cumA) {
+        int span = as.length;
+        n.hrLow5 = Double.NaN; n.hrLow5Ts = 0; n.hrLow5Src = RHR_NONE; n.hrLow5Windows = 0;
+        int[] ao = new int[v.nrr]; double[] ah = new double[v.nrr]; int na = 0;
+        for (int i = 0; i < v.nrr; i++) { int o = v.rrO[i] >> 2; if (o < span && as[o]) { ao[na] = o; ah[na] = 60000.0 / v.rrV[i]; na++; } }
+        double best = Double.POSITIVE_INFINITY; long bestTs = 0;
+        double[] buf = new double[64];
+        int lo = 0, hi = 0;
+        for (int a = 0; a + RHR_WIN_S <= span; a += RHR_STEP_S) {
+            while (lo < na && ao[lo] < a) lo++;
+            if (hi < lo) hi = lo;
+            while (hi < na && ao[hi] < a + RHR_WIN_S) hi++;
+            if (cumA[a + RHR_WIN_S] - cumA[a] < RHR_MIN_ASLEEP_S || hi - lo < RHR_MIN_BEATS) continue;
+            int cnt = hi - lo;
+            if (buf.length < cnt) buf = new double[2 * cnt];
+            System.arraycopy(ah, lo, buf, 0, cnt);
+            double med = Math.round(10.0 * median(buf, 0, cnt)) / 10.0;
+            n.hrLow5Windows++;
+            if (med < best) { best = med; bestTs = n.bedTs + a; }
+        }
+        if (n.hrLow5Windows > 0) { n.hrLow5 = best; n.hrLow5Ts = bestTs; n.hrLow5Src = RHR_RR; return; }
+        double[] hb = new double[RHR_WIN_S];
+        for (int a = 0; a + RHR_WIN_S <= span; a += RHR_STEP_S) {
+            if (cumA[a + RHR_WIN_S] - cumA[a] < RHR_MIN_ASLEEP_S) continue;
+            int k = 0;
+            for (int o = a; o < a + RHR_WIN_S; o++) if (as[o]) { int h = v.hr[o] & 0xff; if (h > 0) hb[k++] = h; }
+            if (k < RHR_MIN_ASLEEP_S) continue;
+            double med = median(hb, 0, k);
+            if (med < best) { best = med; bestTs = n.bedTs + a; }
+        }
+        if (bestTs > 0) { n.hrLow5 = best; n.hrLow5Ts = bestTs; n.hrLow5Src = RHR_B22; }
+    }
+
+    /** Skin over asleep seconds with a reading (skinOk), leaving out the warm-up after each wear-on: the night's first second with skin, or skin back after SKIN_GAP_S or more
+     *  without it. The warm-up ends at the end of the first minute whose 1-min median is less than SKIN_SETTLE_C above the median 5 minutes before, SKIN_WARM_MAX_S at most.
+     *  skinMedian / Min / Max over what is left (600 seconds or more), skinN, skinWarmMin (the first warm-up). */
+    static void skin(Night n, Vit v, boolean[] as) {
+        int span = v.skin.length, nm = (span + 59) / 60;
+        n.skinMedian = n.skinMin = n.skinMax = Double.NaN; n.skinN = 0; n.skinWarmMin = Double.NaN;
+        double[] med = new double[nm], mb = new double[60];
+        for (int k = 0; k < nm; k++) {
+            int c = 0;
+            for (int o = 60 * k; o < Math.min(span, 60 * k + 60); o++) if (v.skin[o] != SKIN_NONE) mb[c++] = v.skin[o] / 100.0;
+            med[k] = c >= 20 ? median(mb, 0, c) : Double.NaN;
+        }
+        boolean[] warm = new boolean[span];
+        int last = -SKIN_GAP_S;
+        for (int o = 0; o < span; o++) {
+            if (v.skin[o] == SKIN_NONE) continue;
+            if (o - last >= SKIN_GAP_S || o == 0) {
+                int cap = o + SKIN_WARM_MAX_S, e = cap;
+                for (int k = o / 60 + 1 + 5; k < nm && 60 * k < cap; k++)
+                    if (!Double.isNaN(med[k]) && !Double.isNaN(med[k - 5]) && med[k] - med[k - 5] < SKIN_SETTLE_C) { e = Math.min(cap, 60 * k + 60); break; }
+                for (int q = o; q < Math.min(span, e); q++) warm[q] = true;
+                if (Double.isNaN(n.skinWarmMin)) n.skinWarmMin = (Math.min(span, e) - o) / 60.0;
+            }
+            last = o;
+        }
+        double[] sk = new double[span]; int c = 0;
+        for (int o = 0; o < span; o++) if (as[o] && !warm[o] && v.skin[o] != SKIN_NONE) sk[c++] = v.skin[o] / 100.0;
+        if (c < 600) return;
+        double mn = 1e9, mx = -1e9;
+        for (int q = 0; q < c; q++) { mn = Math.min(mn, sk[q]); mx = Math.max(mx, sk[q]); }
+        n.skinMedian = median(sk, 0, c); n.skinMin = mn; n.skinMax = mx; n.skinN = c;
+    }
+
+    /** 0.122.0: one decimal for breathing only when the night median is that precise (brCi at most BR_FINE_CI from BR_FINE_MIN windows or more). */
+    static boolean brFine(Night n) { return n != null && !Double.isNaN(n.brMedian) && n.brWindows >= BR_FINE_MIN && !Double.isNaN(n.brCi) && n.brCi <= BR_FINE_CI; }
+    /** Decimals to show breathing with: 1 when brFine, else 0. */
+    static int brDec(Night n) { return brFine(n) ? 1 : 0; }
+    /** Breathing a minute as shown: '13.6' when brFine, else '14'; a dash without a value. */
+    static String brText(Night n) { return n == null || Double.isNaN(n.brMedian) ? "—" : String.format(java.util.Locale.UK, brFine(n) ? "%.1f" : "%.0f", n.brMedian); }
 
     // ------------------------------------------------------------------ 0.121.0 (SLP60): the p60 rule, POST HOC
     // SLW (7 Dec 2026) chose it AFTER seeing the pre-listed rules fail: asleep = the frame's asleep seconds (band SLEEP + the 0.32.0 credit) minus the seconds after first sleep that
@@ -414,7 +678,7 @@ final class SleepNight {
 
     /**
      * 0.121.0: the p60 rule on one night. Clears, in [firstSleepTs, endTs) (the stager's window ends at endTs), every asleep second whose stager epoch is WAKE at
-     * SleepStagerV3.SURE or more, then sets tstH, effPct, wasoMin, waso2Min, woke5 and stagerWakeMin. Without the trees, or with a result of another window, the frame's
+     * SleepStagerV3.SURE or more, then sets tstH, effPct, wasoMin, waso2Min, woke5 and stagerWakeMin, and (0.122.0) works out the vitals again over the new mask. Without the trees, or with a result of another window, the frame's
      * totals stand (0.120.0's fallback). Idempotent: every call starts again from the frame. Returns the seconds taken out.
      */
     static int applyStagerWake(Night n, SleepStagerV3.Result r) {
@@ -433,6 +697,7 @@ final class SleepNight {
             n.tstH = (n.asleepFrameS - moved) / 3600.0; n.effPct = 100.0 * n.tstH / n.tibH; n.stagerWakeMin = moved / 60.0; n.stagerApplied = true;
         }
         wake(n);
+        vitals(n);                                                           // 0.122.0: the vitals follow the asleep mask (the p60 one when the stager ran, else the frame's)
         return moved;
     }
 
@@ -513,13 +778,30 @@ final class SleepNight {
         return (k <= 0 ? "did not wake" : k == 1 ? "woke once" : k == 2 ? "woke twice" : "woke " + k + " times") + " for 5 minutes or more";
     }
 
+    /** 0.122.0: breathing windows: an interval is kept when it is within this share of the median of the 11 intervals around it (itself and 5 either side). */
+    static final double BR_LOCAL_SHARE = 0.20;
+    /** 0.122.0: the longest stretch without an interval a window may have, counting from the window's start to the first interval and from the last one to its end (s). */
+    static final double BR_MAX_GAP_S = 20.0;
+
     /**
-     * Breathing rate from the R-R tachogram. Walks 5-minute windows from t0 to t1; a window needs at least 144 beats and no
-     * gap over 8 s. The R-R series is resampled to 4 Hz, de-trended, and a Welch spectrum (512-sample Hann segments, half
-     * overlap) is searched between 0.12 and 0.40 Hz. A window counts only when its peak is more than 4 times the median of
-     * that band. Returns {windowStartTs, breathsPerMinute, peakRatio} for the clear windows.
+     * Breathing rate from the R-R tachogram. 0.122.0: callers pass GATE-OK intervals (rrGateOk; analyse: asleep seconds only). Intervals more than BR_LOCAL_SHARE from the
+     * median of the 11 around them are dropped first. Walks 5-minute windows from t0 to t1; a window needs at least 144 intervals and no stretch over BR_MAX_GAP_S without one,
+     * the window's two edges included (until 0.121.0: no gap over 8 s between intervals, edges not checked). The series is resampled to 4 Hz, de-trended, and a Welch
+     * spectrum (512-sample Hann segments, half overlap) is searched between 0.12 and 0.40 Hz. A window counts only when its peak is more than 4 times the median of that band
+     * and not in the band's first or last bin (until 0.121.0 an edge peak was kept: 7.5 a minute); the rate comes from a parabola through the peak and its two neighbours
+     * (until 0.121.0 the bin itself: steps of 0.47 a minute). AUD-NIGHT's synthetic nights (20 x 7 h per cell, 9.4-18 a minute, 5 and 13 % gate-fail seconds): see the
+     * 0.122.0 changelog. Returns {windowStartTs, breathsPerMinute, peakRatio} for the clear windows.
      */
-    static List<double[]> breathing(List<double[]> rr, long t0, long t1) {
+    static List<double[]> breathing(List<double[]> rr0, long t0, long t1) {
+        List<double[]> rr = new ArrayList<>(rr0.size());
+        double[] nb = new double[11];
+        for (int i = 0; i < rr0.size(); i++) {
+            int a = Math.max(0, i - 5), b = Math.min(rr0.size(), i + 6), k = 0;
+            for (int q = a; q < b; q++) nb[k++] = rr0.get(q)[1];
+            Arrays.sort(nb, 0, k);
+            double md = nb[k / 2];
+            if (Math.abs(rr0.get(i)[1] - md) <= BR_LOCAL_SHARE * md) rr.add(rr0.get(i));
+        }
         List<double[]> out = new ArrayList<>();
         final int win = 300, fs = 4, seg = 512, kLo = 16, kHi = 51;
         final double[] cosT = new double[seg], sinT = new double[seg];
@@ -531,9 +813,9 @@ final class SleepNight {
             while (hi < rr.size() && rr.get(hi)[0] < s + win) hi++;
             int cnt = hi - lo;
             if (cnt < 144) continue;
-            double maxGap = 0;
+            double maxGap = Math.max(rr.get(lo)[0] - s, s + win - rr.get(hi - 1)[0]);
             for (int q = lo + 1; q < hi; q++) maxGap = Math.max(maxGap, rr.get(q)[0] - rr.get(q - 1)[0]);
-            if (maxGap > 8.0) continue;
+            if (maxGap > BR_MAX_GAP_S) continue;
             int m = win * fs;
             double[] y = new double[m];
             int p = lo;
@@ -573,7 +855,10 @@ final class SleepNight {
             for (int q = 1; q < pw.length; q++) if (pw[q] > pw[best]) best = q;
             double med = median(pw, 0, pw.length);
             double ratio = pw[best] / med;
-            if (ratio > 4.0) out.add(new double[] {s, (kLo + best) * (double) fs / seg * 60.0, ratio});
+            if (best == 0 || best == pw.length - 1 || !(ratio > 4.0)) continue;
+            double pa = pw[best - 1], pb = pw[best], pc = pw[best + 1], d = pa - 2 * pb + pc, fr = kLo + best;
+            if (d < 0) fr += 0.5 * (pa - pc) / d;                                  // parabolic peak (within half a bin of the peak bin)
+            out.add(new double[] {s, fr * fs / seg * 60.0, ratio});
         }
         return out;
     }
@@ -600,6 +885,7 @@ final class SleepNight {
                     .append(" with the band still asleep. Pull the strap's history again to complete it.\n");
         if (n.coveragePct < 98.0)
             s.append(String.format(java.util.Locale.US, "  records present: %.0f%% of the seconds (the log has gaps)\n", n.coveragePct));
+        if (n.partial) s.append("  ").append(partialNote(n)).append('\n');      // 0.122.0 (F5)
         s.append(String.format(java.util.Locale.US, "  %s %.1f h, asleep %.1f h (%.0f%%), %s\n",
                 n.partialStart ? "logged" : "in bed", n.tibH, n.tstH, n.effPct,
                 n.partialStart ? "settle-in not known" : String.format(java.util.Locale.US, "settled in %.0f min", n.settleMin)));
@@ -610,20 +896,27 @@ final class SleepNight {
         if (n.restless.isEmpty()) s.append("none");
         for (long[] x : n.restless) s.append(hm.format(new java.util.Date(x[0] * 1000L))).append(' ').append(x[1] / 60).append(" min  ");
         s.append('\n');
-        s.append("  heart rate: mean ").append(f0(n.hrMean)).append(", lowest 5 min ").append(f0(n.hrLow5));
+        s.append("  heart rate asleep: mean ").append(f0(n.hrMean)).append(", lowest 5 min ").append(f1(n.hrLow5));      // 0.122.0: asleep seconds; the lowest 5 min from gate-ok beat intervals (0.1 bpm)
         if (n.hrLow5Ts > 0) s.append(" at ").append(hm.format(new java.util.Date(n.hrLow5Ts * 1000L)));
-        s.append(", first 30 min ").append(f0(n.hrFirst30)).append(", last 30 min ").append(f0(n.hrLast30)).append('\n');
-        s.append("  heart rate by hour");
+        if (n.hrLow5Src == RHR_B22) s.append(" (from the strap's 1-s heart rate: no 5 minutes with enough clean beat intervals)");
+        else if (n.hrLow5Src == RHR_RR) s.append(" (beat intervals, ").append(n.hrLow5Windows).append(" windows)");
+        s.append("; in bed: first 30 min ").append(f0(n.hrFirst30)).append(", last 30 min ").append(f0(n.hrLast30)).append('\n');
+        s.append("  heart rate by hour asleep");
         for (int q = 0; q < shown(n.hrByHour); q++) s.append(' ').append(f0(n.hrByHour[q]));
         s.append('\n');
-        s.append("  breathing ").append(f1(n.brMedian)).append(" per min (").append(n.brWindows).append(" clear 5-min windows); by hour");
+        s.append("  breathing ").append(Double.isNaN(n.brMedian) ? "n/a" : brText(n)).append(" per min (").append(n.brWindows).append(" clear 5-min windows asleep")
+                .append(Double.isNaN(n.brCi) ? "" : String.format(java.util.Locale.US, ", median +-%.2f", n.brCi)).append("); by hour");
         for (int q = 0; q < shown(n.brByHour); q++) s.append(' ').append(f0(n.brByHour[q]));
         s.append('\n');
         s.append("  RMSSD ").append(f1(n.rmssd)).append(" ms; by hour");
         for (int q = 0; q < shown(n.rmssdByHour); q++) s.append(' ').append(f0(n.rmssdByHour[q]));
         s.append('\n');
-        s.append("  skin ").append(String.format(java.util.Locale.US, "%.2f", n.skinMedian)).append(" C after warm-up (").append(f1(n.skinMin)).append("-").append(f1(n.skinMax)).append(")\n");
-        s.append("  byte 82: ").append(n.windows).append(" windows, ").append(n.validN).append(" valid values, median ").append(n.b82Median).append(", lowest ").append(n.b82Min).append("\n\n");
+        s.append("  skin ").append(Double.isNaN(n.skinMedian) ? "n/a" : String.format(java.util.Locale.US, "%.2f", n.skinMedian)).append(" C asleep after the warm-up")
+                .append(Double.isNaN(n.skinWarmMin) ? "" : " (" + Math.round(n.skinWarmMin) + " min)").append(" (").append(f1(n.skinMin)).append("-").append(f1(n.skinMax)).append(")\n");
+        Spo2.Summary sp = n.spo2;      // 0.122.0: Spo2's gated rule over the asleep window seconds (was: byte 82 70-100, no gate, a one-second 'lowest')
+        if (sp == null || sp.validWindows == 0) s.append("  SpO2 (strap estimate): ").append(n.windows).append(" windows, none with 8 counted seconds\n\n");
+        else s.append(String.format(java.util.Locale.US, "  SpO2 (strap estimate): %d windows (%d counted), %d counted seconds, median %d%%, lowest window %d%%, windows below 94%%: %s\n\n",
+                n.windows, sp.validWindows, n.validN, sp.median, sp.min, Spo2.belowText(sp, sp.below94)));
         return s.toString();
     }
 
@@ -660,7 +953,7 @@ final class SleepNight {
             int h = R18Codec.hr(f);
             if (h > 30 && hc[m] < 60) hv[m][hc[m]++] = h;
             double k = R18Codec.skinC(f);
-            if (k > 20 && k < 45 && kc[m] < 60) kv[m][kc[m]++] = (float) k;
+            if (R18Codec.skinOk(f) && k > 20 && k < 45 && kc[m] < 60) kv[m][kc[m]++] = (float) k;      // 0.122.0: skinOk too
             sc[m][R18Codec.state(f)]++;
             int c = Math.min(R18Codec.u8(f, 23), 4);
             boolean gOk = rrGateOk(f);
@@ -684,8 +977,8 @@ final class SleepNight {
             double v = hi - lo > 100 ? rmssd(rrG, lo, hi, 100) : Double.NaN;
             if (!Double.isNaN(v)) for (int q = b; q < b + 5; q++) se.rmssd[q] = (float) v;
         }
-        // breathing rate in the clear 5-minute windows (the same estimator as the report)
-        for (double[] w : breathing(rr, t0, t1)) {
+        // breathing rate in the clear 5-minute windows (the same estimator as the report; 0.122.0: on the gate-ok intervals, as the night's value)
+        for (double[] w : breathing(rrG, t0, t1)) {
             int b = (int) ((((long) w[0]) - t0) / 60L);
             for (int q = b; q < b + 5 && q < n; q++) if (q >= 0) se.br[q] = (float) w[1];
         }

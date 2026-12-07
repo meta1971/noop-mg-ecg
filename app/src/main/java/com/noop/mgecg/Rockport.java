@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the age comes from and goes to the one profile (HrProfile, year of birth).
 // FILE VERSION 0.36.0 (1 Nov 2026): Rockport one-mile walk test (Kline 1987): VO2 max from walk time, heart rate at the end, age, sex and weight.
 // 0.36.0: GPS marks the mile at 1,609 m and ends the test by itself; the timer, heart rate and distance are saved second by second in rockport_<unix>.csv; a live pace warning (slower than 16 minutes a mile
 // is not a valid test); heart rate only from the Polar H10 (the strap's optical heart rate follows the step rate in walking and reads about 24 bpm too high), otherwise you type it; if the distance walked
@@ -117,7 +118,7 @@ final class Rockport {
                 + "Stop at once with chest pain, dizziness or unusual breathlessness. Do not do it if a doctor has told you to avoid hard exercise. Heart-rate-lowering drugs (beta blockers) make the result read too high.", 13, MUT, 400);
             intro.setLineSpacing(0, 1.25f); col.addView(intro, HeartGraph.lp(a, -1, -2, 14));
             final EditText w = field(a, "Weight in kg", sp.getFloat("weight", 0f) > 0 ? String.valueOf(sp.getFloat("weight", 0f)) : "");
-            final EditText ag = field(a, "Age in years", String.valueOf(sp.getFloat("age", 53f)));
+            final EditText ag = field(a, "Age in years", String.valueOf((int) Math.floor(HrProfile.age(a))));      // 0.122.0 (B122-R): the profile's age (year of birth)
             col.addView(HeartGraph.label(a, "Weight (kg)", 12, MUT, 400), HeartGraph.lp(a, -2, -2, 14)); col.addView(w, HeartGraph.lp(a, -1, -2, 4));
             col.addView(HeartGraph.label(a, "Age", 12, MUT, 400), HeartGraph.lp(a, -2, -2, 12)); col.addView(ag, HeartGraph.lp(a, -1, -2, 4));
             final TextView sex = HeartGraph.pill(a, sp.getBoolean("male", true) ? "Sex: male (tap to change)" : "Sex: female (tap to change)", 0x1AFFFFFF, INK);
@@ -130,7 +131,7 @@ final class Rockport {
             go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 double kg, age; try { kg = Double.parseDouble(w.getText().toString().trim()); age = Double.parseDouble(ag.getText().toString().trim()); } catch (Exception e) { msg.setText("Enter your weight and age first."); return; }
                 if (kg < 30 || kg > 250 || age < 18 || age > 100) { msg.setText("Check the weight (30 to 250 kg) and age."); return; }
-                sp.edit().putFloat("weight", (float) kg).putFloat("age", (float) age).apply();
+                sp.edit().putFloat("weight", (float) kg).apply(); HrProfile.setAge(a, age);      // 0.122.0: a different age moves the profile's year of birth
                 if (Build.VERSION.SDK_INT >= 23 && a.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) { a.requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION }, 7411); msg.setText("Allow location when asked, then press START again (GPS marks the mile)."); return; }
                 walk(a, sp, col, ui, walking, cur, lm, setup[0], kg, age); } });
             col.addView(go, HeartGraph.lp(a, -1, -2, 18)); col.addView(msg, HeartGraph.lp(a, -1, -2, 8));

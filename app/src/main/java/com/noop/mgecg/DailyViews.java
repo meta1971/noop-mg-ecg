@@ -1,5 +1,12 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (INT122) breathing: B122-N2's decimals (SleepNight.brDec) on B122-R's band (UsualRule floor 0.94 a minute of band width = SD 0.70);
+//   B122-N2's 0.5 SD floor (BR_SD_FLOOR) is not kept: the band floor is wider, so one old 0.47 step still cannot be coloured.
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) monitor: breathing shows decimals as SleepNight.brText (1 only when the night median is that precise) and its smallest spread is
+//   0.5 a minute (BR_SD_FLOOR; was 0.4: one step of the old 0.47-a-minute grid read amber).
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) KEY STATISTICS judge last night against THE usual (UsualRule: the 25th-75th percentile of the nights in the 30 days before it; inside /
+//   outside at the printed precision; three tiers: within / a little off (no colour) / clearly off = more than one band width (amber), as the Trends ring counts), not mean +- SD
+//   of 14; the band view draws that band, the delta is from its median.
 // FILE VERSION 0.110.0 (4 Dec 2026): RingsView.setTrends(i, model): ring i is the Trends ring; its number, caption and lit share come from the model (TrendsRing) and its dots are drawn over its sphere. Rings without it are drawn exactly as before.
 // FILE VERSION 0.107.0 (2 Dec 2026): RingsView draws every ring as a glowing particle sphere with a heart trace round its limb (SphereRing: lit and bright from 12 o'clock to the value, a white spark where it stops) instead of the track and value arcs; the number (with its live pulse), label and caption are as before. Falls back to the arcs if a sphere cannot be drawn.
 // FILE VERSION 0.99.0 (28 Nov 2026): StageStrip, the night as one bar per 5 minutes in its stage colours (the "You slept" card on Today).
@@ -157,29 +164,32 @@ final class DailyViews {
         }
     }
 
-    /** One monitor line: last night's value, your usual range, and where the value sits. */
+    /** One monitor line: last night's value, your usual range, and where the value sits. 0.122.0: the usual is UsualRule's band (lo / med / hi = p25 / median / p75). */
     static final class Metric {
         String name, unit;
-        double now = Double.NaN, mean = Double.NaN, sd = Double.NaN;
+        double now = Double.NaN, mean = Double.NaN, sd = Double.NaN;      // 0.122.0: mean = the band's median, sd = its width (kept for older readers)
+        double lo = Double.NaN, med = Double.NaN, hi = Double.NaN, minWidth;
         int n;
         boolean lowerBetter;
         int dec;
-        int status() {                       // 0 in range, 1 watch, 2 outside, -1 no baseline yet
-            if (Double.isNaN(now) || n < TodayModel.MIN_BASELINE || Double.isNaN(mean)) return -1;
-            double z = Math.abs(now - mean) / sd;
-            return z <= 1.0 ? 0 : z <= 2.0 ? 1 : 2;
+        UsualRule.Band band() { UsualRule.Band b = new UsualRule.Band(); b.n = n; b.enough = n >= UsualRule.MIN_N && !Double.isNaN(med); b.p25 = lo; b.med = med; b.p75 = hi; return b; }
+        int status() {                       // 0 within your usual, 1 a little off (not an alert), 2 clearly off (more than one band width), -1 no usual yet
+            if (Double.isNaN(now) || n < UsualRule.MIN_N || Double.isNaN(med)) return -1;
+            return Math.abs(UsualRule.level(now, band(), dec, minWidth));
         }
+        /** 0.122.0: the tier in words ('within your usual', 'a little higher than usual', 'clearly lower than usual'); "" without a usual. */
+        String tierText() { return status() < 0 ? "" : UsualRule.words(UsualRule.level(now, band(), dec, minWidth)); }
         String valueText() { return Double.isNaN(now) ? "\u2014" : String.format(Locale.UK, "%." + dec + "f", now) + (unit.isEmpty() ? "" : " " + unit); }
         String rangeText() {
-            if (n < TodayModel.MIN_BASELINE || Double.isNaN(mean)) return "usual range after " + TodayModel.MIN_BASELINE + " nights (" + n + " so far)";
+            if (n < UsualRule.MIN_N || Double.isNaN(med)) return "usual range after " + UsualRule.MIN_N + " nights in 30 days (" + n + " so far)";
             String f = "%." + dec + "f";
-            return "usual " + String.format(Locale.UK, f, mean - sd) + " to " + String.format(Locale.UK, f, mean + sd) + (unit.isEmpty() ? "" : " " + unit);
+            return "usual " + String.format(Locale.UK, f, lo) + " to " + String.format(Locale.UK, f, hi) + (unit.isEmpty() ? "" : " " + unit);
         }
-        int color() { int s = status(); return s == 0 ? OK : s == 1 ? AMBER : s == 2 ? RED : GREY; }
-        /** 0.63.0: how far last night sits from your usual, e.g. "\u25B2 5" or "\u25BC 2"; "usual" when it rounds to nothing; empty without a baseline. */
+        int color() { int s = status(); return s == 0 || s == 1 ? OK : s == 2 ? AMBER : GREY; }      // 0.122.0: only 'clearly' is coloured
+        /** 0.63.0: how far last night sits from your usual (its median), e.g. "\u25B2 5" or "\u25BC 2"; "usual" when it rounds to nothing; empty without a usual. */
         String deltaText() {
             if (status() < 0) return "";
-            double d = now - mean;
+            double d = now - med;
             String f = "%." + dec + "f";
             String mag = String.format(Locale.UK, f, Math.abs(d));
             if (Double.parseDouble(mag) == 0.0) return "usual";
@@ -187,26 +197,25 @@ final class DailyViews {
         }
     }
 
-    private static void fill(Metric m, List<Double> vals, double sdFloor) {
-        m.n = vals.size();
-        if (m.n < 2) return;
-        double s = 0;
-        for (double v : vals) s += v;
-        m.mean = s / m.n;
-        double q = 0;
-        for (double v : vals) q += (v - m.mean) * (v - m.mean);
-        m.sd = Math.max(sdFloor, Math.sqrt(q / (m.n - 1)));
+    /** 0.122.0: the band of the values (UsualRule); minWidth = the measure's band-width floor (UsualRule.floor). B122-R.
+     *  INT122: B122-N2 had raised the breathing line's smallest SD 0.4 -> 0.5 a minute so one step of the old 0.469-a-minute grid did not read amber (z 1.17); with B122-R's
+     *  band the breathing floor is 0.94 a minute of band width (= SD 0.70) and only 'clearly' (more than one band width outside) is coloured, so a one-step change stays
+     *  uncoloured and the separate 0.5 SD floor (BR_SD_FLOOR) is not needed. */
+    private static void fill(Metric m, List<Double> vals, double minWidth) {
+        double[] a = new double[vals.size()]; for (int i = 0; i < a.length; i++) a[i] = vals.get(i);
+        UsualRule.Band b = UsualRule.ofValues(a, a.length);
+        m.n = b.n; m.minWidth = minWidth;
+        if (!b.enough) return;
+        m.lo = b.p25; m.med = b.med; m.hi = b.p75; m.mean = b.med; m.sd = b.width(minWidth);
     }
 
-    /** The five monitor lines for the latest night against up to 14 earlier nights. */
+    /** The five monitor lines for the latest night against the nights in the 30 days before it (UsualRule). */
     static List<Metric> monitor(HealthModel.Data d) {
         List<Metric> out = new ArrayList<>();
         SleepNight.Night ln = d == null || d.day == null ? null : d.day.night;
         if (ln == null) return out;
         List<TodayModel.NightStat> earlier = new ArrayList<>();
-        for (TodayModel.NightStat s : d.nights) if (s.bed < ln.bedTs) earlier.add(s);
-        Collections.sort(earlier, new Comparator<TodayModel.NightStat>() { @Override public int compare(TodayModel.NightStat a, TodayModel.NightStat b) { return Long.compare(b.bed, a.bed); } });
-        if (earlier.size() > TodayModel.MAX_BASELINE) earlier = earlier.subList(0, TodayModel.MAX_BASELINE);
+        for (TodayModel.NightStat s : d.nights) if (s.bed < ln.bedTs - 3600L && s.bed >= ln.bedTs - (long) (UsualRule.DAYS * 86400L)) earlier.add(s);      // 0.122.0: 30 days (an hour's margin: the same night is never its own usual)
         List<Double> rhr = new ArrayList<>(), hrv = new ArrayList<>(), br = new ArrayList<>(), sp = new ArrayList<>(), sk = new ArrayList<>();
         for (TodayModel.NightStat s : earlier) {
             if (!Double.isNaN(s.hrLow5)) rhr.add(s.hrLow5);
@@ -215,13 +224,15 @@ final class DailyViews {
             if (s.spo2Median > 0) sp.add((double) s.spo2Median);
             if (!Double.isNaN(s.skin)) sk.add(s.skin);
         }
-        Metric a = new Metric(); a.name = "Resting heart rate"; a.unit = "bpm"; a.lowerBetter = true; a.dec = 0; a.now = ln.hrLow5; fill(a, rhr, 2.0); out.add(a);
-        Metric b = new Metric(); b.name = "Heart rate variability"; b.unit = "ms"; b.dec = 0; b.now = ln.rmssd; fill(b, hrv, 0.1 * (hrv.isEmpty() ? 20 : avg(hrv))); out.add(b);
-        Metric c = new Metric(); c.name = "Breathing"; c.unit = "per min"; c.dec = 1; c.now = ln.brMedian; fill(c, br, 0.4); out.add(c);
-        Metric e = new Metric(); e.name = "Blood oxygen"; e.unit = "%"; e.dec = 0; e.now = d.day.spo2 != null && d.day.spo2.validWindows > 0 ? d.day.spo2.median : Double.NaN; fill(e, sp, 1.0); out.add(e);
-        Metric f = new Metric(); f.name = "Skin temperature"; f.unit = "\u00b0C"; f.dec = 1; f.now = ln.skinMedian; fill(f, sk, 0.3); out.add(f);
+        Metric a = new Metric(); a.name = "Resting heart rate"; a.unit = "bpm"; a.lowerBetter = true; a.dec = 0; a.now = ln.hrLow5; fill(a, rhr, UsualRule.floor(UsualRule.RHR, Double.NaN)); out.add(a);
+        Metric b = new Metric(); b.name = "Heart rate variability"; b.unit = "ms"; b.dec = 0; b.now = ln.rmssd; fill(b, hrv, UsualRule.floor(UsualRule.HRV, med(hrv))); out.add(b);
+        Metric c = new Metric(); c.name = "Breathing"; c.unit = "per min"; c.dec = SleepNight.brDec(ln); c.now = ln.brMedian; fill(c, br, UsualRule.floor(UsualRule.BREATHING, Double.NaN)); out.add(c);      // 0.122.0: decimals as SleepNight.brText (B122-N2); band floor UsualRule (B122-R)
+        Metric e = new Metric(); e.name = "Blood oxygen"; e.unit = "%"; e.dec = 0; e.now = d.day.spo2 != null && d.day.spo2.validWindows > 0 ? d.day.spo2.median : Double.NaN; fill(e, sp, UsualRule.floor(UsualRule.SPO2, Double.NaN)); out.add(e);
+        Metric f = new Metric(); f.name = "Skin temperature"; f.unit = "\u00b0C"; f.dec = 1; f.now = ln.skinMedian; fill(f, sk, UsualRule.floor(UsualRule.SKIN, Double.NaN)); out.add(f);
         return out;
     }
+
+    private static double med(List<Double> v) { if (v.isEmpty()) return Double.NaN; double[] a = new double[v.size()]; for (int i = 0; i < a.length; i++) a[i] = v.get(i); java.util.Arrays.sort(a); return UsualRule.pct(a, a.length, 0.5); }
 
     private static double avg(List<Double> v) { double s = 0; for (double x : v) s += x; return s / v.size(); }
 
@@ -235,10 +246,11 @@ final class DailyViews {
             Paint tr = paint(0x1AFFFFFF);
             cv.drawRoundRect(new RectF(0, y - dp(c, 2), w, y + dp(c, 2)), dp(c, 2), dp(c, 2), tr);
             if (Double.isNaN(m.now)) return;
-            if (m.n >= TodayModel.MIN_BASELINE && !Double.isNaN(m.mean)) {
-                double lo = m.mean - 3.0 * m.sd, hi = m.mean + 3.0 * m.sd;
+            if (m.n >= UsualRule.MIN_N && !Double.isNaN(m.med)) {      // 0.122.0: the band p25-p75 with two band widths either side
+                double bw = Math.max(m.hi - m.lo, m.minWidth); if (!(bw > 0)) bw = 1.0;
+                double lo = m.lo - 2.0 * bw, hi = m.hi + 2.0 * bw;
                 double v = Math.max(lo, Math.min(hi, m.now));
-                float x1 = (float) (w * ((m.mean - m.sd) - lo) / (hi - lo)), x2 = (float) (w * ((m.mean + m.sd) - lo) / (hi - lo));
+                float x1 = (float) (w * (m.lo - lo) / (hi - lo)), x2 = (float) (w * (m.hi - lo) / (hi - lo));
                 cv.drawRoundRect(new RectF(x1, y - dp(c, 5), x2, y + dp(c, 5)), dp(c, 5), dp(c, 5), paint(0x3346D8A0));
                 float x = (float) (w * (v - lo) / (hi - lo));
                 cv.drawCircle(x, y, dp(c, 8), paint(alpha(m.color(), 0.30f)));

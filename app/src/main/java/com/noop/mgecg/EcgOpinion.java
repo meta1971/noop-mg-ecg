@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the QTc 'compared as' sentence states the 8.3 ms offset, not a rounded sum ('this reading's 441 ms plus 8 ms' could say 'compared as 450').
+// FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 2 / 3 / 4): the HRV item only through EcgReport.hrvShown (regular rhythm, not the AF regime, 30 NN pairs over 30 s), SDNN only
+//   through NnFilter.sdnnOk (60 kept over 60 s; was 30); the QTc item compares QTc + MetricMeaning's lead-I offset (8.3 ms, PTB-XL) with the limit of the sex set in the app (450 men,
+//   460 women; build(r, g, female)) and says so; the shown value stays as measured.
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) HRV is no longer judged against a population range (decision 0.117.0): 19-75 ms comes from 5-minute recordings of mostly younger adults, is not
 //   age-adjusted, and no validated range exists for a 1-3 minute seated lead-I reading; it fired on 4 of 5 held A reports. The item (status OK, no ask line) says so and points to his own
 //   usual; above 75 ms stays a note (mis-detected beats or an uneven rhythm). QTc: the base is MetricMeaning.QTC_REF; at 500 ms or more the text asks for a repeat first, then a doctor.
@@ -53,7 +57,10 @@ public final class EcgOpinion {
     static final String HRV_REF = "Published 5-minute values in healthy adults average 42 ms (19 to 75 ms), mostly from younger people. RMSSD falls with age, to about half its 20s value by the 50s, "
             + "and a short seated reading reads lower again, so there is no fair population range for this reading: compare it with your own usual (Trends > ECG HRV).";
 
-    public static Result build(EcgR16Analyzer.Result r, EcgReport.Grade g) {
+    public static Result build(EcgR16Analyzer.Result r, EcgReport.Grade g) { return build(r, g, false); }
+
+    /** 0.122.0: female = the sex set in the app (Healthspan "male" false): the QTc limit 460 ms, else 450 ms. */
+    public static Result build(EcgR16Analyzer.Result r, EcgReport.Grade g, boolean female) {
         Result o = new Result();
         if (g.letter == 'D') {
             o.items.add(new Item("Reading", "not enough clean data", LIMITED,
@@ -133,7 +140,7 @@ public final class EcgOpinion {
 
         // ---- HRV
         computeHrv(r, o);
-        if (!r.inconclusive && !Double.isNaN(r.rmssd)) {
+        if (EcgReport.hrvShown(r)) {      // 0.122.0: regular rhythm, not the AF regime, 30 NN pairs over 30 s (was !inconclusive)
             String v = Math.round(r.rmssd) + " ms RMSSD" + (Double.isNaN(o.sdnnMs) ? "" : ", " + Math.round(o.sdnnMs) + " ms SDNN");
             String ref = HRV_REF;      // 0.117.0 (B1): no population judgement for this reading
             if (o.settling) {
@@ -168,25 +175,27 @@ public final class EcgOpinion {
             qtHead = q.qtMs;
         }
         if (!Double.isNaN(qtcHead)) {
-            double qtc = qtcHead;
-            String v = Math.round(qtc) + " ms corrected" + (useBands ? " (middle of " + EcgReport.okBands(r.qtBands) + " heart-rate bands, spread " + Math.round(spread) + " ms)" : " (QT " + Math.round(qtHead) + " ms)");
-            String base = MetricMeaning.QTC_REF + " ";      // 0.117.0 (B1): one QTc range text
+            MetricMeaning mq = MetricMeaning.qtcFor(female);
+            double qtc = mq.forRange(qtcHead), lim = mq.high;      // 0.122.0: compared as QTc + lead-I offset with the limit of the sex set in the app
+            String v = Math.round(qtcHead) + " ms corrected" + (useBands ? " (middle of " + EcgReport.okBands(r.qtBands) + " heart-rate bands, spread " + Math.round(spread) + " ms)" : " (QT " + Math.round(qtHead) + " ms)");
+            String base = MetricMeaning.QTC_REF + " " + String.format(Locale.UK, "Compared as %d ms (this reading plus %.1f ms: lead I through this strap reads QTc about that much shorter than a 12-lead, public PTB-XL records) against the %s limit of %.0f ms. ",
+                    Math.round(qtc), mq.leadOffset, female ? "women's" : "men's", lim);      // REV122: no rounded sum in words (a 441.3 ms reading printed '441 ms plus 8 ms' compared as 450: a wrong sum on about 3 readings in 10)      // 0.117.0 (B1): one QTc range text; 0.122.0: + the offset sentence
             if (qtc >= 500) {
                 o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "Yours is well above the usual limit. Take the reading again; if a repeat shows the same, show the reports to a doctor and ask for a 12-lead ECG with a measured QT: this device is not accurate enough to tell."));
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT well above the usual limit on this single-lead method");
                 o.ask.add("If a repeat reading shows the same, ask for a 12-lead ECG with a measured QT, and mention any medicines or supplements you take.");
-            } else if (qtc >= 450) {
-                o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "Yours is at or above the usual upper limit for men, within this method's error of normal. A repeat on another day, and a 12-lead ECG, would settle it."));
+            } else if (qtc >= lim) {
+                o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "That is at or above the usual upper limit for " + (female ? "women" : "men") + ", within this method's error of normal. A repeat on another day, and a 12-lead ECG, would settle it."));
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT near the upper limit on this single-lead method");
-                o.ask.add("If this stays at or above 450 ms on repeat readings, ask for a 12-lead ECG with a measured QT.");
+                o.ask.add(String.format(Locale.UK, "If this stays at or above %.0f ms on repeat readings (after the app's %.1f ms lead offset), ask for a 12-lead ECG with a measured QT.", lim, mq.leadOffset));
             } else if (qtc > 390) {
-                o.items.add(new Item("Corrected QT (Fridericia)", v, OK, base + "Yours is inside the usual range."));
-                sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT of ").append(Math.round(qtc)).append(" ms, inside the usual range");
+                o.items.add(new Item("Corrected QT (Fridericia)", v, OK, base + "That is inside the usual range."));
+                sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT of ").append(Math.round(qtcHead)).append(" ms, inside the usual range");
             } else {
                 o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base
                         + "Yours is at or below the short limit. That cannot be called a short QT from this device: single-lead tangent readings can sit a few tens of milliseconds away from a 12-lead measurement, and the direction of that error varies between studies. True short QT is rare. Only a 12-lead ECG can say whether it is real."
                         + (useBands ? " The corrected value stayed within " + Math.round(spread) + " ms across heart rates, which suggests a steady measurement offset rather than noise." : "")));
-                sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT of ").append(Math.round(qtc)).append(" ms, at the low end, which this single-lead method cannot call short or normal");
+                sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT of ").append(Math.round(qtcHead)).append(" ms, at the low end, which this single-lead method cannot call short or normal");
                 o.ask.add("If you want the QT question settled, ask for a 12-lead ECG with a measured QT.");
             }
         } else if (EcgReport.qtVetoed(q)) {      // 0.109.0 (X7-3): QT not reliable -> no corrected QT in the impression (K7: 14 of 33 such reports still stated one)
@@ -239,8 +248,8 @@ public final class EcgOpinion {
 
     /** SDNN and pNN50 from the clean intervals (those not touching an odd-shaped beat and within 30% of the median). */
     static void computeHrv(EcgR16Analyzer.Result r, Result o) {
-        if (EcgR16Analyzer.USE_X11_RULES) {      // 0.109.0 (X7-13, X11 H1): the report's one NN set (was a third set: within 30 % of the median); the 30-interval minimum of this card kept
-            if (r.nn == null || r.nn.kept < 30) return;
+        if (EcgR16Analyzer.USE_X11_RULES) {      // 0.109.0 (X7-13, X11 H1): the report's one NN set (was a third set: within 30 % of the median); 0.122.0: NnFilter.sdnnOk (60 kept over 60 s, was 30 kept)
+            if (r.nn == null || !NnFilter.sdnnOk(r.nn)) return;
             o.sdnnMs = r.nn.sdnn; o.pnn50 = r.nn.pnn50;
             return;
         }

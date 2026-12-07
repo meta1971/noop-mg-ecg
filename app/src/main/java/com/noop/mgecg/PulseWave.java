@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) Snapshot.pi = the run's own perfusion index (NightPerfusion: the Rest page's Research line compares nights with it). Nothing else changes.
 // FILE VERSION 0.119.0 (6 Dec 2026): NEW (SL13). The pulse wave of the strap's own R26 snapshots (25 Hz green, 18-40 s a run, sent in every history pull,
 //   also outside ECG), now kept in daylog.db table r26 (DayLog.ingest, 30 days). Per run: beat-by-beat pulse amplitude (AC), level (DC, cross-checked with
 //   R18 byte 107), perfusion index, rise time, width at half height, breathing rate from the beat-amplitude modulation, a 0-100 quality; and the night list
@@ -465,6 +466,7 @@ final class PulseWave {
         double hr, br;        // pulse rate and breathing rate (per minute; NaN = not found)
         double strengthPct;   // pulse amplitude per mA LED current, % of the night's median (NaN when the LED step is not decoded)
         double piPct;         // perfusion index, % of the night's median PI (NaN unless at least 3 usable runs have a PI)
+        double pi = Double.NaN;      // 0.122.0 (B122-N2): the run's own perfusion index, % (Run.pi; NightPerfusion compares nights with it)
         int quality;
     }
 
@@ -479,7 +481,7 @@ final class PulseWave {
         List<Snapshot> out = new ArrayList<>();
         for (Run r : use) {
             Snapshot s = new Snapshot();
-            s.time = r.start; s.hr = r.hr; s.br = r.br; s.quality = r.quality;
+            s.time = r.start; s.hr = r.hr; s.br = r.br; s.quality = r.quality; s.pi = r.pi;
             s.strengthPct = fin(ms) && ms > 0 && fin(r.acPerMa) ? 100.0 * r.acPerMa / ms : Double.NaN;
             s.piPct = fin(mp) && mp > 0 && fin(r.pi) ? 100.0 * r.pi / mp : Double.NaN;
             out.add(s);
