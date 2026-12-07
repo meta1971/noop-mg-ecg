@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): (B1) each row of the list starts with a dot in the colour of that report's "What your numbers mean" card (meta ecg-sum: green, amber, red, grey;
+// a report from before 0.117.0 has none and shows a hollow dot). Display only.
 // FILE VERSION 0.116.0 (6 Dec 2026): R of a report that carries the R method tag (meta ecg-rm, 0.116.0 on) is the table figure (meta ecg-r: the average-beat card, the trend R
 // and the usual-range card), not the fine-detail card's standard-band text; older reports keep the text figure. tableR().
 // FILE VERSION 0.73.0 (21 Nov 2026): QTc Fridericia is now the headline QT card value, from the same engine as the QT beside it (before it was the parameter-table value, 17 ms higher on the strap); the old value, PR, Tp-Te, ST J and 80, the QT range, beats and average-beat noise are new columns at the end of the csv.
@@ -59,7 +61,8 @@ final class ReadingsTable {
         double evB = Double.NaN, evC = Double.NaN, evD = Double.NaN, evN = Double.NaN, evN1 = Double.NaN, evN2 = Double.NaN, e119n2 = Double.NaN, e119q3 = Double.NaN;      // 0.41.0: event 118 / 119 numbers
         java.util.Map<String, String> nt = new java.util.HashMap<String, String>();                                                                              // 0.41.0: reading_notes.csv
         double uvThen = ScaleSetting.OLD, steps30 = Double.NaN, sleep24 = Double.NaN, carbMin = Double.NaN, rhrDev = Double.NaN;      // 0.54.0
-        String tag = ""; double hoursAwake = Double.NaN, expectedR = Double.NaN, rVsLine = Double.NaN;      // 0.37.0: posture and strap position tag, hours since the last sleep second, your own line R = 450 + 31 x hours awake, the percent difference from it
+        String tag = ""; double hoursAwake = Double.NaN, expectedR = Double.NaN, rVsLine = Double.NaN;
+        String sum = "-";      // 0.117.0 (B1): the card colour of the report (meta ecg-sum), "-" before 0.117.0      // 0.37.0: posture and strap position tag, hours since the last sleep second, your own line R = 450 + 31 x hours awake, the percent difference from it
     }
 
     // ------------------------------------------------------------------ report text
@@ -209,7 +212,8 @@ final class ReadingsTable {
      *  text figure), the R the report, the trends and the usual-range card show. A report without the tag keeps the fine-detail card's text figure. Never throws. */
     static void tableR(Row r, File f) {
         try {
-            String head = OwnBeat.readHead(f, 9000); if (head == null) return;
+            String head = OwnBeat.readHead(f, 16000); if (head == null) return;
+            r.sum = MeaningBridge.latest(head)[0];      // 0.117.0 (B1)
             String rm = OwnRange.meta(head, "ecg-rm"); if (rm == null || rm.equals("-")) return;
             double v = OwnBeat.num(OwnRange.meta(head, "ecg-r")); if (!Double.isNaN(v) && v > 0) r.R = v;
         } catch (Throwable ignored) { }
@@ -303,18 +307,27 @@ final class ReadingsTable {
         rel.append(corr("R (report)", rows, 0)).append(corr("T wave", rows, 1)).append(corr("P wave", rows, 2)).append(corr("QTc Fridericia", rows, 3)).append(corr("ST level", rows, 4)).append(corr("E (strap)", rows, 5)).append(corr("H10 R", rows, 6));
         TextView rt = HeartGraph.label(a, rel.toString().trim(), 12, INK, 400); rt.setLineSpacing(0, 1.25f); col.addView(rt, HeartGraph.lp(a, -1, -2, 12));
         // the rows
-        SimpleDateFormat f = new SimpleDateFormat("EEE d MMM HH:mm", Locale.UK); StringBuilder sb = new StringBuilder();
+        SimpleDateFormat f = new SimpleDateFormat("EEE d MMM HH:mm", Locale.UK); android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
         for (Row r : rows) {
+            int d0 = sb.length(); sb.append(sumDot(r.sum)).append(' ');      // 0.117.0 (B1): the card colour of that report
+            sb.setSpan(new android.text.style.ForegroundColorSpan(sumColour(r.sum)), d0, d0 + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             sb.append(f.format(new Date(r.ts * 1000L))).append("  ").append(r.grade).append(r.tag.length() > 0 ? "  [" + r.tag + "]" : "").append("  HR ").append(fmt(r.hr, "%.0f")).append("  RMSSD ").append(fmt(r.rmssd, "%.0f")).append('\n')
               .append("   R ").append(fmt(r.R, "%.0f")).append("  T ").append(fmt(r.T, "%.0f")).append("  P ").append(fmt(r.P, "%.0f")).append("  QRS ").append(fmt(r.QRS, "%.0f")).append("  QTc ").append(fmt(r.QTcF, "%.0f")).append("  ST ").append(fmt(r.ST, "%+.0f"))
               .append("  E ").append(fmt(r.E, "%.0f")).append("  H10 R ").append(fmt(r.h10R, "%.0f")).append(Double.isNaN(r.R) || Double.isNaN(r.h10R) ? "" : String.format(Locale.UK, " (%.2f)", r.R / r.h10R)).append('\n')
               .append("   steps 1 h ").append(fmt(r.steps1h, "%.0f")).append("  still ").append(fmt(r.still30, "%.2f")).append("  skin ").append(fmt(r.skin, "%.1f")).append("  gz ").append(fmt(r.gravZ, "%.2f")).append("\n   awake ").append(fmt(r.hoursAwake, "%.1f")).append(" h  your line ").append(fmt(r.expectedR, "%.0f")).append("  R vs line ").append(fmt(r.rVsLine, "%+.0f")).append(" %\n")
               .append("   asleep 24 h ").append(fmt(r.sleep24, "%.1f")).append(" h  steps 30 min ").append(fmt(r.steps30, "%.0f")).append("  carb ").append(Double.isNaN(r.carbMin) ? "-" : String.format(Locale.UK, "%.0f min ago", r.carbMin)).append("  HR vs rest ").append(fmt(r.rhrDev, "%+.0f")).append("\n\n");
         }
-        TextView tv = HeartGraph.label(a, sb.toString().trim(), 11, MUT, 400); tv.setTypeface(android.graphics.Typeface.MONOSPACE); tv.setLineSpacing(0, 1.1f); col.addView(tv, HeartGraph.lp(a, -1, -2, 6));
+        while (sb.length() > 0 && Character.isWhitespace(sb.charAt(sb.length() - 1))) sb.delete(sb.length() - 1, sb.length());
+        TextView tv = HeartGraph.label(a, "", 11, MUT, 400); tv.setText(sb); tv.setTypeface(android.graphics.Typeface.MONOSPACE); tv.setLineSpacing(0, 1.1f); col.addView(tv, HeartGraph.lp(a, -1, -2, 6));
         TextView ex = HeartGraph.pill(a, "Export the table as a CSV (Download/" + ProReportMaker.FOLDER + ")", BLUE, 0xFF05131E);
         ex.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { export(a, rows); } }); col.addView(ex, HeartGraph.lp(a, -2, -2, 14));
     }
+
+    /** 0.117.0 (B1): a filled dot for a report with a card colour, a hollow one for an older report. */
+    static String sumDot(String sum) { return sum == null || sum.equals("-") ? "\u25CB" : "\u25CF"; }
+
+    /** 0.117.0 (B1): the dot colour of a card colour (ecg-sum). */
+    static int sumColour(String sum) { return "green".equals(sum) ? GREEN : "amber".equals(sum) ? GOLD : "red".equals(sum) ? ROSE : MUT; }
 
     /** Median and middle half of each measure over the newest 28 readings, with the latest reading beside it. */
     private static String typical(List<Row> rows) {

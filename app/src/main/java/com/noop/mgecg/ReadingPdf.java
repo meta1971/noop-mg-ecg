@@ -1,11 +1,13 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): B3 (plan117 F5 PDF part): make(a, report, share): share = after saving, the share sheet ("Share the ECG page": ACTION_SEND, application/pdf, the content Uri with a
+// read grant and ClipData; ProReportMaker.handOver) instead of opening it; make(a, report) = share false. In Simple mode (UxKit.research false) a failure says only "The PDF could not be made; the report
+// itself is safe."; Research mode keeps the reason. The page itself (OnePage) now reads the wear position from the reading's notes.
 // FILE VERSION 0.101.0 (29 Nov 2026): NEW. Makes the one-page reading report (OnePage) from the raw file beside a saved report, writes it to Download/MGreports and offers to open it. Android glue only; the page itself is OnePage (tested off the phone).
 
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
-import android.content.Intent;
 import android.net.Uri;
 import android.provider.MediaStore;
 import android.widget.Toast;
@@ -21,10 +23,14 @@ final class ReadingPdf {
     private ReadingPdf() {}
     private static volatile boolean busy;
 
-    static void make(final Activity a, final File report) {
+    static void make(final Activity a, final File report) { make(a, report, false); }
+
+    /** 0.117.0: share = true hands the saved page to the share sheet ("Share the ECG page") instead of opening it. */
+    static void make(final Activity a, final File report, final boolean share) {
         if (report == null) { Toast.makeText(a, "No reading selected.", Toast.LENGTH_SHORT).show(); return; }
         if (busy) { Toast.makeText(a, "A page is already being made.", Toast.LENGTH_SHORT).show(); return; }
         busy = true; Toast.makeText(a, "Making the one-page report (a few seconds)...", Toast.LENGTH_SHORT).show();
+        final boolean research = ProReportMaker.research(a);
         new Thread(new Runnable() { @Override public void run() {
             String msg; Uri open = null;
             try {
@@ -48,10 +54,10 @@ final class ReadingPdf {
                     }
                 }
             } catch (Throwable t) { msg = "The page failed: " + t.getClass().getSimpleName(); }
-            final String m = msg; final Uri u = open;
+            final String m = open == null && !research ? ProReportMaker.FAIL_SIMPLE : msg; final Uri u = open;
             a.runOnUiThread(new Runnable() { @Override public void run() {
                 busy = false; Toast.makeText(a, m, Toast.LENGTH_LONG).show();
-                if (u != null) { try { Intent v = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK); a.startActivity(Intent.createChooser(v, "Open the page")); } catch (Throwable ignored) { } }
+                if (u != null) ProReportMaker.handOver(a, u, share, "Share the ECG page", "Open the page");
             } });
         } }, "reading-pdf").start();
     }

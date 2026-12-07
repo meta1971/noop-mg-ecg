@@ -54,7 +54,17 @@ final class HealthModel {
         List<Reading> readings = new ArrayList<>();
         List<Spo2.Window> spo2Windows = new ArrayList<>();
         AlertEngine.Result alert;                      // 0.56.0: the Heart Watch ring (null when it could not be worked out)
+        // 0.119.0 (SL11): sleep stager V3 (every stored sensor, fitted on lab sleep studies, no clock). stagesV3.segs = blocks (start, end, stage, confidence) for the
+        // night ring / hypnogram. When V3_MAIN is false it is a SECOND ESTIMATE beside today's stager (the views may hatch where they disagree); when true the stages above are V3's.
+        SleepStagerV3.Result stagesV3;
+        boolean stagesFromV3;
     }
+
+    /** 0.119.0 (SL11): true = the Sleep screens draw V3's stages; false = today's SleepStager stays the main estimate and V3 is kept as a second estimate.
+     *  SL4 bench, 195 PSG nights, subject-grouped 5-fold, V3 minus today with paired bootstrap 95 % CI: kappa +0.13 [+0.11, +0.15], REM minutes in the 1st half
+     *  error -4.3 min [-7.9, -1.1] and correlation +0.25 [+0.10, +0.38]; but deep minutes in the 2nd half error -0.2 [-2.9, +2.2], its correlation +0.08 [-0.10, +0.23] and
+     *  REM latency error +10 min [-3, +25] do not exclude 0, so by the ship rule V3 is NOT the main estimate: it is the second estimate behind the hatching. */
+    static final boolean V3_MAIN = false;
 
     // ------------------------------------------------------------------ pure parts
     private static List<SleepStager.Sec> secsFrom(List<byte[]> recs, boolean withRr) {
@@ -96,8 +106,40 @@ final class HealthModel {
      * Main labels come from the heart-rate-and-movement variant (no beat intervals). A second pass that adds the strap's optical
      * beat intervals is run only to mark where the two disagree; a bin is "sure" when at least 60% of its epochs agree.
      */
-    static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d) {
+    // 0.119.0 review: this short form (Export summary, one call per stored night) runs V3 only when V3 is the main estimate: its rows use today's totals and agreement, so
+    // V3 there would add 1-4 s a night (up to 60 nights) and change nothing in the file.
+    static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d) { stagesFor(nightRecs, bed, wake, d, null, null, null, V3_MAIN); }
+
+    /** 0.119.0 (SL11): also runs SleepStagerV3 (h10 = Polar H10 beats {time s, rr ms} or null; luxT / lux = phone light readings or null). With V3_MAIN false the
+     *  stages, totals and 'sure' bins are today's (unchanged) and V3 goes to d.stagesV3; with V3_MAIN true they come from V3 and a bin is 'sure' when V3's mean confidence is >= 0.6. */
+    static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux) { stagesFor(nightRecs, bed, wake, d, h10, luxT, lux, true); }
+
+    private static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux, boolean withV3) {
         if (wake - bed < 1800L) return;
+        SleepStagerV3.Result v3 = null;
+        if (withV3) try { v3 = v3Cached(nightRecs, bed, wake, h10, luxT, lux); } catch (Throwable ignored) { }
+        d.stagesV3 = v3;
+        if (V3_MAIN && v3 != null && !v3.segs.isEmpty()) {
+            d.stagesFromV3 = true;
+            d.stages = SleepStagerV3.asSegments(v3);
+            for (SleepStagerV3.Seg s : v3.segs) d.stageSecs[s.stage] += s.end - s.start;
+            int bins = (int) ((wake - bed + 299) / 300);
+            d.binStart = bed; d.binStage = new int[bins]; d.binSure = new boolean[bins];
+            for (int i = 0; i < bins; i++) {
+                long t0 = bed + i * 300L, t1 = Math.min(wake, t0 + 300L);
+                int[] cnt = new int[4]; double[] conf = new double[4];
+                for (long t = t0 + 15; t < t1; t += 30) {
+                    int k = (int) ((t - v3.firstEpoch) / 30);
+                    if (t < v3.firstEpoch || k >= v3.label.length) continue;
+                    cnt[v3.label[k]]++; conf[v3.label[k]] += v3.post[k][v3.label[k]];
+                }
+                int best = -1, bc = 0;
+                for (int k = 0; k < 4; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
+                d.binStage[i] = best;
+                d.binSure[i] = best >= 0 && conf[best] / cnt[best] >= 0.6;
+            }
+            return;
+        }
         List<SleepStager.Segment> a = SleepStager.stage(bed, wake, secsFrom(nightRecs, false));
         List<SleepStager.Segment> b = SleepStager.stage(bed, wake, secsFrom(nightRecs, true));
         d.stages = a;
@@ -122,6 +164,45 @@ final class HealthModel {
             d.binStage[i] = best;
             d.binSure[i] = tot > 0 && agree >= 0.6 * tot;
         }
+    }
+
+    // 0.119.0 (SL11): V3 takes about a second or more per night on a phone, and the Rest page reloads often: the last few results are kept, keyed by the night and its data.
+    private static final java.util.LinkedHashMap<String, SleepStagerV3.Result> V3_CACHE = new java.util.LinkedHashMap<String, SleepStagerV3.Result>();
+
+    static SleepStagerV3.Result v3Cached(List<byte[]> recs, long bed, long wake, List<double[]> h10, long[] luxT, double[] lux) {
+        long lastTs = recs.isEmpty() ? 0 : R18Codec.ts(recs.get(recs.size() - 1));
+        String key = bed + "|" + wake + "|" + recs.size() + "|" + lastTs + "|" + (h10 == null ? 0 : h10.size()) + "|" + (luxT == null ? 0 : luxT.length);
+        synchronized (V3_CACHE) { SleepStagerV3.Result r = V3_CACHE.get(key); if (r != null) return r; }
+        SleepStagerV3.Input in = SleepStagerV3.fromR18(recs, bed, wake, h10);
+        in.luxT = luxT; in.lux = lux;
+        try {                                                     // SL12 pulse strength (ln perfusion index from b106-109, usable seconds only): the optional vasomotor slot
+            java.util.HashMap<Long, Double> pi = new java.util.HashMap<Long, Double>();
+            for (PulseStrength.Second x : PulseStrength.perSecond(recs)) if (x.usable && !Double.isNaN(x.lnPi) && !Double.isInfinite(x.lnPi)) pi.put(x.ts, x.lnPi);
+            if (pi.size() >= 600) { in.pulse = new double[in.ts.length]; for (int i = 0; i < in.ts.length; i++) { Double v = pi.get(in.ts[i]); in.pulse[i] = v != null ? v : Double.NaN; } }
+        } catch (Throwable ignored) { }
+        SleepStagerV3.Result r = SleepStagerV3.stage(in);
+        synchronized (V3_CACHE) { V3_CACHE.put(key, r); while (V3_CACHE.size() > 8) V3_CACHE.remove(V3_CACHE.keySet().iterator().next()); }
+        return r;
+    }
+
+    /** Phone light readings (DayLog events 'phone', text lux=..;hpa=..) in [from, to] unix seconds: {times} and {lux}; never null. */
+    static Object[] phoneLux(SQLiteDatabase db, long from, long to) {
+        List<long[]> t = new ArrayList<>(); List<Double> v = new ArrayList<>();
+        try {
+            Cursor q = db.rawQuery("SELECT ms, text FROM events WHERE kind = 'phone' AND ms BETWEEN ? AND ? ORDER BY ms", new String[] {String.valueOf(from * 1000L), String.valueOf(to * 1000L)});
+            try {
+                while (q.moveToNext()) {
+                    String tx = q.getString(1); if (tx == null || !tx.startsWith("lux=")) continue;
+                    int e = tx.indexOf(';'); double lx;
+                    try { lx = Double.parseDouble(tx.substring(4, e > 0 ? e : tx.length())); } catch (Exception ex) { continue; }
+                    if (lx < 0) continue;
+                    t.add(new long[] {q.getLong(0) / 1000L}); v.add(lx);
+                }
+            } finally { q.close(); }
+        } catch (Throwable ignored) { }
+        long[] ts = new long[t.size()]; double[] lx = new double[v.size()];
+        for (int i = 0; i < ts.length; i++) { ts[i] = t.get(i)[0]; lx[i] = v.get(i); }
+        return new Object[] {ts, lx};
     }
 
     private static int labelAt(List<SleepStager.Segment> segs, long t) {
@@ -180,7 +261,9 @@ final class HealthModel {
                 List<byte[]> recs = new ArrayList<>();
                 while (q.moveToNext()) recs.add(q.getBlob(0));
                 q.close();
-                stagesFor(recs, n.bedTs, n.endTs, d);
+                Object[] lx = phoneLux(db, n.bedTs - 600L, n.endTs + 600L);                          // 0.119.0 (SL11): V3 inputs beyond R18
+                List<double[]> h10 = null; try { h10 = H10Hrv.beatsBetween(c, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
+                stagesFor(recs, n.bedTs, n.endTs, d, h10, (long[]) lx[0], (double[]) lx[1]);
                 d.spo2Windows = Spo2.windows(recs);
             }
             // last seven nights
@@ -224,7 +307,9 @@ final class HealthModel {
             d.day = dy; d.spo2Windows = Spo2.windows(recs);
             q = db.rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(n.bedTs - 600L), String.valueOf(n.endTs + 600L)});
             List<byte[]> nr = new ArrayList<>(); while (q.moveToNext()) nr.add(q.getBlob(0)); q.close();
-            stagesFor(nr, n.bedTs, n.endTs, d);
+            Object[] lx = phoneLux(db, n.bedTs - 600L, n.endTs + 600L);                              // 0.119.0 (SL11)
+            List<double[]> h10 = null; try { h10 = H10Hrv.beatsBetween(c, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
+            stagesFor(nr, n.bedTs, n.endTs, d, h10, (long[]) lx[0], (double[]) lx[1]);
             return d;
         } catch (Throwable t) { return null; }
     }

@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): Result.waves (NEW, SixWave): P / QRS / T axes and the frontal QRS-T angle, global QRS / QT / QTc across the leads beside the single-lead values, P and PR from the
+// lead with the largest P, signal to noise per lead. Measured after the join is complete; nothing the join computed before changes (a failure there leaves waves null).
 // FILE VERSION 0.114.0 (5 Dec 2026): runs L7 (closure, no wires) and L8 (gain match, three straps on lead I). leadOf already reads the roles of both (I, II, III, minus I); L7 joins as L5 (join, unchanged).
 // sameLead(packets) (NEW, run L8): every packet records the same lead (I or minus I, turned upright); each averaged beat is laid over strap A's (best correlation, then a 0.25 ms grid) and its gain against A is the least
 // squares factor over the QRS (-60..+60 ms) and the ratio of the R peaks; the beat check and the averaged beats rebuilt from the beats every strap saw are join's own; the spread over beats is the middle half of the
@@ -87,6 +89,7 @@ public final class SixLead {
         public int avgBeats;                            // beats in each rebuilt averaged beat (the smallest over the packets) when avgFrom is "confirmed"
         public int rhythmIntervals, rhythmGaps; public double rhythmHr = Double.NaN, rhythmRmssdMs = Double.NaN, rhythmIrregPct = Double.NaN; // from consecutive beats seen by every strap (anchor clock)
         public double[] divided;                        // the divisors the packets' amplitudes were divided by (join(packets, divide)); null = as recorded
+        public SixWave.Waves waves;                     // 0.119.0: the waves across the leads (SixWave); null when not a six-lead result or when it failed
     }
 
     public static Result join(LeadPacket[] packets) { return join(packets, null); }
@@ -252,6 +255,7 @@ public final class SixLead {
         // 9. R
         r.rI = peak(L1, pre); r.rII = peak(L2, pre); r.rIII = peak(L3, pre);
         r.ok = true;
+        try { r.waves = SixWave.of(r, packets); } catch (Throwable t) { r.waves = null; }      // 0.119.0: after everything above, which it never changes
     }
 
     // ---------------------------------------------------------------- 0.108.0: the beat check
@@ -423,7 +427,7 @@ public final class SixLead {
                 if (q >= 0 && q < bins) h[q]++;
             }
         }
-        int w = (int) Math.round(MATCH_S / BIN_S);                    // coarse score: pairs within +-25 ms of the bin
+        int w = (int) Math.floor(MATCH_S / BIN_S);                    // coarse score: pairs within +-25 ms of the bin (0.119.0: floor, was round = 13 bins = 26 ms, wider than MATCH_S; with exact beat times it could miss the true lag; held runs change by ~1e-11 ms)
         int[] s = new int[bins]; int run = 0;
         for (int q = 0; q < bins + w; q++) {
             if (q < bins) run += h[q];

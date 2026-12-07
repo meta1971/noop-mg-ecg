@@ -1,5 +1,14 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): (S2, review N3) the scale words as SCALE_TAG says them (PdfLayout.scaleShort / scaleStanding): summary table 'scale measured ±5 %' (was 'scale
+//   unverified'), mean-beat notes 'Scale measured ±5 %; known-voltage check still to come' and Limitations 'The amplitude scale is 0.06358 µV per count (the strap
+//   firmware's own constant, ...), measured to about ±5 % on saved test runs; ...' (both were 'the design value, not checked with a calibrator'), QT / ST windows note likewise
+//   (was 'still unverified'). Words only; no number changes.
+// FILE VERSION 0.117.0 (6 Dec 2026): B3 print fixes (plan117 F7, F8): every page carries the lead (PdfLayout.leadShort) and "Print at 100 %" at its top right; the time is local with its zone
+// (Info.when from PdfLayout.whenLocal; whenText, UTC, kept for old callers); the strip rows are drawn by PdfLayout.drawRow: the 1 mV x 200 ms pulse in its own 10 mm zone (was on the first 0.2 s of
+// the trace), the trace clamped at the row edge with a red tick (was unclamped: artefacts ran over the next row and the text); the strip captions say the band as it is (the median-cascade trace,
+// low-pass 36.0 Hz at -3 dB, the strap's high-pass undone; was "0.5 to 40 Hz") and PdfLayout.PRINT_NOTE; page 1's first bullet is the rhythm in plain words (Info.rhythm, RhythmStatement.oneLine);
+// the summary page states the scale as PdfLayout.scaleLine. Footer y 578 unchanged. No number of the analysis changes.
 // FILE VERSION 0.116.0 (6 Dec 2026): the texts say what the 0.116.0 analysis does (ST row, QT/ST windows note, methods: clean segments and polarity, limitations): the strap high-pass undone at the stated corner on the averaged beats
 // and the strip (or 'not undone'), beats found and timed on the trace as recorded, the lead turned over when read inverted, segments starting 3 s after a fast-recovery, railed or lead-off second. pageMethods takes the result. The beat-correlation limit in the methods text is the one the selection in use applies (own 0.95, quality-3 0.9; was a fixed 'under 0.9').
 // FILE VERSION 0.23.0 (28 Oct 2026): the pages of the professional ECG report, drawn through a small Pen interface so the same code runs on the phone (PdfDocument) and in the test bench.
@@ -28,7 +37,11 @@ final class ProPdf {
     }
     static final int INK = 0x14202E, BLUE = 0x1F5FA8, RED = 0xC0392B, GREEN = 0x2E8B57, GREY = 0x6B7886, LIGHT = 0xEEF3F8, PINK1 = 0xFADADA, PINK2 = 0xF0A8A8, ORANGE = 0xE08A2E, W = 842, H = 595;
 
-    static final class Info { String when = "", fileName = ""; String note = ""; }
+    static final class Info {
+        String when = "", fileName = ""; String note = "";
+        String lead = PdfLayout.leadShort(null);      // 0.117.0: PdfLayout.leadShort of the reading's wear position
+        String rhythm = "";                           // 0.117.0: RhythmStatement.oneLine of the reading; "" = none
+    }
 
     /** Draws every page. h may be null (no H10 recording of the reading). */
     static int pageNo;
@@ -43,6 +56,7 @@ final class ProPdf {
     // ------------------------------------------------------------------ helpers
     static void header(Pen p, String title, String sub, Info info, int page) {
         p.newPage(); p.text(title, 36, 52, 20, INK, true, 0); if (sub != null) p.text(sub, 36, 70, 9, GREY, false, 0);
+        p.text(info.lead + "  |  " + PdfLayout.PRINT_100, W - 36, 26, 7.5, GREY, false, 2);      // 0.117.0: the lead and the print size on every page
         p.text("WHOOP MG 500 Hz ECG evaluation  |  " + info.when + "  |  research use only: not a diagnosis and not a medical device", 36, 578, 7.5, GREY, false, 0); p.text("page " + (++pageNo), W - 36, 578, 7.5, GREY, false, 2);
     }
     static double para(Pen p, String s, double x, double y, double maxW, double size, double lead, int rgb, boolean bold) {
@@ -95,21 +109,34 @@ final class ProPdf {
         for (double t = 0; t <= secs * 25 + 1e-6; t += 1) p.line(x + t * MM, y, x + t * MM, y + h, (t % 5 == 0) ? 0.6 : 0.25, (t % 5 == 0) ? PINK2 : PINK1);
         for (double v = 0; v <= mvTall * 10 + 1e-6; v += 1) p.line(x, y + v * MM, x + w, y + v * MM, (v % 5 == 0) ? 0.6 : 0.25, (v % 5 == 0) ? PINK2 : PINK1);
     }
+    /** 0.117.0: one strip row through PdfLayout: the pulse in its 10 mm zone from x, then secs of r.stripY from startS (4 mV tall, 0 mV 25 mm below the top), clamped at the row edge. */
     static void stripRow(Pen p, ProAnalysis.Result r, double x, double y, double startS, double secs, boolean labels) {
-        double mvTall = 4.0, baseMv = 2.5; paper(p, x, y, secs, mvTall);
-        double sx = 25 * MM / 500.0, sy = 10 * MM / 1000.0; int a = (int) (startS * 500), b = (int) Math.min(r.stripY.length, (startS + secs) * 500); if (b - a < 2) return;
-        double[] xs = new double[b - a], ys = new double[b - a]; for (int i = a; i < b; i++) { xs[i - a] = x + (i - a) * sx; ys[i - a] = y + (baseMv * 10 * MM) - r.stripY[i] * sy; }
-        p.poly(xs, ys, b - a, 0.8, 0x111111);
-        p.poly(new double[] {x + 2, x + 2, x + 2 + 5 * MM, x + 2 + 5 * MM}, new double[] {y + baseMv * 10 * MM, y + baseMv * 10 * MM - 10 * MM, y + baseMv * 10 * MM - 10 * MM, y + baseMv * 10 * MM}, 4, 0.9, 0x111111);
+        PdfLayout.Row row = PdfLayout.rowAt(x, y, secs, 4.0, 2.5);
+        double[] mv = new double[r.stripY == null ? 0 : r.stripY.length]; for (int i = 0; i < mv.length; i++) mv[i] = r.stripY[i] / 1000.0;
+        int a = (int) (startS * 500), b = (int) Math.min(mv.length, (startS + secs) * 500);
+        PdfLayout.drawRow(p, row, secs, mv, 500, a, null); PdfLayout.pulseLabel(p, row);
+        if (b - a < 2) return;
+        double sx = PdfLayout.ptPerSample(500), sy = PdfLayout.ptPerMv();
         int last = -1;
-        for (int pk : r.stripPeaks) { if (pk < a || pk >= b) continue; double px = x + (pk - a) * sx; p.dot(px, y + baseMv * 10 * MM - r.stripY[pk] * sy - 5, 1.6, RED, -1); if (last >= 0 && labels) p.text(String.valueOf(Math.round((pk - last) * 2.0)), (px + (x + (last - a) * sx)) / 2, y + 9, 6.5, BLUE, false, 1); last = pk; }
+        for (int pk : r.stripPeaks) { if (pk < a || pk >= b) continue; double px = row.x0 + (pk - a) * sx; p.dot(px, Math.max(row.y0 + 2, Math.min(row.y0 + row.hPt - 2, row.baselineY - mv[pk] * sy - 5)), 1.6, RED, -1); if (last >= 0 && labels) p.text(String.valueOf(Math.round((pk - last) * 2.0)), (px + (row.x0 + (last - a) * sx)) / 2, y + 9, 6.5, BLUE, false, 1); last = pk; }
+    }
+    /** 0.117.0: the same in one short line (the summary page). */
+    static String stripBandShort(ProAnalysis.Result r) {
+        String band = r != null && r.oldSelection ? "0.5 Hz high-pass and 40 Hz low-pass (zero-phase)" : String.format(Locale.UK, "median-cascade baseline, low-pass %.1f Hz at -3 dB", PdfLayout.mcrLowPassHz());
+        return band + ", 50 Hz notch, " + (poleTxt(r) != null ? "strap high-pass " + poleTxt(r) + " undone" : "strap high-pass not undone");
+    }
+    /** 0.117.0: the band of the Pro strip in words, as ProAnalysis makes it (OWN_SELECTION: the median-cascade trace; the 0.5 Hz path otherwise) and the strap corner it undid. */
+    static String stripBand(ProAnalysis.Result r) {
+        String band = r != null && r.oldSelection ? "0.5 Hz high-pass (2nd order) and 40 Hz low-pass (4th order), both zero-phase, 50 Hz mains notch" : PdfLayout.mcrBandText();
+        return band + (poleTxt(r) != null ? ", the strap's " + poleTxt(r) + " high-pass undone" : ", the strap's own high-pass (about 0.40 Hz) not undone");
     }
 
     // ------------------------------------------------------------------ pages
     static void pageAnswers(Pen p, ProAnalysis.Result r, H10Compare.Result h, Info info) {
-        header(p, "WHOOP MG 500 Hz ECG: evaluation report", "One lead (wrist under the band to the fingertips of the other hand). " + info.when + ": " + r.seconds + " s recorded, " + r.cleanSeconds + " s of quality 3, " + r.beatsUsed + " beats averaged.", info, 1);
+        header(p, "WHOOP MG 500 Hz ECG: evaluation report", info.lead + ". " + info.when + ": " + r.seconds + " s recorded, " + r.cleanSeconds + " s of quality 3, " + r.beatsUsed + " beats averaged.", info, 1);
         double y = 96, w = W - 72;
         p.text("Reading by reading: what this report found", 36, y, 12.5, BLUE, true, 0); y += 16;
+        if (info.rhythm != null && !info.rhythm.isEmpty()) y = bullet(p, info.rhythm, 36, y, w, 9.3);      // 0.117.0: the rhythm in plain words first
         if (r.hrvNote != null && !r.hrvNote.isEmpty()) y = bullet(p, r.hrvNote, 36, y, w, 9.3);
         if (r.tag != null && !r.tag.isEmpty()) y = bullet(p, "Position or activity tag chosen before Start: " + r.tag + ".", 36, y, w, 9.3);
         y = bullet(p, String.format(Locale.UK, "Rhythm and rate: %.1f bpm, R-R %.0f to %.0f ms, irregularity (normalised RMSSD) %.3f; in the public AF database sinus windows have a median of 0.03 and AF windows 0.29.", r.hrv.hr, r.rrMin, r.rrMax, r.nrmssdMedian), 36, y, w, 9.3);
@@ -129,9 +156,9 @@ final class ProPdf {
     }
 
     static void pageSummary(Pen p, ProAnalysis.Result r, Info info) {
-        header(p, "ECG evaluation: summary", "Single lead, 500 Hz, " + info.when + "  |  scale " + String.format(java.util.Locale.US, "%.5f", ScaleSetting.uv()) + " microvolts per count" + ScaleSetting.tag(), info, 2);
-        double sx0 = 36; double mmw = 250 * MM; int a0 = 0; double startS = 0; if (r.stripY != null) { paper(p, sx0, 84, 10, 4); stripRow(p, r, sx0, 84, 0, 10, true); }
-        p.text("25 mm/s, 10 mm/mV, 0.5 to 40 Hz; red marks: R waves; blue: R-R in ms", sx0, 84 + 4 * 10 * MM + 12, 7.5, GREY, false, 0);
+        header(p, "ECG evaluation: summary", info.lead + ", 500 Hz, " + info.when + "  |  " + PdfLayout.scaleLine(ScaleSetting.uv(), ScaleSetting.verified()), info, 2);
+        double sx0 = 36; if (r.stripY != null) stripRow(p, r, sx0, 84, 0, 10, true);
+        p.text("25 mm/s, 10 mm/mV, pulse 1 mV x 200 ms; red marks: R waves; blue: R-R in ms  |  " + stripBandShort(r) + " (page 3)", sx0, 84 + 4 * 10 * MM + 12, 7, GREY, false, 0);
         drawBeat(p, r, 36, 224, 430, 215, false);
         // table
         double tx = 478, ty = 238, rowH = 14.2; ProAnalysis.Iv v = r.iv; ProAnalysis.Hrv hv = r.hrv;
@@ -139,7 +166,7 @@ final class ProPdf {
             {"RATE AND RHYTHM", "", ""}, {"Heart rate / R-R", String.format(Locale.UK, "%.1f bpm / %.0f ms", hv.hr, hv.meanRr), "60 to 100 at rest"}, {"Irregularity (nRMSSD)", String.format(Locale.UK, "%.3f", r.nrmssdMedian), "sinus 0.03, AF 0.29"},
             {"INTERVALS (mean beat)", "", ""}, {"PR", ciTxt(v.pr, r.ci[1], "ms"), "120-200; P edge +-25"}, {"QRS", ciTxt(v.qrs, r.ci[0], "ms"), "<120; method based"}, {"QT", ciTxt(v.qt, r.ci[2], "ms"), "accuracy +-40 ms"},
             {"QTc Fridericia", ciTxt(v.qtcF, r.ci[3], "ms"), "<450 M, <460 F"}, {"QTc Bazett", f0(v.qtcB) + " ms", ""}, {"QTc Framingham", f0(v.qtcFr) + " ms", "QT + 154 (1 - R-R)"},
-            {"AMPLITUDES", "", ""}, {"P / R / S / T", f0(v.pAmp) + " / " + f0(v.rAmp) + " / " + f0(v.sAmp) + " / " + f0(v.tAmp) + " uV", "scale unverified"}, {"ST at J+60 ms", f0(v.st) + " uV", "scale unverified"},
+            {"AMPLITUDES", "", ""}, {"P / R / S / T", f0(v.pAmp) + " / " + f0(v.rAmp) + " / " + f0(v.sAmp) + " / " + f0(v.tAmp) + " uV", PdfLayout.scaleShort(ScaleSetting.verified())}, {"ST at J+60 ms", f0(v.st) + " uV", PdfLayout.scaleShort(ScaleSetting.verified())},
             {"VARIABILITY", "", ""}, {"SDNN / RMSSD", f1(hv.sdnnDetr) + " / " + f1(hv.rmssd) + " ms", "NSRDB med 40, p5 21"}, {"LF / HF, breathing", specOk(hv) ? f0(hv.lf) + " / " + f0(hv.hf) + " ms2, " + f0(hv.fpk * 60) + "/min" : "not computed", specOk(hv) ? "short reading" : "needs about 3 min"}};
         for (int i = 0; i < rows.length; i++) { double yy = ty + i * rowH; if (rows[i][1].isEmpty()) { p.text(rows[i][0], tx, yy, 8, BLUE, true, 0); p.line(tx, yy + 3, W - 36, yy + 3, 0.5, 0xC8D3DF); } else { p.text(rows[i][0], tx + 6, yy, 8, INK, false, 0); p.text(rows[i][1], tx + 104, yy, 8, INK, true, 0); p.text(rows[i][2], tx + 236, yy, 6.4, GREY, false, 0); } }
         // lower panels
@@ -149,9 +176,11 @@ final class ProPdf {
     static String ciTxt(double v, double[] ci, String u) { return f0(v) + " " + u + (ci != null ? " (" + f0(ci[0]) + " to " + f0(ci[1]) + ")" : ""); }
 
     static void pageStrip(Pen p, ProAnalysis.Result r, Info info) {
-        header(p, "ECG strip: 30 s at clinical scale", "25 mm/s, 10 mm/mV, one lead, 500 Hz sampling, 0.5 to 40 Hz and a 50 Hz notch. Numbers above the trace: R-R intervals in ms.", info, 3);
+        header(p, "ECG strip: 30 s at clinical scale", "25 mm/s, 10 mm/mV, " + info.lead + ", 500 Hz sampling, a 1 mV x 200 ms pulse before each row. Numbers above the trace: R-R intervals in ms.", info, 3);
         if (r.stripY == null) { p.text("Not enough clean signal for a strip.", 36, 120, 11, GREY, false, 0); return; }
-        for (int i = 0; i < 3; i++) { double y = 84 + i * (4 * 10 * MM + 22); stripRow(p, r, 36, y, i * 10, 10, true); p.text(String.format(Locale.UK, "%.0f s", r.stripStartS + i * 10), 36, y + 4 * 10 * MM + 10, 7, GREY, false, 0); }
+        for (int i = 0; i < 3; i++) { double y = 84 + i * (4 * 10 * MM + 22); stripRow(p, r, 36, y, i * 10, 10, true); p.text(String.format(Locale.UK, "%.0f s", r.stripStartS + i * 10), 36 + PdfLayout.mm(PdfLayout.CAL_ZONE_MM), y + 4 * 10 * MM + 10, 7, GREY, false, 0); }
+        double yc = para(p, "Band: " + stripBand(r) + "; 30 s from the longest clean stretch of the reading.", 36, 84 + 2 * (4 * 10 * MM + 22) + 4 * 10 * MM + 24, W - 72, 7.5, 9.5, GREY, false);
+        para(p, PdfLayout.PRINT_NOTE, 36, yc + 1, W - 72, 7.5, 9.5, GREY, false);
         p.text(String.format(Locale.UK, "Mean beat of the whole reading: HR %.1f bpm, PR %s, QRS %s, QT %s, QTcF %s ms, R %s, T %s uV.", r.hrv.hr, f0(r.iv.pr), f0(r.iv.qrs), f0(r.iv.qt), f0(r.iv.qtcF), f0(r.iv.rAmp), f0(r.iv.tAmp)), 36, 540, 9, INK, false, 0);
     }
 
@@ -184,7 +213,7 @@ final class ProPdf {
             {"QT interval", ciTxt(v.qt, r.ci[2], "ms"), "depends on rate", "QRS onset to the tangent T end; repeatable, but absolute accuracy about 40 ms (QT Database test)."},
             {"QTc Fridericia", ciTxt(v.qtcF, r.ci[3], "ms"), "under 450 men, 460 women", "QT / R-R^(1/3); Bazett " + f0(v.qtcB) + " ms, Framingham " + f0(v.qtcFr) + " ms (the heart-rate recovery of 29 Oct favoured Fridericia and Framingham over Bazett)."},
             {"ST at J+60 ms", f0(v.st) + " uV", "about 0", "Relative to the end of the PR segment, " + (poleTxt(r) != null ? "with the strap high-pass (" + poleTxt(r) + ") undone" : "as recorded (strap high-pass not undone)") + "; the 0.5 Hz zero-phase filter after it matched a 0.05 Hz reference within 1 uV."},
-            {"P / R / S / T", f0(v.pAmp) + " / " + f0(v.rAmp) + " / " + f0(v.sAmp) + " / " + f0(v.tAmp) + " uV", "wrist lead", "S = lowest point within 80 ms after R. Scale is the design value, not checked with a calibrator."}};
+            {"P / R / S / T", f0(v.pAmp) + " / " + f0(v.rAmp) + " / " + f0(v.sAmp) + " / " + f0(v.tAmp) + " uV", "wrist lead", "S = lowest point within 80 ms after R. " + (ScaleSetting.verified() ? "Scale verified with a known voltage." : "Scale measured ±5 %; known-voltage check still to come.")}};      // 0.119.0 (S2): one line, as before
         double ty = 410; double[] cx = {36, 150, 290, 420};
         for (int i = 0; i < rows.length; i++) { if (i == 0) p.rect(36, ty - 11, W - 72, 15, LIGHT, -1, 0); for (int j = 0; j < 4; j++) para(p, rows[i][j], cx[j] + 3, ty, j < 3 ? cx[j + 1] - cx[j] - 6 : W - 36 - cx[3] - 6, 7.8, 9, i == 0 ? INK : (j == 3 ? GREY : INK), i == 0 || j == 1); ty += (i == 0 ? 17 : 20); p.line(36, ty - 12, W - 36, ty - 12, 0.3, 0xC8D3DF); }
     }
@@ -362,7 +391,7 @@ final class ProPdf {
                 {"QT (tangent), ms", f0(qm), f1(r.qtSdAcross), f1(r.qtSigMean), f1(qr), qr > 1.5 ? "varies more than the error" : "within measurement error"},
                 {"ST at J+60 ms, uV", f0(sm), f1(r.stSdAcross), f1(r.stSigMean), f1(sr), sr > 1.5 ? "varies more than the error" : "within measurement error"}};
             for (int i = 0; i < rows.length; i++) { if (i == 0) p.rect(36, y - 11, 770, 15, LIGHT, -1, 0); p.text(rows[i][0], 40, y, 8.5, INK, i == 0, 0); p.text(rows[i][1], 190, y, 8.5, INK, i > 0, 0); p.text(rows[i][2], 260, y, 8.5, INK, i > 0, 0); p.text(rows[i][3], 345, y, 8.5, INK, i > 0, 0); p.text(rows[i][4], 440, y, 8.5, INK, i > 0, 0); p.text(rows[i][5], 540, y, 8.5, i == 0 ? INK : GREY, i == 0, 0); y += 17.5; }
-            y += 4; y = para(p, nw + " windows. A QT or ST change is real only when it exceeds about twice the measurement error. The strap's input has a first-order high-pass of about 0.40 Hz (start-up decays and test tones, November 2026), which lowers the T wave and pulls the ST level down after a tall R. " + (poleTxt(r) != null ? "Here it is undone at " + poleTxt(r) + " (a 0.05 Hz pole in its place) on these windows, the mean beat and the strip, before this report's 0.5 Hz zero-phase filter; the beats are found and timed on the trace as recorded." : "Here it is not undone (the strap corner is set to 'as recorded'), so T and ST read low after a tall R.") + " The microvolt scale itself is still unverified.", 40, y, 760, 8.5, 11, GREY, false) + 4;
+            y += 4; y = para(p, nw + " windows. A QT or ST change is real only when it exceeds about twice the measurement error. The strap's input has a first-order high-pass of about 0.40 Hz (start-up decays and test tones, November 2026), which lowers the T wave and pulls the ST level down after a tall R. " + (poleTxt(r) != null ? "Here it is undone at " + poleTxt(r) + " (a 0.05 Hz pole in its place) on these windows, the mean beat and the strip, before this report's 0.5 Hz zero-phase filter; the beats are found and timed on the trace as recorded." : "Here it is not undone (the strap corner is set to 'as recorded'), so T and ST read low after a tall R.") + (ScaleSetting.verified() ? " The microvolt scale itself was verified with a known voltage." : " The microvolt scale itself was measured to about ±5 %; a check with a known voltage is still to come."), 40, y, 760, 8.5, 11, GREY, false) + 4;      // 0.119.0 (S2)
         }
     }
 
@@ -415,7 +444,7 @@ final class ProPdf {
         y += 8; p.text("Limitations", 36, y, 12, BLUE, true, 0); y += 16;
         String[] l = {
             "One strap, one person, one lead; readings at rest or shortly after exertion. Nothing here is a diagnosis.",
-            "The amplitude scale is the design value and was not checked with a calibrator. " + (poleTxt(r) != null ? "The strap's first-order high-pass is undone at " + poleTxt(r) + " on the mean beat, its windows and the strip (the corner set for this copy of the app: strap A measured 0.393 Hz, B and C 0.40 until measured), so T and ST depend on that corner; the beats are found and timed on the trace as recorded." : "The strap's first-order high-pass (about 0.40 Hz) is not undone in this report, so T and ST read low after a tall R.") + " ST levels are also altered slightly by the 0.5 Hz zero-phase high-pass of the analysis.",
+            "The amplitude scale is " + PdfLayout.scaleStanding(ScaleSetting.uv(), ScaleSetting.verified()) + ". " + (poleTxt(r) != null ? "The strap's first-order high-pass is undone at " + poleTxt(r) + " on the mean beat, its windows and the strip (the corner set for this copy of the app: strap A measured 0.393 Hz, B and C 0.40 until measured), so T and ST depend on that corner; the beats are found and timed on the trace as recorded." : "The strap's first-order high-pass (about 0.40 Hz) is not undone in this report, so T and ST read low after a tall R.") + " ST levels are also altered slightly by the 0.5 Hz zero-phase high-pass of the analysis.",
             "The delineation was validated on single-lead Holter data of a different kind (QT Database, normal and abnormal records); the PR and the T end are not accurate enough for clinical measurement. The CSE tolerance limits are shown for orientation.",
             "Reference values come from healthy volunteers (NSRDB, ages about 25 to 45) and published norms; a comparison with a different age or a post-work reading is only a rough guide.",
             "The signal above 40 Hz was tested for reality and for use in timing; its value for waveform morphology in disease was not tested."};

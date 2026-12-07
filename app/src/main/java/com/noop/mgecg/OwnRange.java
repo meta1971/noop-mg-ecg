@@ -7,9 +7,13 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): (B1) the report's usual-range card and the noise line under the grade come from Baseline (cardFor, noiseSay(now, Baseline.Band, unit)): the middle 80 %
+// (10th to 90th percentile) of COMPARABLE earlier readings (same strap copy, lead, posture, grade A or B, not in a sensor-chip fault, same method; the same time of day when that holds 8;
+// 30 days, else 90; newest 60), the middle half drawn darker, readings left out for the sensor chip counted. The 0.110.1 Hist path (load, band, card, noiseBand, noiseSay) stays for OnePage.
 // FILE VERSION 0.116.0 (6 Dec 2026): the R wave usual keeps only earlier readings measured in the same band as this one (meta ecg-rm: 'wide' = the 0.116.0 0.5-150 Hz beat,
 // '40Hz' = the 40 Hz table beat; a report without the tag is 40Hz), so old 40 Hz R values are never mixed with the new wide R (Hist.rvm, keepR; EcgReport calls it).
 // FILE VERSION 0.110.1 (4 Dec 2026, F1): one name and one usual for the noise between beats (EcgReport.noiseQrsBandUv, tag ecg-noise): NOISE_NAME, noiseBand() and noiseSay() serve the
@@ -253,6 +257,102 @@ final class OwnRange {
         List<Double> c = new ArrayList<>(past);
         if (!c.isEmpty() && !Double.isNaN(qtNow) && Math.abs(c.get(c.size() - 1) - qtNow) < 0.05) c.remove(c.size() - 1);
         return c;
+    }
+
+    // ------------------------------------------------------------------ 0.117.0 (B1): on Baseline's usual
+
+    /** "inside your usual 5 to 9 µV" from a Baseline band (p10 to p90). */
+    static String whereB(double now, Baseline.Band b, double scale, String unit, int dec) {
+        String fmt = "%." + dec + "f", r = String.format(Locale.UK, fmt + " to " + fmt + " ", b.p10 * scale, b.p90 * scale) + unit;
+        return (now < b.p10 * scale ? "below your usual " : now > b.p90 * scale ? "above your usual " : "inside your usual ") + r;
+    }
+
+    /** Which readings a Baseline band came from: ", evening readings in 30 days". */
+    static String fromWords(Baseline.Band b) {
+        String when = !Double.isNaN(b.perHour) ? "moved to this hour of the day" : b.bucket == 0 ? "morning readings" : b.bucket == 1 ? "afternoon readings" : b.bucket == 2 ? "evening readings" : "";
+        return (when.isEmpty() ? "" : ", " + when) + " in " + (int) Math.round(b.windowDays) + " days";
+    }
+
+    /** The noise line under the grade on Baseline's usual: "15 µV, above your usual 5 to 9 µV (median 7, from 14 comparable readings in 30 days)". */
+    static String noiseSay(double now, Baseline.Band b, String unit) {
+        String v = String.format(Locale.UK, "%.0f", now) + " " + unit;
+        if (b == null || !b.enough) return v + " (your usual shows after " + MIN + " comparable earlier readings; so far " + (b == null ? 0 : b.n) + ")";
+        return v + ", " + whereB(now, b, 1.0, unit, 0) + String.format(Locale.UK, " (median %.0f, from %d comparable readings", b.med, b.n) + fromWords(b) + ")";
+    }
+
+    /** One range bar on a Baseline band: grey dots = the comparable readings, light band = p10 to p90, darker band = p25 to p75, tick = median, big dot = this reading. */
+    static String barB(String label, double now, Baseline.Band b, double scale, int decimals) {
+        List<Double> pts = new ArrayList<>(); for (double v : b.val) pts.add(v * scale);
+        double p10 = b.p10 * scale, p25 = b.p25 * scale, p75 = b.p75 * scale, p90 = b.p90 * scale, med = b.med * scale;
+        double lo = Math.min(now, Math.min(p10, pts.isEmpty() ? p10 : minOf(pts))), hi = Math.max(now, Math.max(p90, pts.isEmpty() ? p90 : maxOf(pts)));
+        double pad = Math.max((hi - lo) * 0.08, decimals > 0 ? 0.02 : 0.5);
+        lo -= pad; hi += pad;
+        final int w = EcgReport.W; double px = w - L - R, yBand = 36;
+        StringBuilder s = new StringBuilder(EcgReport.svgOpen(H, label + ": this reading against your usual range"));
+        s.append("<line x1=\"").append(L).append("\" y1=\"").append(EcgReport.f(yBand)).append("\" x2=\"").append(w - R).append("\" y2=\"").append(EcgReport.f(yBand)).append("\" class=\"gl\"/>");
+        double x1 = L + (p10 - lo) / (hi - lo) * px, x2 = L + (p90 - lo) / (hi - lo) * px, c1 = L + (p25 - lo) / (hi - lo) * px, c2 = L + (p75 - lo) / (hi - lo) * px;
+        s.append("<rect x=\"").append(EcgReport.f(x1)).append("\" y=\"").append(EcgReport.f(yBand - 9)).append("\" width=\"").append(EcgReport.f(Math.max(2, x2 - x1))).append("\" height=\"18\" rx=\"9\" style=\"fill:var(--blue);fill-opacity:.16\"/>");
+        s.append("<rect x=\"").append(EcgReport.f(c1)).append("\" y=\"").append(EcgReport.f(yBand - 9)).append("\" width=\"").append(EcgReport.f(Math.max(2, c2 - c1))).append("\" height=\"18\" rx=\"9\" style=\"fill:var(--blue);fill-opacity:.30\"/>");
+        for (double p : pts) s.append("<circle cx=\"").append(EcgReport.f(L + (p - lo) / (hi - lo) * px)).append("\" cy=\"").append(EcgReport.f(yBand)).append("\" r=\"2.2\" style=\"fill:var(--grey)\"/>");
+        double xm = L + (med - lo) / (hi - lo) * px;
+        s.append("<line x1=\"").append(EcgReport.f(xm)).append("\" y1=\"").append(EcgReport.f(yBand - 12)).append("\" x2=\"").append(EcgReport.f(xm)).append("\" y2=\"").append(EcgReport.f(yBand + 12)).append("\" style=\"stroke:var(--blue);stroke-width:2\"/>");
+        double xn = L + (now - lo) / (hi - lo) * px; boolean inside = now >= p10 && now <= p90;
+        s.append("<circle cx=\"").append(EcgReport.f(xn)).append("\" cy=\"").append(EcgReport.f(yBand)).append("\" r=\"7\" style=\"fill:").append(inside ? "var(--teal)" : "var(--violet)").append(";stroke:var(--bg);stroke-width:2\"/>");
+        String fmt = "%." + decimals + "f";
+        s.append(EcgReport.text(Math.max(14, Math.min(w - 14, xn)), 14, String.format(Locale.UK, fmt, now), "wave", "middle"));
+        s.append(EcgReport.text(Math.max(L, x1), 56, String.format(Locale.UK, fmt, p10), "axis", "middle"));
+        s.append(EcgReport.text(Math.min(w - R, x2), 56, String.format(Locale.UK, fmt, p90), "axis", "middle"));
+        return s.append("</svg>").toString();
+    }
+
+    private static String itemB(String label, String unit, double now, Baseline.Band b, double scale, int dec) {
+        return "<h3>" + label + "</h3>" + barB(label, now, b, scale, dec)
+                + "<p class=\"cap\" style=\"margin-top:2px\">" + String.format(Locale.UK, "%." + dec + "f", now) + " " + unit + " is " + whereB(now, b, scale, unit, dec)
+                + String.format(Locale.UK, " (median %." + dec + "f, from %d comparable readings", b.med * scale, b.n) + fromWords(b) + ").</p>";
+    }
+
+    /** The comparable-readings note under the card: how many earlier readings were left out because the strap's sensor chip was not taking its settings (0 = none). */
+    static int afeOut(Map<String, Baseline.Band> bands) {
+        int n = 0; if (bands != null) for (Baseline.Band b : bands.values()) if (b != null) n = Math.max(n, b.outAfe); return n;
+    }
+
+    /**
+     * 0.117.0 (B1): the card for the report on Baseline's usual. bands: Baseline.band of this reading for "hr", "hrv", "qt", "noise", "r" (any may be missing). NaN = no value this reading.
+     * Never invents a range: with fewer than 8 comparable earlier readings it says how many there are.
+     */
+    static String cardFor(double hrNow, double hrvNow, double qtNow, double nzNow, double rMvNow, Map<String, Baseline.Band> bands) {
+        if (bands == null) bands = new java.util.HashMap<>();
+        Baseline.Band bh = bands.get("hr"), bv = bands.get("hrv"), bq = bands.get("qt"), bn = bands.get("noise"), br = bands.get("r");
+        StringBuilder s = new StringBuilder("<section class=\"card\"><div class=\"k\">Your numbers vs your usual</div>");
+        StringBuilder rows = new StringBuilder(); boolean any = false;
+        if (ok(bn, nzNow)) { any = true; rows.append(itemB(NOISE_NAME, "&micro;V", nzNow, bn, 1.0, 0)); }
+        if (ok(bh, hrNow)) { any = true; rows.append(itemB("Heart rate", "bpm", hrNow, bh, 1.0, 0)); }
+        if (ok(bv, hrvNow)) { any = true; rows.append(itemB("HRV (RMSSD)", "ms", hrvNow, bv, 1.0, 0)); }
+        if (ok(bq, qtNow)) { any = true; rows.append(itemB("QT", "ms", qtNow, bq, 1.0, 0)); }
+        if (ok(br, rMvNow)) { any = true; rows.append(itemB("R wave", "mV", rMvNow, br, 0.001, 2)); }
+        int afe = afeOut(bands);
+        if (any) {
+            s.append("<p class=\"hint\">Built only from your own comparable earlier readings (the same strap, lead and posture, grade A or B, measured the same way, and the same time of day once that has ").append(MIN)
+             .append("): the light band holds the middle 80 % of them, the darker band the middle half. Grey dots are those readings.</p>").append(rows);
+            StringBuilder few = new StringBuilder();
+            few(few, "noise", bn, nzNow); few(few, "heart rate", bh, hrNow); few(few, "HRV", bv, hrvNow); few(few, "QT", bq, qtNow); few(few, "R wave", br, rMvNow);
+            if (few.length() > 0) s.append("<p class=\"cap\">Not yet compared (each needs ").append(MIN).append(" comparable earlier readings): ").append(few).append(".</p>");
+            if (ok(bn, nzNow) || ok(br, rMvNow)) s.append("<p class=\"cap\">R wave and noise of earlier readings are re-based to the scale in use now (").append(ScaleSetting.SCALE_TAG).append(").</p>");
+            s.append("<p class=\"cap\">Outside the band is not a warning. It only says this reading differs from your usual ones, and a single reading varies with posture, breathing and time of day.</p>");
+        } else {
+            s.append("<p class=\"cap\">Your usual range appears after ").append(MIN).append(" comparable earlier readings of grade A or B (the same strap, lead and posture). So far: ")
+             .append(n(bh)).append(" for heart rate, ").append(n(bv)).append(" for HRV, ").append(n(bq)).append(" for QT, ").append(n(bn)).append(" for noise, ").append(n(br))
+             .append(" for R wave. No average of other people is used in its place.</p>");
+        }
+        if (afe > 0) s.append("<p class=\"cap\">").append(afe).append(afe == 1 ? " earlier reading is" : " earlier readings are").append(" left out: the strap's sensor chip was not taking its settings.</p>");
+        return s.append("</section>").toString();
+    }
+
+    private static boolean ok(Baseline.Band b, double now) { return b != null && b.enough && !Double.isNaN(now); }
+    private static int n(Baseline.Band b) { return b == null ? 0 : b.n; }
+    private static void few(StringBuilder s, String name, Baseline.Band b, double now) {
+        if (b == null || b.enough || Double.isNaN(now)) return;
+        if (s.length() > 0) s.append(", "); s.append(name).append(' ').append(b.n).append(b.newMethod ? " (measured a new way)" : "");
     }
 
     static String describe(Band b) { return b == null ? "null" : Arrays.toString(new double[] { b.n, b.med, b.sd, b.lo, b.hi }); }

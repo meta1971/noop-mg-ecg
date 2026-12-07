@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): a strap with no lead (run L10 B and C, role "floor: ...") builds the floor packet (LeadBeat.buildFloor: no beats needed, its noise blocks and trace); the hands-only runs L9 to L12
+// note their noise bands (lead_noise_05_5_uv, lead_noise_8_25_uv, lead_noise_50_uv: medians over the 10 s blocks with contact) and lead_packet_kind (floor | beats). Every other run is as 0.118.0.
 // FILE VERSION 0.108.1 (3 Dec 2026): contact time stops counting once the run has asked to stop (3 Dec 00:04: 124.6 and 133.8 s were noted for a 120 s run because the page ran on after the strap stopped).
 
 import android.os.Handler;
@@ -199,12 +201,20 @@ final class LeadRun {
                     File bin = ProReportMaker.findBin(d, startSec);
                     if (bin == null || bin.length() > 80L * 1024 * 1024) { LeadBeat.why = bin == null ? "no live raw file" : "live raw file too large"; continue; }
                     List<byte[]> fr = LeadBeat.frames(Files.readAllBytes(bin.toPath()));
-                    p = LeadBeat.build(fr, fRun, fLetter, fRole, fTri, fStart);
+                    p = HandLeads.isFloor(fRole) ? LeadBeat.buildFloor(fr, fRun, fLetter, fRole, fTri, fStart) : LeadBeat.build(fr, fRun, fLetter, fRole, fTri, fStart);      // 0.119.0: the floor packet of L10 B / C
                 }
                 if (p == null) { LeadLink.log(app, "LEAD_PACKET_BUILT ok=0 run=" + fRun + " copy=" + fLetter + " why=" + LeadBeat.why); ReadingNotes.put(d, startSec, "lead_packet", "0"); ReadingNotes.put(d, startSec, "lead_packet_why", LeadBeat.why); toast(a, "Lead run: no packet from this strap (" + LeadBeat.why + ")."); LeadLink.sendStatus(app, fHome, fRun, fTri, "done", 0, 0, 0, elS(fFired), 0); ui().post(ask); return; }
                 boolean kept = LeadLink.keep(app, p);
                 LeadLink.log(app, "LEAD_PACKET_BUILT ok=1 " + LeadBeat.line(p) + " stored=" + kept);
                 ReadingNotes.put(d, startSec, "lead_sign", p.rSign > 0 ? "+1" : p.rSign < 0 ? "-1" : "0"); ReadingNotes.put(d, startSec, "lead_packet", "1"); ReadingNotes.put(d, startSec, "lead_key", p.key().replace('|', '_'));
+                if (TriGo.isHandRun(fRun)) {      // 0.119.0: the noise bands of the hands-only runs
+                    try {
+                        double[] nb = HandLeads.bands(p);
+                        ReadingNotes.put(d, startSec, "lead_packet_kind", HandLeads.isFloor(fRole) ? "floor" : "beats");
+                        ReadingNotes.put(d, startSec, "lead_noise_05_5_uv", String.format(Locale.US, "%.2f", nb[0])); ReadingNotes.put(d, startSec, "lead_noise_8_25_uv", String.format(Locale.US, "%.2f", nb[1])); ReadingNotes.put(d, startSec, "lead_noise_50_uv", String.format(Locale.US, "%.2f", nb[2]));
+                        LeadLink.log(app, String.format(Locale.US, "LEAD_NOISE run=%s copy=%s kind=%s lo=%.2f mid=%.2f hum=%.2f blocks=%.0f trace_s=%d bytes=%d", fRun, fLetter, HandLeads.isFloor(fRole) ? "floor" : "beats", nb[0], nb[1], nb[2], nb[3], p.trSecT == null ? 0 : p.trSecT.length, p.toBytes().length));
+                    } catch (Throwable ignored) { }
+                }
                 int exp = SixLead.expectedSign(fRun, fLetter);
                 if (exp != 0 && p.rSign != 0 && exp != p.rSign) LeadLink.log(app, "LEAD_CHECK final run=" + fRun + " copy=" + fLetter + " r_sign=" + p.rSign + " r_sign_expected=" + exp + " ok=0");
                 LeadLink.send(app, p, fHome.isEmpty() ? null : fHome);      // 0.107.0: only the run's straps and the home copy

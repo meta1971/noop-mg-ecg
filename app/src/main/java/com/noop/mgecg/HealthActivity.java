@@ -1,5 +1,12 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): the night's stages, display only (SL1). The night ring on Rest, on the Sleep ring page and on Today's LAST NIGHT card is NightRingView (the sleep sphere lit to
+//   your need with the night round it as a radial hypnogram: deep, light, REM, awake lanes in a colour-blind-safe palette, striped where the two stage estimates disagree, clock-hour ticks, bedtime
+//   right of 12 o'clock) in place of the heart trace coloured by stage; under it a row of four chips (stage, time, % of the night; Research mode adds 'agree N%', the share where the two estimates agree) and one legend
+//   line. Rest's THE WHOLE NIGHT card draws the night as a hypnogram (HypnogramView: clock times along the bottom, awake / REM / light / deep rows, hatched where less certain) with the note
+//   'Estimated from heart rate and movement; not a sleep-lab measurement.' Both draw from StageRingLayout.Block lists (nightBlocks), not from the stager. The chips are two rows of two; Today's
+//   list puts the time and % under each stage name, and THE WHOLE NIGHT's row names are at least 58 dp (wider at a bigger text size), so nothing is squeezed at the 1.3 text step. Stage minutes are unchanged.
+// FILE VERSION 0.117.0 (6 Dec 2026): screens only (plan117 F4, F5, F9). UxKit.initMode in onCreate. You > Settings: the 'Research mode' switch after this copy's card; Simple mode hides the research rows of Labels.TABLE (Multi-strap runs, near-live / live raw / auto-restart, pro display / 500 Hz graph / smoothing, scale / chain / strap model / custom corner / roll-off / live low-pass / stabiliser, every Research and tests row but Restart strap, live frames, older screens, analysis code, recover, BP research, 12-lead, 8-settings reader); Research mode shows every 0.116.0 row. Restart strap and a sensor-chip line move to the top of Research and tests (both modes). Today: quick row [Start ECG] + 'Last ECG · 66 bpm · Regular · 2 h ago ›' under the greeting; the hero strip keeps its height while it loads. ECG tab: Start first, latest card [Share PDF] (Send in Research mode), research tools gated; board R WAVE tile and average-beat caption from ScaleSetting.SCALE_TAG and PdfLayout.stripBandText (the trace is EcgR16Analyzer.stripQuiet: strap high-pass undone, then improvedFilter). Nav: long press on ECG starts a reading. pillButton 48 dp + role Button, chipSmall 11 sp; fillEcgPanel shows the report's summary colour (ecg-sum). Plain failure words in Simple mode. No setting key, default, measurement or command changes.
 // FILE VERSION 0.116.0 (6 Dec 2026): Health > You > Research and tests > RESEARCH: row "Strap high-pass corner (this copy)" (number field 0.20-0.60 Hz, 3 decimals, stored per copy by EcgScenario.setCopyCorner, which also makes it the headline corner) with a one-line note. Home: a "STRAP SENSOR CHIP" card from AfeHealthPrefs.banner (prefs only, no file read, never blocks) when the last console read showed the AFE not taking its settings; the Restart strap button calls AfeHealthPrefs.restartSent before its "Restart sent." toast so the card hides until a newer console is read (N1).
 // FILE VERSION 0.114.0 (5 Dec 2026): text only: the ECG scale dialog (askScale) gives the 5 Dec held-run measurement (0.0636, 95 % 0.059-0.066), the strap's 64/1000 and the Apple Watch comparison; the 0.0763 claim is gone. The value stays 0.06358.
 // FILE VERSION 0.112.0 (5 Dec 2026): Health > You > Research and tests > RESEARCH: switch "Read opcodes during the next reading (read-only)" (research_opcode_inreading, default off) under the "Read opcodes (read-only)" button and its note (InReadingProbe).
@@ -125,6 +132,7 @@ public class HealthActivity extends Activity {
     // ------------------------------------------------------------------ lifecycle
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        UxKit.initMode(this);                    // 0.117.0 (F4): Simple / Research decided once, before anything else writes the ECG settings
         StartupClock.healthStart();              // 0.67.0
         AnrTrace.startWatchdog(this);            // 0.113.0: main-thread stall watchdog (once per process, main process only)
         FrameMonitor.captureTo(getExternalFilesDir(null));          // 0.25.0: raw copies of undecoded frames
@@ -140,6 +148,7 @@ public class HealthActivity extends Activity {
         nav = new NavBar(this, tab, new NavBar.Listener() {
             @Override public void onTab(int t) { if (t == 0) ringPage = -1; tab = t; render(); }
         });
+        nav.setOnLongTab(new NavBar.LongListener() { @Override public void onLongTab(int t) { if (t == NavBar.ECG) startEcg(); } });      // 0.117.0 (F5, F9): long press on ECG = Start ECG reading
         FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, Math.round(dp(this, 68)), Gravity.BOTTOM);
         np.setMargins(Math.round(dp(this, 14)), 0, Math.round(dp(this, 14)), Math.round(dp(this, 18)));
         View scrim = new View(this) {
@@ -874,11 +883,65 @@ public class HealthActivity extends Activity {
     private View pillButton(String text, int color, int fg, View.OnClickListener l) {
         TextView t = tv(text, 14, fg, 600);
         t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dpi(48)); asButton(t);      // 0.117.0 (F9): 48 dp target, spoken as a button
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setColor(color); g.setCornerRadius(dp(this, 21));
         t.setBackground(g);
         t.setOnClickListener(l);
         return t;
+    }
+
+    /** 0.117.0 (F9): a TextView used as a button is announced as one. */
+    static void asButton(View v) {
+        try { v.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) { super.onInitializeAccessibilityNodeInfo(host, info); info.setClassName(android.widget.Button.class.getName()); } }); } catch (Throwable ignored) { }
+    }
+
+    /** 0.117.0 (F5): the Today quick row: [Start ECG] and "Last ECG · 66 bpm · Regular · 2 h ago ›" (opens that report). One tap each. */
+    private View quickRow() {
+        LinearLayout q = new LinearLayout(this); q.setOrientation(LinearLayout.VERTICAL);
+        View st = pillButton("Start ECG", GOLD, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { startEcg(); } });
+        st.setContentDescription("Start ECG reading");
+        q.addView(st, lp(-1, dpi(48), 0));
+        HealthModel.Data d = data;
+        final HealthModel.Reading r0 = d != null && d.readings != null && !d.readings.isEmpty() ? d.readings.get(0) : null;
+        if (r0 != null && r0.file != null) {
+            String line = lastEcgLine(r0.hr, r0.rhythm, readingUnix(r0), System.currentTimeMillis() / 1000L);
+            TextView t = tv(line, 13.5f, INK, 500);
+            t.setGravity(Gravity.CENTER_VERTICAL); t.setMinHeight(dpi(48)); asButton(t);
+            t.setContentDescription(line.replace(" \u00b7 ", ", ").replace(" \u203a", "") + ". Opens the report.");
+            t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openReport(r0.file); } });
+            q.addView(t, lp(-1, -2, 4));
+        }
+        return q;
+    }
+
+    /** "Last ECG · 66 bpm · Regular · 2 h ago ›". Pure; missing parts are left out. */
+    static String lastEcgLine(String hr, String rhythm, long unix, long nowUnix) {
+        StringBuilder b = new StringBuilder("Last ECG");
+        if (hr != null && !"-".equals(hr) && !hr.trim().isEmpty()) b.append(" \u00b7 ").append(hr.trim()).append(" bpm");
+        if (rhythm != null && !"-".equals(rhythm) && !rhythm.trim().isEmpty()) b.append(" \u00b7 ").append(rhythm.trim());
+        if (unix > 0) b.append(" \u00b7 ").append(agoWords(nowUnix - unix));
+        return b.append(" \u203a").toString();
+    }
+    /** "just now", "5 min ago", "2 h ago", "3 days ago". Pure. */
+    static String agoWords(long s) {
+        if (s < 60) return "just now";
+        if (s < 3600) return (s / 60) + " min ago";
+        if (s < 86400) return (s / 3600) + " h ago";
+        long dd = s / 86400; return dd + (dd == 1 ? " day ago" : " days ago");
+    }
+
+    /** 0.117.0 (F4): the sensor-chip line at the top of Research and tests (both modes), from the AfeHealth state kept after each reading; reads prefs only. */
+    private String chipLine() {
+        try {
+            String b = AfeHealthPrefs.banner(this); if (b != null) return b;
+            android.content.SharedPreferences p = getSharedPreferences(AfeHealthPrefs.P, MODE_PRIVATE);
+            String st = p.getString("state", ""); long at = p.getLong("at_ms", 0L);
+            if ("OK".equals(st) && at > 0) return "Sensor chip: taking its settings at the last check (" + agoWords(Math.max(0L, (System.currentTimeMillis() - at) / 1000L)) + ").";
+            if ("AFE_NOT_APPLYING".equals(st) && p.getLong("restart_ms", 0L) > at) return "Sensor chip: Restart strap was sent after the last notice; the next reading checks it again.";
+            if ("AFE_NOT_APPLYING".equals(st)) return "Sensor chip: not taking its settings at the last check (" + agoWords(Math.max(0L, (System.currentTimeMillis() - at) / 1000L)) + "). Restart strap is the fix.";
+            return "Sensor chip: not checked yet. It is checked after each reading.";
+        } catch (Throwable t) { return "Sensor chip: not checked yet. It is checked after each reading."; }
     }
 
     // ------------------------------------------------------------------ import a pull zip
@@ -1306,12 +1369,16 @@ public class HealthActivity extends Activity {
         if (rws.isEmpty()) note(box, "No notes logged since 04:00.");
     }
 
+    /** "  ·  summary green" for ecg-sum green | amber | red | grey; "" when the report has none (reports before 0.117.0). */
+    static String sumWord(String sum) { return sum == null || !(sum.equals("green") || sum.equals("amber") || sum.equals("red") || sum.equals("grey")) ? "" : "  \u00b7  summary " + sum; }
+
     private void fillEcgPanel(LinearLayout p) {
         HealthModel.Data d = data;
         yours(p);
         int k = 0;
         if (d != null) for (HealthModel.Reading r : d.readings) {
-            kv(p, r.when, ("-".equals(r.hr) ? "" : r.hr + " bpm") + ("-".equals(r.hrv) ? "" : "  \u00b7  HRV " + r.hrv + " ms") + ("-".equals(r.rhythm) ? "" : "  \u00b7  " + r.rhythm) + ("-".equals(r.grade) ? "" : "  \u00b7  grade " + r.grade));
+            String sum = null; try { if (r.file != null) sum = OwnRange.meta(NewLookActivity.readHead(r.file, 12000), "ecg-sum"); } catch (Throwable ignored) { }      // 0.117.0 (F2 / F3): the summary colour of the report, when it has one
+            kv(p, r.when, ("-".equals(r.hr) ? "" : r.hr + " bpm") + ("-".equals(r.hrv) ? "" : "  \u00b7  HRV " + r.hrv + " ms") + ("-".equals(r.rhythm) ? "" : "  \u00b7  " + r.rhythm) + ("-".equals(r.grade) ? "" : "  \u00b7  grade " + r.grade) + sumWord(sum));
             if (++k >= 5) break;
         }
         if (k == 0) note(p, "No reading saved yet.");
@@ -1397,11 +1464,11 @@ public class HealthActivity extends Activity {
     private void fillWholeNightPanel(LinearLayout p) {
         HealthModel.Data d = data;
         if (d == null) return;
-        int sure = 0, all = 0;
-        for (int i = 0; i < d.binStage.length; i++) if (d.binStage[i] >= 0) { all++; if (d.binSure[i]) sure++; }
+        int sure = 0, all = 0; boolean[] ok = sureBins(d);      // 0.119.0: the same rule as the ring / hypnogram hatching
+        for (int i = 0; i < d.binStage.length; i++) if (d.binStage[i] >= 0) { all++; if (ok != null && i < ok.length && ok[i]) sure++; }
         yours(p);
         kv(p, "Five-minute blocks", String.valueOf(all));
-        kv(p, "Where two methods agree", all == 0 ? "\u2014" : Math.round(100.0 * sure / all) + " %");
+        kv(p, d.stagesV3 != null && d.stagesV3.label.length > 0 && !d.stagesFromV3 ? "Where today's method and the second estimate agree" : "Where two methods agree", all == 0 ? "\u2014" : Math.round(100.0 * sure / all) + " %");
         rows(p, Explain.sleepNight());
     }
 
@@ -1449,14 +1516,14 @@ public class HealthActivity extends Activity {
         c.addView(syncTitleTv);
         c.addView(syncSubTv, lp(-2, -2, 2));
         LinearLayout btns = hrow();      // 0.99.0: Sync now and Full pull side by side (board 20)
-        TextView btn = HeartGraph.pill(this, "Sync now", 0x1A2EE6A8, 0xFF2EE6A8);
+        TextView btn = HeartGraph.pill(this, "Sync now", 0x1A2EE6A8, 0xFF2EE6A8); btn.setMinHeight(dpi(48)); asButton(btn);
         btn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             PullNow.request(HealthActivity.this);      // 0.42.2: opens the link first if needed and says what happened
             if (syncTitleTv != null) syncTitleTv.setText("Syncing\u2026");
         } });
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, -2, 1f); p1.rightMargin = dpi(5);
         btns.addView(btn, p1);
-        TextView full = HeartGraph.pill(this, "Full pull", 0x14FFFFFF, INK);
+        TextView full = HeartGraph.pill(this, "Full pull", 0x14FFFFFF, INK); full.setMinHeight(dpi(48)); asButton(full);
         HealthModel.Reading fr = null;
         try { if (data != null) for (HealthModel.Reading q : data.readings) if (q.file != null) { fr = q; break; } } catch (Throwable ignored) { }
         if (fr != null) SendFlow.attach(this, full, ProReportMaker.unixOf(fr.file), fr.file, "Full pull", "Pull again");      // the newest reading's MG_full_pull zip, the same flow as Send on the ECG page
@@ -1481,7 +1548,7 @@ public class HealthActivity extends Activity {
         sub.setPadding(dpi(10), 0, 0, dpi(6));
         r.addView(sub);
         c.addView(r, lp(-1, -2, 2));
-        if (d != null && d.binStage != null && d.binStage.length > 0) c.addView(new DailyViews.StageStrip(this, d.binStage, d.binSure), lp(-1, dpi(24), 8));
+        if (d != null && d.binStage != null && d.binStage.length > 0) c.addView(new DailyViews.StageStrip(this, d.binStage, sureBins(d)), lp(-1, dpi(24), 8));
         c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { go(3); } });
         return c;
     }
@@ -1531,15 +1598,19 @@ public class HealthActivity extends Activity {
         int ow = Math.min(getResources().getDisplayMetrics().widthPixels - dpi(72), dpi(340));
         RingUnits.Units un = null;
         try { un = ringUnits(i, d); } catch (Throwable ignored) { }
-        DotRing.UnitRingView bigRing = new DotRing.UnitRingView(this, ringBig[i] == null ? "\u2014" : ringBig[i], ringLab[i] == null ? RING_NAMES[i].toUpperCase(Locale.UK) : ringLab[i], ringCapT[i] == null ? "" : ringCapT[i], ringFrac[i], ringCol[i] == 0 ? 0xFF8A93A0 : ringCol[i], un);
+        final List<StageRingLayout.Block> nightB = i == 3 ? nightBlocks(d) : null;      // 0.119.0: the Sleep ring page shows the night as on Rest (NightRingView, chips, legend)
+        View bigRing = nightB != null && !nightB.isEmpty()
+                ? new NightRingView(this, ringBig[i] == null ? "\u2014" : ringBig[i], ringLab[i] == null ? RING_NAMES[i].toUpperCase(Locale.UK) : ringLab[i], ringCapT[i] == null ? "" : ringCapT[i], ringFrac[i], ringCol[i] == 0 ? 0xFF8A93A0 : ringCol[i], nightB, d.binStart, d.day.night != null && d.day.night.endTs > d.binStart ? d.day.night.endTs : d.binStart + 300L * d.binStage.length, true)
+                : new DotRing.UnitRingView(this, ringBig[i] == null ? "\u2014" : ringBig[i], ringLab[i] == null ? RING_NAMES[i].toUpperCase(Locale.UK) : ringLab[i], ringCapT[i] == null ? "" : ringCapT[i], ringFrac[i], ringCol[i] == 0 ? 0xFF8A93A0 : ringCol[i], un);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ow, ow); bp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
         top.addView(bigRing, bp);
-        if (un != null && un.legend.length() > 0) { TextView lg = tv(un.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
+        if (nightB != null && !nightB.isEmpty()) { top.addView(stageChips(d.stageSecs, nightB), lp(-1, -2, 10)); TextView lg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
+        else if (un != null && un.legend.length() > 0) { TextView lg = tv(un.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
         col.addView(top, lp(-1, -2, 14));
         LinearLayout c = card(16);
         try {
             if (i == 0) fillRecovery(c, d.day); else if (i == 1) fillEffort(c, d.day); else if (i == 2) fillActiveRing(c); else if (i == 4) fillStress(c, d); else if (i == 5) fillFatigue(c, d); else if (i == 6) fillHeartWatch(c, d); else fillSleep(c, d.day);      // 0 recovery, 1 effort, 2 active, 3 sleep, 4 stress, 5 fatigue, 6 heart watch (as in 0.56.0)
-        } catch (Throwable e) { note(c, "Could not draw this page (" + e.getClass().getSimpleName() + ")."); }
+        } catch (Throwable e) { note(c, UxKit.research(this) ? "Could not draw this page (" + e.getClass().getSimpleName() + ")." : "Part of this page did not load; the rest works."); }
         col.addView(c, lp(-1, -2, 12));
         if (i == 3) col.addView(pillButton("Open the Rest page", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { go(3); } }), lp(-1, dpi(46), 14));
         if (i == 6) col.addView(pillButton("Open the Heart page", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { go(1); } }), lp(-1, dpi(46), 14));
@@ -1561,7 +1632,7 @@ public class HealthActivity extends Activity {
                 java.util.Calendar cal = java.util.Calendar.getInstance(); cal.setTimeInMillis(s.dayStart * 1000L);
                 return RingUnits.active(s.minState, nowMin, cal.get(java.util.Calendar.HOUR_OF_DAY));
             }
-            case 3: return RingUnits.sleep(d.binStage, d.binSure);
+            case 3: return RingUnits.sleep(d.binStage, sureBins(d));
             case 4: return RingUnits.stress(d.stress, nowSec);
             case 5: return RingUnits.fatigue(d.nights, day.sleepGoalH, day.newestTs, 14);
             default: return RingUnits.heartWatch(d.alert);
@@ -1862,7 +1933,7 @@ public class HealthActivity extends Activity {
         c.addView(caps("IF THE PULSE FLAG SHOWS"), lp(-2, -2, 16));      // 0.64.0: wording per rule 50.1 (h): no disease is named; no alert rule changed
         note(c, "1. Sit down, rest the wrist on a table and keep still for a minute.\n2. Take an ECG reading of at least 30 seconds (ECG tab, START ECG) and stay still the whole time.\n3. Open that reading's report and show it, with this page, to a doctor or nurse. They read the ECG; this app only counts and times beats and cannot say what a rhythm is.\nChest pain, fainting or being unable to get your breath: do not wait for a reading, call 999.");
         final boolean on = AlertWatch.on(this);
-        c.addView(pillButton("Notify me on a CHECK of the heart rate or night signs: " + (on ? "On" : "Off"), 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { AlertWatch.setOn(HealthActivity.this, !on); renderKeepScroll(); } }), lp(-1, dpi(44), 8));
+        c.addView(pillButton("Notify me on a CHECK of the heart rate or night signs: " + (on ? "On" : "Off"), 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { AlertWatch.setOn(HealthActivity.this, !on); renderKeepScroll(); } }), lp(-1, dpi(48), 8));
         note(c, "How it works: each time the strap syncs, this compares you with your own recent record, never with other people. The pulse check uses only still, clean five-minute windows and ignores single early beats. Limits: the levels were chosen on one person's 21 days (no alert in them) and on synthetic rhythms; they are NOT validated against illness or heart events, and no wearable method is proven to predict a heart attack. The strap's ECG, read by a doctor, is what confirms a rhythm. A quiet ring does not rule anything out.");
     }
 
@@ -1909,6 +1980,7 @@ public class HealthActivity extends Activity {
         }
         if (d == null || d.day == null || d.day.newestTs == 0) {
             col.addView(head("Hi, " + name(), "Today", null));
+            try { col.addView(quickRow(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.117.0 (F5)
             View emptyBanner = loggerBanner(0L);      // 0.74.0: copy B with no strap chosen shows its Choose strap card here too (it used to be hidden behind this early return)
             if (emptyBanner != null) col.addView(emptyBanner, lp(-1, -2, 12));
             LinearLayout c = card(18);
@@ -1927,6 +1999,7 @@ public class HealthActivity extends Activity {
         long age = System.currentTimeMillis() / 1000L - day.newestTs;
         final int slot = UxLogic.slot(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));      // 0.61.0: morning, daytime, evening
         col.addView(head("Hi, " + name(), slot == 0 ? "Good morning" : slot == 2 ? "Good evening" : "Today", null));      // 0.99.0: the rings come first (board 20); how long you slept is its own card below the sync row
+        try { col.addView(quickRow(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.117.0 (F5): Start ECG and the last reading, one tap each, under the greeting
         // ---- the three rings and the day's plan (0.12.0)
         double rec = day.recovery;
         float[] rf = {Double.isNaN(rec) ? 0f : (float) (rec / 100.0), (float) (day.effort / 21.0), Double.isNaN(day.sleepPct) ? 0f : (float) Math.min(1.0, day.sleepPct / 100.0)};
@@ -2142,7 +2215,7 @@ public class HealthActivity extends Activity {
         for (int mi = 0; mi < marks.length; mi++) {
             if (mi % 2 == 0) { jr = hrow(); jc.addView(jr, lp(-1, -2, 8)); }
             final String mName = marks[mi][0], mKind = marks[mi][1];
-            TextView pill = HeartGraph.pill(this, mName, 0x1AFFFFFF, INK);
+            TextView pill = HeartGraph.pill(this, mName, 0x1AFFFFFF, INK); pill.setMinHeight(dpi(48)); asButton(pill);
             pill.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { DayLog.addEventAsync(HealthActivity.this, "marker", mKind); android.widget.Toast.makeText(HealthActivity.this, mName + " logged at " + hhmm(System.currentTimeMillis() / 1000L), android.widget.Toast.LENGTH_SHORT).show(); } });
             LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, -2, 1f);
             pl.rightMargin = dpi(8);
@@ -2245,7 +2318,7 @@ public class HealthActivity extends Activity {
         LinearLayout chipsRow = hrow();
         for (int ri = 0; ri < HeartGraph.RANGE_LABEL.length; ri++) {
             final int rIdx = ri;
-            TextView chp = HeartGraph.pill(this, HeartGraph.RANGE_LABEL[ri], 0x1AFFFFFF, INK);
+            TextView chp = HeartGraph.pill(this, HeartGraph.RANGE_LABEL[ri], 0x1AFFFFFF, INK); chp.setMinHeight(dpi(48)); asButton(chp);
             chp.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openGraph(rIdx); } });
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
             cl.rightMargin = dpi(8);
@@ -2391,7 +2464,7 @@ public class HealthActivity extends Activity {
         }
         left.addView(tv(sub, 11, MUT, 400), lp(-2, -2, 2));
         r.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView btn = HeartGraph.pill(this, "Set", 0x1A2FA8F0, BLUE);
+        TextView btn = HeartGraph.pill(this, "Set", 0x1A2FA8F0, BLUE); btn.setMinHeight(dpi(48)); asButton(btn);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.leftMargin = dpi(10); r.addView(btn, bp);
         c.addView(r);
         View.OnClickListener open = new View.OnClickListener() { @Override public void onClick(View v) { openAlarmSheet(); } };
@@ -2422,7 +2495,7 @@ public class HealthActivity extends Activity {
             android.view.Window w = d.getWindow();
             if (w != null) { w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); w.setLayout(-1, -2); w.setGravity(Gravity.BOTTOM); }
             d.show();
-        } catch (Throwable t) { android.widget.Toast.makeText(this, "Could not open the alarms: " + t.getMessage(), android.widget.Toast.LENGTH_LONG).show(); }
+        } catch (Throwable t) { android.widget.Toast.makeText(this, UxKit.research(this) ? "Could not open the alarms: " + t.getMessage() : "The alarms could not open; the rest works.", android.widget.Toast.LENGTH_LONG).show(); }
     }
 
     /** The Today page is rebuilt so the small row shows the new next alarm. */
@@ -2443,7 +2516,7 @@ public class HealthActivity extends Activity {
         lleft.addView(tv("Keep buzzing for up to", 14, INK, 400)); lleft.addView(tv("It stops when you double-tap the MG", 11, MUT, 400), lp(-2, -2, 2));
         lr.addView(lleft, new LinearLayout.LayoutParams(0, -2, 1f));
         int mins = ep.getInt("buzz_max_min", 5);
-        TextView lv = HeartGraph.pill(this, mins + " min  \u25be", 0x0DFFFFFF, INK);
+        TextView lv = HeartGraph.pill(this, mins + " min  \u25be", 0x0DFFFFFF, INK); lv.setMinHeight(dpi(48)); asButton(lv);
         lv.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Keep buzzing for up to").setItems(new String[] { "1 min", "3 min", "5 min", "10 min" }, new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface dd, int w) {
                 ep.edit().putInt("buzz_max_min", w == 0 ? 1 : w == 1 ? 3 : w == 2 ? 5 : 10).apply(); fillAlarmSheet(box); } }).show(); } });
@@ -2455,7 +2528,7 @@ public class HealthActivity extends Activity {
             LinearLayout sl = new LinearLayout(this); sl.setOrientation(LinearLayout.VERTICAL);
             sl.addView(tv("Strap keeps the alarm itself", 14, INK, 400)); TextView ss = tv("Buzzes with no phone near. " + EcgReminder.strapAlarmStatus(this), 11, MUT, 400); ss.setLineSpacing(0, 1.2f); sl.addView(ss, lp(-2, -2, 2));
             sr.addView(sl, new LinearLayout.LayoutParams(0, -2, 1f));
-            TextView sv = HeartGraph.pill(this, son ? "On  \u25be" : "Off  \u25be", 0x0DFFFFFF, INK);
+            TextView sv = HeartGraph.pill(this, son ? "On  \u25be" : "Off  \u25be", 0x0DFFFFFF, INK); sv.setMinHeight(dpi(48)); asButton(sv);
             sv.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 ep.edit().putBoolean("strap_alarm", !son).apply(); EcgReminder.armStrap(getApplicationContext()); fillAlarmSheet(box); } });
             sr.addView(sv); box.addView(sr);
@@ -2489,7 +2562,7 @@ public class HealthActivity extends Activity {
             new android.app.TimePickerDialog(HealthActivity.this, new android.app.TimePickerDialog.OnTimeSetListener() { @Override public void onTimeSet(android.widget.TimePicker tp, int hh, int mm) {
                 EcgReminder.setSlot(HealthActivity.this, slot, hh * 60 + mm); askNotify(); fillAlarmSheet(box); } }, cur / 60, cur % 60, true).show(); } });
         r.addView(time);
-        TextView sw = HeartGraph.pill(this, on ? "On" : "Off", on ? 0x1A2EE6A8 : 0x0DFFFFFF, on ? 0xFF2EE6A8 : MUT);
+        TextView sw = HeartGraph.pill(this, on ? "On" : "Off", on ? 0x1A2EE6A8 : 0x0DFFFFFF, on ? 0xFF2EE6A8 : MUT); sw.setMinHeight(dpi(48)); asButton(sw);
         sw.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { EcgReminder.setSlot(HealthActivity.this, slot, on ? -1 : def); if (!on) askNotify(); fillAlarmSheet(box); } });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2); sp.leftMargin = dpi(12); r.addView(sw, sp);
         box.addView(r);
@@ -2498,7 +2571,7 @@ public class HealthActivity extends Activity {
     private void switchRow(final LinearLayout box, String label, final boolean on, final String key, final android.content.SharedPreferences ep, final boolean dflt) {
         LinearLayout r = hrow(); r.setPadding(0, dpi(12), 0, dpi(2));
         r.addView(tv(label, 14, INK, 400), new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView sw = HeartGraph.pill(this, on ? "On" : "Off", on ? 0x1A2EE6A8 : 0x0DFFFFFF, on ? 0xFF2EE6A8 : MUT);
+        TextView sw = HeartGraph.pill(this, on ? "On" : "Off", on ? 0x1A2EE6A8 : 0x0DFFFFFF, on ? 0xFF2EE6A8 : MUT); sw.setMinHeight(dpi(48)); asButton(sw);
         sw.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { ep.edit().putBoolean(key, !on).apply(); fillAlarmSheet(box); } });
         r.addView(sw); box.addView(r);
     }
@@ -2525,7 +2598,8 @@ public class HealthActivity extends Activity {
         HealthModel.Data d = data;
         int n = d == null ? 0 : d.readings.size();
         col.addView(head("ECG", n == 0 ? "Take your first reading" : "Your heart, beat by beat", null));      // 0.97.0: board 17
-        if (n == 0) col.addView(startEcgButton(), lp(-1, Math.max(dpi(54), tapMin()), 16));
+        col.addView(startEcgButton(), lp(-1, Math.max(dpi(54), tapMin()), 16));      // 0.117.0 (F5): Start first, also when there are readings
+        final boolean resE = UxKit.research(this);
         try {                                                                  // 0.61.0: the answer first
             long nowMs = System.currentTimeMillis(); int n7 = 0, ab = 0;
             if (d != null) for (HealthModel.Reading rr : d.readings) {
@@ -2555,9 +2629,16 @@ public class HealthActivity extends Activity {
                 if (!"-".equals(r0.rhythm)) sub.append(sub.length() > 0 ? " \u00b7 " : "").append(r0.rhythm);
                 left.addView(tv(sub.length() == 0 ? "Tap to open the report" : sub.toString(), 11, MUT, 400), lp(-2, -2, 2));
                 row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
-                TextView send = HeartGraph.pill(this, "Send", 0x1A2EE6A8, 0xFF2EE6A8);
-                SendFlow.attach(this, send, ProReportMaker.unixOf(r0.file), r0.file);
-                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2); sp.leftMargin = dpi(10); row.addView(send, sp);
+                TextView share = HeartGraph.pill(this, "Share PDF", 0x1A2FA8F0, BLUE);      // 0.117.0 (F5): the one-page PDF to any app, one tap
+                share.setMinHeight(dpi(48)); share.setGravity(Gravity.CENTER); asButton(share);
+                share.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { ReadingPdf.make(HealthActivity.this, r0.file, true); } });
+                LinearLayout.LayoutParams shp = new LinearLayout.LayoutParams(-2, -2); shp.leftMargin = dpi(10); row.addView(share, shp);
+                if (resE) {      // Send data (zip): Research mode only
+                    TextView send = HeartGraph.pill(this, "Send", 0x1A2EE6A8, 0xFF2EE6A8);
+                    send.setMinHeight(dpi(48)); send.setGravity(Gravity.CENTER); asButton(send);
+                    SendFlow.attach(this, send, ProReportMaker.unixOf(r0.file), r0.file);
+                    LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2); sp.leftMargin = dpi(8); row.addView(send, sp);
+                }
                 sc.addView(row);
                 sc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openReport(r0.file); } });
                 col.addView(sc, lp(-1, -2, 14));
@@ -2600,25 +2681,25 @@ public class HealthActivity extends Activity {
         tc.addView(tv("Reminders, the professional PDF, the readings table, export and the strap's stored data", 12, MUT, 400), lp(-2, -2, 6));
         final HealthModel.Data dd = d;
         expandable("e_tools", tc, new Filler() { @Override public void fill(LinearLayout p) {
-            p.addView(pillButton("Reminders: set the times for work days and days off", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { EcgReminder.showDialog(HealthActivity.this); } }), lp(-1, dpi(44), 10));
+            p.addView(pillButton("Reminders: set the times for work days and days off", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { EcgReminder.showDialog(HealthActivity.this); } }), lp(-1, dpi(48), 10));
             if (dd != null && !dd.readings.isEmpty() && dd.readings.get(0).file != null) {
                 final java.io.File newest = dd.readings.get(0).file;
-                p.addView(pillButton("Professional PDF of the newest reading", 0x1A2EE6A8, 0xFF2EE6A8, new View.OnClickListener() { @Override public void onClick(View v) { ProReportMaker.make(HealthActivity.this, newest); } }), lp(-1, dpi(44), 8));
+                p.addView(pillButton("Professional PDF of the newest reading", 0x1A2EE6A8, 0xFF2EE6A8, new View.OnClickListener() { @Override public void onClick(View v) { ProReportMaker.make(HealthActivity.this, newest); } }), lp(-1, dpi(48), 8));
             }
-            p.addView(pillButton("Readings table: R, T, QTc and context", 0x1A2FA8F0, BLUE, new View.OnClickListener() { @Override public void onClick(View v) { if (data != null) ReadingsTable.show(HealthActivity.this, data); } }), lp(-1, dpi(44), 8));
-            p.addView(pillButton("Save the analysis code (Python and Java) to Downloads", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { ProReportMaker.saveCode(HealthActivity.this); } }), lp(-1, dpi(44), 8));
-            p.addView(pillButton("Recover readings from the strap's stored data", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { StoredReading.show(HealthActivity.this); } }), lp(-1, dpi(44), 8));
-            p.addView(pillButton("Blood pressure research capture", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { BpCapture.show(HealthActivity.this); } }), lp(-1, dpi(44), 8));
-            p.addView(pillButton("12-lead session: three straps", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, TwelveLeadActivity.class)); } }), lp(-1, dpi(44), 8));      // 0.98.0
-            p.addView(pillButton("Read strap settings (read-only)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
+            p.addView(pillButton("Readings table: R, T, QTc and context", 0x1A2FA8F0, BLUE, new View.OnClickListener() { @Override public void onClick(View v) { if (data != null) ReadingsTable.show(HealthActivity.this, data); } }), lp(-1, dpi(48), 8));
+            if (resE) p.addView(pillButton("Save the analysis code (Python and Java) to Downloads", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { ProReportMaker.saveCode(HealthActivity.this); } }), lp(-1, dpi(48), 8));
+            if (resE) p.addView(pillButton("Recover readings from the strap's stored data", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { StoredReading.show(HealthActivity.this); } }), lp(-1, dpi(48), 8));
+            if (resE) p.addView(pillButton("Blood pressure research capture", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { BpCapture.show(HealthActivity.this); } }), lp(-1, dpi(48), 8));
+            if (resE) p.addView(pillButton("12-lead session: three straps", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, TwelveLeadActivity.class)); } }), lp(-1, dpi(48), 8));      // 0.98.0
+            if (resE) p.addView(pillButton("Read strap settings (read-only)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
                 if (!MainActivity.requestDeviceSettings()) { android.widget.Toast.makeText(HealthActivity.this, "The strap is not connected.", android.widget.Toast.LENGTH_SHORT).show(); return; }
                 android.widget.Toast.makeText(HealthActivity.this, "Reading 8 strap settings (about 6 s)...", android.widget.Toast.LENGTH_SHORT).show();
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() { @Override public void run() {
                     if (isFinishing()) return;
                     new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Strap settings").setMessage(MainActivity.deviceSettingsText()).setPositiveButton("OK", null).show();
                 } }, 6500L);
-            } }), lp(-1, dpi(44), 8));
-            p.addView(pillButton("Export ECG data for analysis", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { EcgExport.ask(HealthActivity.this); } }), lp(-1, dpi(44), 8));
+            } }), lp(-1, dpi(48), 8));
+            p.addView(pillButton("Export ECG data for analysis", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { EcgExport.ask(HealthActivity.this); } }), lp(-1, dpi(48), 8));
             LinearLayout mc = explainerCard("HOW THE REPORT IS MADE AND CHECKED", "Method, agreement with the Python reference, and the database tests");
             expandable("e_method", mc, new Filler() { @Override public void fill(LinearLayout q) { rows(q, Explain.reportMethod()); } });
             p.addView(mc, lp(-1, -2, 12));
@@ -2675,12 +2756,12 @@ public class HealthActivity extends Activity {
             final String at = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK).format(new java.util.Date(r0.timeMs));
             c.addView(tv("Cuff reading for the " + at + " ECG?", 14, INK, 600), lp(-2, -2, 12));
             LinearLayout pr = hrow();
-            LinearLayout.LayoutParams pa = new LinearLayout.LayoutParams(0, dpi(44), 1f); pa.rightMargin = dpi(10);
+            LinearLayout.LayoutParams pa = new LinearLayout.LayoutParams(0, dpi(48), 1f); pa.rightMargin = dpi(10);
             pr.addView(pillButton("Add", GOLD, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { BpCapture.show(HealthActivity.this, again, "with the " + at + " ECG"); } }), pa);
-            pr.addView(pillButton("Not now", 0x14FFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { sp().edit().putLong("bp_skip_ms", r0.timeMs).apply(); again.run(); } }), new LinearLayout.LayoutParams(0, dpi(44), 1f));
+            pr.addView(pillButton("Not now", 0x14FFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { sp().edit().putLong("bp_skip_ms", r0.timeMs).apply(); again.run(); } }), new LinearLayout.LayoutParams(0, dpi(48), 1f));
             c.addView(pr, lp(-1, -2, 8));
         } else {
-            c.addView(pillButton("Cuff reading", 0x14FFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { BpCapture.show(HealthActivity.this, again, ""); } }), lp(-1, dpi(44), 12));
+            c.addView(pillButton("Cuff reading", 0x14FFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { BpCapture.show(HealthActivity.this, again, ""); } }), lp(-1, dpi(48), 12));
         }
         c.addView(tv("Cuff log only. Nothing is estimated from the strap.", 11.5f, MUT, 400), lp(-2, -2, 8));
     }
@@ -2727,7 +2808,11 @@ public class HealthActivity extends Activity {
         row.addView(rc, new LinearLayout.LayoutParams(0, -2, 1f));
         c.addView(row, lp(-1, -2, 10));
         final LinearLayout dyn = new LinearLayout(this); dyn.setOrientation(LinearLayout.VERTICAL);
-        dyn.addView(tv("Reading the stored samples…", 12.5f, MUT, 400), lp(-2, -2, 0));
+        // 0.117.0 (F5): fixed slots, so Start / Open below do not move when the strip arrives: caption (4 lines), strip (170 dp), legend (2 lines)
+        final TextView dynCap = tv("Reading the stored samples…", 11.5f, MUT, 400); dynCap.setLineSpacing(0, 1.15f); dynCap.setMinLines(4);
+        final FrameLayout dynStrip = new FrameLayout(this);
+        final TextView dynLeg = tv("", 11, MUT, 400); dynLeg.setLineSpacing(0, 1.15f); dynLeg.setMinLines(2);
+        dyn.addView(dynCap, lp(-1, -2, 0)); dyn.addView(dynStrip, lp(-1, dpi(170), 8)); dyn.addView(dynLeg, lp(-1, -2, 2));
         c.addView(dyn, lp(-1, -2, 10));
         LinearLayout btns = hrow();
         LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, dpi(48), 1.25f); a.rightMargin = dpi(10);
@@ -2737,25 +2822,96 @@ public class HealthActivity extends Activity {
         EcgBoard.load(this, r0.file, false, new EcgBoard.Done() {
             @Override public void got(EcgBoard.Lite l) {
                 if (isFinishing()) return;
-                dyn.removeAllViews();
-                if (!l.ok()) { dyn.addView(tv(l.err == null ? "Nothing to draw." : l.err, 12.5f, MUT, 400)); return; }
+                if (!l.ok()) { dynCap.setText(l.err == null ? "Nothing to draw." : (UxKit.research(HealthActivity.this) ? l.err : "The strip could not be drawn; the report itself is safe.")); dynCap.setMinLines(1); dynStrip.setVisibility(View.GONE); dynLeg.setVisibility(View.GONE); return; }
                 if (l.g != null) beatsTv.setText(l.g.beats + " beats, " + (l.g.earlyCount == 0 ? "none early" : l.g.earlyCount + " early"));
                 cleanTv.setText(EcgBoard.fmtMs(l.cleanS) + " of " + EcgBoard.fmtMs(l.totalS) + " s clean");
                 if (l.seqMs.length >= 5) discBox.addView(new EcgBoard.BeatDiscView(HealthActivity.this, l.seqMs, l.seqEarly), new LinearLayout.LayoutParams(-1, -1));
                 boolean anyEarly = false; for (boolean e : l.seqEarly) if (e) anyEarly = true;
-                TextView cap = tv("One dot is one beat, the first at the centre. A bigger dot is a longer gap, so breathing shows as rings. Grey outlines were not measured." + (anyEarly ? " A white ring is an early beat." : ""), 11.5f, MUT, 400);
-                cap.setLineSpacing(0, 1.15f);
-                dyn.addView(cap);
+                dynCap.setText("One dot is one beat, the first at the centre. A bigger dot is a longer gap, so breathing shows as rings. Grey outlines were not measured." + (anyEarly ? " A white ring is an early beat." : ""));
                 EcgBoard.StripView sv = new EcgBoard.StripView(HealthActivity.this, false, 0, 170);
                 sv.setData(l.winMv, l.winQ, l.winBeats, l.winStart, 0);
                 sv.onTap = new Runnable() { @Override public void run() { openWide(r0.file); } };
-                dyn.addView(sv, lp(-1, dpi(170), 8));
-                TextView lg = tv("Gold: clean, measured. Grey: not measured. Ribbon: the strap's quality, teal good, pink poor. Tap the strip for the wide view.", 11, MUT, 400);
-                lg.setLineSpacing(0, 1.15f);
-                dyn.addView(lg, lp(-2, -2, 2));
+                dynStrip.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+                dynLeg.setText("Gold: clean, measured. Grey: not measured. Ribbon: the strap's quality, teal good, pink poor. Tap the strip for the wide view.");
             }
         });
         return c;
+    }
+
+    /** 0.119.0: the night's stages as blocks for NightRingView and HypnogramView. Never null.
+     *  SL11: when sleep stager V3 drives the night (HealthModel.V3_MAIN), its own blocks with their forward-backward confidence (hatched under 60 %);
+     *  otherwise today's five-minute bins, hatched where V3 (a second, independent estimate) gives another stage for most of the bin
+     *  (it replaces today's two-run agreement, which shares its prior, heart rate and movement and so is not independent; SL2 review). */
+    private List<StageRingLayout.Block> nightBlocks(HealthModel.Data d) {
+        try {
+            if (d == null) return new ArrayList<StageRingLayout.Block>();
+            SleepStagerV3.Result v = d.stagesV3;
+            if (d.stagesFromV3 && v != null && !v.segs.isEmpty()) {
+                List<StageRingLayout.Block> out = new ArrayList<StageRingLayout.Block>();
+                for (SleepStagerV3.Seg s : v.segs) out.add(new StageRingLayout.Block(s.start, s.end, s.stage, s.conf));
+                return out;
+            }
+            if (d.binStage == null || d.binStage.length == 0) return new ArrayList<StageRingLayout.Block>();
+            long end = d.day != null && d.day.night != null && d.day.night.endTs > d.binStart ? d.day.night.endTs : 0L;
+            return StageRingLayout.fromBins(d.binStage, sureBins(d), d.binStart, end);
+        } catch (Throwable t) { return new ArrayList<StageRingLayout.Block>(); }
+    }
+
+    /** 0.119.0: per five-minute bin, whether the shown stage is backed: V3 (the second, independent estimate) gives the same stage for at least half the bin;
+     *  without V3, today's two-run agreement (binSure). One rule for the ring / hypnogram hatching and the 'agree' row, so the two never differ. */
+    private static boolean[] sureBins(HealthModel.Data d) {
+        SleepStagerV3.Result v = d.stagesV3;
+        if (d.stagesFromV3) return d.binSure;      // V3 is the main estimate: binSure already holds its own confidence (comparing V3 with itself would always read 100 %)
+        if (v == null || v.label.length == 0 || d.binStage == null) return d.binSure;
+        boolean[] sure = new boolean[d.binStage.length];
+        for (int i = 0; i < sure.length; i++) {
+            int agree = 0, tot = 0;
+            for (long t = d.binStart + 300L * i + 15; t < d.binStart + 300L * (i + 1); t += 30) {
+                int k = (int) ((t - v.firstEpoch) / 30); if (t < v.firstEpoch || k >= v.label.length) continue;
+                tot++; if (v.label[k] == d.binStage[i]) agree++;
+            }
+            sure[i] = tot == 0 ? d.binSure[i] : agree >= 0.5 * tot;
+        }
+        return sure;
+    }
+
+    /** SL11: which hatching rule nightBlocks used (StageRingLayout.HATCH_*), for the legend wording. */
+    private static int hatchMode(HealthModel.Data d) {
+        if (d == null || d.stagesV3 == null || d.stagesV3.label.length == 0) return StageRingLayout.HATCH_AGREE;
+        return d.stagesFromV3 ? StageRingLayout.HATCH_V3 : StageRingLayout.HATCH_SECOND;
+    }
+
+    /** 0.119.0: the night ring (NightRingView) of d: the sleep sphere lit to frac with the blocks round it; labels: numbered clock hours (off on Today's small card). */
+    private View nightRing(HealthModel.Data d, String big, float frac, List<StageRingLayout.Block> bl, boolean labels) {
+        SleepNight.Night nn = d.day != null ? d.day.night : null;
+        long bed = d.binStart > 0 ? d.binStart : nn != null ? nn.bedTs : 0L, end = nn != null && nn.endTs > bed ? nn.endTs : bed + 300L * (d.binStage == null ? 0 : d.binStage.length);
+        return new NightRingView(this, big, "ASLEEP", "", frac, DailyViews.RING_SLEEP, bl, bed, end, labels);
+    }
+
+    /** 0.119.0: the legend chips under the night ring, in its lane order (deep, light, REM, awake): a dot and the name, the time and % of the night; Research mode adds where the two estimates agree ('agree 74%'). */
+    private View stageChips(long[] secs, List<StageRingLayout.Block> bl) {
+        LinearLayout grid = new LinearLayout(this); grid.setOrientation(LinearLayout.VERTICAL);      // two rows of two, so the text-size setting never squeezes a chip
+        boolean res = UxKit.research(this);
+        int[] pct = StageRingLayout.percents(secs);
+        LinearLayout row = null;
+        for (int k = 0; k < 4; k++) {
+            int st = StageRingLayout.LANE_STAGE[k];
+            if (k % 2 == 0) { row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); grid.addView(row, lp(-1, -2, k == 0 ? 0 : 6)); }
+            LinearLayout ch = new LinearLayout(this); ch.setOrientation(LinearLayout.VERTICAL);
+            ch.setPadding(dpi(10), dpi(7), dpi(10), dpi(7));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(0x0DFFFFFF); bg.setCornerRadius(dp(this, 12)); bg.setStroke(dpi(1), alpha(STAGE[st], 0.45f)); ch.setBackground(bg);
+            LinearLayout top = hrow();
+            TextView nm = tv("\u25CF " + StageRingLayout.NAME[st], 13, INK, 400);
+            android.text.SpannableString ss = new android.text.SpannableString(nm.getText()); ss.setSpan(new android.text.style.ForegroundColorSpan(STAGE[st]), 0, 1, 0); nm.setText(ss);
+            top.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+            top.addView(tv(StageRingLayout.chipLine(secs[st], pct[st]), 12.5f, INK, 400));
+            ch.addView(top);
+            if (res) ch.addView(tv(StageRingLayout.agreeLine(StageRingLayout.agreePct(bl, st)), 11, MUT, 400), lp(-2, -2, 3));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f); if (k % 2 == 1) p.leftMargin = dpi(6);
+            row.addView(ch, p);
+        }
+        grid.setContentDescription(StageRingLayout.split(secs));
+        return grid;
     }
 
     /** The last night as a card on Today (board 19): the night's stages as a dot ring, and the time in each stage. Opens Rest. Null when there is no staged night. */
@@ -2765,27 +2921,26 @@ public class HealthActivity extends Activity {
         if (tot <= 0) return null;
         LinearLayout c = card(16);
         c.addView(caps("LAST NIGHT"));
-        c.addView(tv("The night in time order from when you went to bed: one beat of the trace for each stretch, coloured by stage.", 13, INK, 400), lp(-2, -2, 6));
+        c.addView(tv("The night from bedtime round to waking: deep nearest the sphere, then light, REM and awake outermost.", 13, INK, 400), lp(-2, -2, 6));      // 0.119.0
         LinearLayout row = hrow();
         int rs = Math.min(dpi(190), screenW() / 2);
-        RingUnits.Units nightU = null;
-        try { nightU = RingUnits.sleep(d.binStage, d.binSure); if (nightU != null && nightU.n <= 0) nightU = null; } catch (Throwable ignored) { }      // 0.108.2
-        View ring = new DotRing.UnitRingView(this, HealthModel.hm(n.tstH).replace(" ", ""), "ASLEEP", "", (float) Math.min(1.0, n.tstH / goal()), DailyViews.RING_SLEEP, nightU);
+        View ring = nightRing(d, HealthModel.hm(n.tstH).replace(" ", ""), (float) Math.min(1.0, n.tstH / goal()), nightBlocks(d), false);      // 0.119.0: NightRingView, no hour numbers at this size
         row.addView(ring, new LinearLayout.LayoutParams(rs, rs));
         LinearLayout lg = new LinearLayout(this); lg.setOrientation(LinearLayout.VERTICAL); lg.setPadding(dpi(14), 0, 0, 0);
-        int[] order = {HealthModel.DEEP, HealthModel.REM, HealthModel.LIGHT, HealthModel.WAKE};
-        String[] nm = {"Deep", "REM", "Light", "Awake"};
+        int[] pct = StageRingLayout.percents(d.stageSecs);
         for (int k = 0; k < 4; k++) {
+            int st = StageRingLayout.LANE_STAGE[k];      // the ring's lanes, inside out: deep, light, REM, awake
             LinearLayout r = hrow();
-            View dot = new View(this); android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); g.setShape(android.graphics.drawable.GradientDrawable.OVAL); g.setColor(STAGE[order[k]]); dot.setBackground(g);
+            View dot = new View(this); android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); g.setShape(android.graphics.drawable.GradientDrawable.OVAL); g.setColor(STAGE[st]); dot.setBackground(g);
             LinearLayout.LayoutParams dp0 = new LinearLayout.LayoutParams(dpi(9), dpi(9)); dp0.rightMargin = dpi(8); r.addView(dot, dp0);
-            r.addView(tv(nm[k], 13, INK, 400), new LinearLayout.LayoutParams(0, -2, 1f));
-            r.addView(tv(HealthModel.hmShort(d.stageSecs[order[k]]), 13.5f, INK, 600));
-            lg.addView(r, lp(-1, -2, k == 0 ? 0 : 12));
+            r.addView(tv(StageRingLayout.NAME[st], 13, INK, 400), new LinearLayout.LayoutParams(0, -2, 1f));
+            lg.addView(r, lp(-1, -2, k == 0 ? 0 : 10));
+            TextView val = tv(StageRingLayout.chipLine(d.stageSecs[st], pct[st]), 13.5f, INK, 600); val.setPadding(dpi(17), 0, 0, 0);      // its own line: fits beside the ring at every text size
+            lg.addView(val, lp(-1, -2, 3));
         }
         row.addView(lg, new LinearLayout.LayoutParams(0, -2, 1f));
         c.addView(row, lp(-1, -2, 8));
-        c.addView(tv("Stages are an estimate from heart rate, movement and beat intervals. Tap for the night.", 11.5f, MUT, 400), lp(-2, -2, 6));
+        c.addView(tv(StageRingLayout.NOTE + " Tap for the night.", 11.5f, MUT, 400), lp(-2, -2, 6));
         c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { go(3); } });
         return c;
     }
@@ -2856,7 +3011,7 @@ public class HealthActivity extends Activity {
                 String rv = "-".equals(l.rUv) ? null : String.format(Locale.US, "%.2f", Double.parseDouble(l.rUv) / 1000.0);
                 tilesBox.addView(tilePair(tileBox("HEART RATE", "-".equals(l.hr) ? "—" : l.hr, "bpm", "the report's figure", MUT), tileBox("BEATS", l.g == null ? "—" : String.valueOf(l.g.beats), "", early, MUT)), lp(-1, -2, 12));
                 tilesBox.addView(tilePair(tileBox("CLEAN TIME", EcgBoard.fmtMs(l.cleanS), "of " + EcgBoard.fmtMs(l.totalS) + " s", pct + " % of the reading", MUT), tileBox("HRV (RMSSD)", "-".equals(l.hrv) ? "—" : l.hrv, "ms", "from the report", MUT)), lp(-1, -2, 10));
-                tilesBox.addView(tilePair(tileBox("QT", Double.isNaN(l.qtMs) ? "—" : EcgBoard.fmtMs(l.qtMs), "ms", "experimental", GOLD), tileBox("R WAVE", rv == null ? "—" : rv, "mV", "scale provisional", GOLD)), lp(-1, -2, 10));
+                tilesBox.addView(tilePair(tileBox("QT", Double.isNaN(l.qtMs) ? "—" : EcgBoard.fmtMs(l.qtMs), "ms", "experimental", GOLD), tileBox("R WAVE", rv == null ? "—" : rv, "mV", ScaleSetting.SCALE_TAG, GOLD)), lp(-1, -2, 10));
                 // two opinions
                 opBox.removeAllViews();
                 LinearLayout oc = card(16);
@@ -2881,7 +3036,7 @@ public class HealthActivity extends Activity {
                     ac.addView(caps("YOUR AVERAGE BEAT"));
                     ac.addView(tv("One clean beat made from all the good ones (" + l.avgN + " beats).", 14, INK, 400), lp(-2, -2, 6));
                     ac.addView(new EcgBoard.AvgBeatView(HealthActivity.this, l.avg), lp(-1, dpi(190), 8));
-                    ac.addView(tv("Trace as recorded, 0.67 to 40 Hz. The mV scale is provisional.", 11.5f, MUT, 400), lp(-2, -2, 4));
+                    ac.addView(tv(boardCaption(), 11.5f, MUT, 400), lp(-2, -2, 4));      // 0.117.0: the strip chain as it is (EcgBoard reads EcgR16Analyzer.stripQuiet: StrapPole.shift, then improvedFilter)
                     avBox.addView(ac, lp(-1, -2, 12));
                 }
             }
@@ -2935,6 +3090,11 @@ public class HealthActivity extends Activity {
 
     // 0.27.0: which days the reader opened or closed in this session
     private static final java.util.Set<String> openDays = new java.util.HashSet<>(), closedDays = new java.util.HashSet<>();
+    /** 0.117.0: "Strap high-pass undone, then 0.84 to 35.9 Hz at -3 dB (zero-phase; design corners 0.67 and 40 Hz), 50 Hz mains notch. Scale measured ±5 %." */
+    static String boardCaption() {
+        String tag = ScaleSetting.SCALE_TAG;
+        return "Strap high-pass undone, then " + PdfLayout.stripBandText() + ". " + Character.toUpperCase(tag.charAt(0)) + tag.substring(1) + ".";
+    }
     private static long readingUnix(HealthModel.Reading r) { try { String n = r.file.getName(); java.util.regex.Matcher m = java.util.regex.Pattern.compile("(1[6-9][0-9]{8})").matcher(n); if (m.find()) return Long.parseLong(m.group(1)); return r.file.lastModified() / 1000L; } catch (Throwable t) { return 0; } }
     private static boolean isAB(String g) { if (g == null) return false; String u = g.toUpperCase(Locale.UK); return u.startsWith("A") || u.startsWith("B"); }
 
@@ -2991,15 +3151,15 @@ public class HealthActivity extends Activity {
             c.addView(cap, lp(-2, -2, 12));
         }
         LinearLayout row = hrow();
-        LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, dpi(44), 1f); a.rightMargin = dpi(8);
+        LinearLayout.LayoutParams a = new LinearLayout.LayoutParams(0, dpi(48), 1f); a.rightMargin = dpi(8);
         row.addView(pillButton("Open report", 0x1A2EE6A8, 0xFF2EE6A8, new View.OnClickListener() { @Override public void onClick(View v) { openReport(r0.file); } }), a);
         row.addView(pillButton("Strip", 0x1A2FA8F0, BLUE, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, StripActivity.class).putExtra("path", r0.file.getAbsolutePath())); } }), stripLp());
-        row.addView(pillButton("Rhythm", 0x1A8E93E8, 0xFF8E93E8, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, RhythmActivity.class).putExtra("path", r0.file.getAbsolutePath())); } }), new LinearLayout.LayoutParams(0, dpi(44), 1f));      // 0.94.0
+        row.addView(pillButton("Rhythm", 0x1A8E93E8, 0xFF8E93E8, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, RhythmActivity.class).putExtra("path", r0.file.getAbsolutePath())); } }), new LinearLayout.LayoutParams(0, dpi(48), 1f));      // 0.94.0
         c.addView(row, lp(-1, -2, 12));
         return c;
     }
 
-    private LinearLayout.LayoutParams stripLp() { LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, dpi(44), 1f); l.rightMargin = dpi(8); return l; }
+    private LinearLayout.LayoutParams stripLp() { LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, dpi(48), 1f); l.rightMargin = dpi(8); return l; }
 
     // 0.94.0: R wave (mV) and noise (uV, 8 to 25 Hz) of the newest reading against the same person's earlier grade A and B readings. They come from TrendSeries.loadEcg, the readings behind the Trends screen
     // (the R wave re-based for a change of scale there), which reads every report file, so it runs off the main thread and the rows appear when it is done. The result is kept for the next time the card is built.
@@ -3060,7 +3220,7 @@ public class HealthActivity extends Activity {
     }
 
     private View chipSmall(String s, int color) {
-        TextView t = tv(s, 9.5f, color, 600);
+        TextView t = tv(s, 11, color, 600);      // 0.117.0 (F9): 11 sp (was 9.5)
         t.setLetterSpacing(0.12f);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dpi(11), dpi(5), dpi(11), dpi(5));
@@ -3131,7 +3291,7 @@ public class HealthActivity extends Activity {
                 final RhythmData.Bundle bb = bs;
                 runOnUiThread(new Runnable() { @Override public void run() {
                     try { box.removeView(srStat); SleepResearch.fill(HealthActivity.this, box, bb); }
-                    catch (Throwable t) { srStat.setText("Could not draw the sleep research (" + t.getClass().getSimpleName() + ")."); if (srBox == box) srBox = null; }
+                    catch (Throwable t) { srStat.setText(UxKit.research(HealthActivity.this) ? "Could not draw the sleep research (" + t.getClass().getSimpleName() + ")." : "Part of this page did not load; the rest works."); if (srBox == box) srBox = null; }
                 } });
             } }, "rest-sleep-research").start();
         }
@@ -3173,15 +3333,15 @@ public class HealthActivity extends Activity {
         LinearLayout nav = hrow(); nav.setGravity(Gravity.CENTER_VERTICAL); nav.setPadding(dpi(6), dpi(4), dpi(6), dpi(4)); nav.setBackground(glass(this, 22));
         TextView prev = tv("\u2039", 26, restSel < all.size() - 1 ? INK : 0xFF4A5362, 400); prev.setGravity(Gravity.CENTER);
         prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { restShift(1); } });
-        nav.addView(prev, new LinearLayout.LayoutParams(dpi(52), dpi(44)));
+        nav.addView(prev, new LinearLayout.LayoutParams(dpi(52), dpi(48)));
         LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setGravity(Gravity.CENTER);
         TextView lab = tv(new SimpleDateFormat("EEE d MMM", Locale.UK).format(new Date(bed * 1000L)), 16, INK, 600); lab.setGravity(Gravity.CENTER); mid.addView(lab);
         TextView sub = tv(restSel == 0 ? "latest night" : "night " + (all.size() - restSel) + " of " + all.size() + "  \u00b7  tap for the latest", 11, MUT, 400); sub.setGravity(Gravity.CENTER); mid.addView(sub);
         mid.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { restShift(-restSel); } });
-        nav.addView(mid, new LinearLayout.LayoutParams(0, dpi(44), 1f));
+        nav.addView(mid, new LinearLayout.LayoutParams(0, dpi(48), 1f));
         TextView next = tv("\u203a", 26, restSel > 0 ? INK : 0xFF4A5362, 400); next.setGravity(Gravity.CENTER);
         next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { restShift(-1); } });
-        nav.addView(next, new LinearLayout.LayoutParams(dpi(52), dpi(44)));
+        nav.addView(next, new LinearLayout.LayoutParams(dpi(52), dpi(48)));
         return nav;
     }
 
@@ -3224,9 +3384,8 @@ public class HealthActivity extends Activity {
         } catch (Throwable ignored) { }
         int rs = Math.min(screenW(), dpi(340));
         double need = Math.min(1.0, n.tstH / goal);
-        RingUnits.Units sleepU = null;
-        try { sleepU = RingUnits.sleep(d.binStage, d.binSure); if (sleepU != null && sleepU.n <= 0) sleepU = null; } catch (Throwable ignored) { }      // 0.108.2: the night as beats of the sphere's trace (as the Sleep ring page)
-        View ring = new DotRing.UnitRingView(this, HealthModel.hm(n.tstH).replace(" ", ""), "ASLEEP", "", (float) need, DailyViews.RING_SLEEP, sleepU);
+        final List<StageRingLayout.Block> nightB = nightBlocks(d);      // 0.119.0: the night round the sphere as a radial hypnogram (NightRingView), the same blocks as THE WHOLE NIGHT below
+        View ring = nightRing(d, HealthModel.hm(n.tstH).replace(" ", ""), (float) need, nightB, true);
         LinearLayout.LayoutParams rp = lp(rs, rs, 0);
         rp.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(ring, rp);
@@ -3239,7 +3398,7 @@ public class HealthActivity extends Activity {
         TextView capt = tv("the sphere lights up to your need \u00b7 " + HealthModel.hm(goal), 12, MUT, 400);
         capt.setGravity(Gravity.CENTER);
         col.addView(capt, lp(-1, -2, 8));
-        if (sleepU != null && sleepU.legend.length() > 0) { TextView slg = tv(latest ? sleepU.legend : sleepU.legend.replace("of last night", "of this night"), 11.5f, MUT, 400); slg.setLineSpacing(0, 1.2f); slg.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(slg, lp(-1, -2, 8)); }
+        if (!nightB.isEmpty()) { col.addView(stageChips(d.stageSecs, nightB), lp(-1, -2, 12)); TextView slg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); slg.setLineSpacing(0, 1.2f); slg.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(slg, lp(-1, -2, 8)); }
         if (d.day.napH > 0) { TextView napT = tv("Nap " + HealthModel.hmShort((long) (d.day.napH * 3600)), 13, BLUE, 600); napT.setGravity(Gravity.CENTER); col.addView(napT, lp(-1, -2, 12)); }
         if (rangeC != null) col.addView(rangeC, lp(-1, -2, 12));
         long tot = 0;
@@ -3270,7 +3429,7 @@ public class HealthActivity extends Activity {
             wh.addView(spacer());
             wh.addView(chipSmall("ESTIMATE", GOLD));
             wn.addView(wh);
-            wn.addView(new StageFlowView(this, d.binStage, d.binSure, d.binStart), lp(-1, dpi(140), 10));
+            wn.addView(new HypnogramView(this, nightB, d.binStart, n.endTs > d.binStart ? n.endTs : d.binStart + 300L * d.binStage.length), lp(-1, dpi(156), 10));      // 0.119.0: was StageFlowView
             long[] s = d.stageSecs;
             String[] nm = {"AWAKE", "REM", "LIGHT", "DEEP"};
             int[] idx = {HealthModel.WAKE, HealthModel.REM, HealthModel.LIGHT, HealthModel.DEEP};
@@ -3278,7 +3437,8 @@ public class HealthActivity extends Activity {
                 LinearLayout r = hrow();
                 TextView a = tv(nm[i], 11, MUT, 600);
                 a.setLetterSpacing(0.14f);
-                r.addView(a, new LinearLayout.LayoutParams(dpi(58), -2));
+                a.setMinWidth(dpi(58)); a.setPadding(0, 0, dpi(6), 0); a.setMaxLines(1);      // 0.119.0: at least 58 dp, wider at a bigger text size (was fixed: AWAKE ran into the pips at 1.3)
+                r.addView(a, new LinearLayout.LayoutParams(-2, -2));
                 r.addView(pips((float) s[idx[i]] / tot, STAGE[idx[i]]), new LinearLayout.LayoutParams(0, dpi(6), 1f));
                 TextView pc = tv(Math.round(100.0 * s[idx[i]] / tot) + "%", 12, STAGE[idx[i]], 400);
                 pc.setGravity(Gravity.END);
@@ -3288,9 +3448,7 @@ public class HealthActivity extends Activity {
                 r.addView(tm, new LinearLayout.LayoutParams(dpi(48), -2));
                 wn.addView(r, lp(-1, dpi(30), i == 0 ? 8 : 0));
             }
-            int sure = 0, allBins = 0;
-            for (int i = 0; i < d.binStage.length; i++) if (d.binStage[i] >= 0) { allBins++; if (d.binSure[i]) sure++; }
-            TextView note = tv("Solid blocks are where two staging methods agree (" + (allBins == 0 ? 0 : Math.round(100.0 * sure / allBins)) + "% of the night). Dashed blocks are where they differ. Nothing in a wrist band sees brain activity, so these are estimates, not a sleep study.", 11, MUT, 400);
+            TextView note = tv(StageRingLayout.hypnoLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11, MUT, 400);      // 0.119.0: hatched where less certain, and the plain note
             note.setLineSpacing(0, 1.2f);
             note.setPadding(0, dpi(10), 0, 0);
             wn.addView(note);
@@ -3363,13 +3521,13 @@ public class HealthActivity extends Activity {
             // 0.34.0: stage confidence and age check, architecture, and the by-night screen
             final double ageF = getSharedPreferences("healthspan", MODE_PRIVATE).getFloat("age", 53f);
             LinearLayout cf = card(16); cf.addView(caps("STAGE CONFIDENCE AND AGE CHECK"));
-            for (String[] row : SleepArch.confidenceRows(d, ageF)) { if (row[0].equals("Reading")) note(cf, row[1]); else kv(cf, row[0], row[1]); }
-            note(cf, "Totals are the app's estimate from heart rate and movement. Sure minutes are where a second pass using the strap's beat intervals agrees. Usual ranges: Ohayon 2004 (slow-wave share falls about 3 points a decade from 40; the age values are from a secondary summary) and Ebrahim 2013 for REM. On this strap the staging tends to over-call deep and REM, so read changes between nights rather than totals.");
+            for (String[] row : SleepArch.confidenceRows(d, ageF, sureBins(d))) { if (row[0].equals("Reading")) note(cf, row[1]); else kv(cf, row[0], row[1]); }      // 0.119.0 review: the same agreement rule as the ring and the agree rows
+            note(cf, "Totals are the app's estimate from heart rate and movement. Agreed minutes are where a second estimate gives the same stage (the all-sensor estimate when it ran, otherwise a second pass with the strap's beat intervals). Usual ranges (0.119.0): lab sleep studies scored to today's rules, men and women together - deep 3 to 28 % of sleep at 40-59 (10-30 % younger, 1-22 % from 60), REM 12 to 28 %; 146 lab nights at a mean age of 54 had deep at a median of 24 % and REM 19 %. On this strap the staging tends to over-call deep and REM, so read changes between nights rather than totals.");
             col.addView(cf, lp(-1, -2, 12));
             LinearLayout ar = card(16); ar.addView(caps(latest ? "ARCHITECTURE: LAST NIGHT" : "ARCHITECTURE: " + new SimpleDateFormat("EEE d MMM", Locale.UK).format(new Date(n.bedTs * 1000L)).toUpperCase(Locale.UK)));
             for (String[] row : SleepArch.architectureRows(d, n.bedTs, n.endTs)) { if (row[0].equals("Read with care")) note(ar, row[1]); else kv(ar, row[0], row[1]); }
             col.addView(ar, lp(-1, -2, 12));
-            col.addView(pillButton("Sleep architecture by night and alcohol check", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { if (data != null) SleepArch.show(HealthActivity.this, data); } }), lp(-1, dpi(44), 8));
+            col.addView(pillButton("Sleep architecture by night and alcohol check", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { if (data != null) SleepArch.show(HealthActivity.this, data); } }), lp(-1, dpi(48), 8));
         }
         if (d.day.spo2 != null && d.day.spo2.validWindows > 0) {
             LinearLayout so = card(16);
@@ -3431,7 +3589,7 @@ public class HealthActivity extends Activity {
             int j = i;
             double sure = 0;
             while (j + 1 < n && sm[j + 1] == sm[i]) j++;
-            for (int k = i; k <= j; k++) sure += d.binSure[k] ? 1 : 0;
+            boolean[] okb = sureBins(d); for (int k = i; k <= j; k++) sure += okb != null && k < okb.length && okb[k] ? 1 : 0;      // 0.119.0: same rule as the ring hatching
             out.add(new float[] {sm[i], (float) (need * i / n), (float) (need * (j + 1) / n), sure / (j - i + 1) >= 0.5 ? 1f : 0f});
             i = j + 1;
         }
@@ -3505,17 +3663,19 @@ public class HealthActivity extends Activity {
         try { followLock = CopyB.B && FollowerLink.locked(this); } catch (Throwable ignored) { }      // 0.108.0: copy A keeps this copy on its settings
         if (followLock) { try { col.addView(followBanner(), lp(-1, -2, 4)); } catch (Throwable ignored) { } }
         try { col.addView(copyCard(), lp(-1, -2, followLock ? 8 : 4)); } catch (Throwable ignored) { }
+        final boolean res = UxKit.research(this);      // 0.117.0 (F4): Simple mode hides the research rows (Labels.TABLE flag R); Research shows every 0.116.0 row
+        try { col.addView(researchModeRow(res), lp(-1, -2, 8)); } catch (Throwable ignored) { }
         final NavG gV = navGroup("settings", "everyday", "Everyday", "Start, cuff, phone, alerts");
         final NavG gM = navGroup("settings", "multistrap", "Multi-strap runs", "Runs with 2 or 3 straps");
-        final NavG gE = navGroup("settings", "ecg", "ECG readings", "Near-live 500 Hz, live raw, auto-restart, H10");
+        final NavG gE = navGroup("settings", "ecg", "ECG readings", res ? "Near-live 500 Hz, live raw, auto-restart, H10" : "Polar H10 chest strap with each reading");
         final NavG gG = navGroup("settings", "graph", "ECG graph", "Window, style, theme, smoothing, quality colours");
         final NavG gA = navGroup("settings", "alerts", "Alerts and strap link", "Restart the strap link by itself (the alerts are in Everyday)");
-        final NavG gN = navGroup("settings", "numbers", "Your numbers", "Sleep goal, maximum heart rate, ECG scale, ECG strap model");
+        final NavG gN = navGroup("settings", "numbers", "Your numbers", res ? "Sleep goal, maximum heart rate, ECG scale, ECG strap model" : "Sleep goal, maximum heart rate, graph gain");
         View dispCard = null;
         try { dispCard = displayCard(); } catch (Throwable ignored) { }
-        final NavG gR = navGroup("settings", "research", "Research and tests", "Packet counters, 12.8 s research, strap clock, scale lab, strap settings reader, test switches");
+        final NavG gR = navGroup("settings", "research", "Research and tests", res ? "Restart strap, packet counters, 12.8 s research, strap clock, scale lab, strap settings reader, test switches" : "Restart strap and the strap's sensor chip");
         NavG[] sg = { gV, gM, gE, gG, gA, gN };
-        for (NavG g : sg) col.addView(g.card, lp(-1, -2, 8));
+        for (NavG g : sg) { if (g == gM && !res) continue; col.addView(g.card, lp(-1, -2, 8)); }      // 0.117.0: Multi-strap runs is a research group
         if (dispCard != null) col.addView(dispCard, lp(-1, -2, 8));
         col.addView(gR.card, lp(-1, -2, 8));
         final SharedPreferences ctl = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);
@@ -3542,6 +3702,7 @@ public class HealthActivity extends Activity {
         try { multiStrapRows(gM.body); } catch (Throwable ignored) { }
         // ---- ECG readings
         followNote(gE.body, null);      // 0.108.0
+        if (res) {      // 0.117.0: set.near_live, set.liveraw, set.autorestart are research rows
         gE.body.addView(toggleRow("Near-live 500 Hz during readings", ctl, "ecg_tail"), lp(-1, dpi(52), 6));
         final TextView lrv = tv(liveRawModeText(ctl), 14, BLUE, 600);
         gE.body.addView(valueRow("Live raw 500 Hz during readings (command 126)", lrv, new View.OnClickListener() {
@@ -3551,7 +3712,8 @@ public class HealthActivity extends Activity {
         lrNote.setPadding(0, 0, 0, dpi(6));
         gE.body.addView(lrNote);
         gE.body.addView(toggleRow("Auto-restart at the 10-minute cap", ctl, "ecg_autorestart"), lp(-1, dpi(52), 0));
-        gE.body.addView(toggleRow("Record the H10 with each ECG reading (adds a PDF page)", ctl, "h10_with_reading", false), lp(-1, dpi(52), 0));
+        }
+        gE.body.addView(toggleRow("Record the H10 with each ECG reading (adds a PDF page)", ctl, "h10_with_reading", false), lp(-1, dpi(52), res ? 0 : 6));
         // ---- ECG graph
         // 0.43.0: the four graph options moved here from the ECG screen; they apply from the next reading
         followNote(gG.body, null);      // 0.108.0
@@ -3562,7 +3724,7 @@ public class HealthActivity extends Activity {
         final TextView gtv = tv(ctl.getBoolean("graph_paper", false) ? "Paper (light)" : "Dark", 14, BLUE, 600);
         gG.body.addView(valueRow("ECG graph theme", gtv, new View.OnClickListener() { @Override public void onClick(View v) { boolean w = !ctl.getBoolean("graph_paper", false); ctl.edit().putBoolean("graph_paper", w).apply(); Live500View.paper = w; gtv.setText(w ? "Paper (light)" : "Dark"); } }, "graph_paper"), lp(-1, dpi(52), 0));
         final TextView gpv = tv(ctl.getString("pro_display", "1").equals("1") ? "On (spline baseline, markers)" : "Off (0.05 Hz filter only)", 14, BLUE, 600);
-        gG.body.addView(valueRow("ECG pro display", gpv, new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !ctl.getString("pro_display", "1").equals("1"); ctl.edit().putString("pro_display", on ? "1" : "0").apply(); Live500.pro = on; gpv.setText(on ? "On (spline baseline, markers)" : "Off (0.05 Hz filter only)"); } }, "pro_display"), lp(-1, dpi(52), 0));
+        if (res) gG.body.addView(valueRow("ECG pro display", gpv, new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !ctl.getString("pro_display", "1").equals("1"); ctl.edit().putString("pro_display", on ? "1" : "0").apply(); Live500.pro = on; gpv.setText(on ? "On (spline baseline, markers)" : "Off (0.05 Hz filter only)"); } }, "pro_display"), lp(-1, dpi(52), 0));
         // 0.44.0: quality colours of the live trace and the clean view
         final TextView gqv = tv(ctl.getBoolean("ecg_quality_colours", true) ? "On" : "Off", 14, BLUE, 600);
         gG.body.addView(valueRow("ECG quality colours", gqv, new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !ctl.getBoolean("ecg_quality_colours", true); ctl.edit().putBoolean("ecg_quality_colours", on).apply(); Live500View.qualityColours = on; gqv.setText(on ? "On" : "Off"); } }, "ecg_quality_colours"), lp(-1, dpi(52), 0));
@@ -3574,6 +3736,7 @@ public class HealthActivity extends Activity {
         TextView gcNote = tv("On: heavier smoothing between the beats (about 20 ms) for a calmer picture; the QRS keeps its shape and the graph says smoothed. Display only: reports and stored data are not changed.", 11.5f, MUT, 400);
         gcNote.setPadding(0, 0, 0, dpi(6));
         gG.body.addView(gcNote);
+        if (res) {      // 0.117.0: set.view500, set.smooth500 are research rows
         gG.body.addView(toggleRow("Show the 500 Hz graph when live raw frames arrive", ctl, "ecg_view500"), lp(-1, dpi(52), 0));
         final TextView smv = tv(smoothText(ctl), 14, BLUE, 600);
         gG.body.addView(valueRow("500 Hz graph smoothing (display only)", smv, new View.OnClickListener() {
@@ -3582,18 +3745,41 @@ public class HealthActivity extends Activity {
         TextView smNote = tv("Tap to change: Smooth (default), Light, Off. Smooths the noise between the beats and keeps the QRS sharp; the R wave, the P and T waves are kept (T and P about 90 %). Display only: the reports and the stored data are not changed. Takes effect at the next reading.", 11.5f, MUT, 400);
         smNote.setPadding(0, 0, 0, dpi(6));
         gG.body.addView(smNote);
+        }
         // ---- Alerts and strap link
         final boolean ovl = android.os.Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(this);
         gA.body.addView(pillButton(ovl ? "Restart the strap link by itself: allowed" : "Allow the app to restart the strap link by itself", ovl ? 0x1AFFFFFF : BLUE, ovl ? INK : 0xFF05131E, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + getPackageName()))); } catch (Throwable ignored) { }
             }
-        }), lp(-1, dpi(44), 10));
+        }), lp(-1, dpi(48), 10));
         TextView ovNote = tv("If Android ends the app, only a screen start can bring the strap link back, and Android allows that from the background only with \"Display over other apps\". Allow it and the logger restores the link by itself, invisibly. Nothing is drawn over other apps.", 11.5f, MUT, 400);
         ovNote.setLineSpacing(0, 1.2f);
         ovNote.setPadding(0, dpi(6), 0, 0);
         gA.body.addView(ovNote);
         // ---- Research and tests
+        // 0.117.0 (F4): the sensor-chip line and Restart strap first, in both modes (the fix for the sensor-chip notice: You > Research and tests > Restart strap)
+        final TextView chipTv = tv(chipLine(), 12.5f, AfeHealthPrefs.banner(this) != null ? ROSE : MUT, 400); chipTv.setLineSpacing(0, 1.2f); chipTv.setPadding(0, dpi(6), 0, 0);
+        gR.body.addView(chipTv, lp(-1, -2, 0));
+        gR.body.addView(pillButton("Restart strap", 0x1AFFB020, 0xFFFFB020, new View.OnClickListener() { @Override public void onClick(View v) {      // 0.115.0: one user-confirmed REBOOT_STRAP (29)
+            new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Restart this strap?")
+                    .setMessage("Sends the strap's own restart command (29, no body), the same frame as the NOOP app's Restart strap. The strap drops the link for about 30 s and comes back by itself; its stored data stays on it. NOOP has seen it work on a WHOOP 5.0 with the same firmware; it has not been seen on an MG yet.\n\nTap Sync now first so nothing is waiting to be pulled. Not during a reading.")
+                    .setPositiveButton("Restart", new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) {
+                        int r = MainActivity.requestStrapRestart();
+                        if (r != 0) { android.widget.Toast.makeText(HealthActivity.this, r == 1 ? "The strap is not connected." : r == 2 ? "A reading or a lead run is running or armed: try after it." : r == 3 ? "A probe or settings scan is running: try after it." : r == 4 ? "A history pull is running: try in a minute." : "A restart is already under way.", android.widget.Toast.LENGTH_LONG).show(); return; }
+                        try { AfeHealthPrefs.restartSent(HealthActivity.this); } catch (Throwable ignored) { }      // 0.116.0 (N1): hide the sensor-chip banner until a newer console is read
+                        android.widget.Toast.makeText(HealthActivity.this, "Restart sent. The strap should drop the link and come back in about 30 s.", android.widget.Toast.LENGTH_LONG).show();
+                        final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper()); final long t0 = System.currentTimeMillis();
+                        hh.postDelayed(new Runnable() { @Override public void run() {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (!StrapRestart.lastDone && System.currentTimeMillis() - t0 < 75000L) { hh.postDelayed(this, 1000L); return; }
+                            new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Strap restart").setMessage(StrapRestart.lastDone ? StrapRestart.lastSummary : "No result within 75 s.").setPositiveButton("OK", null).show();
+                        } }, 2000L);
+                    } })
+                    .setNegativeButton("Cancel", null).show();
+        } }), lp(-1, dpi(48), 10));
+        TextView rn = tv("Sends one command, REBOOT_STRAP (29), only after you confirm. Refused while a reading or lead run, a pull, a probe or a settings scan runs. The app log keeps STRAP_RESTART lines: the strap's answer, when the link dropped and when it came back.", 11.5f, MUT, 400); rn.setLineSpacing(0, 1.2f); gR.body.addView(rn, lp(-1, -2, 6));
+        if (res) {      // 0.117.0: every other row of Research and tests is a research row
         followNote(gR.body, "The strap settings and AFE readers below are buttons, not settings: they work in every copy.");      // 0.108.0
         gR.body.addView(toggleRow("Show the packet counters on the screen", ctl, "ecg_packets_open"), lp(-1, dpi(52), 6));
         gR.body.addView(toggleRow("Research: averaged beat, QT and HRV from 12.8 s", ctl, "ecg_settle128", false), lp(-1, -2, 0));      // 0.39.0
@@ -3616,7 +3802,7 @@ public class HealthActivity extends Activity {
                     if (!StrapConfigScan.lastDone && System.currentTimeMillis() - t0 < 180000L) { hh.postDelayed(this, 1000L); return; }
                     new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Strap settings").setMessage(StrapConfigScan.lastDone ? StrapConfigScan.lastSummary : "No answer within 3 minutes.").setPositiveButton("OK", null).show();
                 } }, 1500L);
-            } }), lp(-1, dpi(44), 10));
+            } }), lp(-1, dpi(48), 10));
             TextView sn = tv("Sends only the strap's own name lists and value reads (115 / 116 / 121 and 117 / 118 / 128). Nothing is written. The newest scan goes into the Full pull as strap_config.csv.", 11.5f, MUT, 400); sn.setLineSpacing(0, 1.2f); q.addView(sn, lp(-1, -2, 6));
             q.addView(pillButton("Read AFE registers (read-only)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
                 int r = MainActivity.requestAfeRead();
@@ -3628,7 +3814,7 @@ public class HealthActivity extends Activity {
                     if (!AfeReadProbe.lastDone && System.currentTimeMillis() - t0 < 30000L) { hh.postDelayed(this, 1000L); return; }
                     new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("AFE registers").setMessage(AfeReadProbe.lastDone ? AfeReadProbe.lastSummary : "No answer within 30 seconds.").setPositiveButton("OK", null).show();
                 } }, 1500L);
-            } }), lp(-1, dpi(44), 10));
+            } }), lp(-1, dpi(48), 10));
             TextView an = tv("Sends seven read-only GET opcodes (26 battery, 34 data range, 40 LED drive, 42 TIA gain, 44 bias offset, 84 body location, 98 extended battery) and shows what the strap answers. Nothing is written. 26 is a control; the ECG INA/PGA gain (chip 0x91/0x92) may not appear.", 11.5f, MUT, 400); an.setLineSpacing(0, 1.2f); q.addView(an, lp(-1, -2, 6));
             q.addView(pillButton("Read opcodes (read-only)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
                 int r = MainActivity.requestOpcodeProbe();
@@ -3640,26 +3826,8 @@ public class HealthActivity extends Activity {
                     if (!OpcodeReadProbe.lastDone && System.currentTimeMillis() - t0 < 300000L) { hh.postDelayed(this, 1000L); return; }
                     new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Opcode probe").setMessage(OpcodeReadProbe.lastDone ? OpcodeReadProbe.lastSummary : "No result within 5 minutes.").setPositiveButton("OK", null).show();
                 } }, 1500L);
-            } }), lp(-1, dpi(44), 10));
+            } }), lp(-1, dpi(48), 10));
             TextView on = tv("Sends only read (GET) opcodes with the documented bodies: 26 battery (control), 11 and 147 clock, 1, 152 gyro status, 84, 141, 67, 2 / 76 / 80 and 40 / 42 / 44 / 98 with a revision body (expected unsupported) and 132 reads of 62 (AFE parameters: 6 channels x 22 settings). Nothing is written. Needs the strap connected and no reading running; the table goes into the Full pull as opcode_probe.txt.", 11.5f, MUT, 400); on.setLineSpacing(0, 1.2f); q.addView(on, lp(-1, -2, 6));
-            q.addView(pillButton("Restart strap", 0x1AFFB020, 0xFFFFB020, new View.OnClickListener() { @Override public void onClick(View v) {      // 0.115.0: one user-confirmed REBOOT_STRAP (29)
-                new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Restart this strap?")
-                        .setMessage("Sends the strap's own restart command (29, no body), the same frame as the NOOP app's Restart strap. The strap drops the link for about 30 s and comes back by itself; its stored data stays on it. NOOP has seen it work on a WHOOP 5.0 with the same firmware; it has not been seen on an MG yet.\n\nTap Sync now first so nothing is waiting to be pulled. Not during a reading.")
-                        .setPositiveButton("Restart", new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) {
-                            int r = MainActivity.requestStrapRestart();
-                            if (r != 0) { android.widget.Toast.makeText(HealthActivity.this, r == 1 ? "The strap is not connected." : r == 2 ? "A reading or a lead run is running or armed: try after it." : r == 3 ? "A probe or settings scan is running: try after it." : r == 4 ? "A history pull is running: try in a minute." : "A restart is already under way.", android.widget.Toast.LENGTH_LONG).show(); return; }
-                            try { AfeHealthPrefs.restartSent(HealthActivity.this); } catch (Throwable ignored) { }      // 0.116.0 (N1): hide the sensor-chip banner until a newer console is read
-                            android.widget.Toast.makeText(HealthActivity.this, "Restart sent. The strap should drop the link and come back in about 30 s.", android.widget.Toast.LENGTH_LONG).show();
-                            final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper()); final long t0 = System.currentTimeMillis();
-                            hh.postDelayed(new Runnable() { @Override public void run() {
-                                if (isFinishing() || isDestroyed()) return;
-                                if (!StrapRestart.lastDone && System.currentTimeMillis() - t0 < 75000L) { hh.postDelayed(this, 1000L); return; }
-                                new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Strap restart").setMessage(StrapRestart.lastDone ? StrapRestart.lastSummary : "No result within 75 s.").setPositiveButton("OK", null).show();
-                            } }, 2000L);
-                        } })
-                        .setNegativeButton("Cancel", null).show();
-            } }), lp(-1, dpi(44), 10));
-            TextView rn = tv("Sends one command, REBOOT_STRAP (29), only after you confirm. Refused while a reading or lead run, a pull, a probe or a settings scan runs. The app log keeps STRAP_RESTART lines: the strap's answer, when the link dropped and when it came back.", 11.5f, MUT, 400); rn.setLineSpacing(0, 1.2f); q.addView(rn, lp(-1, -2, 6));
             q.addView(toggleRow("Read opcodes during the next reading (read-only)", ctl, MainActivity.IN_READING_KEY, false), lp(-1, dpi(52), 6));      // 0.112.0: one reading, then it switches itself off
             q.addView(toggleRow("Scale lab (S) in the ECG Lab", ctl, "research_lab_s", false), lp(-1, dpi(52), 6));
             TextView ln = tv("Adds \"S: Scale and corner (needs the divider)\" to ECG > Lab. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3).", 11.5f, MUT, 400); ln.setLineSpacing(0, 1.2f); q.addView(ln, lp(-1, -2, 2));
@@ -3668,6 +3836,7 @@ public class HealthActivity extends Activity {
             TextView cpn = tv(EcgScenario.copyNote(), 11.5f, MUT, 400); cpn.setLineSpacing(0, 1.2f); q.addView(cpn, lp(-1, -2, 2));
         } }, "Open");
         gR.body.addView(rf, lp(-1, -2, 10));
+        }
         // ---- Your numbers
         final TextView goalV = tv(String.format(Locale.UK, "%.1f h", goal()), 14, INK, 600);
         gN.body.addView(valueRow("Sleep goal", goalV, new View.OnClickListener() {
@@ -3676,6 +3845,7 @@ public class HealthActivity extends Activity {
         final TextView mxV = tv(maxHr() + " bpm", 14, INK, 600);
         gN.body.addView(valueRow("Maximum heart rate", mxV, new View.OnClickListener() { @Override public void onClick(View v) { askMaxHr(mxV); } }), lp(-1, dpi(52), 0));
         // 0.54.0: the ECG scale as one versioned setting, shown on every microvolt figure until a known voltage has decided it
+        if (res) {      // 0.117.0: set.scale, set.chain, set.strap_model, set.custom_corner, set.hf are research rows
         final TextView scV = tv(String.format(Locale.UK, "%.5f", ScaleSetting.uv()), 14, BLUE, 600);
         final TextView scNote = tv(ScaleSetting.status(), 11.5f, MUT, 400);
         gN.body.addView(valueRow("ECG scale, microvolts per count", scV, new View.OnClickListener() { @Override public void onClick(View v) { askScale(scV, scNote); } }), lp(-1, dpi(52), 0));
@@ -3700,17 +3870,18 @@ public class HealthActivity extends Activity {
         gN.body.addView(valueRow("Detail beat: undo roll-off above 40 Hz", strapHfV, new View.OnClickListener() {
             @Override public void onClick(View v) { EcgScenario.toggleHf(HealthActivity.this); strapHfV.setText(EcgScenario.hf() ? "On" : "Off"); }
         }), lp(-1, dpi(52), 0));
+        }
         // 0.100.0: live graph display settings (gain, low-pass, baseline stabiliser); display only
         final TextView gGainV = tv(GraphSettings.gainLabel(), 14, BLUE, 600), gLpV = tv(GraphSettings.lpLabel(), 14, BLUE, 600), gStabV = tv(GraphSettings.stabLabel(), 14, BLUE, 600);
         final TextView gNote = tv(GraphSettings.note(), 11.5f, MUT, 400);
         gNote.setLineSpacing(0, 1.2f); gNote.setPadding(0, 0, 0, dpi(6));
         gN.body.addView(valueRow("Graph gain (live and strips)", gGainV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.nextGain(HealthActivity.this); gGainV.setText(GraphSettings.gainLabel()); gNote.setText(GraphSettings.note()); } }), lp(-1, dpi(52), 0));
-        gN.body.addView(valueRow("Live graph: low-pass filter", gLpV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.nextLp(HealthActivity.this); gLpV.setText(GraphSettings.lpLabel()); } }), lp(-1, dpi(52), 0));
-        gN.body.addView(valueRow("Live graph: baseline stabiliser", gStabV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.toggleStab(HealthActivity.this); gStabV.setText(GraphSettings.stabLabel()); } }), lp(-1, dpi(52), 0));
+        if (res) gN.body.addView(valueRow("Live graph: low-pass filter", gLpV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.nextLp(HealthActivity.this); gLpV.setText(GraphSettings.lpLabel()); } }), lp(-1, dpi(52), 0));
+        if (res) gN.body.addView(valueRow("Live graph: baseline stabiliser", gStabV, new View.OnClickListener() { @Override public void onClick(View v) { GraphSettings.toggleStab(HealthActivity.this); gStabV.setText(GraphSettings.stabLabel()); } }), lp(-1, dpi(52), 0));
         gN.body.addView(gNote);
         col.addView(sectionHead("DATA AND TOOLS", "data"), lp(-1, -2, 22));
         final NavG gD = navGroup("data", "data", "Your data", "Import, export and send, daily backup, storage");
-        final NavG gT = navGroup("data", "tools", "Tools and research screens", "Sleep research, day logger, ECG export, live frames, older screens");
+        final NavG gT = navGroup("data", "tools", "Tools and research screens", res ? "Sleep research, day logger, ECG export, live frames, older screens" : "Sleep research, day logger, ECG export");
         col.addView(gD.card, lp(-1, -2, 8));
         col.addView(gT.card, lp(-1, -2, 8));
         LinearLayout dt = gD.body;
@@ -3719,22 +3890,22 @@ public class HealthActivity extends Activity {
         t.setLineSpacing(0, 1.2f);
         t.setPadding(0, 0, 0, 0);
         dt.addView(t);
-        dt.addView(pillButton("Import a pull (zip)", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { pickZip(); } }), lp(-1, dpi(44), 12));
-        dt.addView(pillButton("Export and send data", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { ExportScreen.show(HealthActivity.this); } }), lp(-1, dpi(44), 12));
+        dt.addView(pillButton("Import a pull (zip)", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { pickZip(); } }), lp(-1, dpi(48), 12));
+        dt.addView(pillButton("Export and send data", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { ExportScreen.show(HealthActivity.this); } }), lp(-1, dpi(48), 12));
         TextView exNote = tv("Pick a period, make one dated zip, send it. Earlier exports are listed with their date and time.", 11.5f, MUT, 400);
         exNote.setPadding(0, dpi(6), 0, 0);
         dt.addView(exNote);
-        dt.addView(pillButton("Daily backup", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { BackupScreen.show(HealthActivity.this); } }), lp(-1, dpi(44), 12));
-        dt.addView(pillButton("Storage: sizes, trim, one backup zip, restore", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { StorageScreen.show(HealthActivity.this); } }), lp(-1, dpi(44), 12));      // 0.36.0
+        dt.addView(pillButton("Daily backup", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { BackupScreen.show(HealthActivity.this); } }), lp(-1, dpi(48), 12));
+        dt.addView(pillButton("Storage: sizes, trim, one backup zip, restore", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { StorageScreen.show(HealthActivity.this); } }), lp(-1, dpi(48), 12));      // 0.36.0
         TextView bkNote = tv("Copies all the app's data every day at a time you choose into Download/" + Backup.ROOT + ".  Backup: " + Backup.shortStatus(this), 11.5f, MUT, 400);
         bkNote.setPadding(0, dpi(6), 0, 0);
         dt.addView(bkNote);
-        dt.addView(pillButton("Add beat data to earlier readings", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { rebuildReadings(); } }), lp(-1, dpi(44), 12));      // 0.101.0
-        dt2.addView(pillButton("Sleep research: regularity, body clock, sources", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { SleepResearch.show(HealthActivity.this); } }), lp(-1, dpi(44), 12));      // 0.54.0
-        dt2.addView(pillButton("Day logger and export", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, DayLogActivity.class)); } }), lp(-1, dpi(44), 12));
-        dt2.addView(pillButton("Export ECG data for analysis", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { EcgExport.ask(HealthActivity.this); } }), lp(-1, dpi(44), 8));
-        dt2.addView(pillButton("Live frames (watch the strap's packets arrive)", 0x1A2EE6A8, 0xFF2EE6A8, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, LiveFramesActivity.class)); } }), lp(-1, dpi(44), 8));
-        dt2.addView(pillButton("Older screens (ECG tools)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(oldScreens()); } }), lp(-1, dpi(44), 8));
+        dt.addView(pillButton("Add beat data to earlier readings", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { rebuildReadings(); } }), lp(-1, dpi(48), 12));      // 0.101.0
+        dt2.addView(pillButton("Sleep research: regularity, body clock, sources", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { SleepResearch.show(HealthActivity.this); } }), lp(-1, dpi(48), 12));      // 0.54.0
+        dt2.addView(pillButton("Day logger and export", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, DayLogActivity.class)); } }), lp(-1, dpi(48), 12));
+        dt2.addView(pillButton("Export ECG data for analysis", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { EcgExport.ask(HealthActivity.this); } }), lp(-1, dpi(48), 8));
+        if (res) dt2.addView(pillButton("Live frames (watch the strap's packets arrive)", 0x1A2EE6A8, 0xFF2EE6A8, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, LiveFramesActivity.class)); } }), lp(-1, dpi(48), 8));
+        if (res) dt2.addView(pillButton("Older screens (ECG tools)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(oldScreens()); } }), lp(-1, dpi(48), 8));
         TextView imp = tv(importNote, 11.5f, MUT, 400);
         imp.setPadding(0, dpi(10), 0, 0);
         dt.addView(imp);
@@ -3744,6 +3915,25 @@ public class HealthActivity extends Activity {
             if (!sc.isEmpty()) { TextView sct = tv(sc, 10.5f, MUT, 400); sct.setPadding(dpi(4), dpi(14), dpi(4), 0); col.addView(sct); }      // 0.67.0: where the start-up time goes (this run of the app)
         } catch (Throwable ignored) { }
         return wrap(col);
+    }
+
+    static final String RESEARCH_ROW = "Research mode";
+    static final String RESEARCH_NOTE = "On: research rows, strap tools and raw names. Off: everyday screens only. Restart strap stays either way.";
+    /** 0.117.0 (F4): the Research mode switch, at the top of You > Settings (after this copy's card). Copies B and C are always in Research mode. */
+    private View researchModeRow(boolean res) {
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        final boolean forced = UxKit.copyBC();
+        final TextView v = tv(forced ? "On (copies B and C)" : res ? "On" : "Off", 14, BLUE, 600);
+        View row = valueRow(RESEARCH_ROW, v, new View.OnClickListener() { @Override public void onClick(View x) {
+            if (forced) { android.widget.Toast.makeText(HealthActivity.this, "Copies B and C always show the research rows.", android.widget.Toast.LENGTH_LONG).show(); return; }
+            boolean on = !UxKit.research(HealthActivity.this); UxKit.setResearch(HealthActivity.this, on); v.setText(on ? "On" : "Off");
+            renderKeepScroll();
+        } });
+        row.setContentDescription(RESEARCH_ROW + ", " + (forced || res ? "on" : "off") + ". " + RESEARCH_NOTE);
+        box.addView(row, lp(-1, dpi(52), 0));
+        TextView n = tv(RESEARCH_NOTE, 11.5f, MUT, 400); n.setLineSpacing(0, 1.2f); n.setPadding(0, 0, 0, dpi(6));
+        box.addView(n);
+        return box;
     }
 
     /** 0.64.0: a search row. Type a word (backup, scale, wellbeing, trends...) and tap the result. */
@@ -3779,7 +3969,7 @@ public class HealthActivity extends Activity {
                 if (!any && ii >= dflt.length) break; final int i = any ? ii : dflt[ii];
                 String hay = (lab[i] + " " + kw[i]).toLowerCase(Locale.UK); boolean ok = true; if (any) for (String t : tok) if (!t.isEmpty() && !hay.contains(t)) { ok = false; break; }
                 if (!ok) continue; final int k = i;
-                res.addView(pillButton(lab[i], 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { try { go[k].run(); } catch (Throwable ignored) { } } }), lp(-1, dpi(44), 6)); shown++;
+                res.addView(pillButton(lab[i], 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { try { go[k].run(); } catch (Throwable ignored) { } } }), lp(-1, dpi(48), 6)); shown++;
             }
             if (any && shown == 0) res.addView(tv("Nothing matches. Try one word.", 12, MUT, 400));
         } };

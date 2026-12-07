@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): STAGE_COL is StageRingLayout.COL (the colour-blind-safe stage palette: awake warm white, light sky blue, deep indigo, REM orange) and the sleep legend names
+//   those colours. The night itself is now drawn by NightRingView (Rest, the Sleep ring page, Today's LAST NIGHT card); sleep() stays for any other caller. Units unchanged.
 // FILE VERSION 0.112.0 (5 Dec 2026): the 24-hour rings (effort, stress, Heart Watch, Active) are drawn at SphereRing.BEATS_PAGE (12) beats, TWO HOURS per beat (Units.maxBeats; their legends say so); stress and Heart Watch carry a worst-first colour order (Units.order)
 //   so a red or irregular hour is never hidden by the hour beside it. Nights, days and five-minute sleep bins keep one beat per unit. The units themselves (size, colour, brightness, ring) are unchanged.
 // FILE VERSION 0.107.0 (2 Dec 2026): the legends under the ring pages describe the heart trace of the new sphere rings (one BEAT per unit, height and colour per unit, the white spark for today / now) instead of the dots of 0.99.0. Units themselves unchanged.
@@ -27,7 +29,7 @@ final class RingUnits {
     static final int OUTLINE = 0;
     static final int RED = 0xFFFF5C6C, AMBER = 0xFFF2B35B, OK = 0xFF5CE5A0;                    // = DailyViews
     static final int C_RECOVERY = 0xFF3DDC84, C_EFFORT = 0xFF2FA8F0, C_STRESS = 0xFFFF5C8A, C_FATIGUE = 0xFFFFD60A, C_HEART = 0xFFFF8A1F;      // = DailyViews.RING_*
-    static final int[] STAGE_COL = { 0xFFF2B35B, 0xFF9AA0F0, 0xFF6A73F2, 0xFF38BDF2 };      // = HealthViews.STAGE: wake, light, deep, rem
+    static final int[] STAGE_COL = StageRingLayout.COL;                                     // = HealthViews.STAGE: wake, light, deep, rem (0.119.0; pure, so this class still loads anywhere)
     static final float DIM = 0.28f;                                                          // brightness of a unit with nothing in it (asleep hour, no data)
 
     /** The dots of one ring: n units, each with a size 0..1, a colour (or OUTLINE) and a brightness 0..1. */
@@ -143,7 +145,7 @@ final class RingUnits {
             else u.set(i, st == 0 ? 0.8f : 0.6f, STAGE_COL[st], binSure != null && i < binSure.length && binSure[i] ? 1f : 0.62f);
         }
         int per = SphereRing.groupSize(u);      // one beat per bin up to SphereRing.MAX_BEATS (96) bins; over that consecutive bins share a beat
-        u.legend = "One beat of the trace round the sphere is " + (per == 1 ? "five minutes" : (5 * per) + " minutes") + " of last night, from bed at the top, clockwise. Amber: awake. Lilac: light. Indigo: deep. Cyan: REM. Paler where the two stage estimates disagree.";
+        u.legend = "One beat of the trace round the sphere is " + (per == 1 ? "five minutes" : (5 * per) + " minutes") + " of last night, from bed at the top, clockwise. White: awake. Sky blue: light. Indigo: deep. Orange: REM. Paler where the two stage estimates disagree.";
         return u;
     }
 

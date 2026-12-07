@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026, lead agent): LEAD_ACCEPT (live counters, notes and page heart rate only): (1) the candidate apex is the largest deviation from its PR level, not from zero (a baseline offset picked the wrong side of small or biphasic QRS on leads II / III / -I: tiny heights, flipped signs); (2) the height rule uses min(p90 of the candidate heights, median of the last 16 accepted beats), so artefacts no longer lift the bar over the beats; (3) when the tallest candidate of a 0.35 s group fails, the second tallest gets its turn; (4) a candidate at the expected time (last beat + median R-R +- 15 %, 8 beats known) skips the personal-template veto (his lead-I wrist beat is the wrong shape on other leads and in motion); (5) NO-HEART GUARD: from the 8th accepted beat a candidate needs a detector energy of 8 x (on time: 3 x) the median energy of the 2 s before it (no-heart 5-25 Hz noise reaches 7-11 x, true beats 13-500 x on every usable lead); (6) without a personal template, a candidate earlier than 0.6 x the median R-R and smaller than 0.8 x the last beat is a T wave; (7) the take-over of the peak level counts huge peaks 0.25 s apart only (one contact artefact took it over and blinded the detector for 10-15 s). HR_TRUST: medianRrS() (the page heart rate, live QT) is NaN unless the beats agree: in shape (8 or more of the last 16 with a shape value: half correlate 0.8 or more with the running median beat) or, before that, in rhythm (60 % of the last R-R within 15 % of their median). LiveBeatReplay on 15 pulls (13 held + L1 A/C): see the lead agent's report.
 // FILE VERSION 0.118.0 (6 Dec 2026, live agent): LEVEL_STALE_DECAY: the QRS detector's peak level also falls (x 0.7 a second, as before) when no candidate of at least half of it refreshed it for 4 s, not only after 4 s with no peak at all. Cause (p97, l7b/A): the level starts at the largest energy of the first 2 s, which holds the strap's start-up step (sample 23 of the first record, 263k-303k on 4 of 13 held pulls; p97 302,533 = 14 x its median beat); one silent-second decay left the threshold at 0.1 x 211,773 = 21,177 = the median beat energy (21,157): about half the beats crossed it, which kept the 4 s silence rule from firing, and none reached half the level to update it (0.46.0 rule). p97: peaks 46 -> 94, report beats found 33 -> 79 of 79, live 8-25 Hz noise 93.5 -> 15.2 uV (report 15). Live counters and notes change; nothing else.
 // FILE VERSION 0.117.0 (6 Dec 2026): live coach counters only: lastN, lastFrN, lastRailN (the newest frame's samples, fast-recovery and rail counts, counted in the existing sample loop) and offSec (frames with 90 % or more of the samples off since resetContact). process(), the detector and every output unchanged.
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): weakContact() / contactWeak(): full-contact seconds whose lead-off I is 110 or more (X12 I6). The live beat counters count from the first beat. The first 7 candidate groups (they only set the level) are kept and COUNTED by the unchanged acceptance rule once the 8th arrives (passes(), retroCount(); counter only: no beat, window, band or shape-gate side effect, Z2 K8); the first 8 beat windows (they only built the template) are judged leave-one-out once the 8th exists (judgeFirst(), judge()). beats_live was truth - 7 (LabD 33 of 38; his readings median -9), clean_beats_live truth - 15 (D2 fix 13, A603.8 / K7). Display, notes and the live veto rules unchanged otherwise.
@@ -99,6 +100,7 @@ final class Live500 {
     private static double esum;
     private static int eidx, ninit;
     private static long lastPeak = -1_000_000_000L;
+    private static long lastBigAt = -1_000_000_000L;        // 0.119.0: the sample of the last huge peak counted toward the take-over
     private static long lastLevelAt = -1_000_000_000L;      // 0.118.0: the sample of the last peak-level refresh (update by a candidate of at least half the level, or a take-over); -1e9 = none yet
     private static int bigCount;
     private static double peakLevel, initMax;
@@ -210,7 +212,7 @@ final class Live500 {
         if (sessionMs > 0) prevSnap = snapNow();      // 0.109.0 (X7-6)
         synchronized (LOCK) {
             nAbs = 0; procUpTo = 0; primed = false; haveOffset = false; frames = 0; lastFrameMs = 0; lastCounter = -1; nextDue = Double.NaN; lastDueMs = 0;
-            front.clear(); band.clear(); z1 = 0; z2 = 0; java.util.Arrays.fill(ebuf, 0); esum = 0; eidx = 0; ninit = 0; lastPeak = -1_000_000_000L; lastLevelAt = -1_000_000_000L; bigCount = 0;
+            front.clear(); band.clear(); z1 = 0; z2 = 0; java.util.Arrays.fill(ebuf, 0); esum = 0; eidx = 0; ninit = 0; lastPeak = -1_000_000_000L; lastLevelAt = -1_000_000_000L; lastBigAt = -1_000_000_000L; bigCount = 0;
             peakLevel = 0; initMax = 0; inited = false; pkCount = 0; firstPeak = -1;
             bufferMs = pro ? PRO_BUFFER_MS : BUFFER_MS; proReset(); LiveBands.reset(); tier.reset(); kSlow = kernel(slowSigmaMs());
         }
@@ -281,8 +283,9 @@ final class Live500 {
                 if (c > thr && c >= env[p(gi - 2)] && c > ei && ((gi - 1 - lastPeak) > REFRACT || ((gi - 1 - lastPeak) > BYPASS_GAP && c > BYPASS_K * lastPeakC))) {
                     if (c < MAXJUMP * peakLevel) {
                         addPeak(gi - 1); if (c >= 0.5 * peakLevel) { peakLevel = (1 - ALPHA) * peakLevel + ALPHA * c; lastLevelAt = gi - 1; } bigCount = 0;
-                    } else if (++bigCount >= 3) {                      // three huge beats in a row: the level was too low, take it over
-                        peakLevel = c; bigCount = 0; addPeak(gi - 1); lastLevelAt = gi - 1;
+                    } else if (!LEAD_ACCEPT || gi - 1 - lastBigAt > REFRACT) {      // 0.119.0: a huge peak inside the 0.25 s lockout of the last one is the same artefact (l8/C: 3 within 0.5 s took the level 7.5k -> 473k)
+                        lastBigAt = gi - 1;
+                        if (++bigCount >= 3) { peakLevel = c; bigCount = 0; addPeak(gi - 1); lastLevelAt = gi - 1; }      // three huge beats in a row: the level was too low, take it over
                     }
                 }
                 long sil = gi - 1 - (LEVEL_STALE_DECAY ? lastLevelAt : lastPeak);
@@ -296,6 +299,15 @@ final class Live500 {
     /** 0.118.0 (live agent, p97): true = the peak level also falls when peaks are found but none of at least half the level came for 4 s (a level left high by the start-up step or an
      *  artefact no longer holds the threshold inside the beat heights). false = the 0.46.0 rule (falls only after 4 s with no peak at all). Off-phone: LiveBeatReplay on the 13 held pulls. */
     static final boolean LEVEL_STALE_DECAY = true;
+    /** 0.119.0 (lead agent): lead-run acceptance and the no-heart guard (items 1-7 of the file header). false = the 0.118.0 detector and acceptance exactly. Off-phone: LiveBeatReplay
+     *  (15 pulls, cross-strap truth), LiveSynthTest, HeartLossTest, AfSynthTest. */
+    static final boolean LEAD_ACCEPT = true;
+    static final double ON_TIME_FRAC = 0.15, NOISE_RATIO = 8.0, NOISE_RATIO_ON_TIME = 3.0, TWAVE_RR_FRAC = 0.6, TWAVE_HEIGHT_FRAC = 0.8;
+    static final int OWN_HEIGHT_N = 16, RHYTHM_BEATS = 8;
+    /** 0.119.0: the page heart rate (medianRrS) shows only while the beats agree (hrTrusted): share of the last 16 judged beats with QRS correlation >= HR_TRUST_CQ:
+     *  poor ankle lead l7/C 0.07-0.14, l7b/C 0.41-0.47, no-heart noise 0.0-0.3, usable leads 0.88-1.00. false = 0.118.0. */
+    static final boolean HR_TRUST = true;
+    static final double HR_TRUST_CQ = 0.8, HR_TRUST_SHARE = 0.5;
     private static double lastPeakC; static volatile java.util.List<Long> testBeatSink;      // off-phone tests only
     private static void addPeak(long q) {
         lastPeakC = env[p(q)];
@@ -468,24 +480,43 @@ final class Live500 {
         if (!havePend) return; havePend = false;
         candMag[candN % 40] = pendMag; candN++;
         if (candN < LEVEL_GROUPS) {                                                           // the first groups set the level
-            if (RETRO_FIRST && earlyN < LEVEL_GROUPS) { earlyApex[earlyN] = pendApex; earlyMag[earlyN] = pendMag; earlyAmp[earlyN] = pendAmp; earlyPr[earlyN] = pendPr; earlyN++; }      // 0.109.0 (X7-4): kept, judged once the level exists
+            if (RETRO_FIRST && earlyN < LEVEL_GROUPS) { earlyApex[earlyN] = pendApex; earlyMag[earlyN] = pendMag; earlyAmp[earlyN] = pendAmp; earlyPr[earlyN] = pendPr; earlyNr[earlyN] = pendNr; earlyN++; }      // 0.109.0 (X7-4): kept, judged once the level exists
             return;
         }
         if (earlyN > 0) { int m = earlyN; earlyN = 0; if (!retroFailed) try { retroCount(m); } catch (RuntimeException e) { retroFail(); } }      // 0.109.0 (X7-4): the first groups, judged by the same rule, COUNTED only (Z2 K8: no beat, window or band side effects). Round 4 (X7e-5): guarded
-        accept(pendApex, pendMag, pendAmp, pendPr);
+        if (!accept(pendApex, pendMag, pendAmp, pendPr, pendNr) && LEAD_ACCEPT && haveSec) accept(secApex, secMag, secAmp, secPr, secNr);      // 0.119.0 (3)
+        haveSec = false;
     }
+    /** 0.119.0 (3, 5): the second tallest candidate of the open group, and each candidate's detector energy over the median energy of the 2 s before it (NaN = not measured). */
+    private static boolean haveSec; private static long secApex; private static double secMag, secAmp, secPr, secNr = Double.NaN, pendNr = Double.NaN;
+    private static double noiseRatio(long q) {
+        double fl = medRange(env, Math.max(q - 1000, nAbs - CAP + 64), q), m = 0;
+        for (long g = q - 10; g <= q + 10; g++) if (g >= nAbs - CAP + 64 && g < nAbs) m = Math.max(m, env[p(g)]);
+        return Double.isNaN(fl) ? Double.NaN : fl > 0 ? m / fl : Double.POSITIVE_INFINITY;
+    }
+    /** 0.119.0 (4, 6): median R-R of the last RHYTHM_BEATS accepted beats in samples (call with bN >= RHYTHM_BEATS). */
+    private static double medRrSamples() { int cnt = Math.min(bN, RHYTHM_BEATS + 1); double[] d = new double[cnt - 1]; for (int i = 0; i < cnt - 1; i++) d[i] = bApex[(bN - cnt + i + 1) & (NB - 1)] - bApex[(bN - cnt + i) & (NB - 1)]; return med(d); }
+    /** 0.119.0 (2): heights of the last OWN_HEIGHT_N accepted beats (ring) and the last one. */
+    private static final double[] accH = new double[OWN_HEIGHT_N]; private static int accHN; private static double lastAccMag;
     /** 0.109.0 (X7-4): the acceptance rule of a beat candidate group (unchanged; was inline in finishPending). Pure: reads candMag and the ring only. */
-    private static boolean passes(long apex, double mag, double amp, long lastApex) {
+    private static boolean passes(long apex, double mag, double amp, long lastApex, double nr) {
         int k = Math.min(candN, 40); double[] t = java.util.Arrays.copyOf(candMag, k); java.util.Arrays.sort(t);
         double ref = t[(9 * (k - 1)) / 10];                                                   // 90th percentile of the group heights: the true beats are the tall ones
+        boolean onTime = false;
+        if (LEAD_ACCEPT) {
+            if (bN >= RHYTHM_BEATS) { double mr = medRrSamples(); onTime = Math.abs(apex - lastApex - mr) <= ON_TIME_FRAC * mr; }      // (4) where the next beat is due
+            if (accHN >= RHYTHM_BEATS) { double[] h = java.util.Arrays.copyOf(accH, Math.min(accHN, OWN_HEIGHT_N)); java.util.Arrays.sort(h); ref = Math.min(ref, h[h.length / 2]); }      // (2) this reading's own beats
+            if (bN >= RHYTHM_BEATS && !Double.isNaN(nr) && nr < (onTime ? NOISE_RATIO_ON_TIME : NOISE_RATIO)) return false;      // (5) no heart: not above the noise floor (from the 8th beat: the strap start-up lifts the floor)
+        }
         if (mag < ACCEPT_FRAC * ref) return false;                                            // a T wave, a noise burst
-        if (apex - 60 >= nAbs - CAP + 64) { double rho = tplRho(apex, amp >= 0 ? 1.0 : -1.0); if (!Double.isNaN(rho) && rho < TPL_VETO_RHO && mag < TPL_VETO_FRAC * ref) return false; }      // 0.46.0: not shaped like this person's beat
-        return apex - lastApex >= 150;                                                        // not closer than 0.3 s to the last beat
+        if (!onTime && apex - 60 >= nAbs - CAP + 64) { double rho = tplRho(apex, amp >= 0 ? 1.0 : -1.0); if (!Double.isNaN(rho) && rho < TPL_VETO_RHO && mag < TPL_VETO_FRAC * ref) return false; }      // 0.46.0: not shaped like this person's beat
+        if (apex - lastApex < 150) return false;                                              // not closer than 0.3 s to the last beat
+        return !(LEAD_ACCEPT && tpl == null && bN >= RHYTHM_BEATS && apex - lastApex < TWAVE_RR_FRAC * medRrSamples() && mag < TWAVE_HEIGHT_FRAC * lastAccMag);      // (6) a T wave (no template)
     }
     /** 0.109.0 (X7-4): the first m level-setting groups, in time order, by passes(); counted (retroBeatN) and their windows kept for the clean count (retroWin). Nothing else changes. */
     private static void retroCount(int m) {
         long la = Long.MIN_VALUE / 2; int c = 0; retroWin.clear();
-        for (int j = 0; j < m; j++) if (passes(earlyApex[j], earlyMag[j], earlyAmp[j], la)) { c++; la = earlyApex[j]; double[] w = cutWindow(earlyApex[j]); if (w != null) retroWin.add(w); }
+        for (int j = 0; j < m; j++) if (passes(earlyApex[j], earlyMag[j], earlyAmp[j], la, earlyNr[j])) { c++; la = earlyApex[j]; double[] w = cutWindow(earlyApex[j]); if (w != null) retroWin.add(w); }
         retroBeatN = c;
     }
     /** The beat window of the window loop (R up, PR level 0) cut at apex, or null when its samples are gone or not valid. Pure. */
@@ -506,21 +537,22 @@ final class Live500 {
     private static void retroFail() { retroFailed = true; retroBeatN = 0; cleanFirstN = 0; retroWin.clear(); earlyN = 0; }
     /** beats_live as noted from 0.109.0: accepted beats + the counted level-setting groups. */
     static int beatCountAll() { synchronized (LOCK) { return bN + retroBeatN; } }
-    private static void accept(long apex, double mag, double amp, double pr) {
-        if (!passes(apex, mag, amp, lastAccApex)) return;
-        lastAccApex = apex;
+    private static boolean accept(long apex, double mag, double amp, double pr, double nr) {
+        if (!passes(apex, mag, amp, lastAccApex, nr)) return false;
+        lastAccApex = apex; accH[accHN % OWN_HEIGHT_N] = mag; accHN++; lastAccMag = mag;
         int i = bN & (NB - 1);
         bApex[i] = apex; bPr[i] = pr; bPrDue[i] = due[p(apex - 42)]; bDue[i] = due[p(apex)]; bAmp[i] = (float) amp; bOk[i] = true;
         bN++;
         synchronized (ACC) { if (accN < accDue.length) accDue[accN++] = bDue[i]; }      // 0.54.0: the accepted-beat log (stand test)
         LiveBands.beat(apex + 18);
         if (testBeatSink != null) testBeatSink.add(apex);
+        return true;
     }
     /** 0.109.0 (X7-4, D2 fix 13, A603.8 / K7): groups that only set the level (they were never counted: beats_live = truth - 7 on 33 of 38 LabD, median -9 on his readings), and windows that only build the template (clean_beats_live = truth - 15).
      *  RETRO_FIRST = true judges both once the level / template exists, in order, by the unchanged rules. false gives the 0.108 counters back. */
     static final boolean RETRO_FIRST = true;
     static final int LEVEL_GROUPS = 8, TEMPLATE_WINS = 8;
-    private static final long[] earlyApex = new long[LEVEL_GROUPS]; private static final double[] earlyMag = new double[LEVEL_GROUPS], earlyAmp = new double[LEVEL_GROUPS], earlyPr = new double[LEVEL_GROUPS]; private static int earlyN;
+    private static final long[] earlyApex = new long[LEVEL_GROUPS]; private static final double[] earlyMag = new double[LEVEL_GROUPS], earlyAmp = new double[LEVEL_GROUPS], earlyPr = new double[LEVEL_GROUPS], earlyNr = new double[LEVEL_GROUPS]; private static int earlyN;
     private static final int[] firstWinBeat = new int[TEMPLATE_WINS]; private static int firstWinN;
     static final double ACCEPT_FRAC = 0.45;                          // a beat candidate counts as a beat when its height is at least this fraction of the 90th percentile of the last 40 candidate heights (as the offline detector of decode log 50.4)
     /** 0.54.0: every accepted beat of this reading as its display time (ms on the phone clock, incl. the display delay); acceptedBeatSec() turns it into seconds from a reference. */
@@ -531,7 +563,7 @@ final class Live500 {
     static double[] acceptedBeatSec(long refMs) { synchronized (ACC) { double[] r = new double[accN]; double bm = bufferMs; for (int i = 0; i < accN; i++) r[i] = (accDue[i] - bm - refMs) / 1000.0; return r; } }
     /** Seconds the strap marked quality 3 (its best) since the reading began. */
     static int q3Sec() { synchronized (NQ) { return cleanSec; } }
-    private static void proReset() { synchronized (ACC) { accN = 0; java.util.Arrays.fill(accCq, Double.NaN); } bN = 0; pkDone = 0; winNext = 0; wins.clear(); candN = 0; havePend = false; lastAccApex = Long.MIN_VALUE / 2; cleanBeatN = 0; retroBeatN = 0; cleanFirstN = 0; retroWin.clear(); earlyN = 0; firstWinN = 0; retroFailed = false; }
+    private static void proReset() { synchronized (ACC) { accN = 0; java.util.Arrays.fill(accCq, Double.NaN); } bN = 0; pkDone = 0; winNext = 0; wins.clear(); candN = 0; havePend = false; lastAccApex = Long.MIN_VALUE / 2; cleanBeatN = 0; retroBeatN = 0; cleanFirstN = 0; retroWin.clear(); earlyN = 0; firstWinN = 0; retroFailed = false; haveSec = false; pendNr = Double.NaN; accHN = 0; lastAccMag = 0; }
     /** 0.45.0 (c): beats whose window matches the running template (correlation 0.95 or more, R height 60 to 140 % of the template's). The live counter toward the clean-beat target; the same rule as the report's beat selection (e). */
     private static volatile int cleanBeatN;
     /** Clean beats as the stop rules and the screen count them (ReadingEnd 64, lift stop, the target line, the live counters): the 0.108 count (the beat pipeline is unchanged). */
@@ -596,11 +628,24 @@ final class Live500 {
             if (best < 0 || best - 60 < nAbs - CAP + 64) continue;
             double pr = medRange(outv, best - 50, best - 35);
             if (Double.isNaN(pr)) continue;
+            double nr = Double.NaN;
+            if (LEAD_ACCEPT) {      // 0.119.0 (1): the largest deviation from the PR level; (5): energy over the 2 s noise floor
+                long b2 = -1; double bv2 = -1;
+                for (long g = c - 20; g <= c + 20; g++) { if (g < nAbs - CAP + 64) continue; double v = outv[p(g)]; if (Double.isNaN(v)) continue; double d = Math.abs(v - pr); if (d > bv2) { bv2 = d; b2 = g; } }
+                if (b2 >= 0 && b2 != best && b2 - 60 >= nAbs - CAP + 64) { double pr2 = medRange(outv, b2 - 50, b2 - 35); if (!Double.isNaN(pr2)) { best = b2; pr = pr2; } }
+                nr = noiseRatio(q);
+            }
             double amp = outv[p(best)] - pr, mag = Math.abs(amp);
             if (testCandSink != null) testCandSink.add(new double[] { best / (double) FS, mag, amp });
-            if (havePend && best - pendApex < GROUP) { if (mag > pendMag) { pendApex = best; pendMag = mag; pendAmp = amp; pendPr = pr; } continue; }   // keep the largest peak within 0.35 s
+            if (havePend && best - pendApex < GROUP) {      // keep the largest peak within 0.35 s (0.119.0 (3): and the second largest)
+                if (best == pendApex) { if (nr > pendNr) pendNr = nr; continue; }
+                if (mag > pendMag) { haveSec = true; secApex = pendApex; secMag = pendMag; secAmp = pendAmp; secPr = pendPr; secNr = pendNr; pendApex = best; pendMag = mag; pendAmp = amp; pendPr = pr; pendNr = nr; }
+                else if (haveSec && best == secApex) { if (nr > secNr) secNr = nr; }
+                else if (!haveSec || mag > secMag) { haveSec = true; secApex = best; secMag = mag; secAmp = amp; secPr = pr; secNr = nr; }
+                continue;
+            }
             finishPending();
-            havePend = true; pendApex = best; pendMag = mag; pendAmp = amp; pendPr = pr;
+            havePend = true; pendApex = best; pendMag = mag; pendAmp = amp; pendPr = pr; pendNr = nr; haveSec = false;
         }
         if (havePend && procUpTo >= pendApex + 100) finishPending();
         while (winNext < bN) {
@@ -707,8 +752,18 @@ final class Live500 {
         synchronized (LOCK) {
             int cnt = Math.min(bN, 24); if (cnt < 4) return Double.NaN; double[] d = new double[cnt - 1];
             for (int i = 0; i < cnt - 1; i++) { int a = (bN - cnt + i) & (NB - 1), b = (bN - cnt + i + 1) & (NB - 1); d[i] = (bApex[b] - bApex[a]) / (double) FS; }
-            return med(d);
+            double m = med(d);
+            return HR_TRUST && !hrTrusted(d, m) ? Double.NaN : m;
         }
+    }
+    /** 0.119.0 (HR_TRUST): the beats agree IN SHAPE (8 or more of the last 16 have a QRS correlation accCq: HR_TRUST_SHARE of them reach HR_TRUST_CQ; AF keeps one QRS shape)
+     *  or, before 8 are judged, IN RHYTHM (60 % of the last R-R d, up to 16, within 15 % of their median m). Call under LOCK. */
+    private static boolean hrTrusted(double[] d, double m) {
+        int judged = 0, good = 0;
+        synchronized (ACC) { for (int i = Math.max(0, accN - 16); i < accN; i++) { double v = accCq[i]; if (Double.isNaN(v)) continue; judged++; if (v >= HR_TRUST_CQ) good++; } }
+        if (judged >= 8) return good >= HR_TRUST_SHARE * judged;
+        int n = 0, in = 0; for (int i = Math.max(0, d.length - 16); i < d.length; i++) { n++; if (Math.abs(d[i] - m) <= ON_TIME_FRAC * m) in++; }
+        return in >= 0.6 * n;
     }
     /** Beats in the first seconds of the reading and the whole reading (for the notes file). */
     static int beatsTotal() { synchronized (LOCK) { return pkCount; } }

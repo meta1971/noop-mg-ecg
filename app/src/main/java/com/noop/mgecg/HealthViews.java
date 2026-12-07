@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): STAGE is StageRingLayout.COL, the colour-blind-safe stage palette of the new night ring and hypnogram (awake warm white, light sky blue, deep indigo, REM orange;
+//   was amber, lilac, indigo, cyan: light vs deep dE2000 9 and light vs REM 0.6 for deuteranopes), so the Rest page's stage bar, rows, pips and Today's legend dots match the ring. Nothing else changed.
+// FILE VERSION 0.117.0 (6 Dec 2026): NavBar accessibility (plan117 F9): five virtual nodes through an AccessibilityNodeProvider ("Today, tab 1 of 5, selected", role Button, explore by touch), a long press on the ECG button and TalkBack's long-click action "Start ECG reading" (setOnLongTab); pure layout / nearest / tabEdges / tabDescription helpers, the drawing unchanged.
 // FILE VERSION 0.95.0 (28 Nov 2026): StageRingView (the night on Rest) is a dot field (DotRing).
 // 0.55.0 (14 Nov 2026): NavBar draws a word under every tab icon (the ECG button is a little smaller and higher so its word fits).
 
@@ -35,7 +38,7 @@ final class HealthViews {
 
     static final int BG = 0xFF07090C, INK = 0xFFF2F6FA, MUT = 0xFF98A3B3, CARD = 0xFF0D1116;
     static final int BLUE = 0xFF2FA8F0, VIOLET = 0xFF8E93E8, ROSE = 0xFFFF8CA2, TEAL = 0xFF4EE3CB, GOLD = 0xFFF2B35B, GREEN = 0xFF5CE5A0;
-    static final int[] STAGE = {0xFFF2B35B, 0xFF9AA0F0, 0xFF6A73F2, 0xFF38BDF2};          // wake, light, deep, rem
+    static final int[] STAGE = StageRingLayout.COL;          // wake, light, deep, rem (0.119.0: warm white, sky blue, indigo, orange; was 0xFFF2B35B, 0xFF9AA0F0, 0xFF6A73F2, 0xFF38BDF2)
 
     static float dp(Context c, float v) { return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics()); }
 
@@ -457,13 +460,35 @@ final class HealthViews {
     /** The glass capsule: Today, Heart, a glowing ECG button in the middle, Rest, You. The active tab is a pill in the screen's colour. */
     static final class NavBar extends View {
         interface Listener { void onTab(int tab); }
+        /** 0.117.0: a long press on the ECG button (and TalkBack's long-click action on it) starts a reading. */
+        interface LongListener { void onLongTab(int tab); }
         static final String[] NAMES = {"Today", "Heart", "ECG", "Rest", "You"};
         static final int[] ACCENT = {BLUE, ROSE, TEAL, VIOLET, GOLD};
+        static final int ECG = 2;
+        static final String ECG_LONG_LABEL = "Start ECG reading";
         private int active;
         private final Listener listener;
-        private final float[] cxs = new float[5];
-        NavBar(Context c, int active, Listener l) { super(c); this.active = active; this.listener = l; }
-        void setActive(int a) { active = a; invalidate(); }
+        private LongListener longListener;
+        private final float[] cxs = new float[5], wids = new float[5];
+        NavBar(Context c, int active, Listener l) { super(c); this.active = active; this.listener = l; setFocusable(true); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES); }
+        void setActive(int a) { if (a != active) { active = a; invalidate(); sendTabEvent(a, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED); } }
+        void setOnLongTab(LongListener l) { longListener = l; }
+
+        /** 0.117.0 (TalkBack): "Today, tab 1 of 5, selected". Pure. */
+        static String tabDescription(int i, int active) { return NAMES[i] + ", tab " + (i + 1) + " of " + NAMES.length + (i == active ? ", selected" : ""); }
+
+        /** The tab centres and widths for a bar w px wide (px per dp = density); the same numbers onDraw uses. Pure. */
+        static void layout(float w, float density, int active, float[] cxOut, float[] widOut) {
+            float sum = 0;
+            for (int i = 0; i < 5; i++) { widOut[i] = density * (i == 2 ? 50 : (i == active ? 112 : 44)); sum += widOut[i]; }
+            float pad = density * 12, gap = (w - 2 * pad - sum) / 4f, x = pad;
+            for (int i = 0; i < 5; i++) { cxOut[i] = x + widOut[i] / 2f; x += widOut[i] + gap; }
+        }
+        /** Index of the tab nearest to x (the touch rule since 0.12.0). Pure. */
+        static int nearest(float[] cx, float x) { int best = 0; float bd = 1e9f; for (int i = 0; i < 5; i++) { float d = Math.abs(x - cx[i]); if (d < bd) { bd = d; best = i; } } return best; }
+        /** The left and right edges of tab i: half-way to its neighbours, the bar's ends for the first and last. Pure. */
+        static float[] tabEdges(float[] cx, float w, int i) { return new float[] { i == 0 ? 0f : (cx[i - 1] + cx[i]) / 2f, i == 4 ? w : (cx[i] + cx[i + 1]) / 2f }; }
+
         @Override protected void onDraw(Canvas cv) {
             Context c = getContext();
             float w = getWidth(), h = getHeight();
@@ -472,12 +497,10 @@ final class HealthViews {
             cv.drawRoundRect(new RectF(0, 0, w, h), h / 2f, h / 2f, p);
             p.setStyle(Paint.Style.STROKE); p.setColor(0x12FFFFFF); p.setStrokeWidth(dp(c, 1));
             cv.drawRoundRect(new RectF(dp(c, 0.5f), dp(c, 0.5f), w - dp(c, 0.5f), h - dp(c, 0.5f)), h / 2f, h / 2f, p);
-            float[] wid = new float[5];
-            float sum = 0;
-            for (int i = 0; i < 5; i++) { wid[i] = dp(c, i == 2 ? 50 : (i == active ? 112 : 44)); sum += wid[i]; }
-            float pad = dp(c, 12), gap = (w - 2 * pad - sum) / 4f, x = pad, cy = h / 2f;
+            layout(w, dp(c, 1), active, cxs, wids);
+            float[] wid = wids;
+            float cy = h / 2f;
             for (int i = 0; i < 5; i++) {
-                cxs[i] = x + wid[i] / 2f;
                 if (i == 2) {
                     float ey = cy - dp(c, 4);      // 0.55.0: a little smaller and higher so the word ECG fits under it
                     Paint gl = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -504,21 +527,110 @@ final class HealthViews {
                     lb.setColor(MUT); lb.setTextAlign(Paint.Align.CENTER); lb.setTextSize(dp(c, 9.5f)); lb.setTypeface(font(c, 400));
                     cv.drawText(NAMES[i], cxs[i], cy + dp(c, 19), lb);
                 }
-                x += wid[i] + gap;
             }
         }
+
+        // ---- touch: a tap picks the nearest tab (as before); 0.117.0: a long press on the ECG button starts a reading
+        private float downX, downY; private boolean longFired;
+        private final Runnable longPress = new Runnable() { @Override public void run() {
+            try { if (longListener != null && nearest(cxNow(), downX) == ECG) { longFired = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); longListener.onLongTab(ECG); } } catch (Throwable ignored) { }
+        } };
+        private float[] cxNow() { if (cxs[4] <= 0f) layout(getWidth(), dp(getContext(), 1), active, cxs, wids); return cxs; }
         @Override public boolean onTouchEvent(MotionEvent e) {
-            if (e.getAction() == MotionEvent.ACTION_UP) {
-                int best = 0;
-                float bd = 1e9f;
-                for (int i = 0; i < 5; i++) { float d = Math.abs(e.getX() - cxs[i]); if (d < bd) { bd = d; best = i; } }
-                if (best != active) { active = best; invalidate(); }
-                listener.onTab(best);
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) { downX = e.getX(); downY = e.getY(); longFired = false; removeCallbacks(longPress); postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout()); }
+            else if (a == MotionEvent.ACTION_MOVE) { float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop(); if (Math.abs(e.getX() - downX) > slop || Math.abs(e.getY() - downY) > slop) removeCallbacks(longPress); }
+            else if (a == MotionEvent.ACTION_CANCEL) removeCallbacks(longPress);
+            else if (a == MotionEvent.ACTION_UP) {
+                removeCallbacks(longPress);
+                if (longFired) { longFired = false; return true; }
+                int best = nearest(cxNow(), e.getX());
+                selectTab(best);
                 performClick();
             }
             return true;
         }
         @Override public boolean performClick() { return super.performClick(); }
+        private void selectTab(int i) {
+            if (i != active) { active = i; invalidate(); }
+            listener.onTab(i);
+            sendTabEvent(i, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED);
+        }
+
+        // ---- 0.117.0 accessibility: five virtual nodes (TalkBack can pick a tab; role Button; the ECG node has the long-click action "Start ECG reading")
+        private int a11yFocus = Integer.MIN_VALUE, hoverTab = -1;
+        private android.view.accessibility.AccessibilityNodeProvider provider;
+        private void sendTabEvent(int i, int type) {
+            try {
+                android.view.accessibility.AccessibilityManager am = (android.view.accessibility.AccessibilityManager) getContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
+                if (am == null || !am.isEnabled() || getParent() == null) return;
+                android.view.accessibility.AccessibilityEvent ev = android.view.accessibility.AccessibilityEvent.obtain(type);
+                ev.setPackageName(getContext().getPackageName()); ev.setClassName(android.widget.Button.class.getName()); ev.setSource(this, i); ev.setEnabled(true);
+                ev.setContentDescription(tabDescription(i, active));
+                getParent().requestSendAccessibilityEvent(this, ev);
+            } catch (Throwable ignored) { }
+        }
+        @Override public android.view.accessibility.AccessibilityNodeProvider getAccessibilityNodeProvider() {
+            if (provider == null) provider = new android.view.accessibility.AccessibilityNodeProvider() {
+                @Override public android.view.accessibility.AccessibilityNodeInfo createAccessibilityNodeInfo(int id) {
+                    if (id == View.NO_ID) {
+                        android.view.accessibility.AccessibilityNodeInfo info = android.view.accessibility.AccessibilityNodeInfo.obtain(NavBar.this);
+                        onInitializeAccessibilityNodeInfo(info);
+                        info.setContentDescription("Tabs");
+                        for (int i = 0; i < 5; i++) info.addChild(NavBar.this, i);
+                        return info;
+                    }
+                    if (id < 0 || id > 4) return null;
+                    android.view.accessibility.AccessibilityNodeInfo n = android.view.accessibility.AccessibilityNodeInfo.obtain(NavBar.this, id);
+                    n.setPackageName(getContext().getPackageName()); n.setClassName(android.widget.Button.class.getName()); n.setParent(NavBar.this);
+                    n.setContentDescription(tabDescription(id, active)); n.setSelected(id == active);
+                    n.setEnabled(true); n.setFocusable(true); n.setClickable(true); n.setVisibleToUser(isShown());
+                    n.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+                    if (id == ECG && longListener != null) { n.setLongClickable(true); n.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, ECG_LONG_LABEL)); }
+                    n.addAction(id == a11yFocus ? android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS : android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS);
+                    n.setAccessibilityFocused(id == a11yFocus);
+                    float[] ed = tabEdges(cxNow(), getWidth(), id);
+                    android.graphics.Rect r = new android.graphics.Rect(Math.round(ed[0]), 0, Math.round(ed[1]), getHeight());
+                    n.setBoundsInParent(r);
+                    int[] loc = new int[2]; getLocationOnScreen(loc); r.offset(loc[0], loc[1]); n.setBoundsInScreen(r);
+                    return n;
+                }
+                @Override public boolean performAction(int id, int action, android.os.Bundle args) {
+                    if (id == View.NO_ID) return performAccessibilityAction(action, args);
+                    if (id < 0 || id > 4) return false;
+                    switch (action) {
+                        case android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK: selectTab(id); return true;
+                        case android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK:
+                            if (id == ECG && longListener != null) { longListener.onLongTab(ECG); return true; }
+                            return false;
+                        case android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS:
+                            if (a11yFocus == id) return false;
+                            a11yFocus = id; invalidate(); sendTabEvent(id, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED); return true;
+                        case android.view.accessibility.AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS:
+                            if (a11yFocus != id) return false;
+                            a11yFocus = Integer.MIN_VALUE; invalidate(); sendTabEvent(id, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED); return true;
+                        default: return false;
+                    }
+                }
+            };
+            return provider;
+        }
+        /** Explore by touch: the tab under the finger is announced. */
+        @Override public boolean dispatchHoverEvent(MotionEvent e) {
+            try {
+                android.view.accessibility.AccessibilityManager am = (android.view.accessibility.AccessibilityManager) getContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
+                if (am != null && am.isEnabled() && am.isTouchExplorationEnabled()) {
+                    int a = e.getActionMasked();
+                    if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
+                        int t = nearest(cxNow(), e.getX());
+                        if (t != hoverTab) { int old = hoverTab; hoverTab = t; sendTabEvent(t, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_ENTER); if (old >= 0) sendTabEvent(old, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_EXIT); }
+                        return true;
+                    }
+                    if (a == MotionEvent.ACTION_HOVER_EXIT) { if (hoverTab >= 0) sendTabEvent(hoverTab, android.view.accessibility.AccessibilityEvent.TYPE_VIEW_HOVER_EXIT); hoverTab = -1; return true; }
+                }
+            } catch (Throwable ignored) { }
+            return super.dispatchHoverEvent(e);
+        }
     }
 
     /** Small stroke icons: 0 sun, 1 heart, 2 pulse, 3 moon, 4 person. */

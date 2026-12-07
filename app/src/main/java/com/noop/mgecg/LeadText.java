@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): hands-only runs L9 to L12. MENU grouped by what a run needs (RunNeeds: hands only first, then wire + foil), with L9, L10, L11 and L12 (the chest pairs); menuTitle, menuWhy for them;
+// the clasp words of the new roles: hand() "BOTH" (a RIGHT and a LEFT fingertip on one clasp, L9 C) and "SKIN" (the clasp rests on bare skin of a body part, L10 B / C, L11), touchOn / backOn / lostCue / fingersLine
+// say them ("RIGHT and LEFT fingertips on C's clasp", "C's clasp on bare right calf skin"); leadName for the new leads (aVF, the floor, the chest against the right or left arm). Every older role and run reads as before.
 // FILE VERSION 0.114.0 (5 Dec 2026): runs L7 (closure, no wires) and L8 (gain match, three straps on lead I). MENU, menuTitle, menuWhy for both; sameLines / sameHeadline / sameLog (the L8 card, from SixLead.Same).
 // Review fix (0.114.0): the beat-to-beat line says "only N beats paired" when both packets carry single-beat R but too few beats pair; "sent by a version before 0.108.0" only when a packet has none.
 // FILE VERSION 0.108.0 (2 Dec 2026): result lines of the beat check ("Beats seen by both straps 104  ·  only A 3  ·  only C 2", it replaces "Beats found in every strap" when the check ran), where the averaged beats
@@ -28,10 +31,21 @@ final class LeadText {
 
     /** "lead III", "minus lead III", "the chest lead": the lead a role text names. */
     static String leadName(String role) {
+        String h = handLead(role); if (!h.isEmpty()) return h;      // 0.119.0: the leads of the new roles ("" for every older role)
         String l = SixLead.leadOf(role);
         if (l.isEmpty()) return "this lead";
         if (l.startsWith("V")) return "the chest lead";
         return l.startsWith("-") ? "minus lead " + l.substring(1) : "lead " + l;
+    }
+
+    /** 0.119.0: "lead aVF", "no lead (the floor)", "the chest lead" for the roles of L9, L10 and L12 that SixLead.leadOf does not know; "" for every other role. */
+    static String handLead(String role) {
+        if (role == null) return "";
+        int k = role.indexOf(':'); String head = (k < 0 ? role : role.substring(0, k)).trim();
+        if (head.equals("aVF")) return "lead aVF";
+        if (head.equals("floor")) return "no lead (the floor)";
+        if (head.endsWith(" minus RA") || (head.endsWith(" minus LA") && head.matches("V[1-6](, V[1-6])*( or V[1-6])? minus LA"))) return "the chest lead";
+        return "";
     }
 
     /** The wearing part of a role text ("I: left wrist, right fingertip on the clasp" -> "left wrist, right fingertip on the clasp"). */
@@ -49,7 +63,7 @@ final class LeadText {
     }
 
     /** The runs of the main-screen sheet, in its order. "12" stands for the chest runs (the 12-lead screen). */
-    static final String[] MENU = { "L1", "L5", "L7", "L8", "L3", "LS", "12" };      // 0.114.0: L7, L8 after L5
+    static final String[] MENU = { "L1", "L7", "L8", "L3", "LS", "L9", "L10", "L11", "L12", "L5", "12" };      // 0.114.0: L7, L8 after L5; 0.119.0: grouped by RunNeeds (hands only first, then the wired L5 and 12-lead), L9 to L12 added
 
     static String menuTitle(String code) {
         if ("L1".equals(code)) return "Six leads: wrist + ankle";
@@ -59,6 +73,10 @@ final class LeadText {
         if ("L7".equals(code)) return "Closure, no wires: three straps";      // 0.114.0
         if ("L8".equals(code)) return "Gain match: three straps on one lead";
         if ("12".equals(code)) return "Chest leads: the 12-lead session";
+        if ("L9".equals(code)) return "Goldberger aVF, no wires: both hands on one clasp";      // 0.119.0
+        if ("L10".equals(code)) return "Floor: leg to leg, no fingers";
+        if ("L11".equals(code)) return "Hands-free lead I: forearms, no fingertips";
+        if ("L12".equals(code)) return "Chest leads, no wire: two sites a run";
         return TriGo.runTitle(code);
     }
 
@@ -70,6 +88,10 @@ final class LeadText {
         if ("12".equals(code)) return "Seven runs with a chest strap at V1 to V6, with cuff readings before and after.";
         if ("L7".equals(code)) return "Three straps, no wires: leads I, II and III together, the closure test and the straps' gains.";      // 0.114.0
         if ("L8".equals(code)) return "Three straps on the same lead: strap B and C gains against A, beat by beat.";
+        if ("L9".equals(code)) return "A RIGHT and a LEFT fingertip on strap C's clasp put it halfway between the arms: C records aVF itself, set against I / 2 + III from A and B, with the right hand's share of the clasp.";      // 0.119.0
+        if ("L10".equals(code)) return "Straps B and C read leg against leg, where almost no ECG is left: the noise of a strap with no hand. Against strap A it shows how much of a reading's noise is the hand and fingertip.";
+        if ("L11".equals(code)) return "Arms folded on the table, each clasp resting on the other forearm: lead I with no fingertip pressing. Gains as L8, noise against your newest L8.";
+        if ("L12".equals(code)) return "Two chest straps held by a fingertip each, strap A on lead I; with lead III from your newest L1 / L7 / L9 run of the day the Wilson chest leads follow. Three runs cover V1 to V6.";
         return "";
     }
 
@@ -88,6 +110,8 @@ final class LeadText {
     /** What touches this strap's clasp in its role: "RIGHT", "LEFT" (a fingertip), "TOE" (the wire to the toe foil, A in L4 / L5 / L6), "" (not known). */
     static String hand(String role) {
         if (role == null) return "";
+        if (role.contains("right and left fingertips")) return "BOTH";      // 0.119.0: L9 C
+        if (role.contains("clasp on bare ")) return "SKIN";                 // 0.119.0: L10 B / C, L11
         if (role.contains("right fingertip")) return "RIGHT";
         if (role.contains("left fingertip")) return "LEFT";
         if (role.contains("toe")) return "TOE";
@@ -96,24 +120,36 @@ final class LeadText {
     /** "RIGHT fingertip on C's clasp", "toe foil on, its wire on A's clasp". */
     static String touchOn(String role, String letter) {
         String h = hand(role);
+        if ("BOTH".equals(h)) return "RIGHT and LEFT fingertips on " + letter + "'s clasp";      // 0.119.0
+        if ("SKIN".equals(h)) return letter + "'s clasp on bare " + skinPart(role) + " skin";
         if ("TOE".equals(h)) return "toe foil on, its wire on " + letter + "'s clasp";
         return (h.isEmpty() ? "fingertip" : h + " fingertip") + " on " + letter + "'s clasp";
     }
     /** "LEFT fingertip back on C's clasp", "toe foil back on, its wire on A's clasp". */
     static String backOn(String role, String letter) {
         String h = hand(role);
+        if ("BOTH".equals(h)) return "RIGHT and LEFT fingertips back on " + letter + "'s clasp";      // 0.119.0
+        if ("SKIN".equals(h)) return letter + "'s clasp back on bare " + skinPart(role) + " skin";
         if ("TOE".equals(h)) return "toe foil back on, its wire on " + letter + "'s clasp";
         return (h.isEmpty() ? "fingertip" : h + " fingertip") + " back on " + letter + "'s clasp";
     }
     /** The cue of this copy when its own contact is lost: "Contact lost on A: RIGHT fingertip back on A's clasp". */
+    /** 0.119.0: the body part a clasp rests on ("clasp on bare left shin skin" -> "left shin"); "" when the role names none. */
+    static String skinPart(String role) {
+        if (role == null) return "";
+        int k = role.indexOf("clasp on bare "); if (k < 0) return "";
+        String r = role.substring(k + 14); int e = r.indexOf(" skin"); return (e < 0 ? r : r.substring(0, e)).trim();
+    }
     static String lostCue(String letter, String role) { return "Contact lost on " + letter + ": " + backOn(role, letter); }
     /** The line of the last 10 s before a shared start: "Fingertips on now: RIGHT on A's clasp, LEFT on C's clasp" (+ "  ·  A: toe foil on" for the toe wire); "" when the run has no fingertip words. */
     static String fingersLine(String run, String letters) {
         if (run == null || run.isEmpty() || letters == null) return "";
         StringBuilder f = new StringBuilder(), toe = new StringBuilder();
         for (int i = 0; i < letters.length(); i++) {
-            String l = String.valueOf(letters.charAt(i)), h = hand(TriGo.role(run, l));
+            String l = String.valueOf(letters.charAt(i)), ro = TriGo.role(run, l), h = hand(ro);
             if ("TOE".equals(h)) toe.append(toe.length() > 0 ? ", " : "").append(l).append(": toe foil on");
+            else if ("SKIN".equals(h)) toe.append(toe.length() > 0 ? ", " : "").append(l).append(": clasp on bare ").append(skinPart(ro));      // 0.119.0
+            else if ("BOTH".equals(h)) f.append(f.length() > 0 ? ", " : "").append("RIGHT + LEFT on ").append(l).append("'s clasp");
             else if (!h.isEmpty()) f.append(f.length() > 0 ? ", " : "").append(h).append(" on ").append(l).append("'s clasp");
         }
         if (f.length() == 0 && toe.length() == 0) return "";
@@ -234,6 +270,7 @@ final class LeadText {
             if (!Double.isNaN(r.twinCorr)) out.add(String.format(Locale.UK, "Twin  ·  the two beats match %.3f (1 = the same shape)  ·  %.0f uV apart", r.twinCorr, r.twinRmsUv));
             String g = gainLine(b, a, r.twinGain); if (!g.isEmpty()) out.add(g);
         }
+        out.addAll(SixWave.lines(ps, r));      // 0.119.0: the waves across the leads (axes, QRS-T angle, global QT, P / PR, signal to noise)
         return out;
     }
 
@@ -308,7 +345,8 @@ final class LeadText {
             for (int k = 0; k < r.seenOnly.length && k < r.packetLead.length; k++) if (!r.packetLead[k].isEmpty())
                 only.append(only.length() == 0 ? "" : ",").append(ps != null && k < ps.length && ps[k] != null ? ps[k].letter : String.valueOf(k)).append(r.seenOnly[k]);
         return String.format(Locale.US, " both=%d only=%s some=%d avg_from=%s avg_beats=%d rhythm_hr=%.1f rmssd_ms=%.1f irreg_pct=%.1f gaps=%d gain_cond=%.4f",
-                r.beatCheck ? r.seenAll : -1, only.length() == 0 ? "-" : only, r.beatCheck ? r.seenSome : -1, r.avgFrom, r.avgBeats, r.rhythmHr, r.rhythmRmssdMs, r.rhythmIrregPct, r.rhythmGaps, r.gainCond);
+                r.beatCheck ? r.seenAll : -1, only.length() == 0 ? "-" : only, r.beatCheck ? r.seenSome : -1, r.avgFrom, r.avgBeats, r.rhythmHr, r.rhythmRmssdMs, r.rhythmIrregPct, r.rhythmGaps, r.gainCond)
+                + SixWave.logTail(r);      // 0.119.0
     }
 
     // ------------------------------------------------------------------ 0.114.0: the gain match card (run L8, SixLead.sameLead)

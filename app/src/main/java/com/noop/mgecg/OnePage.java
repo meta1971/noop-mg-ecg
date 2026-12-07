@@ -1,5 +1,13 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): (S2, review N3) the scale words as SCALE_TAG says them: the limits box gives PdfLayout.scaleStanding (the firmware's own constant, measured to about
+//   ±5 % on saved test runs, a check with a known voltage still to come; was "which has not yet been verified with a calibrator"), the R row PdfLayout.scaleShort (was "not verified with
+//   a calibrator"). Words only.
+// FILE VERSION 0.117.0 (6 Dec 2026): B3 print fixes (plan117 F7, F8): the time in local time with its zone (PdfLayout.whenLocal; was UTC); the strip drawn by PdfLayout.drawRow: a 1 mV x 200 ms pulse
+// in its own 10 mm zone before the trace (was drawn on the first 0.2 s of the trace), the trace clamped at the row edge with a red tick (was silent), drawn upright when the lead came in inverted;
+// the strip caption says the band as measured (0.84 to 35.9 Hz at -3 dB, was "0.67 to 40 Hz"), the strap's high-pass undone and the lead; an irregular reading prints its most uneven 10 s
+// (PdfLayout.stripStart), a regular one the same window as before; the rhythm box is the rhythm in plain words (RhythmStatement: headline, confidence, what it rests on); the footer carries the lead,
+// "Print at 100 %", PdfLayout.PRINT_NOTE and PdfLayout.scaleLine (SCALE_TAG wording). No number of the analysis changes.
 // FILE VERSION 0.110.1 (4 Dec 2026, F1): the noise line is named and compared as in the report (OwnRange.NOISE_NAME / noiseSay: his own usual of his earlier ecg-noise tags), not "usual 14 to 20 uV".
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): the QT bar and the QT / QTc rows use the report's QT gate (EcgReport.qtReliable).
 // FILE VERSION 0.101.0 (29 Nov 2026): NEW. The one-page reading report (A4 landscape, clinical-printout style): a 10 s strip on 25 mm/s paper, the averaged beat over your own usual beat, a measurement table whose last column says how far each
@@ -9,6 +17,8 @@ package com.noop.mgecg;
 import java.io.File;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
 
 final class OnePage {
     private OnePage() {}
@@ -25,13 +35,36 @@ final class OnePage {
         EcgIntervals.Result q; EcgSegments.Result seg;
         double[] todayGrid; OwnBeat.Hist hist; String usualSay = "", qtSay = "";
         H10Validation.Row h10;
+        // 0.117.0 (B3)
+        String position;                  // the wear tag (or the lead_role note); null = not recorded
+        boolean inverted;                 // the analyser read the lead inverted: the strip is drawn upright
+        boolean irregularWindow;          // the strip is the most uneven stretch (an irregular rhythm)
+        double poleUndoneHz;              // the strap corner the strip undid (EcgIntervals.STRAP_HP_FC_HZ); 0 = as recorded
+        RhythmStatement.Statement rhythm;
     }
 
     // ------------------------------------------------------------------ building the data
     static String plain(String s) { return s == null ? "" : s.replace("&ndash;", "-").replace("&micro;", "µ").replace("&plusmn;", "±").replaceAll("<[^>]+>", "").replace("&middot;", "|").replace("&times;", "x").replace("&amp;", "&"); }
 
     static Data from(EcgR16Analyzer.Result res, EcgR16Analyzer.Strip strip, File dir, double nowScale) {
+        return from(res, strip, dir, nowScale, position(dir, strip != null ? strip.startUnix : 0));
+    }
+
+    /** 0.117.0: the reading's wear position from its notes: the lead_role note of a lead run when there is one ("minus I: right wrist; ..."), else the position tag ("Wrist", "Ankle L"); null = none. */
+    static String position(File dir, long startUnix) {
+        if (dir == null || startUnix <= 0) return null;
+        try {
+            Map<String, String> nt = ReadingNotes.forReading(dir, startUnix);
+            String role = nt.get("lead_role"), pos = nt.get("pos");
+            if (role != null && !role.trim().isEmpty()) return role.trim();
+            return pos == null || pos.trim().isEmpty() ? null : pos.trim();
+        } catch (Throwable t) { return null; }
+    }
+
+    static Data from(EcgR16Analyzer.Result res, EcgR16Analyzer.Strip strip, File dir, double nowScale, String position) {
         Data d = new Data();
+        d.position = position; d.inverted = res.inverted; d.poleUndoneHz = EcgIntervals.STRAP_HP_FC_HZ; d.device = "WHOOP MG, " + PdfLayout.leadShort(position);
+        d.rhythm = RhythmStatement.of(DoctorPage.rhythmInput(res, strip));
         EcgReport.Grade g = EcgReport.grade(res); d.grade = g.letter; d.gradeWord = g.word; d.reliability = plain(EcgReport.reliabilityLine(g, res));
         d.seconds = res.secondStates.length > 0 ? res.secondStates.length : res.recordsIn; d.usableSeconds = res.usableSeconds; d.early = res.early; d.hr = EcgReport.reportHr(res); d.rmssd = res.inconclusive ? Double.NaN : res.rmssd;
         String[] rt = EcgReport.rhythmTile(res); d.rhythmWord = plain(rt[0]); d.rhythmCaption = plain(rt[1]);
@@ -42,7 +75,13 @@ final class OnePage {
         }
         d.q = res.qt; d.seg = res.qt != null ? res.qt.seg : null; d.beatsUsed = res.qt != null ? res.qt.beatsUsed : 0;
         d.scale = String.format(Locale.UK, "%.5f", nowScale); d.scaleVerified = ScaleSetting.verified();
-        if (strip != null) { d.mv = strip.mv; d.quality = strip.quality; d.beats = strip.beats; d.winStartS = bestWindow(strip.quality, strip.mv, strip.beats, 500, 10); if (strip.startUnix > 0) d.when = ProPdf.whenText(strip.startUnix); }
+        if (strip != null) {
+            d.mv = strip.mv; d.quality = strip.quality; d.beats = strip.beats;
+            if (res.inverted && strip.mv != null) { d.mv = new double[strip.mv.length]; for (int i = 0; i < d.mv.length; i++) d.mv[i] = -strip.mv[i]; }      // 0.117.0: drawn upright, as the Doctor page and the Pro strip
+            d.irregularWindow = d.rhythm.irregular();
+            d.winStartS = d.irregularWindow ? PdfLayout.stripStart(strip.mv, strip.quality, strip.beats, 500, 10, true) / 500.0 : bestWindow(strip.quality, strip.mv, strip.beats, 500, 10);      // 0.117.0: an irregular rhythm prints its most uneven 10 s
+            if (strip.startUnix > 0) d.when = PdfLayout.whenLocal(strip.startUnix, TimeZone.getDefault());      // 0.117.0: local time and zone (ProPdf.whenText was UTC)
+        }
         boolean usable = g.letter != 'D';
         String[] own = EcgReport.ownTags(res, usable); OwnBeat.Beat tb = OwnBeat.parse(own[2]); d.todayGrid = tb == null ? null : OwnBeat.toGrid(tb, 1.0);
         long unix = strip != null && strip.startUnix > 0 ? strip.startUnix : Long.MAX_VALUE;
@@ -82,31 +121,29 @@ final class OnePage {
         strip(p, d); beatPanel(p, d); table(p, d); boxes(p, d); limits(p, d); footer(p, d);
     }
 
+    /** 0.117.0: the strip row on the page: pulse zone from the margin, 10 s of trace, 3 mV tall, 0 mV 19 mm below its top. */
+    static PdfLayout.Row stripRow() { return PdfLayout.rowAt(M, 84, 10, 3.0, 1.9); }
+
     private static void strip(ProPdf.Pen p, Data d) {
-        double y = 84, secs = 10, mvTall = 3.0, baseMv = 1.9;
-        p.text("ECG STRIP  |  10 s at 25 mm/s and 10 mm/mV  |  0.67 to 40 Hz and a 50 Hz notch", M, 78, 7.5, GREY, true, 0);
-        ProPdf.paper(p, M, y, secs, mvTall);
+        PdfLayout.Row r = stripRow(); double y = r.y0, secs = 10;
+        String cap = "ECG STRIP  |  " + PdfLayout.stripCaption(d.winStartS, d.winStartS + secs, PdfLayout.stripBandText() + PdfLayout.strapPoleText(d.poleUndoneHz), PdfLayout.leadLabel(d.position, d.inverted));
+        ProPdf.para(p, cap, M, 66, W - 2 * M, 7, 8.5, GREY, true);
         int a = (int) Math.round(d.winStartS * 500), b = Math.min(d.mv.length, a + 5000);
-        if (b - a < 100) { p.text("Not enough clean signal for a strip.", M + 10, y + 40, 10, GREY, false, 0); return; }
-        double sx = 25 * MM / 500.0, sy = 10 * MM, base = y + baseMv * 10 * MM, top = y + 1, bot = y + mvTall * 10 * MM - 1;
-        double[] xs = new double[b - a], ys = new double[b - a]; int n = 0;
-        for (int i = a; i < b; i++) {
-            if (Double.isNaN(d.mv[i])) { if (n > 1) p.poly(xs, ys, n, 0.8, 0x111111); n = 0; continue; }
-            xs[n] = M + (i - a) * sx; ys[n] = Math.max(top, Math.min(bot, base - d.mv[i] * sy)); n++;
-        }
-        if (n > 1) p.poly(xs, ys, n, 0.8, 0x111111);
-        p.poly(new double[] { M + 2, M + 2, M + 2 + 5 * MM, M + 2 + 5 * MM }, new double[] { base, base - 10 * MM, base - 10 * MM, base }, 4, 0.9, 0x111111);
+        if (b - a < 100) { PdfLayout.drawRow(p, r, secs, new double[0], 500, 0, null); PdfLayout.pulseLabel(p, r); p.text("Not enough clean signal for a strip.", r.x0 + 10, y + 40, 10, GREY, false, 0); return; }
+        PdfLayout.drawRow(p, r, secs, d.mv, 500, a, null); PdfLayout.pulseLabel(p, r);
+        double sx = PdfLayout.ptPerSample(500), sy = PdfLayout.ptPerMv(), base = r.baselineY, top = r.y0 + 1;
         int last = -1;
         for (int pk : d.beats) {
             if (pk < a || pk >= b || Double.isNaN(d.mv[pk])) continue;
-            double px = M + (pk - a) * sx; p.dot(px, Math.max(top + 2, base - d.mv[pk] * sy - 5), 1.5, RED, -1);
-            if (last >= 0) p.text(String.valueOf(Math.round((pk - last) * 2.0)), (px + (M + (last - a) * sx)) / 2, y + 8, 6.3, BLUE, false, 1);
+            double px = r.x0 + (pk - a) * sx; p.dot(px, Math.min(r.y0 + r.hPt - 2, Math.max(top + 2, base - d.mv[pk] * sy - 5)), 1.5, RED, -1);
+            if (last >= 0) p.text(String.valueOf(Math.round((pk - last) * 2.0)), (px + (r.x0 + (last - a) * sx)) / 2, y + 8, 6.3, BLUE, false, 1);
             last = pk;
         }
-        double bx = M + secs * 25 * MM + 6; double cx = (bx + W - M) / 2;
+        double bx = r.x0 + r.wPt + 6; double cx = (bx + W - M) / 2;
         p.text(Double.isNaN(d.hr) ? "-" : String.valueOf(Math.round(d.hr)), cx, y + 34, 24, INK, true, 1); p.text("bpm", cx, y + 46, 8, GREY, false, 1);
         p.text(Double.isNaN(d.rmssd) ? "-" : String.valueOf(Math.round(d.rmssd)), cx, y + 68, 14, INK, true, 1); p.text("ms RMSSD", cx, y + 79, 6.8, GREY, false, 1);
-        p.text(String.format(Locale.UK, "%.0f-%.0f s of the recording; numbers over the trace are the gaps between beats in ms.", d.winStartS, d.winStartS + 10), M, y + mvTall * 10 * MM + 9, 6.5, GREY, false, 0);
+        p.text(String.format(Locale.UK, "%.0f-%.0f s of the recording%s; numbers over the trace are the gaps between beats in ms; the pulse at the start is 1 mV for 200 ms.", d.winStartS, d.winStartS + 10,
+                d.irregularWindow ? ", the most uneven stretch of the reading" : ""), M, y + r.hPt + 9, 6.5, GREY, false, 0);
     }
 
     private static int peakAt(double[] a, int from, int to, boolean max) { int k = Math.max(0, from); for (int i = Math.max(0, from); i <= to && i < a.length; i++) if (max ? a[i] > a[k] : a[i] < a[k]) k = i; return k; }
@@ -172,7 +209,7 @@ final class OnePage {
         boolean qok = EcgReport.qtReliable(q);      // 0.109.0 (X7-3): the report's QT gate (status OK and accepted by the averaged-beat table)
         r.add(new String[] { "QT interval", qok ? f0(q.qtMs) + " ±" + f0(q.halfWidthMs()) + " ms" : "not reliable", "checked vs 104 annotated ECGs: typical error 12 ms; ± is the spread of 300 resamples" });
         r.add(new String[] { "QTc Fridericia", qok ? f0(q.qtcFMs) + " ms" : "-", "best across heart rates (22,000 healthy people); 51 healthy adults here: median 400, middle half 390 to 412" });
-        r.add(new String[] { "R wave height", sv ? String.format(Locale.UK, "%.2f mV", s.rUv / 1000.0) : "-", d.scaleVerified ? "not checked; depends on the lead and on contact" : "not checked; also rests on the strap's own scale (" + d.scale + " µV/count), not verified with a calibrator" });
+        r.add(new String[] { "R wave height", sv ? String.format(Locale.UK, "%.2f mV", s.rUv / 1000.0) : "-", d.scaleVerified ? "not checked; depends on the lead and on contact" : "not checked; also rests on the strap's own scale (" + d.scale + " µV/count, " + PdfLayout.scaleShort(false) + ")" });      // 0.119.0 (S2)
         r.add(new String[] { "T wave", sv && !Double.isNaN(s.tAmpUv) ? sg(s.tAmpUv) + " µV" : "-", "height not checked; peak time: typical error 8 ms" });
         r.add(new String[] { "ST at J + 60 ms", sv ? sg(s.st60Uv) + " µV" : "-", "measurement only; in one person it varied with an SD of about 16 µV" });
         return r.toArray(new String[0][]);
@@ -196,9 +233,16 @@ final class OnePage {
         double yy = ProPdf.para(p, d.reliability, M + 6, y + 22, bw - 12, 7.2, 8.6, INK, false);
         yy = ProPdf.para(p, d.usableSeconds + " of " + d.seconds + " seconds were clean enough to measure.", M + 6, yy + 1, bw - 12, 7.2, 8.6, INK, false);
         if (d.noiseLine.length() > 0) ProPdf.para(p, d.noiseLine, M + 6, yy + 1, bw - 12, 7.2, 8.6, GREY, false);
-        double x2 = M + bw + gap; box(p, x2, y, bw, h, "BEAT-TIMING SCREEN (timing only)");
-        p.text(d.rhythmWord, x2 + 6, y + 24, 11, d.rhythmWord.startsWith("AF") ? RED : d.rhythmWord.equals("Regular") ? GREEN : d.rhythmWord.equals("Inconclusive") ? ORANGE : INK, true, 0);
-        ProPdf.para(p, d.rhythmCaption, x2 + 6, y + 36, bw - 12, 6.8, 8.1, INK, false);
+        double x2 = M + bw + gap; box(p, x2, y, bw, h, "RHYTHM IN PLAIN WORDS (beat timing only)");      // 0.117.0: RhythmStatement (was the timing screen's word and caption)
+        if (d.rhythm != null) {
+            String c = d.rhythm.colour(); int col = c.equals("red") ? RED : c.equals("green") ? GREEN : c.equals("amber") ? ORANGE : INK;
+            double yr = ProPdf.para(p, d.rhythm.headline, x2 + 6, y + 24, bw - 12, 9.5, 11, col, true);
+            yr = ProPdf.para(p, "Confidence " + d.rhythm.confidence + (d.rhythm.confidenceWhy.isEmpty() ? "" : " (" + d.rhythm.confidenceWhy + ")") + ".", x2 + 6, yr + 0.5, bw - 12, 6.8, 8.1, INK, false);
+            ProPdf.para(p, d.rhythm.sources, x2 + 6, yr + 1, bw - 12, 6.6, 7.9, GREY, false);
+        } else {
+            p.text(d.rhythmWord, x2 + 6, y + 24, 11, INK, true, 0);
+            ProPdf.para(p, d.rhythmCaption, x2 + 6, y + 36, bw - 12, 6.8, 8.1, INK, false);
+        }
         double x3 = x2 + bw + gap; box(p, x3, y, bw, h, d.h10 != null ? "AGAINST YOUR HISTORY AND THE H10" : "AGAINST YOUR OWN HISTORY");
         String us = d.usualSay; int cut = us.indexOf(" A different electrode"); if (cut > 0) us = us.substring(0, cut);
         double y3 = ProPdf.para(p, us, x3 + 6, y + 22, bw - 12, 6.8, 8.1, INK, false);
@@ -214,13 +258,18 @@ final class OnePage {
         double y = 504, h = 54;
         p.rect(M, y, W - 2 * M, h, 0xFFF8EC, 0xE0B070, 0.8); p.text("LIMITS OF THIS PAGE", M + 7, y + 10, 7.2, 0x9A5B00, true, 0);
         String t = "One lead from the wrist or finger is not a 12-lead ECG. It can show beat timing and the shape of one averaged beat, but it cannot show a heart attack, most rhythm problems that keep a steady beat (such as atrial flutter), or conduction and "
-                + "axis findings. Intervals are measured by software and were checked against annotated databases, not read by a clinician. Absolute voltages rest on the strap's own scale"
-                + (d.scaleVerified ? "." : ", which has not yet been verified with a calibrator.") + " The averaged beat is the middle of many beats; one odd beat does not show in it. "
+                + "axis findings. Intervals are measured by software and were checked against annotated databases, not read by a clinician. Absolute voltages rest on the strap's own scale, "
+                + PdfLayout.scaleStanding(scaleOf(d), d.scaleVerified) + "." + " The averaged beat is the middle of many beats; one odd beat does not show in it. "      // 0.119.0 (S2)
                 + "Research use only: this is not a diagnosis and not a medical device. If you have chest pain, fainting, a racing or irregular heartbeat or breathlessness, get medical help; a normal page does not rule anything out.";
         ProPdf.para(p, t, M + 7, y + 20, W - 2 * M - 14, 6.8, 8.1, INK, false);
     }
 
-    private static void footer(ProPdf.Pen p, Data d) {
-        p.text("MG Heart " + d.build + "  |  analyser " + d.build + "  |  scale " + d.scale + " µV per count" + (d.scaleVerified ? " (verified)" : " (strap's own, not yet verified)") + "  |  one page, made on the phone from the raw record  |  strap serial not printed", M, 582, 6.5, GREY, false, 0);
+    /** 0.119.0 (S2): the scale the page was made with (Data.scale, "%.5f"), NaN when it does not parse. */
+    private static double scaleOf(Data d) { try { return Double.parseDouble(d.scale); } catch (Exception e) { return Double.NaN; } }
+
+    private static void footer(ProPdf.Pen p, Data d) {      // 0.117.0: the lead and the print size on the page; the scale in ScaleSetting's words
+        p.text(PdfLayout.leadShort(d.position) + "  |  " + PdfLayout.PRINT_NOTE, M, 570, 6.5, INK, false, 0);
+        double sc; try { sc = Double.parseDouble(d.scale); } catch (Exception e) { sc = Double.NaN; }
+        p.text("MG Heart " + d.build + "  |  " + (Double.isNaN(sc) ? "scale " + d.scale + " µV per count" : PdfLayout.scaleLine(sc, d.scaleVerified)) + "  |  " + PdfLayout.PRINT_100 + "  |  one page, made on the phone from the raw record  |  strap serial not printed", M, 582, 6.5, GREY, false, 0);
     }
 }

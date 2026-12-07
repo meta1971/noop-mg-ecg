@@ -1,4 +1,7 @@
 package com.noop.mgecg;
+// FILE VERSION 0.117.0 (6 Dec 2026): (B1) ECG dots use the Baseline call of the card (TrendsScreen.cardUsual -> ecgUsual): inside = within the middle 80 % of comparable earlier readings
+//   (p10 to p90, placed on the rim by where in it), slightly outside = outside it by no more than the reading's own error (soft, not counted), clearly outside = Baseline's CLEAR call
+//   (lit, counted). Nights unchanged (the middle half and one band width, as 0.110.0).
 
 // FILE VERSION 0.110.0 (4 Dec 2026): NEW. The TRENDS ring on Today, "all measures vs your usual" (owner's choice 4 Dec): the same glowing particle sphere as the other rings (SphereRing, look unchanged)
 //   with ONE DOT PER MEASURE in a fixed place round it (the night measures, then the ECG reading measures, in the Trends screen's order; labelled round the big ring at the top of the Trends screen).
@@ -59,9 +62,10 @@ final class TrendsRing {
         double over = Double.NaN;                    // band widths beyond the band's edge (0 inside)
         double r = Double.NaN;                       // place, share of R
         double ageDays = Double.NaN;                 // age of the newest value
+        int callClear = -1;                          // 0.117.0 (B1): ECG on Baseline's usual: 1 the call is a clear change, 0 within the reading's own error; -1 nights (band widths decide)
         boolean outside() { return state == JUDGED && side != 0; }
-        boolean clear() { return outside() && over > CLEAR; }          // counted in the centre
-        boolean slight() { return outside() && !(over > CLEAR); }      // shown, softer, not counted
+        boolean clear() { return outside() && (callClear >= 0 ? callClear == 1 : over > CLEAR); }          // counted in the centre
+        boolean slight() { return outside() && !clear(); }      // shown, softer, not counted
     }
 
     static final class Model {
@@ -107,10 +111,12 @@ final class TrendsRing {
         Object[] ch = TrendText.usualChip(s, d.u); d.verdict = (String) ch[0]; d.kind = (Integer) ch[1];
         if (!d.u.enough) { d.state = LEARNING; return; }
         d.side = d.u.side;
-        d.width = Math.max(d.u.p75 - d.u.p25, s.minSpread);
+        double lo = d.u.baseline ? d.u.p10 : d.u.p25, hi = d.u.baseline ? d.u.p90 : d.u.p75;      // 0.117.0 (B1): ECG: your usual is p10 to p90 of comparable readings
+        d.width = Math.max(hi - lo, s.minSpread);
         if (!(d.width > 0)) d.width = 1e-9;
-        d.over = d.side > 0 ? (d.u.last - d.u.p75) / d.width : d.side < 0 ? (d.u.p25 - d.u.last) / d.width : 0.0;
-        d.r = radius(d.u.last, d.u.p25, d.u.p75, d.width);
+        d.over = d.side > 0 ? Math.max(0.0, d.u.last - hi) / d.width : d.side < 0 ? Math.max(0.0, lo - d.u.last) / d.width : 0.0;
+        d.r = radius(d.u.last, lo, hi, d.width);
+        if (d.u.baseline) d.callClear = d.u.clear ? 1 : 0;
         d.ageDays = nowDay - d.u.lastDay;
         d.state = d.ageDays > oldAfter(s) ? OLD : JUDGED;
     }
@@ -179,7 +185,8 @@ final class TrendsRing {
     static final String LEGEND = "One dot per measure, always in the same place (names round the ring). On the rim: inside your usual, the middle half of your own values in the 30 days before the newest one, as on the cards below. "
             + "Inward: below it; outward: above it, by how many band widths (up to 2). Green the better way, amber the other way, grey-teal where higher or lower is neither, white inside your usual. "
             + "The number counts the measures CLEARLY outside, more than one band width beyond the band: their dots are fully lit; a dot in a softer colour is only slightly outside and not counted. "
-            + "A hollow mark is still learning its usual, has no values, or its newest value is not recent (nights over 3 days, ECG over 10): those are not counted. ECG measures use your usual for the same time of day when the card does.";
+            + "A hollow mark is still learning its usual, has no values, or its newest value is not recent (nights over 3 days, ECG over 10): those are not counted. "
+            + "ECG measures use the usual of their card: the middle 80 % of your comparable earlier readings (same strap, lead, posture and time of day), and a dot is clearly outside only when the reading sits outside it by more than its own measurement error.";
 
     /** Digest of what the ring shows (to redraw only when it changed). */
     static String digest(Model m) {

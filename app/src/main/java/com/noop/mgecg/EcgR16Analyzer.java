@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026, E1 task 3): Strip.recImp, the lead-off trailer's |I + jQ| per stored record, for CoachRules.split (contact in the report's fix line). No analysis number changes.
 // FILE VERSION 0.116.0 (6 Dec 2026): accuracy audit items 4, 8, 9, 11. (4) The report strip trace undoes the strap's analogue high-pass (StrapPole.shift to 0.05 Hz, corner EcgIntervals.STRAP_HP_FC_HZ) before its 0.67-40 Hz filter, and a short record (the first, 245 samples) sits at the END of its second (500 - n), as in the live graph and the replay, not 0.51 s early with a false gap; it holds the strap's start-up step (6-7 mV, ts 0.4 s), so it is kept in rawUv but not drawn and not searched for beats (as 0.115.0 and the replay). (8) Seconds with max |counts| >= LEVEL_STEP_COUNTS (57,000, the +3 % level-step onset) and the LEVEL_RELEASE_S (1.1 s) after them leave the amplitude and averaged-beat set (measureAmplitude, the QT / W1 windows); rhythm, HRV and the beat count keep them. (9) HRV numbers (the X11 NN set: RMSSD, SDNN, pNN50, SD1 / SD2) from fractional beat times (subSample, HRV_SUBSAMPLE; Result.rrFineMs); the rhythm word, early beats, AF screen and Result.rrMs keep whole-sample times (SUBSAMPLE stays false). (11) Result.rAmpUv quotes the averaged-beat table R (the R of the average-beat card, ecg-r) when the table has one from at least 40 beats (QUOTE_TABLE_R; rAmpFrom = "table"); otherwise the per-beat measureAmplitude median as before ("beats").
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): saved detector X10 S2 matched-filter pass (MF_PASS) and S3 sub-sample beat times (SUBSAMPLE; peaksFine, intervals in fractional ms). X11 H1 HRV NN set and E1 / R1 rhythm rules (NnFilter, RhythmRule from B1; applyX11, USE_X11_RULES; H1b and R1d held). beforePremature() (X3 M4) is in place but HELD off (QT_SKIP_PREMATURE false). Strip carries the R18 optical heart rate, intervals and wrist accel step per record (StrapDecode.attachR18). peaks() gets an absolute floor (FLOOR_FRAC 0.10 x the median block P99.5 of the energy; THR_FRAC 0.35 kept; A603.8 / K7). Result.qtHtml follows the QT gate (EcgReport.qtReliable). Strip carries the strap's verdict record bytes 26 (reason mask) and 27 (HR byte), the per-record sample map and contact-off counts, and the lead-on index c (StrapDecode, A604.4 / A604.5).
 // FILE VERSION 0.89.0 (25 Nov 2026): Result.slowTone (SlowTone.find on the whole reading; decode log 438).
@@ -1575,6 +1576,9 @@ public final class EcgR16Analyzer {
         public int[] recProg = new int[0], recRes = new int[0];
         /** 0.109.0 (X7-7f, XR1): per stored record, true when its FIRST sample is contact-off (the contact bit can change at a record start). */
         public boolean[] recFirstOff = new boolean[0];
+        /** 0.119.0 (E1 task 3): per stored record (index = sequence - firstSeq) the lead-off trailer's mean |I + jQ| (EcgWhoopSpec.r16LeadOffMeanMag; about 80 with good contact,
+         *  120 at 10 kOhm on the 18 Oct ladder); NaN where there is no record or no trailer. For CoachRules.split (the report's one fix line). */
+        public double[] recImp = new double[0];
         /** 0.109.0 (X7-7, A604.5): the lead-on index c (first sample of the first contact run of at least 63 samples; 1 for a normal start; -1 none). The strap's 118 clock: ms of stream sample k = 541 + 2k - 2(c - 1). */
         public int leadOnC = -1;
         /** 0.109.0 (X7-7): the first HEAD_S seconds of the stream, uV, every sample as stored (rail and fast-recovery samples kept, missing records NaN): input of the strap-window measures (StrapDecode). */
@@ -1608,11 +1612,14 @@ public final class EcgR16Analyzer {
         Arrays.fill(raw, Double.NaN);
         byte[] q = new byte[n];
         byte[] flg = new byte[n];
+        double[] imp = new double[nRec];      // 0.119.0 (E1 task 3)
+        Arrays.fill(imp, Double.NaN);
         boolean[] startRec = new boolean[n];      // 0.116.0: samples of a short record (the first, 245: the strap's start-up step, 6-7 mV decaying with ts 0.4 s) are placed but not drawn
         for (byte[] f : recs) {
             long idx = (u32(f, 11) & 0xffffffffL) - first;
             if (idx < 0 || idx >= nRec) continue;
             int cnt = Math.min(EcgWhoopSpec.r16Count(f), FS), base = (int) idx * FS, off = cnt < FS ? FS - cnt : 0;      // 0.116.0 (audit item 4): a short record (the first, 245) is the END of its second, as the live graph and the replay
+            { double mg = EcgWhoopSpec.r16LeadOffMeanMag(f); if (mg > 0) imp[(int) idx] = mg; }      // 0.119.0 (E1 task 3)
             for (int k = 0; k < FS; k++) q[base + k] = f[21];
             for (int k = 0; k < cnt; k++) {
                 int v = EcgWhoopSpec.r16Sample(f, k);
@@ -1655,6 +1662,7 @@ public final class EcgR16Analyzer {
         s.mv = mv;
         s.quality = q;
         s.flags = flg;
+        s.recImp = imp;      // 0.119.0 (E1 task 3)
         s.rawUv = new double[n];
         for (int k = 0; k < n; k++) s.rawUv[k] = Double.isNaN(raw[k]) ? Double.NaN : raw[k] * ScaleSetting.uv();
         long firstWithSamples = -1;

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): (B1) HRV is no longer judged against a population range (decision 0.117.0): 19-75 ms comes from 5-minute recordings of mostly younger adults, is not
+//   age-adjusted, and no validated range exists for a 1-3 minute seated lead-I reading; it fired on 4 of 5 held A reports. The item (status OK, no ask line) says so and points to his own
+//   usual; above 75 ms stays a note (mis-detected beats or an uneven rhythm). QTc: the base is MetricMeaning.QTC_REF; at 500 ms or more the text asks for a repeat first, then a doctor.
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): computeHrv() takes SDNN / pNN50 from the analyser's NN set (X11 H1). The QT item and the impression use the report's QT gate (EcgReport.qtReliable): a QT the averaged-beat table rejected is "not reliable" here too and no corrected QT is stated (A603.8 / K7: the impression leaked it in 14 of 33 such reports; D2 fix 4).
 // FILE VERSION 0.84.0 (24 Nov 2026): rhythm item says "inconclusive" when a shape-blocked reading also has uneven beat gaps (426); 0.71.3 (20 Nov 2026): rhythm item says "signal not clean enough" when the shape gate withheld the rhythm word; 0.5.11 (12 Oct): rhythm-timing sentence prints the AF screen's own three measures against its own limits (was sample entropy against the Shannon limit); 0.2.7 (3 Oct): research-only reading; heart-rate trend and banded QT
 
@@ -45,6 +48,10 @@ public final class EcgOpinion {
         public boolean settling;                       // heart rate fell clearly during the reading
         public double pnn50 = Double.NaN;
     }
+
+    /** 0.117.0 (B1): the HRV item's text. There is no fair population range for a short seated reading in the 50s, so the reading is compared with his own usual only. */
+    static final String HRV_REF = "Published 5-minute values in healthy adults average 42 ms (19 to 75 ms), mostly from younger people. RMSSD falls with age, to about half its 20s value by the 50s, "
+            + "and a short seated reading reads lower again, so there is no fair population range for this reading: compare it with your own usual (Trends > ECG HRV).";
 
     public static Result build(EcgR16Analyzer.Result r, EcgReport.Grade g) {
         Result o = new Result();
@@ -128,21 +135,16 @@ public final class EcgOpinion {
         computeHrv(r, o);
         if (!r.inconclusive && !Double.isNaN(r.rmssd)) {
             String v = Math.round(r.rmssd) + " ms RMSSD" + (Double.isNaN(o.sdnnMs) ? "" : ", " + Math.round(o.sdnnMs) + " ms SDNN");
-            String ref = "In healthy adults measured over about 5 minutes, published values average 42 ms (usual range 19 to 75 ms) for RMSSD and 50 ms (32 to 93 ms) for SDNN. ";
+            String ref = HRV_REF;      // 0.117.0 (B1): no population judgement for this reading
             if (o.settling) {
                 o.items.add(new Item("Heart rate variability", v, LIMITED, ref
-                        + "Your rate was still settling during this recording, and variability is temporarily suppressed for a while after activity, so this number cannot be compared with the healthy range. Measure again at complete rest, seated, forearm supported."));
+                        + " Your rate was still settling during this recording, and variability is temporarily suppressed for a while after activity, so this number cannot be compared with your usual. Measure again at complete rest, seated, forearm supported."));
                 sum.append(sum.length() > 0 ? "; " : "").append("variability not comparable while the rate was settling");
-            } else if (r.rmssd < 19) {
-                o.items.add(new Item("Heart rate variability", v, NOTE, ref
-                        + "Yours is below that range. That is common with age, tiredness, poor sleep, alcohol or caffeine, a short seated recording, or shallow breathing, and it is not a medical finding on its own. What matters is your own trend over weeks: measure at the same time of day, seated, forearm supported."));
-                sum.append(sum.length() > 0 ? "; " : "").append("heart-rate variability below the healthy reference range (").append(Math.round(r.rmssd)).append(" ms against 19 to 75)");
-                o.ask.add("A single low HRV reading is not a medical finding. Look at your trend over several weeks before drawing conclusions.");
             } else if (r.rmssd <= 75) {
-                o.items.add(new Item("Heart rate variability", v, OK, ref + "Yours is inside that range."));
-                sum.append(sum.length() > 0 ? "; " : "").append("heart-rate variability inside the healthy reference range");
+                o.items.add(new Item("Heart rate variability", v, OK, ref));
+                sum.append(sum.length() > 0 ? "; " : "").append("heart-rate variability ").append(Math.round(r.rmssd)).append(" ms, judged against your own usual");
             } else {
-                o.items.add(new Item("Heart rate variability", v, NOTE, ref + "Yours is above that range. Very high values are usual in young, fit people. They can also come from mis-detected beats or an uneven rhythm, which is why this reading needs a clean, steady recording."));
+                o.items.add(new Item("Heart rate variability", v, NOTE, ref + " Yours is above 75 ms. In a short reading that usually comes from mis-detected beats or an uneven rhythm: read the rhythm word."));
             }
         }
 
@@ -168,12 +170,11 @@ public final class EcgOpinion {
         if (!Double.isNaN(qtcHead)) {
             double qtc = qtcHead;
             String v = Math.round(qtc) + " ms corrected" + (useBands ? " (middle of " + EcgReport.okBands(r.qtBands) + " heart-rate bands, spread " + Math.round(spread) + " ms)" : " (QT " + Math.round(qtHead) + " ms)");
-            String base = "Standard 12-lead limits (AHA/ACCF/HRS 2009): normal below 450 ms in men and 460 ms in women, prolonged at or above those, markedly prolonged at or above 500 ms, and short at or below 390 ms. "
-                    + "This reading comes from one lead between wrist and finger, so it has a wide error: smartwatch QT studies differ from a 12-lead by up to about 60 ms, and even experts measuring the same 12-lead beats by hand differ by about 43 ms (standard deviation). ";
+            String base = MetricMeaning.QTC_REF + " ";      // 0.117.0 (B1): one QTc range text
             if (qtc >= 500) {
-                o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "Yours is well above the usual limit. Treat it as a reason to get a proper 12-lead ECG soon, not as a result: this device is not accurate enough to tell."));
+                o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "Yours is well above the usual limit. Take the reading again; if a repeat shows the same, show the reports to a doctor and ask for a 12-lead ECG with a measured QT: this device is not accurate enough to tell."));
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT well above the usual limit on this single-lead method");
-                o.ask.add("Ask for a 12-lead ECG with a measured QT, and tell them about any medicines or supplements you take, because some lengthen the QT interval.");
+                o.ask.add("If a repeat reading shows the same, ask for a 12-lead ECG with a measured QT, and mention any medicines or supplements you take.");
             } else if (qtc >= 450) {
                 o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "Yours is at or above the usual upper limit for men, within this method's error of normal. A repeat on another day, and a 12-lead ECG, would settle it."));
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT near the upper limit on this single-lead method");

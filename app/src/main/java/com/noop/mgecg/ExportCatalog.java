@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): (SL13) names mg_pulse_wave.csv (what / time column) in the export index.
 // FILE VERSION 0.108.0 (2 Dec 2026): <id>_00_INDEX.txt starts with "made_by=MG Heart <versionName> copy=<A|B|C> kind=export_<24h|7d|all>" (ExportMark); the raw-history zip gets a first entry
 //   <id>_raw_00_MANIFEST.txt with the same line (kind=export_<tag>_raw_history) and the list of the history files. No file or folder renamed.
 // FILE VERSION 0.14.0 (26 Oct): dated, catalogued exports: one folder and one zip per export, every file named with the date and time. Research only.
@@ -63,6 +64,7 @@ final class ExportCatalog {
             case "r18_minutes.csv": return "Per minute from the strap's per-second records: heart rate, beat intervals, skin, steps, state, SpO2 byte, pulse lock, quality, motion";
             case "ecg_status.csv": return "Stored ECG, one row per second: quality, verdict, progress, HRV field, lead-off";
             case "v26.csv": return "Optical pulse packets (layout 26) summarised per second";
+            case "pulse_wave.csv": return "Pulse-wave snapshots (layout 26, kept 30 days): one row per snapshot, pulse rate, amplitude, rise, width, breathing, quality";      // 0.119.0
             case "strap_events.csv": return "Strap events with their raw payload, from the app log";
             case "idx_runs.csv": return "Record counter against the strap clock: runs and gaps";
             case "export_info.csv": return "Counts and settings of this export";
@@ -82,6 +84,7 @@ final class ExportCatalog {
             case "r18_minutes.csv": return new int[] {0, 0, 1};
             case "ecg_status.csv": return new int[] {0, 0, 1};
             case "v26.csv": return new int[] {0, 0, 1};
+            case "pulse_wave.csv": return new int[] {0, 0, 1};      // 0.119.0
             case "strap_events.csv": return new int[] {0, 0, 2};
             case "idx_runs.csv": return new int[] {0, 1, 1};
             default: return new int[] {0, 0, 0};

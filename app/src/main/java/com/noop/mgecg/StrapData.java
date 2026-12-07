@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): (SL13) RECORD TYPES row "Pulse-wave snapshots": 'pulse-wave snapshots stored: N, last at hh:mm' from daylog.db table r26 (DayLog.r26Count, on the strapdata thread).
+// FILE VERSION 0.117.0 (6 Dec 2026): Simple mode only (UxKit.research false): group headings in plain words (Labels.plain), notes without their leading strap byte offsets (simpleNote), no record-layout group or live raw 500 Hz test row (simpleHides); pills 48 dp; raw exception text only in Research mode. Rows, values, Copy text and the row builders unchanged.
 // FILE VERSION 0.116.0 (6 Dec 2026): STATUS row "Sensor chip (AFE)": whether the strap's sensor chip (MAX86176) takes its settings, from the strap console the app saved yesterday and
 //   today (AfeHealth; the console is kept only during an ECG reading and 150 s after it). Read only: nothing is sent to the strap.
 // FILE VERSION 0.114.0 (5 Dec 2026): text only: ECG FRONT END row "Gain and reference (measured on held runs)": 0.0636 (95 % 0.059-0.066) from the 5 Dec held runs, 64/1000, Apple Watch 0.061-0.066; the third party's 19 % sentence is gone. Value 120 V/V, 1.0 V unchanged.
@@ -43,6 +45,25 @@ final class StrapData {
 
     /** {group, label, value, note}. */
     static String[] row(String g, String l, String v, String n) { return new String[] {g, l, v, n == null ? "" : n}; }
+
+    /** 0.117.0 (F4): rows Simple mode leaves out: the record layouts in the log (R16 to R21, Labels rec.*) and the live raw 500 Hz test (commands 126 / 127). Pure. */
+    static boolean simpleHides(String[] x) { return x != null && x.length > 1 && ("RECORD TYPES IN THE LOG".equals(x[0]) || "Live raw 500 Hz test".equals(x[1])); }
+
+    /** 0.117.0 (F4): a group heading in Simple mode, in plain words (Labels.TABLE: "STRAP BATTERY (EVENT 63)" -> "STRAP BATTERY"); unknown headings unchanged. Pure. */
+    static String simpleHead(String g) { return g == null ? "" : Labels.plain(g); }
+
+    /** 0.117.0 (F4): a note in Simple mode without its leading strap byte offsets ("bytes 75-76: LED current step" -> "LED current step"; a note that is only offsets -> "").
+     *  The offset clause ends at the first ',' ':' or ';' outside brackets. Notes that do not start with "byte" are unchanged. Pure. */
+    static String simpleNote(String n) {
+        if (n == null) return "";
+        String t = n.trim();
+        if (!(t.startsWith("byte ") || t.startsWith("bytes ") || t.startsWith("Byte ") || t.startsWith("Bytes "))) return n;
+        int depth = 0, cut = -1;
+        for (int i = 0; i < t.length(); i++) { char c = t.charAt(i); if (c == '(') depth++; else if (c == ')') depth = Math.max(0, depth - 1); else if (depth == 0 && (c == ',' || c == ':' || c == ';')) { cut = i; break; } }
+        if (cut < 0) return "";
+        String rest = t.substring(cut + 1).trim();
+        return rest.isEmpty() ? "" : Character.toUpperCase(rest.charAt(0)) + rest.substring(1);
+    }
 
     static String state(int s) { return s == 0 ? "awake" : s == 1 ? "still" : s == 2 ? "sleep" : "up"; }
 
@@ -204,7 +225,7 @@ final class StrapData {
         r.add(row(G, "Flash ring", String.format(L, "%,d pages", d.ring), "bytes 34-37; bytes 30-33 = " + d.cycle + " (ring-cycle value)"));
         if (d.raw != null && d.raw.length == 84) {
             StringBuilder u = new StringBuilder("byte 13 = ").append(d.b13).append("; 38-45 =");
-            for (int i = 38; i <= 45; i++) u.append(' ').append(String.format("%02X", d.raw[i] & 0xff));
+            for (int i = 38; i <= 45; i++) u.append(' ').append(String.format(Locale.UK, "%02X", d.raw[i] & 0xff));
             r.add(row(G, "Undecoded bytes", u.toString(), "shown raw; meaning open"));
         }
         r.add(row(G, "Answer received", ansS > 0 ? clock(ansS) : "?", (ansS > 0 ? ageText(nowS - ansS) + " ago, " : "")
@@ -262,7 +283,7 @@ final class StrapData {
         r.add(row(S, "Blood-oxygen byte", b82 == 0 ? "no window" : String.valueOf(b82), "byte 82; a percentage only inside the sleep-only window (about every 20 minutes), other values are status codes"));
         r.add(row(S, "Optical sampling", (R18Codec.u8(f, 10) & 0x80) != 0 ? "25 Hz" : "50 Hz", "byte 10 bit 7; 50 Hz only while an ECG runs"));
         r.add(row(S, "Battery pack", R18Codec.packAttached(f) ? "attached" : "not attached", "byte 10 bit 1; set in every second of a battery-pack session (25,039 of them, 24 Oct to 12 Nov). Take ECG readings with the pack off"));
-        r.add(row(S, "Optical gain word", String.format("0x%04X", R18Codec.u16(f, 75)), "bytes 75 and 76, the only live one of three: bits 4-7 photodiode offsets, 8-11 green LED step, 12-15 saturation flags (decoded in the Heart section)"));
+        r.add(row(S, "Optical gain word", String.format(Locale.UK, "0x%04X", R18Codec.u16(f, 75)), "bytes 75 and 76, the only live one of three: bits 4-7 photodiode offsets, 8-11 green LED step, 12-15 saturation flags (decoded in the Heart section)"));
         String E = "ECG FRONT END";      // 0.53.9: what is known and what is inferred about the ECG chain (decode log 182-186); not read from this second's record
         r.add(row(E, "Sampling", "500 a second", "register 0x90 = 0x82 (the 6 Nov console dump): ECG on, divide by 64, so a 32,000 Hz clock. Measured, not assumed: the mains line falls at 49.97 Hz at 500 a second (33 clean stretches); at 512 it would be at 48.8 Hz"));
         r.add(row(E, "Gain and reference (measured on held runs)", "120 V/V, 1.0 V", "1 count = 0.06358 \u00b5V = 1.0 V / (2^17 \u00d7 120); full scale \u00b18.33 mV. Measured 5 Dec on held runs: 0.0636 (95 % 0.059-0.066) from the TRI meter run and the strap's own pole; the strap's microvolt stream uses 64/1000 (gain 120); an Apple Watch comparison gives 0.061-0.066. Gain 160 strongly disfavoured; the cell step checks it to ~1 %."));
@@ -358,6 +379,8 @@ final class StrapData {
                 r.add(row(G, "Layout " + v, q.getLong(1) + " seconds", what));
             }
             q.close();
+            long[] pw = DayLog.r26Count(c);      // 0.119.0 (SL13): the pulse-wave snapshots now kept in table r26 (30 days); this runs on the "strapdata" thread
+            r.add(row(G, "Pulse-wave snapshots", PulseWave.countLine(pw[0], pw[1], null), "layout 26: the strap's 25 Hz green pulse wave, 18 to 40 s a snapshot, " + pw[2] + " seconds kept (30 days)"));
         } catch (Throwable ignored) { }
         return r;
     }
@@ -445,9 +468,9 @@ final class StrapData {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(HeartGraph.label(a, "Strap data", 22, INK, 300));
         top.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
-        final TextView copy = HeartGraph.pill(a, "Copy", 0x1AFFFFFF, INK);
+        final TextView copy = HeartGraph.pill(a, "Copy", 0x1AFFFFFF, INK); copy.setMinHeight(Math.round(dp(a, 48))); HealthActivity.asButton(copy);
         top.addView(copy);
-        TextView close = HeartGraph.pill(a, "Close", 0x1AFFFFFF, INK);
+        TextView close = HeartGraph.pill(a, "Close", 0x1AFFFFFF, INK); close.setMinHeight(Math.round(dp(a, 48))); HealthActivity.asButton(close);
         close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dlg.dismiss(); } });
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-2, -2);
         cl.leftMargin = Math.round(dp(a, 8));
@@ -456,10 +479,10 @@ final class StrapData {
         root.addView(HeartGraph.label(a, "Everything the strap sends while it is worn. Nothing here needs an ECG reading.", 12, MUT, 400), HeartGraph.lp(a, -1, -2, 6));
         LinearLayout actions = new LinearLayout(a);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        TextView lfBtn = HeartGraph.pill(a, "Live frames", 0x1A2EE6A8, 0xFF2EE6A8);
+        TextView lfBtn = HeartGraph.pill(a, "Live frames", 0x1A2EE6A8, 0xFF2EE6A8); lfBtn.setMinHeight(Math.round(dp(a, 48))); HealthActivity.asButton(lfBtn);
         lfBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { a.startActivity(new android.content.Intent(a, LiveFramesActivity.class)); } });
         actions.addView(lfBtn);
-        TextView pnBtn = HeartGraph.pill(a, "Pull now", 0x1AFFFFFF, INK);
+        TextView pnBtn = HeartGraph.pill(a, "Pull now", 0x1AFFFFFF, INK); pnBtn.setMinHeight(Math.round(dp(a, 48))); HealthActivity.asButton(pnBtn);
         pnBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             if (!MainActivity.linkRunning()) MainActivity.startLinkHost(a);
             MainActivity.requestPull();
@@ -572,27 +595,29 @@ final class StrapData {
                                 : (ah.state == AfeHealth.State.AFE_NOT_APPLYING ? ah.banner(ExportMark.copyLetter(a), 0L, null) + " " : "") + ah.readmeLine(null);
                         st.add(Math.min(3, st.size()), row("STATUS", "Sensor chip (AFE)", ah.status(), det));
                         AfeHealthPrefs.save(a, ah);
-                    } catch (Throwable t) { st.add(row("STATUS", "Sensor chip (AFE)", "could not be read", String.valueOf(t))); }
+                    } catch (Throwable t) { st.add(row("STATUS", "Sensor chip (AFE)", "could not be read", UxKit.research(a) ? String.valueOf(t) : "Part of this page did not load; the rest works.")); }
                     rows.addAll(st);
                     try {      // 0.108.0: STORAGE block from the newest GET_DATA_RANGE answer (read only, nothing is sent)
                         android.content.SharedPreferences bp = a.getSharedPreferences("backlog", Context.MODE_PRIVATE);
                         long[] blv = bp.getLong("ring", 0L) > 0 ? new long[] { bp.getLong("write", 0L), bp.getLong("read", 0L), bp.getLong("ring", 0L), bp.getLong("behind", 0L), bp.getLong("at_ms", 0L) } : null;
                         rows.addAll(storageRows(DataRange.newest(a), blv, System.currentTimeMillis()));
-                    } catch (Throwable t) { rows.add(row("STORAGE", "Strap storage", "could not be read", String.valueOf(t))); }
+                    } catch (Throwable t) { rows.add(row("STORAGE", "Strap storage", "could not be read", UxKit.research(a) ? String.valueOf(t) : "Part of this page did not load; the rest works.")); }
                     if (!recs.isEmpty()) rows.addAll(nowRows(recs.get(recs.size() - 1)));
                     rows.addAll(liveRows());
                     rows.addAll(dayRows(recs, now));
                     rows.addAll(eventRows(a, now));
                     rows.addAll(typeRows(a));
-                } catch (Throwable t) { rows.add(row("ERROR", "Could not read the log", String.valueOf(t), null)); }
+                } catch (Throwable t) { rows.add(row("ERROR", "Could not read the log", UxKit.research(a) ? String.valueOf(t) : "Part of this page did not load; the rest works.", null)); }
+                final boolean res = UxKit.research(a);      // 0.117.0 (F4): Simple mode: plain headings, no byte offsets in the notes (Copy keeps everything)
                 a.runOnUiThread(new Runnable() {
                     @Override public void run() {
                         body.removeAllViews();
                         String g = "";
                         for (String[] x : rows) {
+                            if (!res && simpleHides(x)) continue;
                             if (!x[0].equals(g)) {
                                 g = x[0];
-                                TextView h = HeartGraph.label(a, g, 11, 0xFF6EC3FF, 600);
+                                TextView h = HeartGraph.label(a, res ? g : simpleHead(g), 11, 0xFF6EC3FF, 600);
                                 h.setLetterSpacing(0.14f);
                                 body.addView(h, HeartGraph.lp(a, -1, -2, 18));
                             }
@@ -606,7 +631,8 @@ final class StrapData {
                             line.addView(l, new LinearLayout.LayoutParams(0, -2, 0.9f));
                             line.addView(v, new LinearLayout.LayoutParams(0, -2, 1.3f));
                             rw.addView(line);
-                            if (!x[3].isEmpty()) rw.addView(HeartGraph.label(a, x[3], 10.5f, MUT, 400));
+                            String nt = res ? x[3] : simpleNote(x[3]);
+                            if (!nt.isEmpty()) rw.addView(HeartGraph.label(a, nt, 10.5f, MUT, 400));
                             body.addView(rw, HeartGraph.lp(a, -1, -2, 9));
                         }
                         copy.setOnClickListener(new View.OnClickListener() {

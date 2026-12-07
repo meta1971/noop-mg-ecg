@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): B3 (plan117 F5 PDF part, F7, F8): make(a, html, share): share = after saving, hand the PDF to the share sheet (ACTION_SEND, application/pdf, the content Uri with a read
+// grant and ClipData) instead of opening it; make(a, html) = share false. The report's time in local time with its zone (PdfLayout.whenLocal; was UTC), the lead from the reading's notes
+// (PdfLayout.leadShort) and the rhythm in plain words (RhythmStatement, page 1's first bullet) go into ProPdf.Info. In Simple mode (UxKit.research false) a failure says only
+// "The PDF could not be made; the report itself is safe."; Research mode keeps the reason. statementFor / inputFor: the statement of a saved report from its metas, the strap's verdict
+// (meta ecg-strap, else the ECG history entry, else the Pro analysis's own) and the history's clean seconds and beat gaps (RhythmActivity uses them for old reports). No number changes.
 // FILE VERSION 0.116.0 (6 Dec 2026): the first page's note opens with the method line of the analysis (ProAnalysis.methodNote): 'Strap high-pass x.xxx Hz undone' (or 'not undone') and, when the lead was turned over, 'Lead read inverted (strap polarity)'.
 // FILE VERSION 0.23.0 (28 Oct 2026): makes the professional ECG report (PDF) for one saved reading, from the reading's own live raw frames, and saves it in Download/MGreports.
 
@@ -16,6 +21,7 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.Locale;
+import java.util.TimeZone;
 
 final class ProReportMaker {
     private ProReportMaker() {}
@@ -54,13 +60,23 @@ final class ProReportMaker {
     }
     static long unixOf(File html) { String d = html.getName().replaceAll("[^0-9]", ""); try { return Long.parseLong(d.length() > 10 ? d.substring(0, 10) : d); } catch (Exception e) { return 0L; } }
 
-    static void make(final Activity a, final File html) {
+    static void make(final Activity a, final File html) { make(a, html, false); }
+
+    /** The simple-mode failure line (plan117 section 4). */
+    static final String FAIL_SIMPLE = "The PDF could not be made; the report itself is safe.";
+
+    /** UxKit.research(a), false on any error (B2's switch; Simple shows plain failure words). */
+    static boolean research(Activity a) { try { return UxKit.research(a); } catch (Throwable t) { return false; } }
+
+    /** 0.117.0: share = true hands the saved PDF to the share sheet ("Share the ECG report") instead of opening it. */
+    static void make(final Activity a, final File html, final boolean share) {
         if (html == null) { Toast.makeText(a, "No reading selected.", Toast.LENGTH_SHORT).show(); return; }
         if (busy) { Toast.makeText(a, "A report is already being made.", Toast.LENGTH_SHORT).show(); return; }
         busy = true;
+        final boolean research = research(a);
         Toast.makeText(a, "Making the professional report (about 15 seconds)...", Toast.LENGTH_LONG).show();
         new Thread(new Runnable() { @Override public void run() {
-            String msg; Uri open = null;
+            String msg; Uri open = null; boolean failed = true;
             try {
                 File dir = html.getParentFile(); File bin = findBin(dir, unixOf(html));
                 if (bin == null) msg = "No live raw frames were saved for this reading (readings before 0.17.0, or with live raw switched off, cannot be analysed at 500 Hz).";
@@ -74,21 +90,88 @@ final class ProReportMaker {
                         try { r.tag = ReadingTag.forReading(dir, r.t0); ReadingFrames.Sets stored = ReadingFrames.collect(dir, r.t0 - 600, r.t0 + r.seconds); r.pat = ProDetect.pat(r, stored.r20); r.ex = ProDetect.exercise(r, stored.r18); r.opt = ProDetect.optics(stored.r20, r.t0, r.t0 + r.seconds); r.bcg = ProDetect.bcg(r, stored.r21); r.gates = ProDetect.gates(stored.r18, r.t0, r.t0 + r.seconds); } catch (Throwable ignored) { r.pat = null; }
                         H10Compare.Result h = null; File hf = findH10(dir, r.t0, r.seconds);
                         if (hf != null) { try { h = H10Compare.compare(r, H10Compare.read(hf)); } catch (Throwable ignored) { h = null; } }
-                        ProPdf.Info info = new ProPdf.Info(); info.when = ProPdf.whenText(r.t0); info.fileName = html.getName();
+                        ProPdf.Info info = new ProPdf.Info(); info.when = PdfLayout.whenLocal((long) r.t0, TimeZone.getDefault()); info.fileName = html.getName();      // 0.117.0: local time and zone
+                        try { info.lead = PdfLayout.leadShort(OnePage.position(dir, unixOf(html))); } catch (Throwable ignored) { }
+                        try { info.rhythm = RhythmStatement.oneLine(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr)); } catch (Throwable ignored) { info.rhythm = ""; }
                         info.note = ProAnalysis.methodNote(r) + " Source files: " + bin.getName() + (hf != null ? ", " + hf.getName() : "") + ". App build " + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName + ".";
                         ProPdfAndroid pen = new ProPdfAndroid(); ProPdf.render(pen, r, h, info);
                         String name = "MG_ECG_report_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.UK).format(new java.util.Date((long) (r.t0 * 1000))) + ".pdf";
-                        open = save(a, name, pen);
+                        open = save(a, name, pen); failed = open == null;
                         msg = open != null ? "Saved in Download/" + FOLDER + ": " + name + (h != null && h.nPaired >= 20 ? " (with the H10 check)" : "") : "Could not save the report.";
                     }
                 }
             } catch (Throwable t) { msg = "The report failed: " + t; }
-            final String m = msg; final Uri u = open;
+            final String m = failed && !research ? FAIL_SIMPLE : msg; final Uri u = open;
             a.runOnUiThread(new Runnable() { @Override public void run() {
                 busy = false; Toast.makeText(a, m, Toast.LENGTH_LONG).show();
-                if (u != null) { try { Intent v = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK); a.startActivity(Intent.createChooser(v, "Open the report")); } catch (Throwable ignored) { } }
+                if (u != null) handOver(a, u, share, "Share the ECG report", "Open the report");
             } });
         } }, "pro-report").start();
+    }
+
+    /** 0.117.0: open the saved PDF, or (share) offer it to other apps: ACTION_SEND, application/pdf, the content Uri in EXTRA_STREAM and ClipData, with a read grant. Never throws. */
+    static void handOver(Activity a, Uri u, boolean share, String shareTitle, String openTitle) {
+        try {
+            if (share) {
+                Intent s = new Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                s.setClipData(android.content.ClipData.newRawUri("ECG PDF", u));
+                Intent c = Intent.createChooser(s, shareTitle); c.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); a.startActivity(c);
+            } else {
+                Intent v = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                a.startActivity(Intent.createChooser(v, openTitle));
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /**
+     * 0.117.0: the rhythm statement of a saved report. The app's word, grade and heart rate from its metas (ecg-rhythm, ecg-grade, ecg-hr); the strap's verdict from the meta ecg-strap
+     * ("code/mask/hr", 0.117.0 reports), else the ECG history entry that started within 20 s (code, mask, liveHr or avgHr, as the stored category), else the given values (-1 = none);
+     * clean seconds and beat gaps from the history entry's stored analysis. Read on a worker thread.
+     */
+    static RhythmStatement.Statement statementFor(android.content.Context c, File report, int code, int mask, int hr) {
+        String head = null;
+        try (java.io.FileInputStream in = new java.io.FileInputStream(report)) { byte[] b = new byte[16000]; int n = in.read(b); head = n <= 0 ? null : new String(b, 0, n, "UTF-8"); } catch (Throwable ignored) { }
+        int[] hist = { -1, -1, -1, -1, -1, -1 };      // code, mask, hr, usable s, total s, intervals
+        try {
+            long unix = unixOf(report);
+            org.json.JSONArray arr = new org.json.JSONArray(c.getSharedPreferences("labrador_ecg_control", android.content.Context.MODE_PRIVATE).getString("ecg_history_json", "[]"));
+            for (int i = arr.length() - 1; i >= 0; i--) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null || unix <= 0 || Math.abs(o.optLong("start") - unix) > 20L) continue;
+                if (o.has("code")) { hist[0] = o.optInt("code", -1); hist[1] = o.optInt("mask", -1); int live = o.optInt("liveHr", 0), avg = o.optInt("avgHr", 0); hist[2] = live > 0 ? live : avg > 0 ? avg : -1; }
+                if (o.has("stop") && o.optLong("stop") > o.optLong("start")) hist[4] = (int) (o.optLong("stop") - o.optLong("start"));
+                org.json.JSONObject sd = o.optJSONObject("stored");
+                if (sd != null) { hist[3] = sd.optInt("usableS", -1); hist[5] = sd.optInt("intervals", -1); }
+                break;
+            }
+        } catch (Throwable ignored) { }
+        return RhythmStatement.of(inputFor(head, hist, code, mask, hr));
+    }
+
+    /** Pure: the statement's input from a report head and the history values {code, mask, hr, usable s, total s, intervals} (-1 = none); code / mask / hr: the fallback verdict. */
+    static RhythmStatement.Input inputFor(String head, int[] hist, int code, int mask, int hr) {
+        RhythmStatement.Input in = new RhythmStatement.Input();
+        String h = head == null ? "" : head;
+        String w = OwnRange.meta(h, "ecg-rhythm"), g = OwnRange.meta(h, "ecg-grade"), hrm = OwnRange.meta(h, "ecg-hr"), st = OwnRange.meta(h, "ecg-strap");
+        in.appWord = w == null || w.equals("-") ? null : w;
+        in.grade = g != null && g.length() > 0 && "ABCD".indexOf(g.charAt(0)) >= 0 ? g.charAt(0) : '-';
+        try { in.appHr = hrm == null ? Double.NaN : Double.parseDouble(hrm); } catch (NumberFormatException e) { in.appHr = Double.NaN; }
+        int[] meta = parseStrap(st);
+        if (meta != null) { in.strapCode = meta[0]; in.strapMask = meta[1]; in.strapHr = meta[2]; }
+        else if (hist != null && hist[0] >= 0) { in.strapCode = hist[0]; in.strapMask = hist[1]; in.strapHr = hist[2]; }
+        else { in.strapCode = code; in.strapMask = mask; in.strapHr = hr; }
+        if (hist != null) { in.usableS = hist[3]; in.totalS = hist[4]; in.intervals = hist[5]; }
+        return in;
+    }
+
+    /** "1/0/64" (meta ecg-strap: code / mask / hr; "-" parts = -1) -> {1, 0, 64}; null when absent or not three parts. */
+    static int[] parseStrap(String v) {
+        if (v == null) return null;
+        String[] p = v.trim().split("\\s*[/,;]\\s*");
+        if (p.length != 3) return null;
+        int[] o = new int[3];
+        for (int i = 0; i < 3; i++) { try { o[i] = Integer.parseInt(p[i].trim()); } catch (NumberFormatException e) { o[i] = -1; } }
+        return o[0] < 0 ? null : o;
     }
 
     private static Uri save(Activity a, String name, ProPdfAndroid pen) throws Exception {

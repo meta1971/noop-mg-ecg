@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): (B1) Usual carries Baseline's usual for the ECG cards (ofBand): p10 and p90 (the band "your usual" means: the middle 80 % of comparable earlier
+// readings), p25 to p75 (the middle half, drawn darker), the side and clear from Baseline.judge (outside by more than the reading's own error), how many readings and from which time of day.
 // FILE VERSION 0.108.0 (2 Dec 2026): usual(): YOUR usual as the owner defined it for the Trends cards: the middle half (25th to 75th percentile) of your own values in the 30 days before the newest one, with its median, the newest value and the change from that median. pct() (linear between ranks). Display only; analyse() unchanged.
 // FILE VERSION 0.101.0 (29 Nov 2026): trailing(day, v, n, span): the mean over the last span calendar days, one point per day with readings (the 7-day average line of the detail chart). Pure Java.
 // FILE VERSION 0.49.0 (9 Nov 2026): the engine of the Trends screen. Every number is judged against THIS person's own usual (robust median and spread of their own earlier values), never against a population or another device:
@@ -108,6 +110,23 @@ final class TrendStats {
         double last = Double.NaN, lastDay = Double.NaN, delta = Double.NaN;      // newest value, its time (days), newest minus the median
         int side;                               // -1 below the band, 0 inside it, 1 above it
         boolean enough;                         // USUAL_MIN or more earlier values
+        // 0.117.0 (B1): ECG cards on Baseline's usual (baseline = true): the band is p10 to p90, side and clear from Baseline.judge
+        boolean baseline, clear, newMethod;
+        double p10 = Double.NaN, p90 = Double.NaN, windowDays = Double.NaN;
+        int bucket = -1, need = 8;
+    }
+
+    /** 0.117.0 (B1): an ECG card's usual from Baseline (band of the newest reading against its comparable earlier readings, and its call); last / lastDay = the newest value and its time (days). */
+    static Usual ofBand(Baseline.Band b, Baseline.Call c, double last, double lastDay) {
+        Usual u = new Usual(); u.baseline = true; u.last = last; u.lastDay = lastDay;
+        if (b == null) return u;
+        u.n = b.n; u.enough = b.enough; u.newMethod = !b.enough && b.newMethod; u.bucket = Double.isNaN(b.perHour) ? b.bucket : -1; u.windowDays = b.windowDays;
+        if (!b.enough) return u;
+        u.p10 = b.p10; u.p25 = b.p25; u.med = b.med; u.p75 = b.p75; u.p90 = b.p90; u.delta = last - b.med;
+        int code = c == null ? Baseline.USUAL : c.code;
+        u.side = code == Baseline.EDGE_HIGH || code == Baseline.CLEAR_HIGH ? 1 : code == Baseline.EDGE_LOW || code == Baseline.CLEAR_LOW ? -1 : 0;
+        u.clear = c != null && c.clear();
+        return u;
     }
 
     /** Value at quantile q (0..1) of the first n entries of an ASCENDING array, linear between neighbouring ranks (the usual spreadsheet / numpy rule). */

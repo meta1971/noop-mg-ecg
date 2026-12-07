@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): every row carries the badge of what it needs (RunNeeds.lab from its title: the meter run and its numbers need the meter and the cable; the strap board is results only). Nothing else changes.
 // FILE VERSION 0.114.0 (5 Dec 2026): the result card offers "Apply measured K" only for a K inside the band measured on held runs (0.059-0.068, K_BAND_LO / K_BAND_HI);
 //   outside it the card says why in one line and offers no Apply (applyK refuses it too). "Apply, mark verified" is gone: a meter run on moving levels cannot verify the scale. Everything else unchanged.
 // 0.105.0 (1 Dec 2026): the board shows the three straps: this copy's own run and the last record each other copy sent over the private channel (LabLink), 'not measured yet' where none is held; 'Send again' sends this copy's record once more.
@@ -59,7 +60,7 @@ final class LabOneSheet {
     private void row(LinearLayout box, String title, String plain, String status, String button, final Runnable go) {
         LinearLayout r = p.hrow(); r.setBackground(HealthViews.glass(a, 16)); r.setPadding(p.dp(16), p.dp(12), p.dp(12), p.dp(12));
         LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
-        mid.addView(p.t(title, 15, HealthViews.INK, 400)); TextView pl = p.t(plain, 12, HealthViews.MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, p.lp(-2, -2, 3));
+        mid.addView(p.t(title, 15, HealthViews.INK, 400)); p.needLine(mid, RunNeeds.lab(title)); TextView pl = p.t(plain, 12, HealthViews.MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, p.lp(-2, -2, 3));
         if (status != null && !status.isEmpty()) { TextView st = p.t(status, 12, 0xFF6EC3FF, 400); st.setLineSpacing(0, 1.2f); mid.addView(st, p.lp(-2, -2, 4)); }
         r.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView b = p.pill(button, HealthViews.BLUE, 0xFF05131E); b.setPadding(p.dp(18), 0, p.dp(18), 0); b.setOnClickListener(v -> go.run());

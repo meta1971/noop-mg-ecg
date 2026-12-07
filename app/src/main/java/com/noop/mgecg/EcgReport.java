@@ -1,5 +1,14 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026, E1): (task 3) the Reading quality card carries CoachRules' one fix line after the noise line (coachLine; only where the measured share of the
+//   noise between the beats, or the contact counts, supports it); (task 4) the P wave and PR interval rows of the parameter table carry P_LEAD_TIP (lead II on the ankle, right fingertip: P about 2 x the wrist's).
+// FILE VERSION 0.117.0 (6 Dec 2026): (B1) words, colours and paper only (every analysis number unchanged; BUILD 0.117.0, set by the integrator, so ecg-ver and the page footers name this build). (1) Card "What your numbers mean" right after "In short" (MeaningBridge,
+//   ReadingSummary on Baseline's usual: comparable earlier readings of this strap, lead and posture, grade A or B, not in a sensor-chip fault, same method, same time of day when that holds 8).
+//   (2) New head tags ecg-pr, ecg-qrs, ecg-qtc (ms or "-"), ecg-sum (green, amber, red or grey), ecg-sum1 (the first heart sentence), ecg-rs (rhythm statement kind / confidence),
+//   ecg-strap (the band's result code / reason mask / heart rate). (3) "Your numbers vs your usual" and the noise line under the grade on the same Baseline usual (OwnRange.cardFor,
+//   noiseSay). (4) Card "Rhythm in plain words" (RhythmStatement: the app's word and the band's own check in one statement with a confidence). (5) "What each box means" gains a fold
+//   for every other number of the meaning layer. (6) "Band's own check" names the result code and the band's heart rate; the Filters row states the -3 dB band (PdfLayout.stripBandText).
+//   (7) The doctor page gets the wear position and the rhythm statement (DoctorPage.section, 7 arguments).
 // FILE VERSION 0.116.0 (6 Dec 2026): BUILD 0.116.0 (analysis changed: R / Q / S from the 0.5-150 Hz beat, HRV from fractional beat times, level-step seconds out of the averaged beat, report strip drawn with the strap pole undone and the first short record in place). New meta tag ecg-rm (the R method, 'wide' or '40Hz', EcgIntervals.Result.rMethod) beside ecg-r, so the R trend marks the step; the strap corner prints with 3 decimals; the scenario card names the copy's own corner and says its R column is the 40 Hz beat. The usual-range card's R row uses only earlier readings with the same R method (OwnRange.keepR on ecg-rm; old 40 Hz R never mixed with the wide R).
 // FILE VERSION 0.114.0 (5 Dec 2026): text only: the amplitude caption of the report says the absolute scale was measured on held runs (0.0636, 95 % 0.059-0.066), agrees with an Apple Watch comparison, known-voltage check pending.
 // FILE VERSION 0.110.1 (4 Dec 2026, F1): the noise line under the grade is named and compared as on the usual-range card ("Noise between beats, 8 to 25 Hz", his own usual of his
@@ -37,7 +46,7 @@ public final class EcgReport {
     /** Where saved reports go (set by the app at start-up). Null = do not save. */
     public static volatile java.io.File reportDir;
     /** 0.101.0: the build that wrote the report (meta ecg-ver); kept with the FILE VERSION lines. */
-    static final String BUILD = "0.116.0";      // 0.116.0: R / Q / S wide band (ecg-rm), HRV on fractional beat times, level-step seconds out of the averaged beat, strap pole undone on the report strip. 0.109.0: 0.109.0: detector floor, search-back (beat count only), X11 HRV (H1 + H1b) and rhythm rules, W1 QT and T with a method tag, QT gate everywhere, signal-quality card, the strap's verdict explained and trust check. 0.108.0: reports carry the QT gate (QT not reliable when the averaged-beat table rejects it)
+    static final String BUILD = "0.117.0";      // 0.117.0: words, colours and paper only (no analysis change; ecg-ver 0.117.0 still counts as the 0.116.0 method for Baseline, atLeast 0.116.0). 0.116.0: R / Q / S wide band (ecg-rm), HRV on fractional beat times, level-step seconds out of the averaged beat, strap pole undone on the report strip. 0.109.0: 0.109.0: detector floor, search-back (beat count only), X11 HRV (H1 + H1b) and rhythm rules, W1 QT and T with a method tag, QT gate everywhere, signal-quality card, the strap's verdict explained and trust check. 0.108.0: reports carry the QT gate (QT not reliable when the averaged-beat table rejects it)
     /** 0.104.0: the cuff line of the heading sits between these two marks, so it can be filled in later (refreshCuff). */
     static final String CUFF_A = "<!--cuff-->", CUFF_B = "<!--/cuff-->";
 
@@ -237,6 +246,26 @@ public final class EcgReport {
         return "<p class=\"cap\">" + OwnRange.NOISE_NAME + ": " + OwnRange.noiseSay(nz, OwnRange.noiseBand(own), own == null ? 0 : own.nz.size(), "&micro;V") + ". The grade above counts clean seconds only, so a reading can grade A and still be noisy; relaxing the hand and resting the forearm lowers it.</p>";
     }
 
+    /** 0.117.0 (B1): the same line on Baseline's usual (comparable earlier readings; null band = none yet). */
+    static String noiseLine(EcgR16Analyzer.Strip s, Baseline.Band nb) {
+        double nz = noiseQrsBandUv(s);
+        if (Double.isNaN(nz)) return "";
+        return "<p class=\"cap\">" + OwnRange.NOISE_NAME + ": " + OwnRange.noiseSay(nz, nb, "&micro;V") + ". The grade above counts clean seconds only, so a reading can grade A and still be noisy; relaxing the hand and resting the forearm lowers it.</p>";
+    }
+
+    /** 0.119.0 (E1 task 3): CoachRules' one fix line after the reading ('rest the right forearm', 'two fingers on the clasp', 'a damp fingertip', 'hold still'), shown only
+     *  where the measured share of the noise between the beats (or the contact counts) supports it; "" otherwise. Never throws. */
+    static String coachLine(EcgR16Analyzer.Strip s) {
+        try {
+            String t = CoachRules.fixLine(CoachRules.split(s));
+            return t == null ? "" : "<p class=\"cap\"><b>" + esc(t).replace("\u00b5", "&micro;") + "</b></p>";
+        } catch (Throwable t) { return ""; }
+    }
+
+    /** 0.119.0 (E1 task 4): on the P and PR rows. Two side-by-side lead runs (l7, l7b: A lead I wrist, B lead II left ankle, both right fingertip): P 111 / 122 uV on the ankle
+     *  against 57 / 48 uV on the wrist (x 1.95 / 2.55); the table's PR range +-6 / +-23 ms against +-96 / +-107 ms (gate +-10 ms: 1 of 2 against 0 of 2); PR odd against even beats 10 / 30 ms against 40 / 130 ms. */
+    static final String P_LEAD_TIP = "Tip: for P and PR, an ankle reading with the right fingertip (strap on the left ankle) shows the P wave about 2 x larger than the wrist";
+
     /** 0.40.0: segments from the average beat of all readings together (PooledSegments). Never throws. Research only. */
     static String pooledCard(EcgR16Analyzer.Strip strip) {
         try {
@@ -306,6 +335,13 @@ public final class EcgReport {
         String rmMeta = rMeta.equals("-") || r.qt.rMethod == null ? "-" : r.qt.rMethod;      // 0.116.0 (N6): the band ecg-r was measured in, for the R trend
         // 0.101.0: the averaged beat, QT and RR of this reading, the scale it was measured at and the build, as meta tags (OwnBeat, PersonalQt, Trends cards, PDF)
         String[] own = ownTags(r, usableReading); String qtMeta = own[0], rrMeta = own[1], beatMeta = own[2], qtmMeta = own[3];
+        // 0.117.0 (B1): the meaning layer, built once for the head tags, the card, the usual-range card, the noise line and the doctor page
+        final long start0 = meta.startUnix != 0 ? meta.startUnix : (strip != null ? strip.startUnix : 0);
+        java.util.Map<String, String> tagMeta = new java.util.LinkedHashMap<>();
+        tagMeta.put("grade", String.valueOf(g.letter)); tagMeta.put("hr", Double.isNaN(hrMeta) ? "-" : String.valueOf(Math.round(hrMeta))); tagMeta.put("hrv", hrvMeta);
+        tagMeta.put("noise", nzMeta); tagMeta.put("r", rMeta); tagMeta.put("rm", rmMeta); tagMeta.put("qt", qtMeta); tagMeta.put("qtm", qtmMeta); tagMeta.put("rr", rrMeta);
+        tagMeta.put("ver", BUILD); tagMeta.put("uv", String.format(Locale.US, "%.5f", ScaleSetting.uv()));
+        final Meaning mn = meaning(r, g, strip, start0, secs0(r), nzUv, rtMeta, tagMeta);
         b.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
                 .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
                 .append("<meta name=\"ecg-grade\" content=\"").append(g.letter).append("\">")
@@ -322,6 +358,7 @@ public final class EcgReport {
                 .append("<meta name=\"ecg-qtm\" content=\"").append(qtmMeta).append("\">")      // 0.109.0 (X7b-3): QT / T method tag (W1-PC.PA-1 or 0108)
                 .append("<meta name=\"ecg-rr\" content=\"").append(rrMeta).append("\">")
                 .append("<meta name=\"ecg-beat\" content=\"").append(beatMeta).append("\">")
+                .append(mn.tags)      // 0.117.0 (B1): ecg-pr, ecg-qrs, ecg-qtc, ecg-sum, ecg-sum1, ecg-rs, ecg-strap
                 .append("<title>ECG report</title><style>").append(CSS).append("</style></head><body><input type=\"radio\" name=\"v\" id=\"vE\" class=\"vr\" checked><input type=\"radio\" name=\"v\" id=\"vR\" class=\"vr\"><main>");
 
         long start = meta.startUnix != 0 ? meta.startUnix : (strip != null ? strip.startUnix : 0);
@@ -330,8 +367,7 @@ public final class EcgReport {
         b.append("<header><h1>Your reading</h1><p class=\"sub\">").append(when).append(formatDuration(secs)).append(" &middot; ")
                 .append(esc(meta.device)).append("</p>").append(CUFF_A).append(cuffHtml(reportDir, start, secs)).append(CUFF_B).append("</header>");      // 0.104.0: the cuff readings before and after
 
-        final String exName = excludeName != null ? excludeName : nameOf(strip, meta);
-        final OwnRange.Hist ownHist = OwnRange.load(reportDir, exName);      // 0.110.1 (F1): his earlier reports, read once for the noise line and the usual-range card
+        // 0.117.0 (B1): the usual of the noise line and the usual-range card is Baseline's (mn.bands), from the readings store; this reading itself and later ones never count
         final StringBuilder main = b;      // 0.43.0: summary on top, folds below
         StringBuilder fFound = new StringBuilder(), fHr = new StringBuilder(), fQt = new StringBuilder(), fGraph = new StringBuilder(), fRel = new StringBuilder(), fRes = new StringBuilder();
 
@@ -339,8 +375,9 @@ public final class EcgReport {
                 .append(esc(r.fallbackWhy)).append("). QT, T wave and breathing are not measured for this reading.</p></section>");
         // ---- the answer, then quality, the toggle, the averaged beat, the four numbers, own range, rhythm
         b.append("<section class=\"card ans\"><div class=\"k\">In short</div><p class=\"ans-t\">").append(foundSentence(r, g, usableReading)).append("</p></section>");
+        b.append(mn.card);      // 0.117.0 (B1): What your numbers mean
         b.append("<section class=\"card q\">").append(ring(g)).append("<div><div class=\"k\">Reading quality</div><div class=\"big\">")
-                .append(g.word).append("</div><p>").append(qualitySentence(r, g, secs, meta)).append("</p>").append(noiseLine(strip, ownHist)).append("</div></section>");
+                .append(g.word).append("</div><p>").append(qualitySentence(r, g, secs, meta)).append("</p>").append(noiseLine(strip, mn.bands.get("noise"))).append(coachLine(strip)).append("</div></section>");      // 0.119.0 (E1 task 3): CoachRules' one fix line
         b.append("<div class=\"tgl\"><label for=\"vE\">Everyday</label><label for=\"vR\">Research</label></div>");
         b.append(heroCard(r, usableReading));
         b.append(summaryTiles(r, usableReading));
@@ -349,10 +386,10 @@ public final class EcgReport {
             double hrN = usableReading && !Double.isNaN(reportHr(r)) ? Math.round(reportHr(r)) : Double.NaN;
             double hrvN = (usableReading && !r.inconclusive && !Double.isNaN(r.rmssd)) ? Math.round(r.rmssd) : Double.NaN;
             double qtN = usableReading && q0 != null && q0.status == EcgIntervals.Status.OK && !qtVetoed(q0) ? q0.qtMs : Double.NaN;      // 0.107.0: no QT row in the own-range card when the averaged-beat table did not accept it
-            OwnRange.keepR(ownHist, q0 != null ? q0.rMethod : null);      // 0.116.0 (N6): the R usual only from readings measured in this reading's band (ecg-rm)
-            b.append(OwnRange.card(hrN, hrvN, qtN, nzUv > 0 ? nzUv : Double.NaN, rUv > 0 ? rUv / 1000.0 : Double.NaN, ownHist, ReadingRules.pastQtList()));
+            b.append(OwnRange.cardFor(hrN, hrvN, qtN, nzUv > 0 ? nzUv : Double.NaN, rUv > 0 ? rUv / 1000.0 : Double.NaN, mn.bands));      // 0.117.0 (B1): Baseline's usual (R: same method via ecg-rm or a known offset)
         }
         b.append(rhythmCard(r, usableReading));
+        b.append(rhythmStatementCard(mn.rs));      // 0.117.0 (B1): Rhythm in plain words
 
         b = fHr;
         // ---- tiles
@@ -429,7 +466,7 @@ public final class EcgReport {
             b.append(row("Band's own check", esc(meta.strapCategory) + (meta.strapReasons != null && !meta.strapReasons.isEmpty() ? " (" + esc(meta.strapReasons) + ")" : "")));
         } else if (strip != null && strip.strapResult != 0) {      // 0.109.0 (X7-7a): the strap's verdict from its own verdict record, with the result-2 reasons in words
             String why = StrapDecode.verdictWhy(strip.strapResult, strip.strapMask);
-            b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (strap code " + strip.strapResult + ")" + (why.isEmpty() ? "" : ". " + why))));
+            b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why))));      // 0.117.0 (B1): result code and the band's heart rate
         }
         if (strip != null && strip.strapResult != 0) try {      // 0.109.0 (B4): the trust headline only when the level is low
             StrapTrust.Verdict tv = StrapTrust.evaluate(StrapDecode.trustIn(strip, StrapBeatCheck.compute(appCtx, strip, r.inverted), r));
@@ -452,7 +489,7 @@ public final class EcgReport {
         b = fRes;
         b.append("<section class=\"card\"><h2>Technical details</h2>");
         b.append(row("Recording", secs + " s at 500 samples a second"));
-        b.append(row("Filters", EcgIntervals.STRAP_HP_FC_HZ > 0 ? String.format(Locale.US, "Trace: the strap's %.3f Hz high-pass undone, then 0.67 to 40 Hz, zero-phase, 50 Hz notch", EcgIntervals.STRAP_HP_FC_HZ) : "0.67 to 40 Hz, zero-phase, 50 Hz notch"));      // 0.116.0 (audit item 4)
+        b.append(row("Filters", EcgIntervals.STRAP_HP_FC_HZ > 0 ? String.format(Locale.US, "Trace: the strap's %.3f Hz high-pass undone, then ", EcgIntervals.STRAP_HP_FC_HZ) + PdfLayout.stripBandText() : PdfLayout.stripBandText()));      // 0.117.0 (B1): the -3 dB band of the two-pass filter (0.116.0 audit item 4)
         if (strip != null) b.append(row("Heartbeats found", strip.beats.length + " in clean stretches"));
         if (r.qt != null) {
             b.append(row("Averaged beats", r.qt.beatsUsed + " of " + r.qt.beatsOffered + " matched the typical shape"));
@@ -483,9 +520,82 @@ public final class EcgReport {
         b.append(fold("How reliable, and for next time", fRel));
         b.append("<div class=\"rs\">").append(fold("Heart rate, HRV and rhythm", fHr)).append(fold("QT interval", fQt)).append(fold("Graphs", fGraph)).append(fold("Research", fRes)).append("</div>");
         b.append("<p class=\"foot\">Research instrumentation. Not a medical device and not a diagnosis. It cannot detect or rule out any heart condition.</p>");
-        b.append(DoctorPage.section(r, strip, g, usableReading, start));
+        b.append(DoctorPage.section(r, strip, g, usableReading, start, mn.position, mn.rs));      // 0.117.0 (B1): wear position and rhythm statement
         b.append("</main></body></html>");
         return b.toString();
+    }
+
+    // ------------------------------------------------------------------ 0.117.0 (B1): the meaning layer in the report
+
+    /** What the report shows of the meaning layer for one reading. Never null; empty parts when the history or the summary could not be built. */
+    static final class Meaning {
+        ReadingSummary.Reading x; ReadingSummary.Result sum; Baseline.Reading target; RhythmStatement.Statement rs;
+        java.util.Map<String, Baseline.Band> bands = new java.util.HashMap<>();
+        String tags = "", card = "", position = "";
+    }
+
+    /** The ids of the meaning layer explained by a fold of "What each box means" (the card above explains heart rate, HRV, rhythm, quality, noise, R wave, PR, QRS and QTc). */
+    static final String[] OTHER_IDS = { MetricMeaning.SDNN, MetricMeaning.PNN50, MetricMeaning.SD12, MetricMeaning.P, MetricMeaning.T, MetricMeaning.ST60, MetricMeaning.QT,
+            MetricMeaning.QTCB, MetricMeaning.TPTE, MetricMeaning.PAT, MetricMeaning.EDR, MetricMeaning.STRAP_HR, MetricMeaning.STRAP_HRV };
+
+    static String otherFolds() {
+        StringBuilder b = new StringBuilder("<h3>The other numbers</h3>");
+        for (String id : OTHER_IDS) {
+            try {
+                MetricMeaning m = MetricMeaning.get(id); String[][] rows = m.rows(null); String[] paras = new String[rows.length];
+                for (int i = 0; i < rows.length; i++) paras[i] = "<b>" + esc(rows[i][0]) + "</b><br>" + esc(rows[i][1]);
+                b.append(why(esc(m.label), paras));
+            } catch (Throwable ignored) { }
+        }
+        return b.toString();
+    }
+
+    static int secs0(EcgR16Analyzer.Result r) { return r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn; }
+
+    /** Builds the meaning layer of a reading. tagMeta: the values this report writes in its head (grade, hr, hrv, noise, r, rm, qt, qtm, rr, ver, uv). Never throws. */
+    static Meaning meaning(EcgR16Analyzer.Result r, Grade g, EcgR16Analyzer.Strip strip, long start, int secs, double nzUv, String[] rtMeta, java.util.Map<String, String> tagMeta) {
+        Meaning mn = new Meaning();
+        String word = rtMeta == null || rtMeta.length == 0 ? null : rtMeta[0].replace("&ndash;", "-");
+        try {      // the rhythm statement: the app's word and the band's own verdict (byte 23 code, byte 26 reasons, byte 27 heart rate)
+            RhythmStatement.Input in = new RhythmStatement.Input();
+            if (strip != null) { in.strapCode = strip.strapResult; in.strapMask = strip.strapMask; in.strapHr = strip.strapHr; }
+            in.appWord = word; in.grade = g.letter; in.usableS = r.usableSeconds; in.totalS = secs; in.intervals = r.intervals; in.appHr = g.letter == 'D' ? Double.NaN : reportHr(r);
+            mn.rs = RhythmStatement.of(in);
+        } catch (Throwable ignored) { mn.rs = null; }
+        java.io.File dir = reportDir; java.util.Map<String, String> notes = new java.util.HashMap<>(); String posture = "";
+        try { if (dir != null && start > 0) { notes = ReadingNotes.forReading(dir, start); posture = ReadingTag.forReading(dir, start); } } catch (Throwable ignored) { }
+        String pos = notes.get("pos"); mn.position = pos == null ? "" : pos.trim();
+        boolean female = false;
+        try { if (appCtx != null) female = !appCtx.getSharedPreferences("healthspan", android.content.Context.MODE_PRIVATE).getBoolean("male", true); } catch (Throwable ignored) { }
+        try {
+            mn.x = MeaningBridge.fromResult(r, g, nzUv, female);
+            if (mn.rs != null && mn.rs.kind == RhythmStatement.MIXED) mn.x.rhythm = ReadingSummary.MIXED;            // the card never says "regular" where the rhythm card says "mixed"
+            else if (mn.rs != null && mn.rs.kind == RhythmStatement.AF_LIKE) mn.x.rhythm = ReadingSummary.AF_LIKE;   // nor less than the rhythm card's "a pattern like AF"
+            java.util.List<Baseline.Reading> hist = appCtx != null && dir != null ? BaselineStore.load(appCtx, dir) : java.util.Collections.<Baseline.Reading>emptyList();
+            mn.target = MeaningBridge.target(r, mn.x, start, java.util.TimeZone.getDefault(), notes, posture, BaselineStore.appCopy(), tagMeta);
+            Baseline.Options o = new Baseline.Options(); o.trends = false;
+            for (Baseline.Metric m : new Baseline.Metric[] { Baseline.HR, Baseline.HRV, Baseline.QT, Baseline.NOISE, Baseline.R }) mn.bands.put(m.key, Baseline.band(hist, mn.target, m, o));
+            mn.sum = ReadingSummary.build(mn.x, MeaningBridge.usual(hist, mn.target));
+            mn.card = MeaningBridge.cardHtml(mn.sum, female);
+        } catch (Throwable t) { mn.sum = null; mn.card = ""; }
+        StringBuilder tg = new StringBuilder(MeaningBridge.metaTags(mn.x, mn.sum));
+        tg.append("<meta name=\"ecg-rs\" content=\"").append(mn.rs == null ? "-" : mn.rs.kind + "/" + mn.rs.confidence).append("\">");
+        tg.append("<meta name=\"ecg-strap\" content=\"").append(strip == null || strip.strapResult == 0 ? "-" : strip.strapResult + "/" + strip.strapMask + "/" + strip.strapHr).append("\">");
+        mn.tags = tg.toString();
+        return mn;
+    }
+
+    /** "Rhythm in plain words": the statement's headline, its confidence, what it rests on and what helps; the safety line when the rhythm was not regular. "" without a statement. */
+    static String rhythmStatementCard(RhythmStatement.Statement s) {
+        if (s == null) return "";
+        StringBuilder b = new StringBuilder("<section class=\"card\"><div class=\"row2\"><div class=\"k\">Rhythm in plain words</div><span class=\"pill\">Not a diagnosis</span></div>");
+        b.append("<div class=\"big\">").append(esc(s.headline)).append("</div>");
+        b.append("<p class=\"cap\">Confidence ").append(esc(s.confidence)).append(s.confidenceWhy.isEmpty() ? "" : " (" + esc(s.confidenceWhy) + ")").append(".</p>");
+        if (!s.detail.isEmpty()) b.append("<p class=\"lead\">").append(esc(s.detail)).append("</p>");
+        if (!s.sources.isEmpty()) b.append("<p class=\"cap\">").append(esc(s.sources)).append("</p>");
+        if (!s.tips.isEmpty()) { b.append("<ul>"); for (String t : s.tips) b.append("<li>").append(esc(t)).append("</li>"); b.append("</ul>"); }
+        if (s.irregular() && s.safety != null && !s.safety.isEmpty()) b.append("<p class=\"cap\">").append(esc(s.safety)).append("</p>");
+        return b.append("</section>").toString();
     }
 
     /** 0.101.0: {QT ms, RR ms, averaged-beat tag} of a reading, each "-" when the reading is not usable or the number is not trustworthy. One place, so a new report and a back-filled one carry the same tags. */
@@ -903,6 +1013,7 @@ public final class EcgReport {
         b.append(why("How the numbers were produced",
                 "The stored 500-per-second ECG is filtered between 0.67 and 40 Hz with no phase shift (zero-phase filtering, within the limit the AHA allows for linear digital filters) and a 50 Hz notch. Beats are found with a band-pass peak detector and checked for shape against the median beat. Beat gaps are cleaned before the rhythm screen and the variability numbers.",
                 "Everything is computed on the phone from the band's stored recording. Nothing is sent anywhere."));
+        b.append(otherFolds());      // 0.117.0 (B1)
         return b.append("</section>").append(lifestyleCard(r)).toString();
     }
 
@@ -1291,7 +1402,7 @@ public final class EcgReport {
                 + "&ldquo;Not checked&rdquo; means measured but never compared with a reference. Research only.</p>");
         b.append("<p class=\"hint\"><b>Waves</b></p>");
         b.append(prow("P wave", s.pPresent ? String.format(Locale.US, "%s &micro;V (%s)", sgn(s.pAmpUv), s.pAmpUv >= 0 ? "upright" : "inverted") : "not clear",
-                "presence and height only; start and end are approximate, duration is not reported (error 26 ms)"));
+                "presence and height only; start and end are approximate, duration is not reported (error 26 ms). " + P_LEAD_TIP));
         b.append(prow("Q wave depth", f0(Math.abs(s.qUv)) + " &micro;V", "not checked"));
         b.append(prow("R wave height", f0(s.rUv) + " &micro;V", "not checked; depends on the lead and on contact. A wrist lead reads about 0.4 of the chest-lead R wave (middle half 0.3-0.5 in 51 healthy adults), and in one person it rose by about 30 microvolts for every hour since waking"));
         b.append(prow("S wave depth", f0(Math.abs(s.sUv)) + " &micro;V", "not checked"));
@@ -1315,7 +1426,7 @@ public final class EcgReport {
                 "a screen for missing atrial activity; research only; tested on our own recordings only: found in 92% of blocks (median; range 27-100%) over 12 usable readings; it cannot run above about 70 bpm"));
         b.append(prow("PR drift between blocks", Double.isNaN(s.pBlockLagSdMs) ? "n/a" : String.format(Locale.US, "&plusmn;%.1f ms", s.pBlockLagSdMs),
                 "spread of the P timing between 10-beat averages; includes measurement noise (median about 4 ms on our recordings)"));
-        b.append(prow("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) : no, "typical error 10 ms, but about one in four values is off by more than 20 ms"));
+        b.append(prow("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) : no, "typical error 10 ms, but about one in four values is off by more than 20 ms. " + P_LEAD_TIP));
         b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no, qtBasis));
         if (s.qtOk) {
             b.append(prow("QTc Fridericia", f0(s.qtcFMs) + " ms (&plusmn;" + f0(s.qtcFHwMs) + ")", "the most reliable across heart rates in a study of 22,000 healthy people. In 51 healthy adults measured with this same code, lead I (what a wrist gives) has a median of 400 ms, middle half 390-412 ms"));

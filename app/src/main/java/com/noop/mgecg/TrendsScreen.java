@@ -1,4 +1,8 @@
 package com.noop.mgecg;
+// FILE VERSION 0.117.0 (6 Dec 2026): (B1) ECG cards on Baseline's usual (ecgUsual, used by cardUsual so the Trends ring follows): the newest reading against the middle 80 % of its
+//   comparable earlier readings (same strap, lead, posture, grade A or B, sensor chip working, same method; the same time of day when that holds 8 in 30 days, else 90; then every time
+//   of day), drawn as a light band with the middle half darker; the card says "Your usual (evening readings): 61 to 69 bpm, the middle 80 % of 14 comparable readings in 30 days. Darker
+//   band: the middle half, 63 to 67 bpm.", how many readings the strap's sensor chip left out, and the series' method-step note (TrendSeries.stepNote, now printed). Nights unchanged.
 // FILE VERSION 0.110.0 (4 Dec 2026): cardUsual() holds the card's choice of usual (the same time of day when the judge chose it, else every reading) and oldAfter() the card's "latest N days ago" rule, so the cards and the new Trends ring on Today (TrendsRing) use one rule; the cards are unchanged.
 //   show(a, d, true) (the Trends ring's tap) opens the screen with the big Trends ring on top (TrendsRing.BigView: the measures named round it, tap a dot for its line, the measures outside your usual listed, a legend).
 // FILE VERSION 0.108.0 (2 Dec 2026): personal trends. Every card is built round YOUR usual as the owner defined it: the middle half (25th to 75th percentile) of your own values in the 30 days before the newest one (TrendStats.usual), shaded,
@@ -84,13 +88,33 @@ final class TrendsScreen {
     /** 0.110.0: the usual a card is built round: ECG measures the usual of the same time of day when the judge chose it (TrendSeries.judge) and that time of day has enough values, otherwise every reading. One rule for the cards and the Trends ring. */
     static final class CardUsual { TrendSeries.Series used; TrendStats.Usual u; String ctx = ""; }
 
+    /** 0.117.0 (B1): Baseline's usual of an ECG series' newest reading against its comparable earlier readings (byTime false = every time of day). Null without Baseline readings. */
+    static TrendStats.Usual ecgUsual(TrendSeries.Series s, boolean byTime) {
+        if (s == null || !s.ecg || s.bm == null || s.size() == 0 || s.br.length != s.size() || s.br[s.size() - 1] == null) return null;
+        List<Baseline.Reading> h = new ArrayList<>(); for (Baseline.Reading r : s.br) if (r != null) h.add(r);
+        Baseline.Reading t = s.br[s.size() - 1]; Baseline.Options o = new Baseline.Options(); o.byTimeOfDay = byTime; o.trends = false;
+        Baseline.Band b = Baseline.band(h, t, s.bm, o);
+        return TrendStats.ofBand(b, Baseline.judge(b, t), s.v[s.size() - 1], s.day[s.size() - 1]);
+    }
+
     static CardUsual cardUsual(TrendSeries.Series s, TrendSeries.Judged j) {
+        TrendStats.Usual bu = null; try { bu = ecgUsual(s, true); } catch (Throwable ignored) { }
+        if (bu != null) { CardUsual c = new CardUsual(); c.used = s; c.u = bu; c.ctx = TrendText.bucketWords(bu.bucket); return c; }      // 0.117.0 (B1)
         CardUsual c = new CardUsual(); c.used = j.used; c.ctx = j.ctx; c.u = usualOf(j.used);
         if (!c.u.enough && j.used != s) { TrendStats.Usual u2 = usualOf(s); if (u2.enough) { c.u = u2; c.used = s; c.ctx = ""; } }
         return c;
     }
 
     static CardUsual cardUsual(TrendSeries.Series s) { return cardUsual(s, TrendSeries.judge(s, TrendStats.USUAL_DAYS)); }      // the judge's choice of readings does not depend on the window
+
+    /** 0.117.0 (B1): the lines under an ECG card's headline: Baseline's usual in words, the readings left out for the sensor chip, the method step (each "" when none). */
+    static String notesOf(TrendSeries.Series s, TrendStats.Usual u) {
+        StringBuilder b = new StringBuilder();
+        String ul = TrendText.usualLine(s, u); if (!ul.isEmpty()) b.append(ul);
+        String af = TrendText.afeLine(s); if (!af.isEmpty()) b.append(b.length() > 0 ? " " : "").append(af);
+        if (s != null && s.stepNote != null && !s.stepNote.isEmpty()) b.append(b.length() > 0 ? " " : "").append(s.stepNote).append('.');
+        return b.toString();
+    }
 
     /** 0.110.0: the card says "latest N days ago" past this age (days) of the newest value: nights 3, ECG readings 10. */
     static double oldAfter(TrendSeries.Series s) { return s.ecg ? 10 : 3; }
@@ -191,7 +215,7 @@ final class TrendsScreen {
 
         LinearLayout foot = card(a);
         foot.addView(HeartGraph.label(a, "WHY YOUR OWN LINE", 11, MUT, 400));
-        TextView ft = HeartGraph.label(a, "Different devices give different absolute numbers for the same night or the same reading, so a number is never compared with a population or another device here. Each card compares you with your own usual: the middle half of your own values in the 30 days before the newest one (the shaded band; the dashed line is its middle). Dots are single values, the line is your 7-day average. What carries over is the direction of your own line. ECG measures are compared with your usual for the same time of day once that time of day has enough readings. Estimates from this strap's own records, not a medical record.", 11.5f, MUT, 400);
+        TextView ft = HeartGraph.label(a, "Different devices give different absolute numbers for the same night or the same reading, so a number is never compared with a population or another device here. Each card compares you with your own usual: the middle half of your own values in the 30 days before the newest one (the shaded band; the dashed line is its middle). Dots are single values, the line is your 7-day average. What carries over is the direction of your own line. ECG measures are compared with your usual from comparable earlier readings: the middle 80 % of your readings with the same strap, lead, posture and time of day (the light band; the middle half is darker), and a reading is a clear change only when it sits outside that by more than its own measurement error. Estimates from this strap's own records, not a medical record.", 11.5f, MUT, 400);
         ft.setLineSpacing(0, 1.25f); foot.addView(ft, HeartGraph.lp(a, -1, -2, 6)); col.addView(foot, HeartGraph.lp(a, -1, -2, 20));
 
         final List<TrendSeries.Series> night = TrendSeries.nights(d);
@@ -289,7 +313,7 @@ final class TrendsScreen {
     private static View card(final Activity a, final TrendSeries.Series s, final TrendSeries.Judged j, double win) {
         CardUsual cu = cardUsual(s, j); TrendSeries.Series us = cu.used; String ctx = cu.ctx; TrendStats.Usual u = cu.u;      // 0.110.0: one rule with the Trends ring
         TrendStats.Result r = us == j.used ? j.r : TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit);      // review C: the trend line and count follow the readings the card now shows
-        final int bk = us != s && s.ecg && s.size() > 0 ? s.bucket[s.size() - 1] : -1;      // the detail opens on the same time of day as the card
+        final int bk = u.baseline ? u.bucket : us != s && s.ecg && s.size() > 0 ? s.bucket[s.size() - 1] : -1;      // the detail opens on the same time of day as the card
         Object[] ch = TrendText.usualChip(s, u); final int cc = kindColour((Integer) ch[1]);
         LinearLayout c = card(a); c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { try { detail(a, s, bk); } catch (Throwable ignored) { } } });
         LinearLayout row1 = new LinearLayout(a); row1.setOrientation(LinearLayout.HORIZONTAL); row1.setGravity(Gravity.CENTER_VERTICAL);
@@ -301,8 +325,10 @@ final class TrendsScreen {
         TextView un = HeartGraph.label(a, " " + s.unit, 12, MUT, 400); un.setPadding(0, 0, 0, Math.round(dp(a, 5))); row2.addView(un);
         c.addView(row2, HeartGraph.lp(a, -1, -2, 0));
         TextView hl = HeartGraph.label(a, "", 14, INK, 400); hl.setText(headline(s, u, when(s, u.lastDay))); hl.setLineSpacing(0, 1.2f); c.addView(hl, HeartGraph.lp(a, -1, -2, 2));
+        String notes = notesOf(s, u);      // 0.117.0 (B1): what the usual is made of, the sensor-chip readings left out, the method step
+        if (!notes.isEmpty()) { TextView nt = HeartGraph.label(a, notes, 11.5f, MUT, 400); nt.setLineSpacing(0, 1.2f); c.addView(nt, HeartGraph.lp(a, -1, -2, 4)); }
         Spark sp = new Spark(a); sp.set(us, u, win, s.color, u.enough && u.side != 0 ? cc : s.color); c.addView(sp, HeartGraph.lp(a, -1, Math.round(dp(a, 64)), 8));
-        String tx = trendText(s, r, win); if (!ctx.isEmpty()) tx += "  \u00b7  usual of your " + ctx;
+        String tx = trendText(s, r, win); if (!ctx.isEmpty() && !u.baseline) tx += "  \u00b7  usual of your " + ctx;
         double ageD = System.currentTimeMillis() / 86400000.0 - u.lastDay; if (ageD > oldAfter(s)) tx += "  \u00b7  latest " + (int) ageD + " days ago";
         TextView tr = HeartGraph.label(a, tx, 11, r.trend == 0 ? MUT : (favour(s, r.slopePerWeek) > 0 ? GREEN : favour(s, r.slopePerWeek) < 0 ? GOLD : GREY), 400); tr.setLineSpacing(0, 1.2f); c.addView(tr, HeartGraph.lp(a, -1, -2, 6));
         return c;
@@ -321,8 +347,13 @@ final class TrendsScreen {
             if (n == 0) return; float[] xs = new float[n], ys = new float[n]; double[] dA = new double[n], vA = new double[n]; int[] pi = new int[n]; int k = 0;
             double lo = 1e300, hi = -1e300; for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) { lo = Math.min(lo, s.v[i]); hi = Math.max(hi, s.v[i]); }
             if (u.enough) { lo = Math.min(lo, u.p25); hi = Math.max(hi, u.p75); }
+            if (u.enough && u.baseline) { lo = Math.min(lo, u.p10); hi = Math.max(hi, u.p90); }      // 0.117.0 (B1)
             double span = Math.max(hi - lo, 1e-6), padv = span * 0.12; lo -= padv; hi += padv; span = hi - lo;
             for (int i = 0; i < s.size(); i++) if (s.day[i] >= t0 && s.day[i] <= tEnd) { xs[k] = (float) (padX + (w - 2 * padX) * (s.day[i] - t0) / win); ys[k] = (float) (padY + (h - 2 * padY) * (1 - (s.v[i] - lo) / span)); dA[k] = s.day[i]; vA[k] = s.v[i]; pi[k] = i; k++; }
+            if (u.enough && u.baseline) {      // 0.117.0 (B1): your usual = the middle 80 % (light); the middle half is drawn darker below
+                float o1 = (float) (padY + (h - 2 * padY) * (1 - (u.p90 - lo) / span)), o2 = (float) (padY + (h - 2 * padY) * (1 - (u.p10 - lo) / span)); if (o2 - o1 < dp(c, 2)) { float m = (o1 + o2) / 2f; o1 = m - dp(c, 1); o2 = m + dp(c, 1); }
+                cv.drawRoundRect(new RectF(0, o1, w, o2), dp(c, 5), dp(c, 5), paint(alpha(color, 0.09f)));
+            }
             if (u.enough) {
                 float y1 = (float) (padY + (h - 2 * padY) * (1 - (u.p75 - lo) / span)), y2 = (float) (padY + (h - 2 * padY) * (1 - (u.p25 - lo) / span)); if (y2 - y1 < dp(c, 2)) { float m = (y1 + y2) / 2f; y1 = m - dp(c, 1); y2 = m + dp(c, 1); }
                 cv.drawRoundRect(new RectF(0, y1, w, y2), dp(c, 5), dp(c, 5), paint(alpha(color, 0.14f)));
@@ -392,17 +423,19 @@ final class TrendsScreen {
             TrendSeries.Series s = s0.ecg && dBucket >= 0 ? s0.onlyBucket(dBucket) : s0; double win = RANGE_D[range];
             TrendStats.Result r = TrendStats.analyse(s.day, s.v, win, 60.0, s.minSpread, s.slopeUnit);
             TrendStats.Usual u = usualOf(s);      // 0.108.0: the same usual as the card
+            { TrendStats.Usual bu = null; try { bu = ecgUsual(s, dBucket >= 0); } catch (Throwable ignored) { } if (bu != null) u = bu; }      // 0.117.0 (B1): ECG on Baseline's usual (All times = every time of day)
             String ctx = s0.ecg && dBucket >= 0 ? " of your " + TrendSeries.BUCKET[dBucket] + " readings" : "";
             if (r.n == 0 || Double.isNaN(u.last)) { headline.setText("No values in this period yet."); sub.setText(""); } else {
                 headline.setText(headline(s, u, when(s, u.lastDay)));
-                sub.setText(u.enough ? "Your usual" + ctx + ": the middle half of your " + u.n + " values in the " + (int) TrendStats.USUAL_DAYS + " days before, " + fmt(s, u.p25) + " to " + fmt(s, u.p75) + " " + s.unit + " (middle " + fmt(s, u.med) + ")." + (s.good == 0 ? " Higher or lower is not better or worse for this measure." : " Points outside it are green the better way, amber the other way.")
+                if (u.baseline) sub.setText(notesOf(s0, u) + (u.enough ? (s.good == 0 ? " Higher or lower is not better or worse for this measure." : " Points outside it are green the better way, amber the other way.") : ""));
+                else sub.setText(u.enough ? "Your usual" + ctx + ": the middle half of your " + u.n + " values in the " + (int) TrendStats.USUAL_DAYS + " days before, " + fmt(s, u.p25) + " to " + fmt(s, u.p75) + " " + s.unit + " (middle " + fmt(s, u.med) + ")." + (s.good == 0 ? " Higher or lower is not better or worse for this measure." : " Points outside it are green the better way, amber the other way.")
                         : "Your usual" + ctx + " is still being learned: it needs " + TrendStats.USUAL_MIN + " values in the " + (int) TrendStats.USUAL_DAYS + " days before the newest (" + u.n + " so far).");
             }
             chart.set(s, r, u, win, new Readout() { @Override public void show(String t) { read.setText(t); } });
             read.setText("Touch the graph to read a point.");
             tiles.removeAllViews();
             LinearLayout r1 = new LinearLayout(a), r2 = new LinearLayout(a); r1.setOrientation(LinearLayout.HORIZONTAL); r2.setOrientation(LinearLayout.HORIZONTAL);
-            r1.addView(tile(a, "YOUR USUAL", u.enough ? fmt(s, u.p25) + "\u2013" + fmt(s, u.p75) : "\u2014", u.enough ? "middle " + fmtU(s, u.med) : "learning"), new LinearLayout.LayoutParams(0, -2, 1f)); r1.addView(tile(a, "CHANGE", u.enough ? signed(s, u.delta) : "\u2014", "newest vs middle"), new LinearLayout.LayoutParams(0, -2, 1f)); r1.addView(tile(a, "TREND", r.trend != 0 ? (r.trend > 0 ? "\u2191 " : "\u2193 ") + String.format(Locale.UK, "%.1f", Math.abs(r.slopePerWeek)) : r.n >= 6 ? "Steady" : "\u2014", r.trend != 0 ? s.unit + " a week" : "over " + (int) win + " days"), new LinearLayout.LayoutParams(0, -2, 1f));
+            r1.addView(tile(a, "YOUR USUAL", u.enough ? (u.baseline ? fmt(s, u.p10) + "\u2013" + fmt(s, u.p90) : fmt(s, u.p25) + "\u2013" + fmt(s, u.p75)) : "\u2014", u.enough ? "middle " + fmtU(s, u.med) : "learning"), new LinearLayout.LayoutParams(0, -2, 1f)); r1.addView(tile(a, "CHANGE", u.enough ? signed(s, u.delta) : "\u2014", "newest vs middle"), new LinearLayout.LayoutParams(0, -2, 1f)); r1.addView(tile(a, "TREND", r.trend != 0 ? (r.trend > 0 ? "\u2191 " : "\u2193 ") + String.format(Locale.UK, "%.1f", Math.abs(r.slopePerWeek)) : r.n >= 6 ? "Steady" : "\u2014", r.trend != 0 ? s.unit + " a week" : "over " + (int) win + " days"), new LinearLayout.LayoutParams(0, -2, 1f));
             r2.addView(tile(a, "LOWEST", fmtU(s, r.min), "in " + (int) win + " days"), new LinearLayout.LayoutParams(0, -2, 1f)); r2.addView(tile(a, "HIGHEST", fmtU(s, r.max), "in " + (int) win + " days"), new LinearLayout.LayoutParams(0, -2, 1f)); r2.addView(tile(a, s.ecg ? "READINGS" : "NIGHTS", String.valueOf(r.n), "in this period"), new LinearLayout.LayoutParams(0, -2, 1f));
             tiles.addView(r1); tiles.addView(r2, HeartGraph.lp(a, -1, -2, 8));
             } catch (Throwable e) { headline.setText("Could not draw this view."); }

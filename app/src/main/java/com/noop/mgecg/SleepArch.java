@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): (SL11) V3 as the main estimate when HealthModel.V3_MAIN; age check deep 3-28 % at 40-59 and REM 12-28 % (flags only). (review) confidenceRows counts
+//   agreed minutes with the rule of the ring and the agree rows (HealthActivity.sureBins) and says 'agreed', not 'sure'.
 // FILE VERSION 0.34.0 (1 Nov 2026): sleep architecture: stage confidence by stage, the age check, architecture metrics (REM latency, REM episodes, deep and REM by half of the night, waking in the second half)
 // for the last night in the Sleep tab, and a screen with the same numbers for the last nights next to the drinks you logged (the alcohol pattern check). The stages are the app's own estimate (heart rate and
 // movement, with a second pass using the strap's beat intervals to mark disagreement); nothing here is a polysomnography measurement.
@@ -81,6 +83,9 @@ final class SleepArch {
         List<byte[]> night = new ArrayList<byte[]>(); for (byte[] f : recs) { long t = R18Codec.ts(f); if (t >= nt.bedTs && t <= nt.endTs) night.add(f); }
         if (night.size() < 1800) return null;
         List<SleepStager.Segment> a = SleepStager.stage(nt.bedTs, nt.endTs, secsFrom(night, false)), b = SleepStager.stage(nt.bedTs, nt.endTs, secsFrom(night, true));
+        if (HealthModel.V3_MAIN) {                                     // 0.119.0 (SL11): V3 is the main estimate; agreement is then V3 against today's stager
+            try { SleepStagerV3.Result v = SleepStagerV3.stage(SleepStagerV3.fromR18(night, nt.bedTs, nt.endTs, null)); if (!v.segs.isEmpty()) { b = a; a = SleepStagerV3.asSegments(v); } } catch (Throwable ignored) { }
+        }
         Night n = new Night(); n.bed = nt.bedTs; n.end = nt.endTs; n.tibH = nt.tibH; n.tstH = nt.tstH; n.arch = of(a, nt.bedTs, nt.endTs); n.settle = nt.settleMin; n.hrFirst3 = nt.hrFirst3; n.hrLast3 = nt.hrLast3; n.rmFirst3 = nt.rmFirst3; n.rmLast3 = nt.rmLast3;
         int ag = 0, tot = 0; for (long t = nt.bedTs + 15; t < nt.endTs; t += 30) { int x = at(a, t), y = at(b, t); if (x < 0) continue; tot++; if (x == y) ag++; } n.agreePct = tot == 0 ? Double.NaN : 100.0 * ag / tot;
         return n;
@@ -109,21 +114,27 @@ final class SleepArch {
 
     // ------------------------------------------------------------------ Sleep tab rows for the last night
     /** Rows {label, value} for the stage confidence and age check card. */
-    static List<String[]> confidenceRows(HealthModel.Data d, double age) {
+    static List<String[]> confidenceRows(HealthModel.Data d, double age) { return confidenceRows(d, age, d == null ? null : d.binSure); }
+
+    /** 0.119.0 review: ok = per five-minute bin whether the shown stage is backed (HealthActivity.sureBins: the second estimate V3 where it ran, else today's two-run
+     *  agreement), so this card counts with the same rule as the ring, the hypnogram and the 'agree' rows; the words say 'agreed', never 'sure'. */
+    static List<String[]> confidenceRows(HealthModel.Data d, double age, boolean[] ok) {
         List<String[]> r = new ArrayList<String[]>(); if (d == null || d.binStage == null || d.binStage.length == 0) return r;
         int[] sure = new int[4], all = new int[4]; int sb = 0, ab = 0;
-        for (int i = 0; i < d.binStage.length; i++) { int k = d.binStage[i]; if (k < 0) continue; all[k]++; ab++; if (d.binSure[i]) { sure[k]++; sb++; } }
+        for (int i = 0; i < d.binStage.length; i++) { int k = d.binStage[i]; if (k < 0) continue; all[k]++; ab++; if (ok != null && i < ok.length && ok[i]) { sure[k]++; sb++; } }
         String[] nm = { "Awake", "Light", "Deep", "REM" }; int[] order = { DEEP, REM, LIGHT, WAKE };
-        for (int k : order) { double tot = d.stageSecs[k] / 60.0; r.add(new String[] { nm[k] + ", total (sure)", String.format(Locale.UK, "%.0f min  (%.0f min sure)", tot, Math.min(tot, sure[k] * 5.0)) }); }
-        r.add(new String[] { "The two methods agree on", ab == 0 ? "-" : Math.round(100.0 * sb / ab) + " % of the night" });
+        for (int k : order) { double tot = d.stageSecs[k] / 60.0; r.add(new String[] { nm[k] + ", total (agreed)", String.format(Locale.UK, "%.0f min  (%.0f min agreed)", tot, Math.min(tot, sure[k] * 5.0)) }); }
+        r.add(new String[] { "The two estimates agree on", ab == 0 ? "-" : Math.round(100.0 * sb / ab) + " % of the night" });
         double sleep = (d.stageSecs[LIGHT] + d.stageSecs[DEEP] + d.stageSecs[REM]) / 60.0;
         if (sleep > 60) {
             double dp = 100.0 * d.stageSecs[DEEP] / 60.0 / sleep, rp = 100.0 * d.stageSecs[REM] / 60.0 / sleep;
             r.add(new String[] { "Share of sleep: deep / REM", String.format(Locale.UK, "%.0f %% / %.0f %%", dp, rp) });
-            double dc = 20.0 - 0.375 * (age - 22.5), dLo = Math.max(2, dc - 3.5), dHi = Math.max(6, dc + 3.5);      // slow-wave share of sleep by age: about 20 / 17 / 12 / 8 % at 20s / 30s / 40s / 50s (secondary summary of Ohayon 2004; about 3 points fewer per decade from 40)
-            r.add(new String[] { "Usual at your age: deep / REM", String.format(Locale.UK, "about %.0f to %.0f %% / 20 to 25 %%", dLo, dHi) });
+            // 0.119.0 (SL8 / SL9): AASM-scored ranges, men and women together (SL8 expected_n3: deep 10-30 % under 40, 3-28 % at 40-59, 1-22 % from 60; HMC lab nights at
+            // age ~54: deep median 24 %, REM 19 % [14-23]); REM 12-28 % (SL9). Was 20 - 0.375 x (age - 22.5) +- 3.5 for deep (5-12 % at 53, out of date) and 20-25 % for REM. Flags only.
+            double dLo = age < 40 ? 10 : age < 60 ? 3 : 1, dHi = age < 40 ? 30 : age < 60 ? 28 : 22;
+            r.add(new String[] { "Usual at your age: deep / REM", String.format(Locale.UK, "about %.0f to %.0f %% / 12 to 28 %%", dLo, dHi) });
             StringBuilder v = new StringBuilder();
-            if (dp > dHi + 5) v.append("Deep is above the usual range. "); if (rp > 32) v.append("REM is above the usual range. "); if (rp < 12) v.append("REM is below the usual range. ");
+            if (dp > dHi) v.append("Deep is above the usual range. "); if (dp < dLo) v.append("Deep is below the usual range. "); if (rp > 28) v.append("REM is above the usual range. "); if (rp < 12) v.append("REM is below the usual range. ");
             r.add(new String[] { "Reading", v.length() == 0 ? "Within the usual ranges." : v.toString().trim() });
         }
         return r;

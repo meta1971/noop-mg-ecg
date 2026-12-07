@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.119.0 (6 Dec 2026): every row carries the badge of what it needs (RunNeeds.lab from its own title: the audio cable and foil, the meter, the divider or the cell; the save rows only save files for those). Nothing else changes.
 // FILE VERSION 0.116.0 (6 Dec 2026): 'B   Cell steps' asks CELL (mV, 2000m range), R1 (ohm, or the kohm the 200k range shows), R2 read in place and the probe OFFSET (ohm);
 //   the seven meter readings are optional (a cross-check of V only). The run is scored by CellStepFit (port of MG_cell124 v1.2) and stored as cellstep_* reading notes.
 //   The card offers 'Use this K' only for GAIN 120 / GAIN 160 with n >= 5 clean edges and the 95 % range within +-2 % (and no unresolved +3 % level step, no meter-check
@@ -99,7 +100,7 @@ final class SimLabSheet {
     private void row(LinearLayout box, String title, String plain, final Runnable go) {
         LinearLayout r = p.hrow(); r.setBackground(HealthViews.glass(a, 16)); r.setPadding(p.dp(16), p.dp(12), p.dp(12), p.dp(12));
         LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
-        mid.addView(p.t(title, 15, HealthViews.INK, 400)); TextView pl = p.t(plain, 12, HealthViews.MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, p.lp(-2, -2, 3));
+        mid.addView(p.t(title, 15, HealthViews.INK, 400)); p.needLine(mid, RunNeeds.lab(title)); TextView pl = p.t(plain, 12, HealthViews.MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, p.lp(-2, -2, 3));
         r.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView b = p.pill("Start", HealthViews.BLUE, 0xFF05131E); b.setPadding(p.dp(18), 0, p.dp(18), 0); b.setOnClickListener(v -> go.run());
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, p.dp(42)); gp.leftMargin = p.dp(10); r.addView(b, gp);
@@ -109,7 +110,7 @@ final class SimLabSheet {
     private void guideRow(LinearLayout box, String title, String plain, String status, String button, final Runnable go) {
         LinearLayout r = p.hrow(); r.setBackground(HealthViews.glass(a, 16)); r.setPadding(p.dp(16), p.dp(12), p.dp(12), p.dp(12));
         LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
-        mid.addView(p.t(title, 15, HealthViews.INK, 400)); TextView pl = p.t(plain, 12, HealthViews.MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, p.lp(-2, -2, 3));
+        mid.addView(p.t(title, 15, HealthViews.INK, 400)); p.needLine(mid, RunNeeds.lab(title)); TextView pl = p.t(plain, 12, HealthViews.MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, p.lp(-2, -2, 3));
         if (status != null && !status.isEmpty()) { TextView st = p.t(status, 12, 0xFF6EC3FF, 400); st.setLineSpacing(0, 1.2f); mid.addView(st, p.lp(-2, -2, 4)); }
         r.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView b = p.pill(button, HealthViews.BLUE, 0xFF05131E); b.setPadding(p.dp(18), 0, p.dp(18), 0); b.setOnClickListener(v -> go.run());

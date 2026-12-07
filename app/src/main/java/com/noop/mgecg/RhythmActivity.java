@@ -1,11 +1,16 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): B3 (plan117 F8): a "Rhythm in plain words" card at the top: RhythmStatement's headline, "Confidence high (clean signal and both checks agree)", what it rests on
+// (the app's beat timing and the band's own check), the tips and the safety line, and a tap line "What this means" that opens MetricMeaning's rhythm rows (Explain.asText). The band's verdict comes
+// from the report's ecg-strap meta, else the ECG history entry (old reports: code and mask from ecg_history_json), else the stored strip; read on the worker thread. Text size follows UxKit.scaled.
+// Still read-only: nothing is recomputed into a report.
 // FILE VERSION 0.94.0 (26 Nov 2026): NEW. The Rhythm screen of one reading (opened from the Strip screen and from the ECG card on the phone). Beat timing only: the word the report gave (read from its meta tag, never recomputed here),
 // the gaps between the beats marked on the strip (RhythmLogic) as a time plot and a steadiness plot (each gap against the next), the HRV figure the report gave, and the report's own count of early beats when it carries one.
 // Nothing here writes a report or a file. Read-only; the raw file is read with EcgR16Analyzer.stripQuiet like the Strip screen.
 
 import android.app.Activity;
 import android.content.Context;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
@@ -33,6 +38,8 @@ public class RhythmActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout body;
     private TextView status;
+
+    @Override protected void attachBaseContext(Context base) { super.attachBaseContext(UxKit.scaled(base)); }      // 0.117.0: the text size setting
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -86,14 +93,42 @@ public class RhythmActivity extends Activity {
                 } catch (Throwable t) { err = "Could not read the stored samples: " + t.getClass().getSimpleName(); }
                 RhythmLogic.Gaps g = null;
                 try { if (s != null) g = RhythmLogic.of(s.beats, 500.0); } catch (Throwable t) { g = null; err = "Could not read the beat timing."; }
-                final RhythmLogic.Gaps gg = g; final String ee = err, hh = head;
-                ui.post(new Runnable() { @Override public void run() { if (!isFinishing()) fill(hh, gg, ee); } });
+                RhythmStatement.Statement st = null;      // 0.117.0: the rhythm in plain words (metas, then the history entry, then the stored strip's verdict)
+                try { st = ProReportMaker.statementFor(RhythmActivity.this, report, s != null ? s.strapResult : -1, s != null ? s.strapMask : -1, s != null ? s.strapHr : -1); } catch (Throwable t) { st = null; }
+                final RhythmLogic.Gaps gg = g; final String ee = err, hh = head; final RhythmStatement.Statement sst = st;
+                ui.post(new Runnable() { @Override public void run() { if (!isFinishing()) { fill(hh, gg, ee, sst); } } });
             }
         }, "rhythm-load").start();
     }
 
-    private void fill(String head, RhythmLogic.Gaps g, String err) {
+    /** 0.117.0: the statement card (plan117 section 4): headline, confidence, sources, tips, safety, and "What this means". */
+    private void statementCard(RhythmStatement.Statement st) {
+        LinearLayout c = card();
+        c.addView(caps("RHYTHM IN PLAIN WORDS"));
+        String col = st.colour();
+        c.addView(text(st.headline, 22, col.equals("red") ? HealthViews.ROSE : col.equals("green") ? HealthViews.GREEN : col.equals("amber") ? GOLD : INK, 600), lp(-2, 4));
+        c.addView(text("Confidence " + st.confidence + (st.confidenceWhy.isEmpty() ? "" : " (" + st.confidenceWhy + ")"), 13, INK, 400), lp(-2, 6));
+        c.addView(text(st.sources, 12, MUT, 400), lp(-2, 6));
+        if (!st.detail.isEmpty()) c.addView(text(st.detail, 12, MUT, 400), lp(-2, 6));
+        for (String tip : st.tips) c.addView(text("\u2022  " + tip, 12, INK, 400), lp(-2, 6));
+        c.addView(text(st.safety, 12, MUT, 400), lp(-2, 10));
+        String[][] rows;
+        try { rows = MetricMeaning.get(MetricMeaning.RHYTHM).rows(RhythmStatement.oneLine(st)); } catch (Throwable t) { rows = null; }
+        if (rows != null) {
+            final TextView more = text("What this means  \u25be", 13, BLUE, 600); more.setPadding(0, dp(12), 0, dp(4));
+            final TextView expl = text(Explain.asText(rows), 12, MUT, 400); expl.setLineSpacing(0, 1.2f); expl.setVisibility(View.GONE);
+            more.setMinHeight(dp(48)); more.setGravity(Gravity.CENTER_VERTICAL);
+            more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { boolean open = expl.getVisibility() != View.VISIBLE; expl.setVisibility(open ? View.VISIBLE : View.GONE); more.setText("What this means  " + (open ? "\u25b4" : "\u25be")); } });
+            more.setContentDescription("What this means. Double tap to show or hide the explanation.");
+            more.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) { super.onInitializeAccessibilityNodeInfo(host, info); info.setClassName(android.widget.Button.class.getName()); } });
+            c.addView(more, lp(-1, 4)); c.addView(expl, lp(-1, 2));
+        }
+        body.addView(c, lp(-1, 10));
+    }
+
+    private void fill(String head, RhythmLogic.Gaps g, String err, RhythmStatement.Statement st) {
         body.removeView(status);
+        if (st != null) statementCard(st);
         String word = OwnRange.meta(head == null ? "" : head, "ecg-rhythm"), hrv = OwnRange.meta(head == null ? "" : head, "ecg-hrv"), early = OwnRange.meta(head == null ? "" : head, "ecg-early");
         boolean haveWord = word != null && !word.equals("-") && !word.isEmpty();
 

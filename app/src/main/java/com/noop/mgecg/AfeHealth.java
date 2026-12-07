@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): FIX text only: "You > Research and tests > Restart strap" (Restart strap moved to the top of Research and tests, both modes). Analysis, note values and states unchanged.
 // FILE VERSION 0.116.0 (6 Dec 2026): new. Sensor-chip (MAX86176 AFE) health from the strap's own console. Strap A, 5 Dec ~13:08 to 6 Dec 14:02: "SIGPROC: received AFE settings
 //   don't match requested for CH0! CH_EN = a/r LEDA = a/r ..." every 20 s, and no "MAX86176: Set ECG ON" / "SENSORS: AFE configuration changed" at ECG start, while B and C
 //   printed them at every start; the 0.115.0 Restart strap (REBOOT_STRAP 29) cleared it (console boot counter 36 -> 37). Reads console text in the firmware_console.txt form
@@ -33,7 +34,7 @@ final class AfeHealth {
     static final long GROUP_MS = 1000L;
     static final String GAP = "[frames missing]";
     static final String NOTE_KEY = "afe_health";
-    static final String FIX = "Health > You > Research and tests > RESEARCH > Restart strap";
+    static final String FIX = "You > Research and tests > Restart strap";      // 0.117.0: Restart strap sits at the top of Research and tests in both modes
     static final String[] PAIR_KEYS = { "CH_EN", "LEDA", "LEDB", "OSA", "OSB", "RNGA", "RNGB", "LCA", "LCB", "PDCA", "PDCB", "AVG" };
     static final String README_DOC = "afe_health (0.116.0): the strap's sensor chip (MAX86176) health from firmware_console.txt: OK, AFE_NOT_APPLYING (lines \"received AFE settings don't match requested for CH<n>\" in the current boot, "
         + "or an ECG start with no \"MAX86176: Set ECG ON\" within 3 s while the console has no gap there) or UNKNOWN (no console). Boot = the console line prefix (the strap's boot counter), up = ms since that boot; "

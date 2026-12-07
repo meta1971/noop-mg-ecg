@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): hands-only runs L9 to L12 (no wire): L9 Goldberger aVF (C's clasp under a RIGHT and a LEFT fingertip at once sits between the arms: C = III + w I), L10 floor (B and C read leg against leg,
+// their clasps resting on the other leg's bare skin, A gives the beat times), L11 hands-free lead I (arms folded on the table, the clasps resting on the other forearm; gains as L8), L12 chest leads with no wire (two
+// chest pods held by a fingertip each, A on lead I; codes L12a / L12b / L12c = chest pairs V1 + V4, V2 + V5, V3 + V6, pair(), pairText(); C, held by the LEFT index, takes the medial site, B, held by the RIGHT index,
+// the lateral one, so the right thumb or middle finger also reaches A's clasp on the left wrist lying beside it). RUNS, runTitle, runHow, role for them; sameLead also for L11; base() of a pair code is "L12".
+// L1 to L8, L6V1 .. L6V6 and LS are unchanged.
 // FILE VERSION 0.114.0 (5 Dec 2026): runs L7 (closure, no wires) and L8 (gain match, three straps on lead I). RUNS gets L7 and L8 after L5; runTitle, runHow and role for them (no wire, no toe foil, no chest pod:
 // fingertips on the clasps only); sameLead(run) (true for L8: every strap records the same lead, the home copy shows the gain match card instead of six leads). L1 to L6 and LS are unchanged.
 // FILE VERSION 0.108.0 (2 Dec 2026): the wearing texts say the run stops after 2 minutes WITH contact (LeadRun.CONTACT_TIMED).
@@ -19,7 +24,7 @@ final class TriGo {
     static final String X_AT = "tri_at", X_CHAIN = "tri_chain", X_HOME = "tri_home";
     static final String X_RUN = "tri_run";     // 0.88.0: the lead run this shared start belongs to ("" = a plain TRI-GO)
     /** 0.88.0 lead runs (decode log 436). Codes, titles, how to wear and touch, and what each copy records. Lead signs follow 400 / 420: a strap reads (skin under the strap) minus (what touches the clasp). */
-    static final String[] RUNS = { "L1", "L2", "L3", "L4", "L5", "L7", "L8", "L6", "LS" };      // 0.114.0: L7, L8 after L5
+    static final String[] RUNS = { "L1", "L2", "L3", "L4", "L5", "L7", "L8", "L6", "LS", "L9", "L10", "L11", "L12" };      // 0.114.0: L7, L8 after L5; 0.119.0: L9 to L12 (L12 = the chest pairs L12a .. L12c)
     /** 0.104.0: the length of a lead run in seconds, the same in every copy (extra X_STOP along the TRI-GO chain; a copy stops this long after its own fire time). */
     static final String X_STOP = "tri_stop_s";
     static final int STOP_S = 120;
@@ -29,8 +34,19 @@ final class TriGo {
     static final String STILL = "Keep still until " + lenText(STOP_S) + " of contact are recorded; the run stops by itself.";      // 0.108.0 merge: contact-timed runs
     /** The chest site of a run code "L6V1" .. "L6V6" as "V1" .. "V6"; "" for any other code. */
     static String site(String r) { return r != null && r.length() == 4 && r.startsWith("L6V") && r.charAt(3) >= '1' && r.charAt(3) <= '6' ? "V" + r.charAt(3) : ""; }
-    /** The run without its site: "L6V3" -> "L6". */
-    static String base(String r) { return site(r).isEmpty() ? r : "L6"; }
+    /** The run without its site: "L6V3" -> "L6"; 0.119.0: "L12b" -> "L12". */
+    static String base(String r) { return !site(r).isEmpty() ? "L6" : !pair(r).isEmpty() ? "L12" : r; }
+    /** 0.119.0: the chest pair of a no-wire chest run "L12a" .. "L12c" as "V1+V4" (C's medial site + B's lateral site); "" for any other code. */
+    static String pair(String r) { int i = pairIndex(r); return i < 0 ? "" : "V" + (i + 1) + "+V" + (i + 4); }
+    private static int pairIndex(String r) { return r != null && r.length() == 4 && r.startsWith("L12") && r.charAt(3) >= 'a' && r.charAt(3) <= 'c' ? r.charAt(3) - 'a' : -1; }
+    /** "V1 + V4". */
+    static String pairText(String r) { String p = pair(r); return p.isEmpty() ? "" : p.replace("+", " + "); }
+    /** The chest site of strap C (held by the LEFT index fingertip: the medial site V1 .. V3) in a pair run; "" otherwise. */
+    static String pairC(String r) { int i = pairIndex(r); return i < 0 ? "" : "V" + (i + 1); }
+    /** The chest site of strap B (held by the RIGHT index fingertip: the lateral site V4 .. V6) in a pair run; "" otherwise. */
+    static String pairB(String r) { int i = pairIndex(r); return i < 0 ? "" : "V" + (i + 4); }
+    /** The pair codes in their order. */
+    static final String[] PAIRS = { "L12a", "L12b", "L12c" };
     /** Where the pod goes for a chest site (standard 12-lead landmarks; the gap between two ribs is a "space"). */
     static String siteWhere(String v) {
         if ("V1".equals(v)) return "V1: fourth space, right edge of the breastbone";
@@ -52,6 +68,11 @@ final class TriGo {
         if ("LS".equals(r)) return "LS   Swap test: strap B in place of C";
         if ("L7".equals(r)) return "L7   Closure, no wires: three straps";      // 0.114.0
         if ("L8".equals(r)) return "L8   Gain match: three straps on one lead";
+        if (!pair(r).isEmpty()) return "L12   Chest " + pairText(r) + ", no wire";      // 0.119.0
+        if ("L9".equals(r)) return "L9   Goldberger aVF: both hands on C, no wires";
+        if ("L10".equals(r)) return "L10   Floor: leg to leg, no fingers";
+        if ("L11".equals(r)) return "L11   Hands-free lead I: forearms, no fingertips";
+        if ("L12".equals(r)) return "L12   Chest leads, no wire: two sites a run";
         return "";
     }
     static final String L4_HOW = "Strap A on the left wrist, its wire (T clip on the clasp) to a foil on the left big toe, as in the 22 Nov toe reading, no tone playing. Strap C on the same wrist beside A, RIGHT fingertip on C's clasp. Sit. " + STILL + " A records minus lead III, C lead I; II, aVR, aVL and aVF follow from the two.";
@@ -66,7 +87,22 @@ final class TriGo {
         if ("L3".equals(r)) return "Strap A on the left wrist, strap B on the right wrist, forearms crossed on the table. RIGHT fingertip on A's clasp, LEFT fingertip on B's clasp. " + STILL + " A records lead I, B the same lead upside down: the two straps should agree.";
         if ("L7".equals(r)) return "Strap A on the left wrist; straps B and C side by side on the left ankle, ankle resting on the right knee, cloth between the wrist and the ankle. RIGHT fingertips on A's and B's clasps (two fingers), LEFT fingertip on C's clasp. " + STILL + " A records lead I, B lead II, C lead III: I + III is set against II (closure) and the three straps' gains against each other, with no wires.";      // 0.114.0
         if ("L8".equals(r)) return "Straps A and C side by side on the left wrist, strap B on the right wrist, forearms crossed on the table. RIGHT fingertips on A's and C's clasps, LEFT fingertip on B's clasp. " + STILL + " All three record lead I (B upside down): the straps' gains are set against each other on the same heartbeat.";
+        if ("L9".equals(r)) return L9_HOW;      // 0.119.0
+        if ("L10".equals(r)) return L10_HOW;
+        if ("L11".equals(r)) return L11_HOW;
+        if (!pair(r).isEmpty()) return l12How(pairC(r), pairB(r));
+        if ("L12".equals(r)) return l12How("V1, V2 or V3", "V4, V5 or V6 (the pair you pick: V1 + V4, V2 + V5, V3 + V6)");
         return "";
+    }
+    // 0.119.0: the hands-only runs. No wire, no foil: a clasp reads whatever skin touches it (a fingertip, or any bare skin of a limb: a limb carries the potential of its shoulder or hip). Bare skin of two limbs must
+    // touch only where a run says (a clasp touched by both hands sits between them on purpose, L9); everywhere else a dry cloth or a sleeve keeps limbs apart.
+    static final String L9_HOW = "Strap A on the left wrist; straps B and C side by side on the left ankle. Sit, left ankle resting on the right knee, a dry cloth between the left wrist and the ankle (the wrist's bare skin must not touch the leg). RIGHT hand: one fingertip on A's clasp, the next fingertip on C's clasp. LEFT hand: one fingertip on B's clasp, the next fingertip on C's clasp, so C's clasp carries a RIGHT and a LEFT fingertip at once (one on each half of the clasp). Fingertips on the clasps only, never on the ankle skin. " + STILL + " A records lead I, B lead III, C aVF: its clasp sits between the two arms, so C = III + w x I with w the right hand's share of the clasp (0.5 = Goldberger's aVF); the card sets C against I / 2 + III.";
+    static final String L10_HOW = "Strap A on the left wrist, RIGHT fingertip on A's clasp (A gives the beat times). Strap B on the right ankle, strap C on the left ankle, lower legs bare (shorts, or trousers and socks pushed up). Sit with the legs stretched out and crossed at the ankles, the right leg over the left, and turn each ankle strap until its clasp presses on bare skin of the OTHER leg: B's clasp on the left shin, C's clasp on the right calf. No finger on B or C. The legs may touch each other in this run; keep the left wrist off bare leg skin (hands in the lap on cloth). " + STILL + " B and C read leg against leg, where almost no ECG is left: their noise is the floor of a strap with skin on both contacts, and set against A it shows how much of a reading's noise comes from the hand and fingertip.";
+    static final String L11_HOW = "Straps A and C side by side on the left wrist, strap B on the right wrist, sleeves pushed up. Fold the arms on the table, left forearm underneath, right forearm on top, a folded dry cloth between the forearms in the middle and under each hand (no bare skin of one arm on the other except at the clasps). Turn A and C so their clasps face up: the right forearm rests on both clasps near its elbow. Turn B so its clasp faces down onto bare left forearm skin near the elbow. Let the arms rest: no fingertips, no pressing. " + STILL + " All three record lead I (B upside down) with the arm's weight holding the contact: the straps' gains as in L8, and the noise against your newest L8 (fingertip) run.";
+    /** cSite = the medial site of strap C (LEFT index), bSite = the lateral site of strap B (RIGHT index). */
+    static String l12How(String cSite, String bSite) {
+        return "Chest bare at the two sites only, a dry towel over the rest of the chest and the belly; long sleeves or the towel under the forearms, so no hand, wrist or arm touches bare chest skin or the other arm. Strap A on the left wrist. LEFT hand: fingers pointing across the chest, elbow out to the side, index fingertip on C's clasp holding C's pod on the chest at " + cSite + "; the left wrist with strap A rests on the towel out to the left. RIGHT hand crosses over: index fingertip on B's clasp holding B's pod at " + bSite + ", beside the left wrist, and the right thumb or middle fingertip on A's clasp. " + STILL
+                + " A records lead I, B the chest at " + bSite + " against the right arm, C the chest at " + cSite + " against the left arm. With lead III from your newest L1, L7 or L9 run of the same day the card works out the Wilson chest leads: V = B - (2 I + III) / 3 and V = C - (III - I) / 3.";
     }
     /** What the copy with this letter records in a run; "" for an unknown run. */
     static String role(String r, String letter) {
@@ -96,11 +132,38 @@ final class TriGo {
             if ("B".equals(letter)) return "minus I: right wrist, left fingertip on the clasp";
             return "not used";
         }
+        if ("L9".equals(r)) {      // 0.119.0: Goldberger aVF (C's clasp touched by both hands sits at w RA + (1 - w) LA: C = LL - that = III + w I)
+            if ("A".equals(letter)) return "I: left wrist, right fingertip on the clasp";
+            if ("B".equals(letter)) return "III: left ankle, left fingertip on the clasp";
+            if ("C".equals(letter)) return "aVF: left ankle beside B, right and left fingertips together on the clasp";
+            return "not used";
+        }
+        if ("L10".equals(r)) {     // 0.119.0: the floor (B = RL - LL, C = LL - RL: leg against leg, almost no ECG)
+            if ("A".equals(letter)) return "I: left wrist, right fingertip on the clasp";
+            if ("B".equals(letter)) return "floor: right ankle, clasp on bare left shin skin, no finger";
+            if ("C".equals(letter)) return "floor: left ankle, clasp on bare right calf skin, no finger";
+            return "not used";
+        }
+        if ("L11".equals(r)) {     // 0.119.0: lead I with the clasps resting on the other forearm (a limb carries its shoulder's potential)
+            if ("A".equals(letter)) return "I: left wrist, clasp on bare right forearm skin";
+            if ("C".equals(letter)) return "I: left wrist beside A, clasp on bare right forearm skin";
+            if ("B".equals(letter)) return "minus I: right wrist, clasp on bare left forearm skin";
+            return "not used";
+        }
+        if ("L12".equals(base(r))) {      // 0.119.0: chest leads with no wire (B = Vb - RA, C = Vc - LA, A = I)
+            String b = pairB(r), c = pairC(r);
+            if ("A".equals(letter)) return "I: left wrist on the towel, right fingertip (thumb or middle) on the clasp";
+            if ("B".equals(letter)) return (b.isEmpty() ? "V4, V5 or V6" : b) + " minus RA: pod on the chest at " + (b.isEmpty() ? "the lateral site" : b) + ", held by a right fingertip (index) on the clasp";
+            if ("C".equals(letter)) return (c.isEmpty() ? "V1, V2 or V3" : c) + " minus LA: pod on the chest at " + (c.isEmpty() ? "the medial site" : c) + ", held by a left fingertip (index) on the clasp";
+            return "not used";
+        }
         return "";
     }
-    /** 0.114.0: true for a run whose straps all record the same lead (L8): the home copy shows the gain match (SixLead.sameLead) in place of the six-lead join. */
-    static boolean sameLead(String r) { return "L8".equals(base(r)); }
-    static boolean isRun(String r) { if (r == null) return false; for (String k : RUNS) if (k.equals(r)) return true; return !site(r).isEmpty(); }
+    /** 0.114.0: true for a run whose straps all record the same lead (L8; 0.119.0: L11): the home copy shows the gain match (SixLead.sameLead) in place of the six-lead join. */
+    static boolean sameLead(String r) { String b = base(r); return "L8".equals(b) || "L11".equals(b); }
+    static boolean isRun(String r) { if (r == null) return false; for (String k : RUNS) if (k.equals(r)) return true; return !site(r).isEmpty() || !pair(r).isEmpty(); }
+    /** 0.119.0: true for the hands-only runs L9 to L12 (their own result cards, HandLeads). */
+    static boolean isHandRun(String r) { String b = base(r); return "L9".equals(b) || "L10".equals(b) || "L11".equals(b) || "L12".equals(b); }
     static final long LEAD_MS = 30000L;        // from the tap to the shared start: time to put both hands on the clasps
     static final long PAST_MS = 5000L;         // an arriving start time may be this far in the past ...
     static final long AHEAD_MS = 120000L;      // ... and this far ahead (anything else is refused)
@@ -172,7 +235,9 @@ final class TriGo {
     /** 0.107.0: the countdown pill. letters = the copies that start ("AC"; "" = all copies), fingers = LeadText.fingersLine ("" = none), status = the home copy's lines about the other copies, one per line ("" = none).
      *  "A and C start together at 21:45:30 · in 25 s  (tap to cancel)"; in the last FINGERS_S seconds the fingertip line comes first. */
     static final long FINGERS_S = 10L;
-    static String pill(long at, long now, TimeZone tz, String letters, String fingers, String status) {
+    static String pill(long at, long now, TimeZone tz, String letters, String fingers, String status) { return pill(at, now, tz, letters, fingers, status, ""); }
+    /** 0.119.0: the same with the run's badge line under the head ("L9  ·  Hands only", RunNeeds.pillLine); "" = none (the 0.118.0 pill). */
+    static String pill(long at, long now, TimeZone tz, String letters, String fingers, String status, String badge) {
         long s = (at - now + 999L) / 1000L;
         if (s < 0L) s = 0L;
         String who = letters == null || letters.isEmpty() ? "All copies" : names(letters);
@@ -180,6 +245,7 @@ final class TriGo {
         String head = s <= FINGERS_S && fingers != null && !fingers.isEmpty()
                 ? fingers + "\n" + who + (one ? " starts" : " start") + " in " + s + " s  (tap to cancel)"
                 : who + (one ? " starts" : " start together") + " at " + clock(at, tz) + " · in " + s + " s  (tap to cancel)";
+        if (badge != null && !badge.isEmpty()) head = head + "\n" + badge;
         return status == null || status.isEmpty() ? head : head + "\n" + status;
     }
 

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): the countdown pill of a lead run carries the run's badge of what it needs (RunNeeds.pillLine: "L9  ·  Hands only"). Nothing else changes.
+// FILE VERSION 0.117.0 (6 Dec 2026): UxKit.initMode first in onCreate (Simple / Research decided once, before the ECG page writes its settings); checkNewReport tells the ECG page the new report file (Done card: Open report / Share PDF); the TRI-GO failure toast names the exception in Research mode only.
 // FILE VERSION 0.108.1 (3 Dec 2026): staleStop(): when the button says STOP but the strap is no longer recording (MainActivity.readingRunning false for 3 s, or a STOP press then) the button goes back to START ECG and the page ends the reading; no reading is started. If the pull watchdog had cleared the flag without stopping the strap, MainActivity.stopLeftOn runs the full stop first.
 
 // FILE VERSION 0.108.0 (2 Dec 2026): lead-run parts only. The watching copy's limit is LeadRun.watchMs() (a contact-timed run may record up to its 4-minute cap) and its top line says so (LeadCue.watchHead).
@@ -129,6 +131,7 @@ public class NewLookActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        UxKit.initMode(this);                                          // 0.117.0 (F4): Simple / Research decided once, before the ECG page writes labrador_ecg_control
         ScaleSetting.load(this);                                       // 0.54.0
         EcgScenario.load(this);                                        // 0.79.0
         EcgReport.reportDir = getExternalFilesDir(null);
@@ -253,7 +256,7 @@ public class NewLookActivity extends Activity {
                         if (!isConnected()) { toast("Connect this strap first."); return; }
                         if (state != ST_ECG) { boolean fn = fromNew; fromNew = false; try { openEcgScreen(); } finally { fromNew = fn; } }      // 0.104.0 (merge): no 5 s countdown here (the shared start replaces it), so its cuff question cannot come up as a second one
                         ui.postDelayed(() -> BpCapture.before(this, () -> triGo(tapRun)), 1500L);      // 0.104.0: the cuff question once, in the tapped copy, BEFORE triGo fixes the shared start time (now + 30 s) and launches the chain
-                    } catch (Throwable e) { toast("Could not start the lead run: " + e); }
+                    } catch (Throwable e) { toast(UxKit.research(this) ? "Could not start the lead run: " + e : "The lead run could not start; the rest works."); }
                 }, 900L);
             }
         }
@@ -355,7 +358,7 @@ public class NewLookActivity extends Activity {
                     + (missing.isEmpty() ? "." : ". " + TriGo.names(missing) + ": not installed on this phone."));
             ui.removeCallbacks(triRun); ui.post(triRun);
             if (!chain.isEmpty()) ui.postDelayed(() -> triForward(chain, self, at), TriGo.FIRST_LAUNCH_MS);
-        } catch (Throwable e) { triAtMs = 0L; try { LeadRun.disarm(); LeadRun.restoreSettings(this, this, "failed"); } catch (Throwable ignored) { } toast("TRI-GO failed: " + e); }      // 0.107.0 review fix: settings forced before the failure go back
+        } catch (Throwable e) { triAtMs = 0L; try { LeadRun.disarm(); LeadRun.restoreSettings(this, this, "failed"); } catch (Throwable ignored) { } toast(UxKit.research(this) ? "TRI-GO failed: " + e : "The shared start did not work; this strap can still start on its own."); }      // 0.107.0 review fix: settings forced before the failure go back
     }
 
     /** 0.107.0: the copies of a run that are installed here, A, B, C order (a plain TRI-GO: every installed copy). */
@@ -409,7 +412,7 @@ public class NewLookActivity extends Activity {
             for (int k = 0; k < triMissing.length(); k++) { String l = String.valueOf(triMissing.charAt(k)); st.append(st.length() > 0 ? "\n" : "").append(l).append(": ").append(TriGo.appName(l)).append(" is not installed on this phone"); }
             if (triObserve) st.append(st.length() > 0 ? "\n" : "").append(me).append(" does not record in ").append(TriGo.base(triLead)).append(": it shows the result here");
         }
-        return TriGo.pill(triAtMs, now, java.util.TimeZone.getDefault(), triLetters, fingers, st.toString());
+        return TriGo.pill(triAtMs, now, java.util.TimeZone.getDefault(), triLetters, fingers, st.toString(), RunNeeds.pillLine(triLead));      // 0.119.0: the run's badge
     }
 
     // 0.107.0: the copy that coordinates a run it is not part of: the other copies' status once a second, then the result card
@@ -738,6 +741,7 @@ public class NewLookActivity extends Activity {
             reportBaseline = newest;
             bannerFile = nf;
             bannerPending = true;
+            try { if (ecgPage != null) ecgPage.reportReady(nf); } catch (Throwable ignored) { }      // 0.117.0 (F5): the Done card offers Open report / Share PDF at once
             if (state != ST_REPORT && state != ST_ECG && state != ST_START && banner != null) banner.setVisibility(View.VISIBLE);      // 0.43.2: not over the reading page (it covered START / STOP and Send); Home shows it
         }
     }
@@ -1108,7 +1112,7 @@ public class NewLookActivity extends Activity {
         ecgTips = null;
         ecgPage = new EcgPage(this);
         try { ecgPage.build((FrameLayout) container, col, top, status, verdict, waveCard, stats, ecgStartBtn); }
-        catch (Throwable t) { toast("Reading page: " + t.getClass().getSimpleName() + " (the rest works)"); }
+        catch (Throwable t) { toast(UxKit.research(this) ? "Reading page: " + t.getClass().getSimpleName() + " (the rest works)" : "Part of this page did not load; the rest works."); }
 
         // markers folded away (still work when opened)
         markViews = new View[]{markLabel, markRow1, markRow2, cuff};

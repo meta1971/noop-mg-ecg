@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): caliper text: the scale tag is ScaleSetting.SCALE_TAG ("scale measured ±5 %", 0.114.0) in place of the stale "scale provisional". Text only.
 // FILE VERSION 0.101.0 (29 Nov 2026, later): a second row of tools: Caliper (two draggable lines: time, rate and the QT-style gap in ms, in mV and mm at the paper scale), Edit beats (tap to relabel or delete a beat, add a missed one; saved beside the report as <report>.beats, the raw and the report are untouched) and Edited HRV (the HRV of the beats as you left them, beside the automatic one), plus a 'PDF page' pill (ReadingPdf: the one-page report).
 // FILE VERSION 0.101.0 (29 Nov 2026): three tool buttons under the span chips: Gain (the live graph's setting: auto, 5, 10, 20, 40 mm/mV), Low-pass (off, 30, 20 Hz, run forward and backward so an R wave stays under its beat mark) and Speed (shows the paper speed in mm/s of the window on screen; a tap sets 25, then 50). A corner label reads the speed and gain as drawn. Display only: the stored trace is already 0.67 to 40 Hz and nothing is saved or analysed from these.
 // FILE VERSION 0.94.0 (26 Nov 2026): under the trace the whole recording in one strip (OverviewView: trace in miniature, why each stretch is or is not clean, wrist-movement ticks, rail and recovery marks, a gold box for the window above, drag it to scrub),
@@ -146,7 +147,7 @@ public class StripActivity extends Activity {
                         if (mine.size() < 5) err = "The raw file holds too few records (" + mine.size() + ") to draw.";
                         else s = EcgR16Analyzer.stripQuiet(mine);
                     }
-                } catch (Throwable t) { err = "Could not read the stored samples: " + t.getClass().getSimpleName(); }
+                } catch (Throwable t) { err = UxKit.research(StripActivity.this) ? "Could not read the stored samples: " + t.getClass().getSimpleName() : "The stored samples could not be read; the report itself is safe."; }
                 final EcgR16Analyzer.Strip ss = s; final String ee = err;
                 final String editText = BeatEdits.read(editFile);
                 byte[] kk = null, mm = null; List<StripSegments.Win> ww = null;
@@ -692,7 +693,7 @@ public class StripActivity extends Activity {
             if (Double.isNaN(cal[0])) return "Caliper: tap the trace to place A.";
             if (Double.isNaN(cal[2])) return String.format(Locale.UK, "Caliper: A at %s. Tap again to place B.", StripViewport.clock(cal[0]));
             double dt = Math.abs(cal[2] - cal[0]) * 1000.0, dv = Math.abs(cal[3] - cal[1]) * 1000.0;
-            return String.format(Locale.UK, "Caliper:  %.0f ms  (%.0f bpm as one beat gap)  \u00b7  %.0f \u00b5V%s", dt, dt >= 250 && dt <= 3000 ? 60000.0 / dt : Double.NaN, dv, ScaleSetting.verified() ? "" : " (scale provisional)");
+            return String.format(Locale.UK, "Caliper:  %.0f ms  (%.0f bpm as one beat gap)  \u00b7  %.0f \u00b5V%s", dt, dt >= 250 && dt <= 3000 ? 60000.0 / dt : Double.NaN, dv, ScaleSetting.verified() ? "" : " (" + ScaleSetting.SCALE_TAG + ")");      // 0.117.0: was the stale "scale provisional"
         }
 
         // 0.94.0: for the overview

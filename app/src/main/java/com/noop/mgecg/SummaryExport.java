@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): (SL13) mg_export_info.csv gains r26_rows and r26_runs, and the export gains mg_pulse_wave.csv: one row per pulse-wave snapshot
+//   kept in daylog.db table r26 in the period (PulseWave.csvRow: pulse rate, amplitude, amplitude per mA, level, PI where valid, rise, width, breathing, quality).
+
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -396,6 +399,14 @@ final class SummaryExport {
                 q = db.rawQuery("SELECT ver, COUNT(*) FROM other_rec GROUP BY ver ORDER BY ver", null);
                 try { while (q.moveToNext()) info.append("other_rec_v").append(q.getInt(0)).append(',').append(q.getLong(1)).append('\n'); } finally { q.close(); }
             } catch (Throwable t) { info.append("error_idx,").append(Rows.q(String.valueOf(t))).append('\n'); }
+            // ---- 0.119.0 (SL13): the pulse-wave snapshots kept in table r26 (30 days): counts, and one row per snapshot with the PulseWave numbers
+            try {
+                long[] pw = DayLog.r26Count(app);
+                info.append("r26_rows,").append(pw[2]).append('\n').append("r26_runs,").append(pw[0]).append('\n');
+                StringBuilder pb = new StringBuilder(PulseWave.csvHeader()).append('\n');
+                for (PulseWave.Run pr : PulseWave.analyseAll(DayLog.r26Rows(app, since, Long.MAX_VALUE), DayLog.r18Source(app))) pb.append(PulseWave.csvRow(pr)).append('\n');
+                files.put("mg_pulse_wave.csv", pb.toString());
+            } catch (Throwable t) { info.append("error_r26,").append(Rows.q(String.valueOf(t))).append('\n'); }
         }
 
         // ---- v16 (stored ECG) and v26 (optical pulse) records from the raw history files

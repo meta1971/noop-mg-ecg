@@ -8,6 +8,11 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): two optional fields at the END of the version-2 extension block, written only when set (the hands-only runs L9 to L12; every other packet is byte for byte as 0.118.0):
+// noiseBlk (int nBlk, then BLK floats a block: start s on the strap clock from strapStart, RMS uV of the residual (raw minus the median beat at each beat) in 0.5-5 Hz, in 8-25 Hz and in 48-52 Hz, lead-on share;
+// NaN = not measured) and the floor trace of a strap with no lead (run L10 B / C: int trFs, int trSec, trSec floats = strap time of each second from strapStart, int zLen, zLen bytes = trSec x trFs samples of the
+// 0.67-40 Hz trace in 0.5 uV steps, int16 deltas mod 2^16, -32768 = no sample, deflated). A 0.108.0 to 0.118.0 reader skips them (it stops reading the block after the windows); this reader accepts a block without them.
+// The extension block is no longer left after the windows when there are none (wn = 0): the new fields may follow.
 // FILE VERSION 0.108.0 (2 Dec 2026): wire version 2 = the version-1 body unchanged, then int extLen and an extension block of extLen bytes: int nAmp, nAmp floats (rAmpUv, the R amplitude of every clean beat, parallel
 // to beatS), int winN, int winPre, int winLen, int zLen, zLen bytes (winZ: the windows of the first winN clean beats, int16 microvolts, each window delta-coded, the whole block deflated). A reader takes the fields it
 // knows from the block and skips the rest, so a later version can append fields inside it. toBytes writes version 1 (byte for byte as 0.104.0) when neither new field is set. An older copy (0.104.0 to 0.107.0)
@@ -34,6 +39,11 @@ public final class LeadPacket {
     // 0.108.0 (version 2, optional: null / 0 in a version-1 packet)
     public float[] rAmpUv;    // R amplitude of each clean beat AS RECORDED (signed, uV, from the beat's own baseline), parallel to beatS; its spread (IQR / median) shows how steady the contact was
     public int winN, winPre, winLen; public byte[] winZ;   // the windows of the first winN clean beats (the same order as beatS), winPre samples before the apex, winLen samples each, encoded by setWindows
+    // 0.119.0 (optional, at the end of the extension block, only when set)
+    public float[] noiseBlk;  // BLK floats per block of BLOCK_S seconds: start s (strap clock, from strapStart), 0.5-5 Hz, 8-25 Hz, 48-52 Hz RMS uV of the residual, lead-on share
+    public int trFs; public float[] trSecT; public byte[] trZ;   // the floor trace (a strap with no lead): trFs samples a second, the strap time of each second (s from strapStart, NaN = missing), encoded by setTrace
+    public static final int BLK = 5, MAX_BLK = 400, MAX_TR_SEC = 600, TR_Z_MAX = 200000;
+    public static final double TR_STEP_UV = 0.5;
 
     public static final int MAX_BEATS = 20000, MAX_SAMPLES = 4096;
     public static final int MAX_WIN = 2000, MAX_EXT = 262144, WIN_CLAMP_UV = 16000;      // 0.108.0
@@ -120,7 +130,10 @@ public final class LeadPacket {
 
     // ------------------------------------------------------------------ 0.108.0: the extension block
     /** True when a version-2 field is set (toBytes then writes version 2). */
-    boolean hasExt() { return rAmpUv != null || (winN > 0 && winZ != null); }
+    boolean hasExt() { return rAmpUv != null || (winN > 0 && winZ != null) || hasHand(); }
+    /** 0.119.0: true when a noise block list or a floor trace is set (they are written after the windows). */
+    boolean hasHand() { return (noiseBlk != null && noiseBlk.length >= BLK) || hasTrace(); }
+    private boolean hasTrace() { return trFs > 0 && trFs <= 500 && trSecT != null && trSecT.length > 0 && trSecT.length <= MAX_TR_SEC && trZ != null && trZ.length > 0; }
 
     private byte[] ext(int nb) throws java.io.IOException {
         ByteArrayOutputStream bo = new ByteArrayOutputStream(64 + 4 * Math.min(nb, len(rAmpUv)) + (winZ == null ? 0 : winZ.length));
@@ -132,6 +145,16 @@ public final class LeadPacket {
         boolean win = winN > 0 && winZ != null && winN <= nb && winN <= MAX_WIN && winLen > 0 && winLen <= MAX_SAMPLES && winPre >= 0 && winPre < winLen;
         o.writeInt(win ? winN : 0); o.writeInt(win ? winPre : 0); o.writeInt(win ? winLen : 0); o.writeInt(win ? winZ.length : 0);
         if (win) o.write(winZ);
+        if (hasHand()) {      // 0.119.0: only when set, so every other packet keeps its 0.118.0 bytes
+            int nk = noiseBlk == null ? 0 : Math.min(noiseBlk.length / BLK, MAX_BLK);
+            o.writeInt(nk);
+            for (int i = 0; i < nk * BLK; i++) o.writeFloat(noiseBlk[i]);
+            boolean tr = hasTrace();
+            o.writeInt(tr ? trFs : 0); o.writeInt(tr ? trSecT.length : 0);
+            if (tr) for (float v : trSecT) o.writeFloat(v);
+            o.writeInt(tr ? trZ.length : 0);
+            if (tr) o.write(trZ);
+        }
         o.flush();
         return bo.toByteArray();
     }
@@ -144,13 +167,70 @@ public final class LeadPacket {
             if (na < 0 || (na != 0 && na != nb) || (long) na * 4L > in.available()) return false;
             if (na > 0) { p.rAmpUv = new float[na]; for (int i = 0; i < na; i++) { float v = in.readFloat(); if (Float.isNaN(v) || Float.isInfinite(v)) return false; p.rAmpUv[i] = v; } }
             int wn = in.readInt(), wp = in.readInt(), wl = in.readInt(), zl = in.readInt();
-            if (wn == 0) { if (zl != 0) return false; return true; }
-            if (wn < 0 || wn > nb || wn > MAX_WIN || wl <= 0 || wl > MAX_SAMPLES || wp < 0 || wp >= wl || zl <= 0 || zl > in.available()) return false;
-            byte[] z = new byte[zl]; in.readFully(z);
-            if (inflate(z, wn, wl) == null) return false;      // checked here, decoded again when needed (windows())
-            p.winN = wn; p.winPre = wp; p.winLen = wl; p.winZ = z;
+            if (wn == 0) { if (zl != 0) return false; }
+            else {
+                if (wn < 0 || wn > nb || wn > MAX_WIN || wl <= 0 || wl > MAX_SAMPLES || wp < 0 || wp >= wl || zl <= 0 || zl > in.available()) return false;
+                byte[] z = new byte[zl]; in.readFully(z);
+                if (inflate(z, wn, wl) == null) return false;      // checked here, decoded again when needed (windows())
+                p.winN = wn; p.winPre = wp; p.winLen = wl; p.winZ = z;
+            }
+            if (in.available() >= 4) return readHand(p, in);      // 0.119.0: the noise blocks and the floor trace; a block that ends after the windows (0.108.0 to 0.118.0) has none
             return true;
         } catch (Throwable t) { return false; }
+    }
+
+    /** 0.119.0: the noise blocks and the floor trace after the windows; trailing bytes (a later version) are skipped. False when what it knows is malformed. */
+    private static boolean readHand(LeadPacket p, DataInputStream in) throws java.io.IOException {
+        int nb = in.readInt();
+        if (nb < 0 || nb > MAX_BLK || (long) nb * BLK * 4L > in.available()) return false;
+        if (nb > 0) { p.noiseBlk = new float[nb * BLK]; for (int i = 0; i < p.noiseBlk.length; i++) { float v = in.readFloat(); if (Float.isInfinite(v)) return false; p.noiseBlk[i] = v; } }
+        if (in.available() < 12) return false;
+        int fs = in.readInt(), ns = in.readInt();
+        if (fs == 0 && ns == 0) { int z0 = in.readInt(); return z0 == 0; }
+        if (fs <= 0 || fs > 500 || ns <= 0 || ns > MAX_TR_SEC || (long) ns * 4L > in.available()) return false;
+        float[] st = new float[ns]; for (int i = 0; i < ns; i++) { float v = in.readFloat(); if (Float.isInfinite(v)) return false; st[i] = v; }
+        int zl = in.readInt();
+        if (zl <= 0 || zl > TR_Z_MAX || zl > in.available()) return false;
+        byte[] z = new byte[zl]; in.readFully(z);
+        if (inflate(z, ns, fs) == null) return false;
+        p.trFs = fs; p.trSecT = st; p.trZ = z;
+        return true;
+    }
+
+    // ------------------------------------------------------------------ 0.119.0: the floor trace
+    /** Stores a trace of whole seconds (x.length = secT.length x fs samples, uV, NaN = no sample): 0.5 uV steps clamped to +-16383 uV, int16 deltas mod 2^16, -32768 = no sample, deflated. When the block is larger
+     *  than TR_Z_MAX the later seconds are left out (halved) until it fits. Returns the seconds stored (0: none). */
+    public int setTrace(double[] x, float[] secT, int fs) {
+        trFs = 0; trSecT = null; trZ = null;
+        if (x == null || secT == null || fs <= 0 || fs > 500 || secT.length == 0) return 0;
+        int ns = Math.min(Math.min(secT.length, x.length / fs), MAX_TR_SEC);
+        while (ns > 0) {
+            byte[] raw = new byte[ns * fs * 2]; int last = 0;
+            for (int i = 0, q = 0; i < ns * fs; i++) {
+                double v = x[i]; int s = Double.isNaN(v) || Double.isInfinite(v) ? -32768 : (int) Math.round(Math.max(-32767.0, Math.min(32767.0, v / TR_STEP_UV)));
+                int d = (s - last) & 0xFFFF; last = s;
+                raw[q++] = (byte) (d >> 8); raw[q++] = (byte) d;
+            }
+            Deflater df = new Deflater(Deflater.BEST_COMPRESSION);
+            try {
+                df.setInput(raw); df.finish();
+                ByteArrayOutputStream bo = new ByteArrayOutputStream(raw.length / 2 + 64); byte[] buf = new byte[8192];
+                while (!df.finished()) { int k = df.deflate(buf); bo.write(buf, 0, k); if (bo.size() > TR_Z_MAX) break; }
+                if (df.finished() && bo.size() <= TR_Z_MAX) { trFs = fs; trSecT = java.util.Arrays.copyOf(secT, ns); trZ = bo.toByteArray(); return ns; }
+            } finally { df.end(); }
+            ns = ns / 2;
+        }
+        return 0;
+    }
+
+    /** The stored trace in uV (trSecT.length x trFs samples, NaN = no sample), or null. */
+    public float[] trace() {
+        if (!hasTrace()) return null;
+        short[] s = inflate(trZ, trSecT.length, trFs);
+        if (s == null) return null;
+        float[] out = new float[s.length]; int last = 0;
+        for (int i = 0; i < s.length; i++) { int v = (short) (last + s[i]); last = v; out[i] = v == -32768 ? Float.NaN : (float) (v * TR_STEP_UV); }
+        return out;
     }
 
     /** Stores the beat windows (each winLen samples, pre samples before the apex, uV; the first ones of beatS, in its order): clamped to +-WIN_CLAMP_UV, rounded to 1 uV, delta-coded per window, deflated.

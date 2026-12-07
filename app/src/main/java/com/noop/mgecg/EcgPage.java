@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): Lab sheet rows carry the badge of what they need (needLine, RunNeeds: guided tests A to G, T, every lead run, S); the lead runs are listed hands only first; leadStart("L12") asks for the chest pair (L12a V1 + V4, L12b V2 + V5, L12c V3 + V6) as L6 asks for its site. Nothing else changes.
+// FILE VERSION 0.117.0 (6 Dec 2026): screens only (plan117 F4, F5, F6, F9). Live coach: CoachRules steps once a second in update() from values the page already reads (Live500 counters lastN / lastFrN / lastRailN, LiveBands, LiveMotion, RingGuard, the missed-beat gate) and gives the live tip card and the classic status line (replaces LiveScreenLogic.tip). Done: card 'Making your report', then Open report and Share PDF (ReadingPdf.make(a, report, true)) once the report file exists (2 s check of 36 names, and NewLookActivity.reportReady). Research mode only: Lab row, NEXT TEST, the 3-lead and 6-lead pill, Send (zip) and its note, the band breakdown, raw failure names (Simple: 'Part of this page did not load; the rest works.'). Strap check in plain words in Simple (Labels.strapCheck), poor-contact line (Labels.poorContact, Live500.offSec). Noise: 'Signal noise 27 µV (good up to 27 µV)', µV everywhere on this page. Latest card: the report's summary colour and first heart sentence (MeaningBridge.latest). Ring sheets: 'What this number means' (MetricMeaning rows). After a reading the research-notes thread ends with BaselineStore.refresh. 48 dp targets, role Button, ring content descriptions. AFE banner path from AfeHealth.FIX. Notes, files, stop rules, commands and every measurement unchanged.
 // FILE VERSION 0.116.0 (6 Dec 2026): notes only, plus one banner. After a reading (research-notes thread): afe_health (AfeHealth on the console capture of yesterday and today,
 //   8 s and 160 s after the stop; state kept for the Home banner by AfeHealthPrefs) and, when the strap's sensor chip is not taking its settings, a plain banner on this page
 //   until the next reading starts; startup_tau_s / startup_step_counts / startup_resid (EcgR16Analyzer.startupDecay on the reading's R16, read only); pro_pole_hz / pro_inverted (ProAnalysis.tags); the R17 notes now come from
@@ -91,8 +93,14 @@ final class EcgPage {
     private LinearLayout replayCard; private ReplayView replayView; private volatile boolean replayLoading; private long replayFor = -1L;      // 0.44.0: replay of the finished reading
     private LinearLayout setupBody;
     private LinearLayout afeCard; private TextView afeText; private volatile long afeFor = -1L;      // 0.116.0 (N1): the sensor-chip banner of the reading that started at afeFor (seconds); -1 = none
-    static final String AFE_BANNER = "The strap's sensor chip did not take its settings for this reading. Restart the strap (Health > You > Research and tests > RESEARCH > Restart strap), then take the reading again.";
+    static final String AFE_BANNER = "The strap's sensor chip did not take its settings for this reading. Restart the strap (" + AfeHealth.FIX + "), then take the reading again.";      // 0.117.0: Restart strap sits at the top of Research and tests
     private final TextView[] rowValues = new TextView[9];
+    // 0.117.0 (F6): the recording coach (CoachRules) behind the live tip card and the classic status line; one step a second from update()
+    private final CoachRules coach = new CoachRules(); private int coachKind = CoachRules.NONE;
+    // 0.117.0 (F5): the Done card: "Making your report", then Open report and Share PDF once the report file exists
+    private LinearLayout doneCard, doneBtns; private TextView doneTitle, doneBody; private volatile File doneReport; private long doneFor = -1L;
+    private LinearLayout labRow;      // 0.117.0 (F4): the Lab row of READING SETUP (Research mode only)
+    static final String FAIL_SIMPLE = "Part of this page did not load; the rest works.";
     private ScrollView scrollRef;
     private boolean guidedThisRun, detailsOpen, readyCancelled;
     // 0.46.0: noise-adaptive display smoothing: the clean view (heavier smoothing between the beats, display only) switches on by itself after 6 s above 40 uV of 8-25 Hz noise and off again after 12 s below 30 uV; the recording is not changed
@@ -221,6 +229,7 @@ final class EcgPage {
                         if (iv != null) ReadingNotes.put(d, startSec, CrossChecks.INTEGRITY_KEY, iv);
                     }
                 } catch (Throwable ignored) { }
+                try { BaselineStore.refresh(ctx, d, startSec); } catch (Throwable ignored) { }      // 0.117.0 (F1, B1): "your usual" re-reads this reading's notes (afe_health, pro_pole_hz); worker thread
             } catch (Throwable ignored) { }
         } }, "research-notes");
         th.setPriority(Thread.MIN_PRIORITY); th.start();
@@ -250,8 +259,10 @@ final class EcgPage {
     void fail(String step, Throwable e) {
         failures += (failures.isEmpty() ? "" : "; ") + step + ": " + e.getClass().getSimpleName();
         try { pr.edit().putString("page_fail", failures).apply(); } catch (Throwable ignored) { }
-        if (footer != null) { footer.setText("Page note: " + failures + " (the rest works)"); footer.setVisibility(View.VISIBLE); }
+        if (footer != null) { footer.setText(failText()); footer.setVisibility(View.VISIBLE); }
     }
+    /** 0.117.0 (F4): the raw step and exception names only in Research mode. */
+    private String failText() { return UxKit.research(a) ? "Page note: " + failures + " (the rest works)" : FAIL_SIMPLE; }
 
     /** MainActivity's font pass must not flatten the weights of this page. */
     boolean skipFont(View v) { return v == colRef || v == bar; }
@@ -340,11 +351,11 @@ final class EcgPage {
         try { buildRunning(col, waveCard); } catch (Throwable e) { fail("live trace", e); }
         try { buildDetails(col); } catch (Throwable e) { fail("details", e); }
         try { buildCards(col); } catch (Throwable e) { fail("next test and setup", e); }
-        try { leadPill = LeadSheet.attach(this, a, bar, start, col); } catch (Throwable e) { fail("lead run pill", e); }      // 0.104.0
+        try { leadPill = LeadSheet.attach(this, a, bar, start, col); if (leadPill != null && !UxKit.research(a)) leadPill.setVisibility(View.GONE); } catch (Throwable e) { fail("lead run pill", e); }      // 0.104.0; 0.117.0: shown in Research mode only (applyMode)
         try {
             footer = t("", 11, GOLD, 400); footer.setGravity(Gravity.CENTER); footer.setVisibility(View.GONE);
             col.addView(footer, lp(-1, -2, 12));
-            String old = pr.getString("page_fail", ""); if (!failures.isEmpty()) { footer.setText("Page note: " + failures + " (the rest works)"); footer.setVisibility(View.VISIBLE); }
+            String old = pr.getString("page_fail", ""); if (!failures.isEmpty()) { footer.setText(failText()); footer.setVisibility(View.VISIBLE); }
             else if (!old.isEmpty()) pr.edit().remove("page_fail").apply();
         } catch (Throwable e) { /* cosmetic */ }
         applyMode(REST);
@@ -368,7 +379,8 @@ final class EcgPage {
         headerRow = hrow(); headerRow.setGravity(Gravity.TOP);
         TextView back = t("\u2039", 28, INK, 300); back.setGravity(Gravity.CENTER); back.setBackground(HealthViews.glass(a, 20)); back.setContentDescription("Back");
         back.setOnClickListener(v -> { if (!running) a.onBackPressed(); else a.toast("A reading is running. Tap STOP to end it."); });
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(40), dp(40)); bp.rightMargin = dp(12); headerRow.addView(back, bp);
+        HealthActivity.asButton(back);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(48), dp(48)); bp.rightMargin = dp(12); headerRow.addView(back, bp);      // 0.117.0 (F9): 48 dp (was 40)
         LinearLayout l = new LinearLayout(a); l.setOrientation(LinearLayout.VERTICAL);
         greetView = t("", 13, MUT, 400); titleView = t("", 28, INK, 400); titleView.setPadding(0, dp(6), 0, 0);
         l.addView(greetView); l.addView(titleView);
@@ -422,11 +434,23 @@ final class EcgPage {
         stTitle = t("", 14, INK, 600); stTitle.setLineSpacing(0, 1.15f); stSub = t("", 11, MUT, 400); stSub.setLineSpacing(0, 1.15f);
         left.addView(stTitle); left.addView(stSub, lp(-2, -2, 2));
         r.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
-        stPill = HeartGraph.pill(a, "Send", 0x1A2EE6A8, 0xFF2EE6A8);
+        stPill = HeartGraph.pill(a, "Send", 0x1A2EE6A8, 0xFF2EE6A8); tap48(stPill);
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2); pp.leftMargin = dp(10); r.addView(stPill, pp);
         statusCard.addView(r, new LinearLayout.LayoutParams(-1, -2));
         sendNote = t("", 11, MUT, 400); sendNote.setLineSpacing(0, 1.2f); sendNote.setVisibility(View.GONE); statusCard.addView(sendNote, lp(-1, -2, 8));
         col.addView(statusCard, lp(-1, -2, 14));
+        doneCard = glass(14); doneCard.setVisibility(View.GONE);      // 0.117.0 (F5): the report of the reading that just ended, one tap away
+        doneTitle = t(Labels.PREPARING_T, 15, INK, 600); doneCard.addView(doneTitle);
+        doneBody = t(Labels.PREPARING_B, 12, MUT, 400); doneBody.setLineSpacing(0, 1.2f); doneCard.addView(doneBody, lp(-1, -2, 4));
+        doneBtns = hrow(); doneBtns.setVisibility(View.GONE);
+        TextView openB = HeartGraph.pill(a, "Open report", 0x1A2FA8F0, BLUE); tap48(openB);
+        openB.setOnClickListener(v -> { try { File f = doneReport; if (f != null) a.openReport(f); } catch (Throwable e) { fail("open report", e); } });
+        TextView shareB = HeartGraph.pill(a, "Share PDF", 0x1A2EE6A8, 0xFF2EE6A8); tap48(shareB);
+        shareB.setOnClickListener(v -> { try { File f = doneReport; if (f != null) ReadingPdf.make(a, f, true); } catch (Throwable e) { fail("share PDF", e); } });
+        LinearLayout.LayoutParams ob = new LinearLayout.LayoutParams(0, -2, 1f); ob.rightMargin = dp(8); doneBtns.addView(openB, ob);
+        doneBtns.addView(shareB, new LinearLayout.LayoutParams(0, -2, 1f));
+        doneCard.addView(doneBtns, lp(-1, -2, 10));
+        col.addView(doneCard, lp(-1, -2, 10));
         afeCard = glass(14); afeCard.setVisibility(View.GONE);      // 0.116.0 (N1): the sensor-chip banner after a reading (plain words; never blocks anything)
         afeCard.addView(caps("STRAP SENSOR CHIP"));
         afeText = t(AFE_BANNER, 14, ROSE, 400); afeText.setLineSpacing(0, 1.25f); afeCard.addView(afeText, lp(-1, -2, 8));
@@ -464,7 +488,7 @@ final class EcgPage {
         planView = t("", 14, INK, 400); planView.setLineSpacing(0, 1.25f);
         col.addView(planView, lp(-2, -2, 8));
         verdictView = t("", 14, INK, 400); verdictView.setLineSpacing(0, 1.25f); verdictView.setVisibility(View.GONE); col.addView(verdictView, lp(-2, -2, 8));      // 0.61.0: one line after a reading, and a way back to the ready screen
-        retakePill = HeartGraph.pill(a, "Take another reading", 0x1A2FA8F0, BLUE); retakePill.setVisibility(View.GONE);
+        retakePill = HeartGraph.pill(a, "Take another reading", 0x1A2FA8F0, BLUE); retakePill.setVisibility(View.GONE); tap48(retakePill);
         retakePill.setOnClickListener(v -> { try { if (!running) { detailsOpen = false; applyMode(REST); } } catch (Throwable e) { fail("retake", e); } });
         col.addView(retakePill, lp(-2, -2, 10));
         noteView = t("Research only: not a diagnosis. The strap's own check and your report show how reliable each reading was.", 11, MUT, 400); noteView.setLineSpacing(0, 1.2f);
@@ -484,6 +508,7 @@ final class EcgPage {
                     final RingDetail.Data data = RingDetail.load(a, a.loadReports(), a.getExternalFilesDir(null));
                     a.runOnUiThread(new Runnable() { @Override public void run() {
                         try { if (!d.isShowing()) return; box.removeAllViews(); box.addView(ring == 0 ? RingDetail.hrView(a, data) : ring == 1 ? RingDetail.hrvView(a, data) : RingDetail.qualityView(a, data)); } catch (Throwable e) { fail("ring detail", e); }
+                        try { if (d.isShowing()) addMeaning(box, ring); } catch (Throwable ignored) { }      // 0.117.0 (F3): what the number means (MetricMeaning), folded
                     } });
                 } catch (Throwable e) { final Throwable ee = e; try { a.runOnUiThread(new Runnable() { @Override public void run() { fail("ring detail", ee); } }); } catch (Throwable ignored) { } }
             } });
@@ -491,8 +516,58 @@ final class EcgPage {
         } catch (Throwable e) { fail("ring detail", e); }
     }
 
+    /** 0.117.0 (F9): a pill or chip used as a button: 48 dp tall at least, centred, spoken as a button. */
+    private void tap48(TextView v) { try { v.setMinHeight(dp(48)); v.setGravity(Gravity.CENTER); HealthActivity.asButton(v); } catch (Throwable ignored) { } }
+
+    /** 0.117.0 (F5): the saved report of the reading that started at startSec (its name carries the live file's start, a second or two later), or null. Checks 36 names, no listing. */
+    static File reportFor(File dir, long startSec) {
+        if (dir == null || startSec <= 0) return null;
+        for (long u = startSec - 5; u <= startSec + 30; u++) { File f = new File(dir, "ecg_report_" + u + ".html"); if (f.isFile() && f.length() > 0) return f; }
+        return null;
+    }
+    /** 0.117.0 (F5): NewLookActivity saw a new report file: when it is this reading's, the Done card offers it. */
+    void reportReady(File f) {
+        try {
+            if (f == null || mode != DONE || running) return;
+            long u = ProReportMaker.unixOf(f), st = startMs / 1000L;
+            if (u >= st - 5 && u <= st + 30) { doneReport = f; showDone(); }
+        } catch (Throwable ignored) { }
+    }
+    private void showDone() {
+        if (doneCard == null) return;
+        boolean on = mode == DONE && !running;
+        doneCard.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) return;
+        File f = doneReport;
+        doneTitle.setText(f != null ? "Your report is ready" : Labels.PREPARING_T);
+        doneBody.setVisibility(f != null ? View.GONE : View.VISIBLE);
+        doneBtns.setVisibility(f != null ? View.VISIBLE : View.GONE);
+    }
+
     private void setRing(int i, float f, int col, String big, String lab, String cap) { rFrac[i] = f; rCol[i] = col; rBig[i] = big; rLab[i] = lab; rCap[i] = cap; }
-    private void drawRings() { if (rings != null) rings.invalidate(); }
+    private void drawRings() {
+        if (rings == null) return;
+        rings.invalidate();
+        try { rings.setContentDescription(ringsSay(rLab, rBig) + " Tap a ring for graphs by time of day."); } catch (Throwable ignored) { }      // 0.117.0 (F9)
+    }
+    /** 0.117.0 (F9, TalkBack): "Heart rate 66 bpm. HRV 14 ms. Reading quality A, excellent." from the three rings as shown. Pure. */
+    static String ringsSay(String[] lab, String[] big) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 3 && i < lab.length && i < big.length; i++) {
+            String v = big[i] == null || big[i].isEmpty() || "--".equals(big[i]) || "\u2014".equals(big[i]) ? null : big[i];
+            String l = lab[i] == null ? "" : lab[i];
+            String say;
+            if (l.equals("HEART RATE")) say = "Heart rate " + (v == null ? "not measured" : v + " bpm");
+            else if (l.equals("HRV") || l.equals("STRAP HRV")) say = (l.equals("HRV") ? "HRV " : "Strap HRV ") + (v == null ? "not measured" : v + " ms");
+            else if (l.equals("GRADE")) say = "Reading quality " + (v == null ? "not graded" : v + ", " + gradeWord(v));
+            else if (l.equals("NOISE")) say = "Signal noise " + (v == null ? "not measured" : v + " microvolts");
+            else if (l.equals("STRAP CHECK")) say = "The strap's rhythm check " + (v == null ? "" : v.replace("%", " percent"));
+            else say = l.toLowerCase(Locale.UK) + " " + (v == null ? "" : v);
+            b.append(b.length() > 0 ? " " : "").append(say.trim()).append('.');
+        }
+        return b.toString();
+    }
+    static String gradeWord(String g) { char c = g == null || g.isEmpty() ? '?' : Character.toUpperCase(g.charAt(0)); return c == 'A' ? "excellent" : c == 'B' ? "good" : c == 'C' ? "fair" : c == 'D' ? "poor" : "not graded"; }
 
     private void buildRunning(LinearLayout col, LinearLayout waveCard) {
         waveHost = glass(12);
@@ -539,7 +614,7 @@ final class EcgPage {
         whyHint = t("What made it noisy? One tap labels this reading.", 12, GOLD, 400); resultDetails.addView(whyHint, lp(-1, -2, 12));
         whyRow = new LinearLayout(a); whyRow.setOrientation(LinearLayout.HORIZONTAL);
         for (final String w : WHY) {
-            final TextView b = chip(w); b.setTextSize(11); b.setPadding(dp(4), dp(9), dp(4), dp(9));
+            final TextView b = chip(w); b.setTextSize(11); b.setPadding(dp(4), dp(9), dp(4), dp(9)); tap48(b);      // 0.117.0 (F9): 48 dp
             b.setOnClickListener(v -> { ReadingNotes.put(dir(), startMs / 1000L, "why", w); for (int i = 0; i < whyRow.getChildCount(); i++) { TextView o = (TextView) whyRow.getChildAt(i); o.setTextColor(o.getText().toString().equals(w) ? BLUE : INK); } a.toast("Noted: " + w); });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f); p.rightMargin = dp(4); whyRow.addView(b, p);
         }
@@ -574,9 +649,21 @@ final class EcgPage {
         if (detailsBody != null) detailsBody.setVisibility(on && detailsOpen ? View.VISIBLE : View.GONE);
     }
 
+    /** 0.117.0 (F3): the MetricMeaning rows of a ring (HR, RMSSD or STRAP_HRV, GRADE) under its sheet, behind a "What this number means" fold. */
+    private void addMeaning(LinearLayout box, int ring) {
+        String id = ring == 0 ? MetricMeaning.HR : ring == 1 ? ("STRAP HRV".equals(rLab[1]) ? MetricMeaning.STRAP_HRV : MetricMeaning.RMSSD) : MetricMeaning.GRADE;
+        String v = rBig[ring]; boolean have = v != null && !v.isEmpty() && !"--".equals(v);
+        String yours = !have ? "" : ring == 0 ? "Your " + (mode == DONE ? "reading" : "last reading") + ": " + v + " bpm" : ring == 1 ? "Your " + (mode == DONE ? "reading" : "last reading") + ": " + v + " ms" : ("GRADE".equals(rLab[2]) ? "Your last reading: grade " + v + " (" + gradeWord(v) + ")" : "");
+        String[][] rows = MetricMeaning.get(id).rows(yours);
+        final TextView head = t("What this number means  \u25be", 13, BLUE, 400); head.setPadding(0, dp(14), 0, dp(4)); head.setMinHeight(dp(48)); head.setGravity(Gravity.CENTER_VERTICAL); HealthActivity.asButton(head);
+        final TextView body = t(Explain.asText(rows), 12, MUT, 400); body.setLineSpacing(0, 1.2f); body.setVisibility(View.GONE);
+        head.setOnClickListener(v2 -> { boolean open = body.getVisibility() != View.VISIBLE; body.setVisibility(open ? View.VISIBLE : View.GONE); head.setText("What this number means  " + (open ? "\u25b4" : "\u25be")); });
+        box.addView(head, new LinearLayout.LayoutParams(-1, -2)); box.addView(body, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     /** A tap-to-open "How is this calculated?" line under a card (decode log 117: the plain-language rows of Explain). */
     private void addExplain(LinearLayout card, String[][] rows) {
-        final TextView head = t("How is this calculated?  \u25be", 12, MUT, 400); head.setPadding(0, dp(12), 0, dp(4));
+        final TextView head = t("How is this calculated?  \u25be", 12, MUT, 400); head.setPadding(0, dp(12), 0, dp(4)); head.setMinHeight(dp(48)); head.setGravity(Gravity.CENTER_VERTICAL); HealthActivity.asButton(head);      // 0.117.0 (F9)
         final TextView body = t(Explain.asText(rows), 12, MUT, 400); body.setLineSpacing(0, 1.2f); body.setVisibility(View.GONE);
         head.setOnClickListener(v -> { boolean open = body.getVisibility() != View.VISIBLE; body.setVisibility(open ? View.VISIBLE : View.GONE); head.setText("How is this calculated?  " + (open ? "\u25b4" : "\u25be")); });
         head.setContentDescription("How is this calculated? Double tap to show or hide the explanation.");
@@ -592,7 +679,7 @@ final class EcgPage {
         nextText = t("", 14, INK, 400); nextPlain = t("", 12, MUT, 400); nextPlain.setLineSpacing(0, 1.2f);
         nl.addView(nextText); nl.addView(nextPlain, lp(-2, -2, 3));
         nr.addView(nl, new LinearLayout.LayoutParams(0, -2, 1f));
-        nextBtn = HeartGraph.pill(a, "Start", 0x1A2FA8F0, BLUE);
+        nextBtn = HeartGraph.pill(a, "Start", 0x1A2FA8F0, BLUE); tap48(nextBtn);
         nextBtn.setOnClickListener(v -> { if (!nextId.isEmpty()) startRun(nextId); });
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-2, -2); np.leftMargin = dp(10); nr.addView(nextBtn, np);
         nextCard.addView(nr, lp(-1, -2, 8));
@@ -609,12 +696,12 @@ final class EcgPage {
         col.addView(preCard, lp(-1, -2, 12));
         setupCard = glass(16);
         setupCard.addView(caps("READING SETUP"), new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout r1 = hrow(); r1.setPadding(0, dp(12), 0, dp(4));
+        LinearLayout r1 = hrow(); r1.setPadding(0, dp(12), 0, dp(4)); r1.setMinimumHeight(dp(48));
         r1.addView(t("Posture, position, place", 14, INK, 400), new LinearLayout.LayoutParams(0, -2, 1f));
         setupVal = t("", 12, MUT, 400); setupVal.setGravity(Gravity.END); r1.addView(setupVal);
         r1.setOnClickListener(v -> { if (!running) openSetup(); });
         setupCard.addView(r1, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout r2 = hrow(); r2.setPadding(0, dp(10), 0, dp(2));
+        LinearLayout r2 = hrow(); r2.setPadding(0, dp(10), 0, dp(2)); labRow = r2; r2.setMinimumHeight(dp(48));
         r2.addView(t("Lab: tests A to F", 14, INK, 400), new LinearLayout.LayoutParams(0, -2, 1f));
         labVal = t("", 12, MUT, 400); labVal.setGravity(Gravity.END); r2.addView(labVal);
         r2.setOnClickListener(v -> { if (!running) openLab(); });
@@ -628,6 +715,7 @@ final class EcgPage {
         mode = m;
         try {
             boolean rest = m == REST, run = m == RUN, done = m == DONE;
+            final boolean res = UxKit.research(a);      // 0.117.0 (F4): Lab row, NEXT TEST, the lead-run pill and Send (zip) are research items
             if (waveHost != null) waveHost.setVisibility(run ? View.VISIBLE : View.GONE);
             if (waveCardRef != null) waveCardRef.setVisibility(View.VISIBLE);
             if (bankCard != null) { bankCard.setVisibility(run ? View.GONE : View.VISIBLE); if (!run) refreshBank(); }
@@ -636,10 +724,13 @@ final class EcgPage {
             if (liveCard != null) liveCard.setVisibility(run ? View.VISIBLE : View.GONE);
             if (avgCard != null) avgCard.setVisibility(run || (done && lastOut != null) ? View.VISIBLE : View.GONE);
             if (setupCard != null) setupCard.setVisibility(run ? View.GONE : View.VISIBLE);
-            if (leadPill != null) leadPill.setVisibility(run ? View.GONE : View.VISIBLE);
+            if (leadPill != null) leadPill.setVisibility(run || !res ? View.GONE : View.VISIBLE);
+            if (labRow != null) labRow.setVisibility(res ? View.VISIBLE : View.GONE);
+            if (done && doneFor != startMs / 1000L) { doneFor = startMs / 1000L; doneReport = null; }
+            try { if (done && doneReport == null) doneReport = reportFor(dir(), startMs / 1000L); showDone(); } catch (Throwable ignored) { }
             if (planView != null) planView.setVisibility(run ? View.GONE : View.VISIBLE);
             if (noteView != null) noteView.setVisibility(run ? View.GONE : View.VISIBLE);
-            if (sendNote != null) sendNote.setVisibility(done ? View.VISIBLE : View.GONE);
+            if (sendNote != null) sendNote.setVisibility(done && res ? View.VISIBLE : View.GONE);
             if (cuePill != null && !run && readyLeft <= 0) cuePill.setVisibility(View.GONE);
             if (verdictView != null) verdictView.setVisibility(done ? View.VISIBLE : View.GONE);
             if (retakePill != null) retakePill.setVisibility(done ? View.VISIBLE : View.GONE);
@@ -659,7 +750,8 @@ final class EcgPage {
                 stPill.setVisibility(View.GONE); stSub.setVisibility(View.VISIBLE);
             } else {
                 greetView.setText("Reading done"); titleView.setText(String.format(Locale.UK, "%d:%02d recorded", (long) lastDur / 60, (long) lastDur % 60));
-                planView.setText("Send collects everything by itself. Your report is in All reports.");
+                planView.setText(res ? "Send collects everything by itself." : "");      // 0.117.0 (F5): the report is one tap away on the card above (was "Your report is in All reports")
+                planView.setVisibility(res ? View.VISIBLE : View.GONE);
                 try { if (verdictView != null) verdictView.setText(UxLogic.readingVerdict(Live500.q3Sec(), Live500.cleanBeats(), ReadingEnd.Q3_SEC, ReadingEnd.CLEAN_BEATS, RingGuard.episodes(), LiveMotion.movingSeconds())); } catch (Throwable ignored) { }      // 0.61.0
             }
             updateLink();
@@ -913,6 +1005,7 @@ final class EcgPage {
                 LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
                 String tk = i == 4 ? (r.eMorning ? "\u25cf" : "\u25cb") + " morning   " + (r.eEvening ? "\u25cf" : "\u25cb") + " evening" : ticks(r.n[i]);
                 mid.addView(t(id + "   " + LabTests.name(id), 15, INK, 400), new LinearLayout.LayoutParams(-2, -2));
+                needLine(mid, RunNeeds.of(id));      // 0.119.0
                 mid.addView(t(tk, 12, (i == 4 ? r.n[4] : r.n[i]) >= 2 ? GREEN : GOLD, 600), lp(-2, -2, 4));
                 TextView pl = t(LabTests.plain(id), 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -928,6 +1021,7 @@ final class EcgPage {
                 LinearLayout row = hrow(); row.setBackground(HealthViews.glass(a, 16)); row.setPadding(dp(16), dp(12), dp(12), dp(12));
                 LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
                 mid.addView(t("G   Lying to standing (3 min)", 15, INK, 400), new LinearLayout.LayoutParams(-2, -2));
+                needLine(mid, RunNeeds.of("G"));      // 0.119.0
                 TextView pl = t("Lie flat 90 s, stand at the cue, stand still 90 s. Heart-rate rise at 15 s, the 30:15 ratio and the HRV change. Stays on the phone; also offered by the morning reminder.", 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView go = pill("Start", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
@@ -939,6 +1033,7 @@ final class EcgPage {
                 LinearLayout row = hrow(); row.setBackground(HealthViews.glass(a, 16)); row.setPadding(dp(16), dp(12), dp(12), dp(12));
                 LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
                 mid.addView(t("T   TRI-GO: start all three", 15, INK, 400), new LinearLayout.LayoutParams(-2, -2));
+                needLine(mid, RunNeeds.of("T"));      // 0.119.0
                 TextView pl = t("Starts the reading in copies A, B and C at one shared time, 30 s after the tap, so both hands can be on the clasps. The other copies open one after the other and this one comes back. Each copy needs its strap connected.", 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView go = pill("Start", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
@@ -946,10 +1041,11 @@ final class EcgPage {
                 LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, dp(42)); gp.leftMargin = dp(10); row.addView(go, gp);
                 box.addView(row, lp(-1, -2, 8));
             }
-            for (final String lrun : TriGo.RUNS) {                                          // 0.88.0: lead runs = TRI-GO with a tag and a wearing text; the copies write lead_run / lead_role into their notes
+            for (final String lrun : RunNeeds.grouped(TriGo.RUNS)) {                        // 0.88.0: lead runs = TRI-GO with a tag and a wearing text; the copies write lead_run / lead_role into their notes; 0.119.0: hands only first
                 LinearLayout row = hrow(); row.setBackground(HealthViews.glass(a, 16)); row.setPadding(dp(16), dp(12), dp(12), dp(12));
                 LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
                 mid.addView(t(TriGo.runTitle(lrun), 15, INK, 400), new LinearLayout.LayoutParams(-2, -2));
+                needLine(mid, RunNeeds.of(lrun));      // 0.119.0
                 TextView pl = t(TriGo.runHow(lrun) + " Starts all copies together 30 s after the tap." + LeadCue.sheetLine(LeadRun.CONTACT_TIMED, LeadPull.AUTO, TriGo.STOP_S, LeadRun.capS(TriGo.STOP_S)), 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));      // 0.108.0: the run's length and the automatic pulls (LeadCue.sheetLine)
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView go = pill("Start", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
@@ -961,6 +1057,7 @@ final class EcgPage {
                 LinearLayout row = hrow(); row.setBackground(HealthViews.glass(a, 16)); row.setPadding(dp(16), dp(12), dp(12), dp(12));
                 LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
                 mid.addView(t("S   Simulator and scale lab", 15, INK, 400), new LinearLayout.LayoutParams(-2, -2));
+                needLine(mid, RunNeeds.of("S"));      // 0.119.0
                 TextView pl = t("Phone-audio runs straight to the strap (wiring check, meter calibration, tones, ECG scenarios, AF replay) and the divider runs (MG_simulator_test_v3.pdf).", 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView go = pill("Open", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
@@ -974,8 +1071,20 @@ final class EcgPage {
         } catch (Throwable e) { fail("lab sheet", e); }
     }
 
-    /** 0.98.0: a lead run from the Lab. L6 asks for the chest site first (V1 to V6); every run asks for a cuff reading first when there is none from the last 20 minutes. */
+    /** 0.119.0: the badge of what a run needs under its title (nothing for an unknown code). */
+    void needLine(LinearLayout mid, RunNeeds.Need n) {
+        if (n == null || !n.shown()) return;
+        TextView x = t(n.line(), 12, n.kind == RunNeeds.HANDS ? HealthViews.TEAL : n.kind == RunNeeds.WIRE ? GOLD : HealthViews.ROSE, 600); x.setLineSpacing(0, 1.2f); mid.addView(x, lp(-2, -2, 3));
+    }
+
+    /** 0.98.0: a lead run from the Lab. L6 asks for the chest site first (V1 to V6); every run asks for a cuff reading first when there is none from the last 20 minutes. 0.119.0: L12 asks for the chest pair. */
     void leadStart(final String lrun) {
+        if ("L12".equals(lrun)) {
+            final String[] items = new String[TriGo.PAIRS.length];
+            for (int i = 0; i < items.length; i++) items[i] = TriGo.pairText(TriGo.PAIRS[i]) + ": strap C (left index) at " + TriGo.pairC(TriGo.PAIRS[i]) + ", strap B (right index) at " + TriGo.pairB(TriGo.PAIRS[i]);
+            new android.app.AlertDialog.Builder(a).setTitle("Which chest pair?").setItems(items, (dlg, which) -> cuffThen(() -> a.triGo(TriGo.PAIRS[which]))).setNegativeButton("Cancel", null).show();
+            return;
+        }
         if ("L6".equals(lrun)) {
             final String[] items = new String[6];
             for (int i = 0; i < 6; i++) items[i] = TriGo.siteWhere("V" + (i + 1));
@@ -1051,7 +1160,16 @@ final class EcgPage {
             lastHr = "-".equals(r.hr) ? "" : r.hr;
             if (mode != REST) return;
             stTitle.setText("Latest reading  \u00b7  " + r.dateText); stSub.setText(r.summary());
-            stPill.setVisibility(View.VISIBLE); SendFlow.attach(a, stPill, latestStart, r.file);
+            try {      // 0.117.0 (F2 / F3): the report's own summary colour and first heart sentence (reports from 0.117.0 on)
+                String[] lm = MeaningBridge.latest(NewLookActivity.readHead(r.file, 12000));
+                if (lm != null && lm.length >= 2 && lm[1] != null && !lm[1].isEmpty()) {
+                    int dc = "green".equals(lm[0]) ? GREEN : "amber".equals(lm[0]) ? GOLD : "red".equals(lm[0]) ? ROSE : MUT;
+                    android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(r.summary()).append("\n");
+                    int s0 = sb.length(); sb.append("\u25cf  "); sb.setSpan(new android.text.style.ForegroundColorSpan(dc), s0, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.append(lm[1]); stSub.setText(sb);
+                }
+            } catch (Throwable ignored) { }
+            if (UxKit.research(a)) { stPill.setVisibility(View.VISIBLE); SendFlow.attach(a, stPill, latestStart, r.file); } else stPill.setVisibility(View.GONE);      // 0.117.0 (F5): Send (zip) is a research item
             statusCard.setOnClickListener(v -> a.openReport(r.file));
             double hrv = num(r.hrv);
             setRing(0, hrFrac(lastHr), ROSE, lastHr.isEmpty() ? "--" : lastHr, "HEART RATE", "last reading");
@@ -1067,7 +1185,7 @@ final class EcgPage {
             nextId = LabTests.next(res, LabTests.hourNow());
             if (labVal != null) labVal.setText(String.format(Locale.UK, "A %d  B %d  C %d  D %d  of 2  \u203a", res.n[0], res.n[1], res.n[2], res.n[3]));
             if (nextCard == null) return;
-            if (nextId.isEmpty() || running || mode == RUN) { nextCard.setVisibility(View.GONE); return; }
+            if (nextId.isEmpty() || running || mode == RUN || !UxKit.research(a)) { nextCard.setVisibility(View.GONE); return; }      // 0.117.0 (F4): the Lab's next test is a research item
             nextText.setText(nextId + "   " + LabTests.name(nextId)); nextPlain.setText(LabTests.plain(nextId)); nextCard.setVisibility(View.VISIBLE);
         } catch (Throwable e) { fail("next test", e); }
     }
@@ -1090,6 +1208,7 @@ final class EcgPage {
                 try { a.leadPullPillOff(); } catch (Throwable ignored) { }      // 0.108.0: the "Full pulls" pill of an earlier run leaves the page
                 try { cueLines = 2; if (cueView != null) { cueView.setMaxLines(2); cueView.setTextSize(15); } } catch (Throwable ignored) { }      // 0.107.0: a new reading's cue starts with the pill's own look (a lead run widens it again)
                 afeFor = -1L;      // 0.116.0 (N1): a new reading: its own check decides the banner
+                coach.reset(); coachKind = CoachRules.NONE;      // 0.117.0 (F6)
                 cancelStop(false); noisyRun = 0; calmRun = 0; autoCleanSec = 0; longNoisy = 0; noisyPrompted = false; autoCleanOn = false; autoStopped = false; stopReason = 0; standCueMs = 0L; cueLog = ""; lastOut = null; lastBands = null; LiveMeasure.clear(); readyCancelled = true; readyLeft = 0; detailsOpen = false;
                 applyDisplayPrefs();
                 if (rings != null) rings.setPulse(0);                                        // 0.44.0: the heart-rate number pulses at each detected R
@@ -1098,7 +1217,7 @@ final class EcgPage {
                 GuidedRun.Def d = GuidedRun.byId(rid);
                 guidedThisRun = !d.id.isEmpty(); runStopSec = d.stopSec; MainActivity.imuPlannedSec = d.stopSec;
                 if (!d.id.isEmpty()) { cueCount = 0; initTts(); guide.start(d, startMs, sink); cuePill.setVisibility(View.VISIBLE); cueView.setText("Keep still and relaxed"); cueLine.set(0f); } else { guide.cancel(); cuePill.setVisibility(View.GONE); }
-                setRing(0, 0f, ROSE, "--", "HEART RATE", "live"); setRing(1, 0f, BLUE, "--", "NOISE", "uV, usual 15-27"); setRing(2, 0f, VIOLET, "0%", "STRAP CHECK", "its own analysis"); drawRings();
+                setRing(0, 0f, ROSE, "--", "HEART RATE", "live"); setRing(1, 0f, BLUE, "--", "NOISE", "\u00b5V, good up to 27"); setRing(2, 0f, VIOLET, "0%", "STRAP CHECK", "its own analysis"); drawRings();
                 stTitle.setText("Settling"); stTitle.setTextColor(INK); stSub.setText("The strap needs about 12 s.");
                 if (scrollRef != null) scrollRef.post(new Runnable() { @Override public void run() { try { scrollRef.scrollTo(0, 0); } catch (Throwable ignored) { } } });
                 ReadingNotes.put(dir(), startMs / 1000L, "app", appVer());
@@ -1160,22 +1279,16 @@ final class EcgPage {
                 if (!autoCleanOn && !userClean) { if (n825 > 40) { if (++noisyRun >= 6) { autoCleanOn = true; calmRun = 0; Live500.setClean(true); } } else noisyRun = 0; }
                 else if (autoCleanOn) { autoCleanSec++; if (n825 < 30) { if (++calmRun >= 12) { autoCleanOn = false; noisyRun = 0; calmRun = 0; Live500.setClean(userClean); } } else calmRun = 0; }
             }
-            boolean noContact = !live || !Live500.everOn || Live500.openRun >= 1;
-            if (noContact) { txt = "\u25cf  Contact: two fingertips resting lightly on the clasp"; colr = 0xFFE5534B; }
-            else if (Double.isNaN(n825) && Double.isNaN(nz)) { txt = "\u25cf  Settling (the strap needs about 12 s)"; colr = 0xFFD4A72C; }
-            else {
-                boolean good, fair;
-                if (!Double.isNaN(n825)) { good = n825 <= 27; fair = n825 <= 40; } else { good = nz <= 25; fair = nz <= 38; }
-                if (good) { txt = "\u25cf  Signal good: stay as you are"; colr = 0xFF3FB950; }
-                else if (fair) { txt = "\u25cf  Signal fair: relax your hand, keep still"; colr = 0xFFD4A72C; }
-                else { txt = "\u25cf  Signal noisy: rest your forearm on the table, keep still"; colr = 0xFFE5534B; }
-            }
+            // 0.117.0 (F6): ONE coach (CoachRules: enter / stay levels, onset and release times, 3 s minimum show) for the classic status line and the live tip card
+            try { coachKind = coach.step(coachSnap(now, el, n825, nz)); } catch (Throwable e) { fail("coach", e); }
+            String[] ct = coachText(coachKind); txt = "\u25cf  " + ct[0]; colr = coachColour(coachKind);
+            final boolean resU = UxKit.research(a);
             int pg = Live500.lastProgress, cd = Live500.lastCode; String strap = "";
-            if (cd != 0 && pg == 100) strap = "Strap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask);
-            else if (pg <= 100) strap = "Strap's own check: analysing " + pg + " %" + (Live500.lastMask != 0 ? " (" + StrapVerdict.reasons(Live500.lastMask) + ")" : "");
+            if (cd != 0 && pg == 100) strap = resU ? "Strap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask) : Labels.strapCheck(cd, Live500.lastAvgHr, Live500.lastMask);
+            else if (pg <= 100) strap = (resU ? "Strap's own check: analysing " : "The strap's rhythm check: ") + pg + " %" + (resU && Live500.lastMask != 0 ? " (" + StrapVerdict.reasons(Live500.lastMask) + ")" : "");
             stTitle.setText(txt); stTitle.setTextColor(colr); stSub.setText(strap); strapLine.setText(strap);
             if (!Double.isNaN(b[1])) {
-                String bt = String.format(Locale.UK, "Noise (between beats):  QRS band 8-25 Hz %.0f uV (usual 15-27)  \u00b7  25-48 Hz %.0f  \u00b7  50 Hz %.0f  \u00b7  drift %.0f", b[1], b[2], b[3], b[0]);
+                String bt = noiseLine(b[1]) + (UxKit.research(a) ? String.format(Locale.UK, "\nBetween beats by band: 8-25 Hz %.0f  \u00b7  25-48 Hz %.0f  \u00b7  50 Hz %.0f  \u00b7  drift %.0f \u00b5V", b[1], b[2], b[3], b[0]) : "");      // 0.117.0: "Signal noise 27 µV (good up to 27 µV)"; the bands in Research mode
                 String hint = LiveBands.hint(b, lastOut != null && !Double.isNaN(lastOut.rUv) ? lastOut.rUv : Double.NaN);
                 if (hint == null && b[1] > 40) hint = "Broadband noise (muscle or vibration): relax the hand, rest the forearm, keep still";
                 bandsView.setText(bt + (hint != null && b[1] > 27 ? "\n" + hint : "") + (autoCleanOn ? "\nDisplay smoothing raised while the signal is noisy (the recording is not changed)" : "") + (longNoisy >= 60 ? "\nStill noisy: let go, shake out your hand, rest the whole forearm for a minute, then stop and start again" : "") + (LiveMotion.fresh(now) ? (LiveMotion.moving() ? "\nMotion sensor: your arm is moving: hold still (a step in the trace is likely)" : "\nMotion sensor: still") : "") + (RingGuard.active(now) ? "\nPhone vibration detected (a ring or buzz): a step in the trace is likely, and the seconds are marked. Turn the phone to Do Not Disturb." : ""));
@@ -1187,7 +1300,7 @@ final class EcgPage {
             double nv = !Double.isNaN(n825) ? n825 : nz;
             int ncol = Double.isNaN(nv) ? MUT : nv <= 27 ? GREEN : nv <= 40 ? GOLD : ROSE;
             setRing(0, hrFrac(hrNow), ROSE, hrNow, "HEART RATE", "live");
-            setRing(1, Double.isNaN(nv) ? 0f : clamp01(1.0 - nv / 60.0), ncol, Double.isNaN(nv) ? "--" : String.format(Locale.UK, "%.0f", nv), "NOISE", Double.isNaN(nv) || nv <= 27 ? "uV, usual 15-27" : nv <= 40 ? "uV, a little high" : "uV: relax the hand");      // 0.81.0 (decode log 418.6)
+            setRing(1, Double.isNaN(nv) ? 0f : clamp01(1.0 - nv / 60.0), ncol, Double.isNaN(nv) ? "--" : String.format(Locale.UK, "%.0f", nv), "NOISE", Double.isNaN(nv) || nv <= 27 ? "\u00b5V, good up to 27" : nv <= 40 ? "\u00b5V, a little high" : "\u00b5V: relax the hand");      // 0.81.0 (decode log 418.6); 0.117.0: no population "usual" (his own is on Trends)
             setRing(2, clamp01(Math.min(100, pg) / 100.0), VIOLET, Math.min(100, pg) + "%", "STRAP CHECK", cd != 0 && pg == 100 ? "result " + cd : "its own analysis");
             drawRings();
             greetView.setText(String.format(Locale.UK, "ECG  \u00b7  %d:%02d", el / 60000, (el / 1000) % 60) + (cuffExtra(now) > 0L && el < 150000L ? "  \u00b7  cuff reading now? it takes a minute" : ""));      // 0.99.0
@@ -1347,13 +1460,13 @@ final class EcgPage {
         setStat(live2Hr, LiveScreenLogic.hr(rrS), "bpm");
         setStat(live2Beats, String.valueOf(Live500.cleanBeats()), "");
         setStat(live2Hrv, LiveScreenLogic.hrv(Live500.hrvMs, Live500.hrvVal), "ms");
-        LiveScreenLogic.Tip tp = LiveScreenLogic.tip(contact, LiveMotion.fresh(now) && LiveMotion.moving(), n825, nz);
-        if (tp.kind != live2TipKind) {
-            live2TipKind = tp.kind;
-            int c = tp.kind == LiveScreenLogic.TIP_GOOD ? GREEN : tp.kind == LiveScreenLogic.TIP_SETTLING ? MUT : (tp.kind == LiveScreenLogic.TIP_MOVING || tp.kind == LiveScreenLogic.TIP_FAIR) ? GOLD : ROSE;
-            live2TipIcon.setText(tp.kind == LiveScreenLogic.TIP_GOOD ? "✓" : tp.kind == LiveScreenLogic.TIP_SETTLING ? "…" : "!"); live2TipIcon.setTextColor(c);
+        int kind = coachKind;      // 0.117.0 (F6): the coach's hint (stepped once a second in update()), in place of LiveScreenLogic.tip
+        if (kind != live2TipKind) {
+            live2TipKind = kind;
+            int c = coachColour(kind);
+            live2TipIcon.setText(kind == CoachRules.GOOD || kind == CoachRules.ENOUGH ? "✓" : kind == CoachRules.SETTLING || kind == CoachRules.NONE ? "…" : "!"); live2TipIcon.setTextColor(c);
             GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor((c & 0x00FFFFFF) | 0x1A000000); g.setStroke(Math.max(1, dp(1)), (c & 0x00FFFFFF) | 0x66000000); live2TipIcon.setBackground(g);
-            live2TipT.setText(tp.title); live2TipB.setText(tp.body);
+            String[] ct = coachText(kind); live2TipT.setText(ct[0]); live2TipB.setText(ct[1]); live2TipB.setVisibility(ct[1].isEmpty() ? View.GONE : View.VISIBLE);
         }
         if (now - live2LinkMs > 2000L) {
             live2LinkMs = now;
@@ -1366,13 +1479,42 @@ final class EcgPage {
         }
     }
 
+    // ------------------------------------------------------------------ 0.117.0 (F6): the coach's inputs, words and colours
+    /** One second of the reading for CoachRules, from values the page already reads (Live500, LiveBands, LiveMotion, RingGuard); counters only, nothing is changed. */
+    static CoachRules.Snap coachSnap(long now, long el, double n825, double nz) {      // static: the off-phone replay (B2 CoachReplay) builds the same snap
+        CoachRules.Snap s = new CoachRules.Snap();
+        s.tS = el / 1000.0; s.live = Live500.isLive(now); s.everOn = Live500.everOn; s.openRun = Live500.openRun;
+        s.samplesN = Live500.lastN; s.fastRecN = Live500.lastFrN; s.railN = Live500.lastRailN;
+        s.noiseUv = n825; s.beatNoiseUv = nz;
+        s.moving = LiveMotion.fresh(now) && LiveMotion.moving(); s.buzz = RingGuard.active(now);
+        s.beats = Live500.beatsSeen(); s.cleanBeats = Live500.cleanBeats(); s.q3Sec = Live500.q3Sec(); s.strapHr = Live500.lastAvgHr;
+        return s;
+    }
+    /** {title, body}: CoachRules.TEXT split at the first ". "; NONE (no hint, at most 6 s) keeps the card in words. Pure. */
+    static String[] coachText(int kind) {
+        String t = CoachRules.text(kind);
+        if (t == null) return new String[] { "Recording", "Keep still and relaxed." };
+        int i = t.indexOf(". ");
+        return i < 0 ? new String[] { t, "" } : new String[] { t.substring(0, i + 1), t.substring(i + 2) };
+    }
+    static int coachColour(int kind) {
+        switch (kind) {
+            case CoachRules.GOOD: case CoachRules.ENOUGH: return GREEN;
+            case CoachRules.SETTLING: case CoachRules.NONE: return MUT;
+            case CoachRules.FAIR: case CoachRules.MOVING: case CoachRules.BUZZ: case CoachRules.RESETTING: return GOLD;
+            default: return ROSE;
+        }
+    }
+    /** "Signal noise 27 µV (good up to 27 µV)": the 8-25 Hz noise between the beats against the page's own good level. Pure. */
+    static String noiseLine(double uv) { return "Signal noise " + Labels.uv(uv) + " (good up to " + Labels.uv(CoachRules.BAND_GOOD) + ")"; }
+
     private void updateTarget(double est) {
         if (targetBtn == null) return;
         double tg = a.autoTargetValue(); boolean auto = pr.getBoolean("auto_stop", true);
         if (auto && "enough".equals(pref("end_rule", "quality"))) { targetBtn.setText("Ends when enough: " + ReadingEnd.waiting(Live500.q3Sec(), Live500.cleanBeats(), Live500.verdictMs, Live500.hrvMs, System.currentTimeMillis()) + "  \u00b7  at most 5 min  (tap: Reading setup > Ends when)"); return; }
-        String e = Double.isNaN(est) ? "settling" : String.format(Locale.UK, "%.1f uV", est);
+        String e = Double.isNaN(est) ? "settling" : String.format(Locale.UK, "%.1f \u00b5V", est);
         int cb = Live500.cleanBeats();
-        targetBtn.setText(auto ? "Report quality " + e + "  \u2192  " + String.format(Locale.UK, "%.0f", tg) + " uV  \u00b7  clean beats " + cb + " of " + CLEAN_TARGET + "  (tap: 3, 4, 5)" : "Auto-stop off  \u00b7  quality " + e + "  \u00b7  clean beats " + cb + " of " + CLEAN_TARGET + "  (tap: 3, 4, 5 turns it on)");
+        targetBtn.setText(auto ? "Report quality " + e + "  \u2192  " + String.format(Locale.UK, "%.0f", tg) + " \u00b5V  \u00b7  clean beats " + cb + " of " + CLEAN_TARGET + "  (tap: 3, 4, 5)" : "Auto-stop off  \u00b7  quality " + e + "  \u00b7  clean beats " + cb + " of " + CLEAN_TARGET + "  (tap: 3, 4, 5 turns it on)");
     }
 
     private String avgLine(LiveMeasure.Out o) {
@@ -1492,14 +1634,16 @@ final class EcgPage {
         // the status card: the strap verdict and Send; the rings: heart rate, strap HRV, noise; every other line under "More about this"
         try {
             if (b == null) b = new double[] { Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN };
-            String verdict = vc != 0 ? "Strap verdict: " + StrapVerdict.describe(vc, ls.verdictHr, ls.verdictMask) : (dur < 42 ? "No strap verdict yet: the reading was " + String.format(Locale.UK, "%.0f", dur) + " s (the strap needs about 41 s from Start, 37 s of it in unbroken contact)" : "No strap verdict (contact was broken before it finished, or it was stopped too early)");
+            final boolean resF = UxKit.research(a);      // 0.117.0 (F4): the strap's check in plain words in Simple mode (Labels.strapCheck), the 0.116.0 line in Research
+            String verdict = vc != 0 ? (resF ? "Strap verdict: " + StrapVerdict.describe(vc, ls.verdictHr, ls.verdictMask) : Labels.strapCheck(vc, ls.verdictHr, ls.verdictMask)) : (dur < 42 ? "No strap verdict yet: the reading was " + String.format(Locale.UK, "%.0f", dur) + " s (the strap needs about 41 s from Start, 37 s of it in unbroken contact)" : "No strap verdict (contact was broken before it finished, or it was stopped too early)");
             double rr = Live500.medianRrS();
             String hrTxt = Double.isNaN(rr) ? "--" : String.valueOf(Math.round(60.0 / rr));
             if (!Double.isNaN(rr)) lastHr = hrTxt;
             StringBuilder t = new StringBuilder();
             if (!Double.isNaN(rr)) { t.append(String.format(Locale.UK, "HR %.0f", 60.0 / rr)); if (vc != 0) t.append(String.format(Locale.UK, " (strap %d)", ls.verdictHr)); }
             if (ls.hrvMs != 0) t.append(String.format(Locale.UK, "  \u00b7  strap HRV %d ms (from %.0f s)", ls.hrvVal, (ls.hrvMs - ls.sessionMs) / 1000.0));
-            { String why = StrapDecode.verdictWhy(vc, ls.verdictMask); if (!why.isEmpty()) t.append(t.length() > 0 ? "\n" : "").append(why); }      // 0.109.0 (X7-7a): result 2 explained in words
+            if (resF) { String why = StrapDecode.verdictWhy(vc, ls.verdictMask); if (!why.isEmpty()) t.append(t.length() > 0 ? "\n" : "").append(why); }      // 0.109.0 (X7-7a): result 2 explained in words (Simple mode: Labels.strapCheck says it)
+            { String pc = Labels.poorContact(Live500.offSec, (int) Math.round(dur)); if (pc != null) t.append(t.length() > 0 ? "\n" : "").append(pc); }      // 0.117.0: fingers off for 10 % or more of the reading
             if (Live500.WEAK_CONTACT_LINE && Live500.contactWeak()) { int[] wc = Live500.weakContact(); t.append(t.length() > 0 ? "\n" : "").append(String.format(Locale.UK, "Contact weak in %d of %d s: press the fingertip flat on the sensor and keep it still (the strap's own quality drops in half of such seconds).", wc[1], wc[0])); }      // 0.109.0 (X7-11, X12 I6)
             String line1 = t.toString();
             stTitle.setText(verdict); stTitle.setTextColor(INK); stSub.setText(line1); stSub.setVisibility(line1.isEmpty() ? View.GONE : View.VISIBLE);
@@ -1507,18 +1651,18 @@ final class EcgPage {
             String lvl = !haveNoise ? "" : b[1] <= 27 ? "good" : b[1] <= 40 ? "fair" : "noisy";
             setRing(0, hrFrac(hrTxt), ROSE, hrTxt, "HEART RATE", vc != 0 ? "strap " + ls.verdictHr : "median beat gap");
             setRing(1, ls.hrvMs != 0 ? clamp01(ls.hrvVal / 100.0) : 0f, BLUE, ls.hrvMs != 0 ? String.valueOf(ls.hrvVal) : "--", "STRAP HRV", ls.hrvMs != 0 ? String.format(Locale.UK, "ms, from %.0f s", (ls.hrvMs - ls.sessionMs) / 1000.0) : "not released");
-            setRing(2, haveNoise ? clamp01(1.0 - b[1] / 60.0) : 0f, !haveNoise ? MUT : b[1] <= 27 ? GREEN : b[1] <= 40 ? GOLD : ROSE, haveNoise ? String.format(Locale.UK, "%.0f", b[1]) : "--", "NOISE", haveNoise ? "uV, " + lvl : "uV");
+            setRing(2, haveNoise ? clamp01(1.0 - b[1] / 60.0) : 0f, !haveNoise ? MUT : b[1] <= 27 ? GREEN : b[1] <= 40 ? GOLD : ROSE, haveNoise ? String.format(Locale.UK, "%.0f", b[1]) : "--", "NOISE", haveNoise ? "\u00b5V, " + lvl : "\u00b5V");
             drawRings();
             if (o != null && o.avg != null) { t.append(t.length() > 0 ? "\n" : "").append(String.format(Locale.UK, "R %.0f uV", o.rUv)); if (!Double.isNaN(o.qrsMs)) t.append(String.format(Locale.UK, "  \u00b7  QRS %.0f ms", o.qrsMs)); if (!Double.isNaN(o.postDipUv)) t.append(String.format(Locale.UK, "  \u00b7  S/ST dip %.0f uV", o.postDipUv)); if (!Double.isNaN(o.qtMs)) t.append(String.format(Locale.UK, "  \u00b7  QT %.0f ms", o.qtMs)); t.append(ScaleSetting.tag()); }
-            if (haveNoise) t.append("\n").append(String.format(Locale.UK, "Noise in the QRS band %.0f uV (usual 15-27): %s", b[1], lvl));
+            if (haveNoise) t.append("\n").append(noiseLine(b[1])).append(": ").append(lvl);      // 0.117.0: no population "usual 15-27" (his own usual is on Trends > Signal noise)
             t.append("\nStopped ").append(stopReason == 1 ? "by auto-stop" : stopReason == 2 ? "by the guided run" : stopReason == 3 ? "when your fingers lifted" : stopReason == 4 ? "at the end of the lead run" : "by you").append(String.format(Locale.UK, " after %.0f s.", dur));
             resultBody.setText(t.toString());
             boolean noisy = haveNoise && b[1] > 27;
             whyHint.setVisibility(noisy ? View.VISIBLE : View.GONE); whyRow.setVisibility(noisy ? View.VISIBLE : View.GONE);
             for (int i = 0; i < whyRow.getChildCount(); i++) ((TextView) whyRow.getChildAt(i)).setTextColor(INK);
             if (avgView != null && o != null) { avgView.set(o); avgText.setText(avgLine(o)); }
-            stPill.setVisibility(View.VISIBLE); statusCard.setOnClickListener(null);
-            SendFlow.attach(a, stPill, startSec, null);
+            statusCard.setOnClickListener(null);
+            if (resF) { stPill.setVisibility(View.VISIBLE); SendFlow.attach(a, stPill, startSec, null); } else stPill.setVisibility(View.GONE);      // 0.117.0 (F5): Send (zip) in Research mode; Open report / Share PDF are on the card below
             startNoteTick(startSec);
         } catch (Throwable e) { fail("result", e); }
         try { startResearchNotes(startSec, d, dur); } catch (Throwable e) { fail("research notes", e); }      // 0.51.0: items 2, 3, 5 of the build brief (notes only)
@@ -1580,6 +1724,7 @@ final class EcgPage {
         r[0] = new Runnable() { @Override public void run() {
             try {
                 if (sendNote == null || mode != DONE || startMs / 1000L != startSec) return;
+                if (doneReport == null) { File f = reportFor(dir(), startSec); if (f != null) { doneReport = f; showDone(); } }      // 0.117.0 (F5): Open report / Share PDF as soon as the file exists
                 SendFlow.St s = SendFlow.status(dir(), startSec);
                 sendNote.setText(s.kind == 1 ? "Send is getting the strap's end events and the report ready (about 1 to 3 min). You can tap it now: it sends when ready." : s.kind == 3 ? "Saved: ready to upload." : s.noEvents ? "Ready. The strap sent no end events for this reading (events 118 / 119); the zip has everything else." : "Ready. The zip has the end events, the report with them and your notes.");
                 h.postDelayed(r[0], 2000L);

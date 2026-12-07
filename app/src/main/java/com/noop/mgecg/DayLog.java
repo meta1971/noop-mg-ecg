@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): (SL13) table r26 keeps the strap's pulse-wave snapshots (layout 26, 88 B, 25 Hz green; before, other_rec kept only ts / ver / len
+//   and the waveform was lost): created IF NOT EXISTS in Helper.onOpen (new, old and restored files alike; the database version stays 4), written in ingest() in the
+//   same transaction as other_rec (EXEC thread), rows older than 30 days deleted after an ingest at most every 6 hours (as live_hr), read by r26Rows / r26Count /
+//   pulseSnapshots (PulseWave). The backup copies the whole file, so r26 travels with it. other_rec, r18 and aux_sec are written exactly as before.
+
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -64,6 +69,11 @@ final class DayLog {
     static void setLastPullMs(Context c, long ms) { p(c).edit().putLong("lastPull", ms).apply(); }
 
     // ------------------------------------------------------------------ database
+    /** 0.119.0: pulse-wave snapshots (layout 26): strap second, record counter, run number, the whole 88-byte record. */
+    static final String SQL_CREATE_R26 = "CREATE TABLE IF NOT EXISTS r26 (ts INTEGER, idx INTEGER, run INTEGER, rec BLOB, PRIMARY KEY (ts, idx))";
+    static final long R26_KEEP_S = 30L * 86400L, R26_PRUNE_MS = 6L * 3600L * 1000L;
+    private static long lastR26PruneMs = 0L;
+
     private static final class Helper extends SQLiteOpenHelper {
         Helper(Context c) { super(c.getApplicationContext(), "daylog.db", null, 4); }
         @Override public void onCreate(SQLiteDatabase db) {
@@ -75,6 +85,9 @@ final class DayLog {
             createV3(db);
         }
         @Override public void onUpgrade(SQLiteDatabase db, int o, int n) { if (o < 2) createV2(db); if (o < 3) createV3(db); if (o < 4) db.execSQL("DELETE FROM night_stats"); }   // 0.11.1: R-R words are milliseconds, so cached nightly RMSSD must be recomputed
+        /** 0.119.0: every open (new file, old file, a file put back by a restore) gets table r26 if it lacks it. The version number stays 4, so an older
+         *  build can still open the file (it ignores the extra table; a higher version would make an older build refuse it). */
+        @Override public void onOpen(SQLiteDatabase db) { try { db.execSQL(SQL_CREATE_R26); } catch (Throwable ignored) { } }
         /** v3 (0.11.0): every notification from the strap's standard Heart Rate service, beat-interval words kept raw. */
         private void createV3(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE IF NOT EXISTS live_hr (ms INTEGER PRIMARY KEY, hr INTEGER, flags INTEGER, rr TEXT)");
@@ -194,7 +207,7 @@ final class DayLog {
     static int[] ingest(Context c, File f) throws Exception {
         final SQLiteDatabase db = db(c);
         byte[] data = Files.readAllBytes(f.toPath());
-        final int[] cnt = {0, 0};
+        final int[] cnt = {0, 0, 0};          // new r18 rows, new other_rec rows, new r26 rows (0.119.0)
         db.beginTransaction();
         try {
             R18Codec.scan(data, new R18Codec.Visitor() {
@@ -219,13 +232,76 @@ final class DayLog {
                         v.put("len", fr.length);
                         if (db.insertWithOnConflict("other_rec", null, v, SQLiteDatabase.CONFLICT_IGNORE) != -1) cnt[1]++;
                         upsertAux(db, ts, fr);
+                        if (PulseWave.isR26(fr) && insertR26(db, fr)) cnt[2]++;      // 0.119.0: the waveform itself, same transaction
                     }
                 }
             });
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
         synchronized (DayLog.class) { if (cntN >= 0) cntN += cnt[0]; }          // 0.113.0: the cached row count follows ingest (same EXEC thread as the count, so nothing is counted twice)
+        long now = System.currentTimeMillis();
+        if (now - lastR26PruneMs > R26_PRUNE_MS) { lastR26PruneMs = now; pruneR26(db, now / 1000L); }      // 0.119.0: 30 days, as live_hr
         return cnt;
+    }
+
+    /** 0.119.0: one pulse-wave record into r26 (an existing (ts, idx) is left alone). True when a row was added. */
+    static boolean insertR26(SQLiteDatabase db, byte[] fr) {
+        try {
+            ContentValues v = new ContentValues();
+            v.put("ts", PulseWave.ts(fr));
+            v.put("idx", PulseWave.idx(fr));
+            v.put("run", PulseWave.run(fr));
+            v.put("rec", fr);
+            return db.insertWithOnConflict("r26", null, v, SQLiteDatabase.CONFLICT_IGNORE) != -1;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** 0.119.0: deletes r26 rows older than 30 days before nowSec (strap seconds are unix seconds). Returns the rows deleted, -1 on error. */
+    static int pruneR26(SQLiteDatabase db, long nowSec) {
+        try { return db.delete("r26", "ts < ?", new String[] {String.valueOf(nowSec - R26_KEEP_S)}); } catch (Throwable t) { return -1; }
+    }
+
+    /** 0.119.0: stored pulse-wave records with fromTs <= ts < toTs, oldest first. Call off the main thread. */
+    static List<byte[]> r26Rows(Context c, long fromTs, long toTs) {
+        List<byte[]> out = new ArrayList<>();
+        try {
+            Cursor q = db(c).rawQuery("SELECT rec FROM r26 WHERE ts >= ? AND ts < ? ORDER BY ts, idx", new String[] {String.valueOf(fromTs), String.valueOf(toTs)});
+            try { while (q.moveToNext()) { byte[] b = q.getBlob(0); if (b != null) out.add(b); } } finally { q.close(); }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    /** 0.119.0: {snapshots (runs) kept, newest strap second (0 when none), rows kept}. Call off the main thread (reads ts and run of every row, about 30 days). */
+    static long[] r26Count(Context c) {
+        try {
+            Cursor q = db(c).rawQuery("SELECT ts, run FROM r26 ORDER BY ts, idx", null);
+            try {
+                int n = q.getCount();
+                long[] ts = new long[n]; int[] run = new int[n]; int i = 0;
+                while (q.moveToNext() && i < n) { ts[i] = q.getLong(0); run[i] = q.getInt(1); i++; }
+                return new long[] {PulseWave.countRuns(ts, run, i), i > 0 ? ts[i - 1] : 0L, i};
+            } finally { q.close(); }
+        } catch (Throwable t) { return new long[] {0L, 0L, 0L}; }
+    }
+
+    /** 0.119.0: the R18 records of fromTs <= ts < toTs from table r18 (the DC cross-check of PulseWave: byte 107). One primary-key range per run. */
+    static PulseWave.R18Source r18Source(Context c) {
+        final Context app = c.getApplicationContext();
+        return new PulseWave.R18Source() {
+            @Override public List<byte[]> between(long fromTs, long toTs) {
+                List<byte[]> out = new ArrayList<>();
+                try {
+                    Cursor q = db(app).rawQuery("SELECT rec FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts", new String[] {String.valueOf(fromTs), String.valueOf(toTs)});
+                    try { while (q.moveToNext()) { byte[] f = q.getBlob(0); if (f != null) out.add(f); } } finally { q.close(); }
+                } catch (Throwable ignored) { }
+                return out;
+            }
+        };
+    }
+
+    /** 0.119.0: the night list for the sleep screen (PulseWave.night) of the runs stored between two strap seconds. Call off the main thread. */
+    static List<PulseWave.Snapshot> pulseSnapshots(Context c, long fromTs, long toTs) {
+        return PulseWave.night(PulseWave.analyseAll(r26Rows(c, fromTs, toTs), r18Source(c)));
     }
 
     /** Keeps a few numbers per second from the R21 motion and R20 optical records (the samples stay in the raw files). */

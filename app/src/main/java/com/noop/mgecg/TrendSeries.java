@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): (B1) every ECG point carries its Baseline reading (EcgPoint.base: strap copy, lead, posture, grade, afe_health, method tags; BaselineStore.fill /
+// reading, the same mapping as the report and the store), so the Trends cards and the Trends ring judge the newest reading against Baseline's usual (comparable earlier readings).
+// EcgPoint.good() leaves out readings made while the strap's sensor chip was not taking its settings (afe_health AFE_NOT_APPLYING, or strap A from 5 Dec 13:08 to 6 Dec 14:02 UTC),
+// so every series, the day grid and the ECG extras lose them; each series counts them (afeOut, afeFrom, afeTo) for the card's note. Series.br holds one Baseline reading per point.
 // FILE VERSION 0.116.0 (6 Dec 2026): R height marks the 0.116.0 step (audit item 3, N6): EcgPoint.rMethod from the report meta ecg-rm ('wide' or '40Hz'; absent = R_METHOD_0115, the
 // fine-detail card's standard figure every earlier report gives). A tagged reading's R is its ecg-r (the averaged-beat table R the report shows, re-based like the rest), and the R line keeps
 // only the readings of the newest reading's R method, with a step note naming how many were left out (as QT / T do with ecg-qtm).
@@ -29,13 +33,17 @@ final class TrendSeries {
         double[] day = new double[0], v = new double[0]; long[] ts = new long[0]; int[] bucket = new int[0];     // day = unix days; ts = unix seconds; bucket only for ECG (-1 for nights)
         int[] pos = new int[0];        // 0.94.0: ECG only: where the strap was worn for each point: 0 wrist, 1 ankle, -1 anywhere else or not noted
         boolean ecg;
+        Baseline.Reading[] br = new Baseline.Reading[0];      // 0.117.0 (B1): ECG only: each point as a Baseline reading carrying this series' own figure (null = not known)
+        Baseline.Metric bm;                                    // 0.117.0 (B1): the Baseline number of this series (null = none)
+        int afeOut; long afeFrom, afeTo;                       // 0.117.0 (B1): readings with a value left out for the strap's sensor chip, first and last (unix s)
         Series(String name, String unit, String group, int dec, int color, int good, double minSpread, double slopeUnit, boolean ecg) { this.name = name; this.unit = unit; this.group = group; this.dec = dec; this.color = color; this.good = good; this.minSpread = minSpread; this.slopeUnit = slopeUnit; this.ecg = ecg; this.key = name; }
         int size() { return v.length; }
         /** The same series cut to one time of day (ECG only). */
         Series onlyBucket(int b) {
             Series s = new Series(name, unit, group, dec, color, good, minSpread, slopeUnit, ecg); int n = 0; for (int x : bucket) if (x == b) n++;
-            s.day = new double[n]; s.v = new double[n]; s.ts = new long[n]; s.bucket = new int[n]; s.pos = new int[n]; int k = 0;
-            for (int i = 0; i < v.length; i++) if (bucket[i] == b) { s.day[k] = day[i]; s.v[k] = v[i]; s.ts[k] = ts[i]; s.bucket[k] = b; s.pos[k] = i < pos.length ? pos[i] : -1; k++; }
+            s.day = new double[n]; s.v = new double[n]; s.ts = new long[n]; s.bucket = new int[n]; s.pos = new int[n]; s.br = new Baseline.Reading[n]; int k = 0;
+            for (int i = 0; i < v.length; i++) if (bucket[i] == b) { s.day[k] = day[i]; s.v[k] = v[i]; s.ts[k] = ts[i]; s.bucket[k] = b; s.pos[k] = i < pos.length ? pos[i] : -1; s.br[k] = i < br.length ? br[i] : null; k++; }
+            s.bm = bm; s.afeOut = afeOut; s.afeFrom = afeFrom; s.afeTo = afeTo; s.stepNote = stepNote; s.key = key;
             return s;
         }
     }
@@ -46,7 +54,11 @@ final class TrendSeries {
     static final class EcgPoint { final EcgSeg.Pt s = new EcgSeg.Pt(); double qtMs = Double.NaN, rrMs = Double.NaN, uvThen = Double.NaN; String beatTag; String qtMethod = W1Port.METHOD_TAG_0108;      // 0.109.0 (X7b-3): ecg-qtm (absent = 0108)   // 0.101.0: from the report's meta tags (readings made with 0.101.0 or later)
          String rMethod = R_METHOD_0115; double rMeta = Double.NaN;      // 0.116.0 (N6): ecg-rm and ecg-r of the report
          double qtAny = Double.NaN, beats = Double.NaN, durS = Double.NaN; String bpBefore, bpAfter;      // 0.108.0: QT as the report shows it, clean beats, and the reading notes bp_before / bp_after ("124/78/61@unix") and dur_s
-         long ts; String grade = "-"; double hr = Double.NaN, rmssd = Double.NaN, R = Double.NaN, QRS = Double.NaN, QTcF = Double.NaN, noise = Double.NaN; int bucket, pos = -1; boolean good() { return grade.startsWith("A") || grade.startsWith("B"); } }
+         long ts; String grade = "-"; double hr = Double.NaN, rmssd = Double.NaN, R = Double.NaN, QRS = Double.NaN, QTcF = Double.NaN, noise = Double.NaN; int bucket, pos = -1;
+         Baseline.Reading base;      // 0.117.0 (B1): this reading as Baseline sees it (null = could not be made)
+         /** 0.117.0 (B1): the reading was made while the strap's sensor chip was not taking its settings (note, or strap A's window). */
+         boolean afe() { return base != null && base.afeFault(); }
+         boolean good() { return (grade.startsWith("A") || grade.startsWith("B")) && !afe(); } }
 
     static int bucketOf(long tsSec) {
         Calendar c = Calendar.getInstance(); c.setTimeInMillis(tsSec * 1000L); int h = c.get(Calendar.HOUR_OF_DAY); return h < 12 ? MORNING : h < 18 ? AFTERNOON : EVENING;
@@ -92,6 +104,7 @@ final class TrendSeries {
         List<EcgPoint> out = new ArrayList<>(); File dir = c.getExternalFilesDir(null);
         ScaleSetting.uv();      // 0.72.0: make sure the scale is loaded before the re-base factor is read
         Map<Long, Map<String, String>> notes = ReadingNotes.all(dir); Long[] keys = notes.keySet().toArray(new Long[0]);
+        Map<Long, String> tags = BaselineStore.loadTags(dir); String copy = BaselineStore.appCopy(); double uvNow = ScaleSetting.uv(); java.util.TimeZone tz = java.util.TimeZone.getDefault();      // 0.117.0 (B1)
         int cnt = 0;
         for (HealthModel.Reading rd : d.readings) {
             if (cnt++ >= max) break; if (rd.file == null) continue;
@@ -104,7 +117,8 @@ final class TrendSeries {
             Map<String, String> nt = null; long bd = 31; for (Long k : keys) { long dd = Math.abs(k - ts); if (dd < bd) { bd = dd; nt = notes.get(k); } }
             double fct = ScaleSetting.factorFrom(nt == null ? null : nt.get("uv_per_count")); if (Math.abs(fct - 1.0) > 1e-9 && !Double.isNaN(r.R)) r.R *= fct;      // 0.72.0: the same re-base as the readings table, so a change of scale is not read as a change of heart
             EcgPoint p = new EcgPoint();
-            try { String head = OwnBeat.readHead(rd.file, 9000); p.qtMs = OwnBeat.num(OwnRange.meta(head, "ecg-qt")); { String qm = OwnRange.meta(head, "ecg-qtm"); if (qm != null && !qm.equals("-")) p.qtMethod = qm; } p.rrMs = OwnBeat.num(OwnRange.meta(head, "ecg-rr")); p.uvThen = OwnBeat.num(OwnRange.meta(head, "ecg-uv")); p.beatTag = OwnRange.meta(head, "ecg-beat");
+            String head0 = null;      // 0.117.0 (B1): kept for the Baseline reading
+            try { String head = OwnBeat.readHead(rd.file, 16000); head0 = head; p.qtMs = OwnBeat.num(OwnRange.meta(head, "ecg-qt")); { String qm = OwnRange.meta(head, "ecg-qtm"); if (qm != null && !qm.equals("-")) p.qtMethod = qm; } p.rrMs = OwnBeat.num(OwnRange.meta(head, "ecg-rr")); p.uvThen = OwnBeat.num(OwnRange.meta(head, "ecg-uv")); p.beatTag = OwnRange.meta(head, "ecg-beat");
                   { String rm = OwnRange.meta(head, "ecg-rm"); if (rm != null && !rm.equals("-")) { p.rMethod = rm; p.rMeta = OwnBeat.num(OwnRange.meta(head, "ecg-r")); } } } catch (Throwable ignored) { }      // 0.116.0 (N6)
             p.ts = ts; p.grade = r.grade; p.hr = r.hr; p.rmssd = r.rmssd; p.R = r.R; p.QRS = r.QRS; p.QTcF = r.QTcF; p.bucket = bucketOf(ts);
             if (!R_METHOD_0115.equals(p.rMethod)) { if (!Double.isNaN(p.rMeta) && p.rMeta > 0) p.R = p.rMeta * fct; else p.rMethod = R_METHOD_0115; }      // 0.116.0 (N6): the table R the report shows, re-based like r.R
@@ -120,6 +134,10 @@ final class TrendSeries {
                 p.beats = ReadingsTable.grab(txt, "(\\d+) clean beats laid on top"); if (Double.isNaN(p.beats)) p.beats = r.beats;
                 if (nt != null) { p.bpBefore = nt.get("bp_before"); p.bpAfter = nt.get("bp_after"); p.durS = ReadingsTable.grab(nt.get("dur_s") == null ? "" : nt.get("dur_s"), "([\\d.]+)"); }
             } catch (Throwable ignored) { }
+            try {      // 0.117.0 (B1): the reading as Baseline sees it (the report's own tags, its text, its notes and posture tag)
+                BaselineStore.Entry be = new BaselineStore.Entry(); be.ts = ts; BaselineStore.fill(be, head0 == null ? "" : head0, txt); be.posture = BaselineStore.tagNear(tags, ts);
+                p.base = BaselineStore.reading(be, nt, copy, uvNow, tz);
+            } catch (Throwable ignored) { p.base = null; }
             EcgSeg.Pt q = p.s; q.ts = ts; q.bucket = p.bucket; q.good = p.good(); q.grade = p.grade;
             q.v[EcgSeg.HR] = p.hr; q.v[EcgSeg.HRV] = p.rmssd; q.v[EcgSeg.NOISE] = p.noise;
             if (Double.isNaN(q.v[EcgSeg.QRS])) q.v[EcgSeg.QRS] = p.QRS; if (Double.isNaN(q.v[EcgSeg.QTC])) q.v[EcgSeg.QTC] = p.QTcF; if (!Double.isNaN(p.R)) q.v[EcgSeg.R] = p.R;
@@ -140,12 +158,17 @@ final class TrendSeries {
         for (int m = 0; m < def.length; m++) {
             Series s = new Series((String) def[m][0], (String) def[m][1], "ECG READINGS", (Integer) def[m][2], (Integer) def[m][3], (Integer) def[m][4], (Double) def[m][5], (Double) def[m][6], true);
             List<EcgPoint> use = new ArrayList<>();
-            for (EcgPoint p : pts) { double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9))) continue; if (m != 5 && m != 12 && !p.good()) continue; use.add(p); }      // measures need a grade A or B reading; the noise and the clean beats (signal quality) of any reading count
+            for (EcgPoint p : pts) {
+                double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9))) continue;
+                if (p.afe()) { s.afeOut++; s.afeFrom = s.afeFrom == 0 ? p.ts : Math.min(s.afeFrom, p.ts); s.afeTo = Math.max(s.afeTo, p.ts); }      // 0.117.0 (B1): counted for the card's note
+                if (m != 5 && m != 12 && !p.good()) continue; use.add(p);
+            }      // measures need a grade A or B reading made with the sensor chip working; the noise and the clean beats (signal quality) of any reading count (their usual leaves the fault out)
             String nm = (String) def[m][0];
             if (nm.equals("QT") || nm.equals("QTc") || nm.equals("T wave") || nm.equals("Tp-Te")) s.stepNote = sameMethod(use);      // 0.109.0 (X7b-3)
             if (nm.equals("R height")) s.stepNote = sameRMethod(use);      // 0.116.0 (N6)
-            int n = use.size(); s.day = new double[n]; s.v = new double[n]; s.ts = new long[n]; s.bucket = new int[n]; s.pos = new int[n];
-            for (int i = 0; i < n; i++) { EcgPoint p = use.get(i); s.day[i] = p.ts / 86400.0; s.v[i] = valueOf(p, m); s.ts[i] = p.ts; s.bucket[i] = p.bucket; s.pos[i] = p.pos; }
+            int n = use.size(); s.day = new double[n]; s.v = new double[n]; s.ts = new long[n]; s.bucket = new int[n]; s.pos = new int[n]; s.br = new Baseline.Reading[n]; s.bm = metricOf(m);
+            for (int i = 0; i < n; i++) { EcgPoint p = use.get(i); s.day[i] = p.ts / 86400.0; s.v[i] = valueOf(p, m); s.ts[i] = p.ts; s.bucket[i] = p.bucket; s.pos[i] = p.pos;
+                s.br[i] = p.base == null || s.bm == null ? null : p.base.only(s.bm, s.v[i]); }      // 0.117.0 (B1): the series' own figure on the reading's Baseline classes
             out.add(s);
         }
         final List<String> order = java.util.Arrays.asList(ORDER);      // 0.108.0: the owner's order of the ECG measures; the rest keep theirs
@@ -171,6 +194,12 @@ final class TrendSeries {
         for (java.util.Iterator<EcgPoint> it = use.iterator(); it.hasNext(); ) if (!want.equals(it.next().rMethod)) it.remove();
         int gone = before - use.size();
         return gone == 0 ? null : "R height is measured another way from 0.116.0 (from the 0.5-150 Hz beat, about 4 to 6 % higher on the wrist): " + gone + " earlier reading" + (gone == 1 ? "" : "s") + " left out of this line";
+    }
+
+    /** 0.117.0 (B1): the Baseline number of ECG series m (the def order of ecg()). */
+    static Baseline.Metric metricOf(int m) {
+        switch (m) { case 0: return Baseline.HRV; case 1: return Baseline.HR; case 2: return Baseline.QRS; case 3: return Baseline.QTC; case 4: return Baseline.R; case 5: return Baseline.NOISE;
+            case 6: return Baseline.P; case 7: return Baseline.PR; case 8: return Baseline.T; case 9: return Baseline.ST; case 10: return Baseline.TPE; case 11: return Baseline.QT; case 12: return Baseline.BEATS; default: return null; }
     }
 
     static final String[] ORDER = { "ECG heart rate", "ECG HRV", "QTc", "QT", "QRS", "R height", "Clean beats" };

@@ -26,6 +26,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.119.0 (6 Dec 2026): hands-only runs L9 to L12 and what every run needs. The sheet groups its runs by RunNeeds (HANDS ONLY first, then NEEDS A WIRE + FOIL) and every run card carries its badge
+// and what to have ready. Result cards: L9 (Goldberger aVF: w, the fit, C's gains, aVF against I / 2 + III, four aligned panels; log LEAD_GOLDBERGER), L10 (the floor: noise bands per strap, the ECG left on B and C
+// averaged on A's beats, B + C, the hand's share; A's beat and the floor averages on their own scale; log LEAD_FLOOR), L11 (the L8 gain match card as it is, plus the noise against the newest L8 run and the long-reading
+// tip; log LEAD_ARMS), L12 (Wilson chest leads from B, C, A's lead I and lead III of the newest L1 / L7 / L9 run of the day; log LEAD_CHEST). A floor packet's row says it has no lead; the contact-quality card leaves floor
+// packets out. While a new run's card waits for a strap it says every copy needs 0.119.0. Every older run's card is unchanged.
 // FILE VERSION 0.114.0 (5 Dec 2026): runs L7 (closure, no wires) and L8 (gain match, three straps on lead I). L7 uses the L5 closure card as it is (closure residual, gain ratios, strap gains kept); L8 shows the gain
 // match (SixLead.sameLead, LeadText.sameLines: R per strap, B/A and C/A by least squares over the QRS and by the R peaks, beat-to-beat spread, the 2 % line, every microvolt line with ScaleSetting.tag(); log LEAD_GAINMATCH).
 // L8 ratios are shown only, not stored (strap_gains.txt keeps closure gains only). The sheet lists L7 and L8 (LeadText.MENU).
@@ -83,9 +88,13 @@ final class LeadSheet {
             String others = TriGo.without("ABC", LeadLink.letter(a)); others = others.length() == 2 ? others.charAt(0) + " or " + others.charAt(1) : TriGo.names(others);      // 0.107.0
             box.addView(t(a, (CopyB.B ? "Start runs from copy A: it shows every strap's state. Starting here also works. " : "Start every run here. ") + "The other copies open, start and stop by themselves and take this run's settings until it ends (2 minutes of contact): nothing to switch in " + others + ". Research, not a diagnosis.", 12, MUT, 400), new LinearLayout.LayoutParams(-1, -2));
             final Dialog[] dd = new Dialog[1];
-            for (final String code : LeadText.MENU) {
+            int group = Integer.MIN_VALUE;
+            for (final String code : RunNeeds.grouped(LeadText.MENU)) {
+                RunNeeds.Need need = RunNeeds.of(code);      // 0.119.0: the group heading, the badge and what to have ready
+                if (need.kind != group) { group = need.kind; String gh = RunNeeds.groupHead(group); if (!gh.isEmpty()) { TextView cap = t(a, gh, 11, need.kind == RunNeeds.HANDS ? TEAL : GOLD, 600); cap.setLetterSpacing(0.12f); box.addView(cap, lp(a, -1, -2, 14)); } }
                 LinearLayout c = card(a);
                 c.addView(t(a, LeadText.menuTitle(code), 15, INK, 500));
+                if (need.shown()) c.addView(t(a, need.line(), 12, need.kind == RunNeeds.HANDS ? TEAL : GOLD, 600), lp(a, -1, -2, 3));
                 c.addView(t(a, LeadText.menuWhy(code), 12, MUT, 400), lp(a, -1, -2, 4));
                 final boolean chest = "12".equals(code);
                 if (!chest) {
@@ -129,11 +138,20 @@ final class LeadSheet {
         try {
             if (ks.size() < 2) return "";
             if (TriGo.sameLead(ks.get(0).run)) return LeadText.sameHeadline(SixLead.sameLead(ks.toArray(new LeadPacket[0])));      // 0.114.0: run L8
+            if (TriGo.isHandRun(ks.get(0).run)) return handHead(ks, g);      // 0.119.0
             SixLead.Result r = LeadHistory.joined(ks);
             String h = LeadText.headline(r);
             if (g != null && LeadGains.applies(r)) { double c = LeadHistory.ratioCorrected(r, LeadGains.divisors(g, ks.toArray(new LeadPacket[0]), r)); if (!Double.isNaN(c)) h += String.format(Locale.UK, "  ·  gain-corrected %.2f", c); }
             return h;
         } catch (Throwable e) { return ""; }
+    }
+
+    /** 0.119.0: the big line of a hands-only run (L9, L10, L12; L11 goes through sameLead above). */
+    private static String handHead(List<LeadPacket> ks, LeadGains.Set g) {
+        LeadPacket[] arr = ks.toArray(new LeadPacket[0]); String b = TriGo.base(ks.get(0).run);
+        if ("L9".equals(b)) return HandText.goldHeadline(HandLeads.goldberger(arr, g));
+        if ("L10".equals(b)) return HandText.floorHeadline(HandLeads.floor(arr));
+        return "";      // L12 needs every packet this copy holds (lead III of the day): its card only
     }
 
     /** This copy's own runs in the sheet: the result card and Send again (main thread; the packets were read by the caller's worker thread). */
@@ -194,6 +212,8 @@ final class LeadSheet {
         LeadGains.Set gains; boolean gainsNew; String gainsNote = "";      // the gains this card uses or (closure run) kept; gainsNew = stored just now
         List<LeadHistory.Row> rows = new ArrayList<>(); LeadHistory.Contact contact;
         SixLead.Same same;                                      // 0.114.0: the gain match of run L8 (null for every other run)
+        // 0.119.0: the hands-only runs (null for every other run)
+        HandLeads.Gold gold; HandLeads.Floor floor; HandLeads.Chest chest; HandLeads.Arms arms; List<String> armLines; String handLog;
     }
 
     private static Loaded load(File dir, String key, String me) {
@@ -203,11 +223,18 @@ final class LeadSheet {
         for (LeadPacket p : l.have) if (p.letter.equals(me)) l.own = true;
         if (l.have.isEmpty()) return l;
         LeadPacket[] arr = l.have.toArray(new LeadPacket[0]);
-        l.contact = LeadHistory.contact(arr, l.all);
-        if (l.have.size() >= 2 && TriGo.sameLead(l.have.get(0).run)) {      // 0.114.0: run L8, every strap on lead I: the gain match, not the six-lead join
+        l.contact = LeadHistory.contact(HandLeads.nonFloor(arr), l.all);      // 0.119.0: a floor packet (no beats) has no R spread; the same array for every other run
+        String run0 = l.have.get(0).run;
+        if (l.have.size() >= 2 && TriGo.sameLead(run0)) {      // 0.114.0: run L8, every strap on lead I: the gain match, not the six-lead join
             l.ps = arr;
             l.same = SixLead.sameLead(l.ps);
             l.lines = LeadText.sameLines(l.ps, l.same, ScaleSetting.tag());
+            if ("L11".equals(TriGo.base(run0))) { l.arms = HandLeads.arms(l.ps, l.all); l.armLines = HandText.armLines(l.arms, ScaleSetting.tag()); l.handLog = HandText.armLog(key, l.arms); }      // 0.119.0
+        } else if (l.have.size() >= 2 && TriGo.isHandRun(run0)) {      // 0.119.0: L9, L10, L12
+            l.ps = arr; String b = TriGo.base(run0);
+            if ("L9".equals(b)) { l.gold = HandLeads.goldberger(arr, LeadStore.latestGains(dir)); l.lines = HandText.goldLines(l.gold, ScaleSetting.tag()); l.handLog = HandText.goldLog(key, l.gold); }
+            else if ("L10".equals(b)) { l.floor = HandLeads.floor(arr); l.lines = HandText.floorLines(l.floor, ScaleSetting.tag()); l.handLog = HandText.floorLog(key, l.floor); }
+            else { l.chest = HandLeads.chest(arr, l.all, java.util.TimeZone.getDefault()); l.lines = HandText.chestLines(l.chest, ScaleSetting.tag()); l.handLog = HandText.chestLog(key, l.chest); }
         } else if (l.have.size() >= 2) {
             l.ps = arr;
             l.r = SixLead.join(l.ps);
@@ -279,7 +306,8 @@ final class LeadSheet {
                     Loaded got;
                     try {
                         got = load(dir, key, me);
-                        if (got.same != null) synchronized (logged) { if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, LeadText.sameLog(key, got.same)); } }      // 0.114.0
+                        if (got.same != null) synchronized (logged) { if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, LeadText.sameLog(key, got.same)); if (got.handLog != null) LeadLink.log(app, got.handLog); } }      // 0.114.0; 0.119.0: L11's LEAD_ARMS
+                        else if (got.handLog != null && got.ps != null) synchronized (logged) { if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, got.handLog); } }      // 0.119.0: L9, L10, L12
                         if (got.r != null) synchronized (logged) {
                             if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, LeadText.joinLog(key, got.ps, got.r)); if (got.rc != null) LeadLink.log(app, gainsLog(key, got)); }
                             if (got.gainsNew) LeadLink.log(app, gainsLog(key, got));      // 0.108.0: once per change of the stored gains
@@ -321,17 +349,18 @@ final class LeadSheet {
             String kr = key == null || key.indexOf('|') < 0 ? "" : key.substring(0, key.indexOf('|'));      // 0.107.0: the copy that only watched a run has no packet of its own: it waits for the run's straps
             if (!TriGo.isRun(kr)) { col.addView(t(a, "No packet of this run is stored in this copy.", 13, MUT, 400)); return; }
             String tt = LeadText.menuTitle(TriGo.base(kr)); if (tt.isEmpty()) tt = TriGo.runTitle(kr);
-            col.addView(t(a, tt + (TriGo.site(kr).isEmpty() ? "" : ", chest at " + TriGo.site(kr)) + "  ·  straps " + TriGo.names(TriGo.straps(kr)), 15, INK, 500));
+            col.addView(t(a, tt + (TriGo.site(kr).isEmpty() ? "" : ", chest at " + TriGo.site(kr)) + (TriGo.pair(kr).isEmpty() ? "" : ", chest at " + TriGo.pairText(kr)) + "  ·  straps " + TriGo.names(TriGo.straps(kr)), 15, INK, 500));
             LinearLayout c = card(a);
             c.addView(t(a, LeadStore.waiting(kr, have), 14, GOLD, 600));
             c.addView(t(a, "Each strap's packet arrives a few seconds after its copy has stopped. This card fills in by itself.", 12, MUT, 400), lp(a, -1, -2, 4));
             if (newRun(kr)) c.addView(t(a, NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // review fix
+            else if (TriGo.isHandRun(kr)) c.addView(t(a, HandText.NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // 0.119.0
             col.addView(c, lp(a, -1, -2, 10));
             return;
         }
         LeadPacket first = have.get(0); String run = first.run;
         String title = LeadText.menuTitle(TriGo.base(run)); if (title.isEmpty()) title = TriGo.runTitle(run);
-        col.addView(t(a, title + (TriGo.site(run).isEmpty() ? "" : ", chest at " + TriGo.site(run)), 15, INK, 500));
+        col.addView(t(a, title + (TriGo.site(run).isEmpty() ? "" : ", chest at " + TriGo.site(run)) + (TriGo.pair(run).isEmpty() ? "" : ", chest at " + TriGo.pairText(run)), 15, INK, 500));
         String straps = TriGo.straps(run);      // 0.107.0: the straps of this run only
         col.addView(t(a, new SimpleDateFormat("EEE d MMM, HH:mm:ss", Locale.UK).format(new Date(first.triAt > 0L ? first.triAt : first.startMs)) + "  ·  run " + run + (straps.isEmpty() ? "" : "  ·  strap" + (straps.length() > 1 ? "s " : " ") + TriGo.names(straps)), 12, MUT, 400), lp(a, -1, -2, 3));
         String wait = LeadStore.waiting(run, have);
@@ -340,15 +369,17 @@ final class LeadSheet {
             c.addView(t(a, wait, 14, GOLD, 600));
             c.addView(t(a, "A strap's packet arrives when its copy has stopped and worked out its beats, a few seconds after the stop. If it stays away, open that copy, tap “3-lead and 6-lead run” and then Send again in the row of this run.", 12, MUT, 400), lp(a, -1, -2, 4));
             if (newRun(run)) c.addView(t(a, NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // review fix
+            else if (TriGo.isHandRun(run)) c.addView(t(a, HandText.NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // 0.119.0
             col.addView(c, lp(a, -1, -2, 10));
         }
-        for (LeadPacket p : have) col.addView(t(a, LeadText.packetLine(p), 12.5f, INK, 400), lp(a, -1, -2, 8));
+        for (LeadPacket p : have) col.addView(t(a, HandLeads.isFloor(p.role) ? HandText.floorPacketLine(p) : LeadText.packetLine(p), 12.5f, INK, 400), lp(a, -1, -2, 8));      // 0.119.0: a floor packet has no lead
         if (l.own) {
             TextView again = button(a, "Send strap " + me + " again", false);
             again.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sendAgain(a, key); } });
             LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-2, dp(a, 42)); al.topMargin = dp(a, 10); col.addView(again, al);
         }
         if (l.same != null) drawSame(a, col, l);      // 0.114.0: run L8
+        if (l.gold != null || l.floor != null || l.chest != null) drawHand(a, col, l);      // 0.119.0: L9, L10, L12
         if (l.r != null) {
             SixLead.Result r = l.r;
             // 0.108.0 (I7): with stored strap gains the card holds two results, as recorded (r) and gain-corrected (rc); a tap on the gain card swaps which one is big, the panels and lines follow it
@@ -433,12 +464,49 @@ final class LeadSheet {
             col.addView(t(a, "Averaged beats of each strap, turned upright and laid over strap A's, one scale for all panels" + ScaleSetting.tag() + ".", 11, MUT, 400), lp(a, -1, -2, 4));
         }
         if (l.lines != null) for (String x : l.lines) col.addView(t(a, x, 13, INK, 400), lp(a, -1, -2, 8));
+        if (l.armLines != null && !l.armLines.isEmpty()) {      // 0.119.0: run L11, the noise against the newest L8 (fingertip) run and the long-reading tip
+            LinearLayout nc = card(a);
+            TextView nk = t(a, "NOISE: FOREARMS AGAINST FINGERTIPS", 11, MUT, 400); nk.setLetterSpacing(0.12f); nc.addView(nk);
+            for (String x : l.armLines) nc.addView(t(a, x, HandText.TIP.equals(x) ? 13.5f : 12.5f, HandText.TIP.equals(x) ? TEAL : INK, HandText.TIP.equals(x) ? 600 : 400), lp(a, -1, -2, 6));
+            col.addView(nc, lp(a, -1, -2, 12));
+        }
         if (s.problems != null && !s.problems.isEmpty()) {
             LinearLayout c = card(a);
             TextView ck = t(a, "CHECK", 11, GOLD, 600); ck.setLetterSpacing(0.12f); c.addView(ck);
             for (String x : s.problems) c.addView(t(a, x, 12.5f, INK, 400), lp(a, -1, -2, 6));
             col.addView(c, lp(a, -1, -2, 12));
         }
+    }
+
+    /** 0.119.0: the card of L9, L10 or L12 (main thread): the big line, the panels, the lines, the CHECK card. */
+    private static void drawHand(Activity a, LinearLayout col, Loaded l) {
+        String cap, head, note; List<String> problems; Map<String, float[]> leads; int pre; Map<String, float[]> second = null;
+        if (l.gold != null) { cap = "GOLDBERGER aVF: STRAP " + (l.gold.lc.isEmpty() ? "C" : l.gold.lc) + "'S CLASP BETWEEN THE ARMS"; head = HandText.goldHeadline(l.gold); note = "C = III + w x I: w is the RIGHT fingertip's share of the clasp (0.50 = Goldberger's aVF). Least squares over the QRS of the aligned averaged beats."; problems = l.gold.problems; leads = l.gold.leads; pre = l.gold.pre; }
+        else if (l.floor != null) { cap = "THE FLOOR: LEG AGAINST LEG, NO FINGER"; head = HandText.floorHeadline(l.floor); note = "Noise = the trace minus the averaged beat at every beat, median over 10 s blocks with contact. The floor straps' traces are averaged on strap " + (l.floor.la.isEmpty() ? "A" : l.floor.la) + "'s beats."; problems = l.floor.problems; leads = l.floor.leads; pre = l.floor.pre; second = l.floor.floorLeads; }
+        else { cap = "CHEST LEADS, NO WIRE (WILSON)"; head = HandText.chestHeadline(l.chest); note = "Wilson V = B - (2 I + III) / 3 (pod against the right arm) and C - (III - I) / 3 (against the left arm); lead I from this run, lead III from your limb run of the day."; problems = l.chest.problems; leads = l.chest.leads; pre = l.chest.pre; }
+        LinearLayout hc = card(a);
+        TextView ck = t(a, cap, 11, MUT, 400); ck.setLetterSpacing(0.12f); hc.addView(ck);
+        hc.addView(t(a, head.isEmpty() ? "No result: see CHECK" : head, 20, INK, 500), lp(a, -1, -2, 4));
+        hc.addView(t(a, note, 12, MUT, 400), lp(a, -1, -2, 6));
+        col.addView(hc, lp(a, -1, -2, 12));
+        if (leads != null && !leads.isEmpty()) addPanels(a, col, leads, pre, l.chest != null, l.chest != null ? "Averaged beats, one scale for all panels" + ScaleSetting.tag() + ". Solid: measured in this run (lead I). Dotted: lead III from the limb run, the chest leads worked out (Wilson)." : "Averaged beats, one scale for all panels" + ScaleSetting.tag() + ". Dotted: worked out from the measured ones.");
+        if (second != null && !second.isEmpty()) addPanels(a, col, second, 200, false, "The floor straps' traces averaged on strap " + l.floor.la + "'s beats, on their own scale" + ScaleSetting.tag() + ".");
+        if (l.lines != null) for (String x : l.lines) col.addView(t(a, x, 13, INK, 400), lp(a, -1, -2, 8));
+        if (problems != null && !problems.isEmpty()) {
+            LinearLayout c = card(a);
+            TextView k = t(a, "CHECK", 11, GOLD, 600); k.setLetterSpacing(0.12f); c.addView(k);
+            for (String x : problems) c.addView(t(a, x, 12.5f, INK, 400), lp(a, -1, -2, 6));
+            col.addView(c, lp(a, -1, -2, 12));
+        }
+    }
+
+    /** onlyI = only lead I is measured in this run (L12); otherwise a name with "+" is worked out (dotted), the rest measured. */
+    private static void addPanels(Activity a, LinearLayout col, Map<String, float[]> leads, int pre, boolean onlyI, String caption) {
+        List<String> names = new ArrayList<>(); List<float[]> beats = new ArrayList<>(); List<Boolean> measured = new ArrayList<>();
+        for (Map.Entry<String, float[]> e : leads.entrySet()) { names.add(e.getKey()); beats.add(e.getValue()); measured.add(onlyI ? "I".equals(e.getKey()) : !e.getKey().contains("+")); }
+        Panels pv = new Panels(a, names, beats, measured, pre);
+        col.addView(pv, lp(a, -1, dp(a, 26 + 118 * ((names.size() + 2) / 3)), 12));
+        col.addView(t(a, caption, 11, MUT, 400), lp(a, -1, -2, 4));
     }
 
     /** 0.108.0: the pref that says which result is big when stored strap gains apply (true = gain-corrected). */

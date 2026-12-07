@@ -70,7 +70,23 @@ final class H10Hrv {
         for (int k = grp.size() - 1; k >= 0; k--) { out.add(new double[] { ms / 1000.0 - acc, grp.get(k) }); acc += grp.get(k) / 1000.0; }
     }
 
-    private static long stamp(String name) { try { return Long.parseLong(name.replaceAll("[^0-9]", "")); } catch (Exception e) { return 0L; } }
+    /** 0.119.0: the number after the last '_' (seconds; a millisecond stamp is divided by 1000). Before, every digit of the name was joined, so "h10_rr_<s>" read as 10<s> and the 3-day filter let every H10 file through. */
+    private static long stamp(String name) {
+        try { int u = name.lastIndexOf('_'), d = name.lastIndexOf('.'); long v = Long.parseLong(name.substring(u + 1, d > u ? d : name.length()).replaceAll("[^0-9]", "")); return v > 100000000000L ? v / 1000L : v; }
+        catch (Exception e) { return 0L; }
+    }
+
+    /** 0.119.0 (SL11): the H10 beats {time s, rr ms} in [fromS, toS] from the h10_rr_*.csv files of the app folder, time order (sleep stager V3; call off the main thread). */
+    static List<double[]> beatsBetween(Context c, long fromS, long toS) {
+        List<double[]> beats = new ArrayList<double[]>(); File dir = c.getExternalFilesDir(null);
+        if (dir == null) return beats;
+        File[] all = dir.listFiles(); if (all == null) return beats;
+        for (File f : all) { String n = f.getName(); long st = stamp(n); if (n.startsWith("h10_rr_") && n.endsWith(".csv") && f.lastModified() / 1000L >= fromS && (st == 0 || st <= toS)) parse(f, fromS * 1000L, beats); }
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] b : beats) if (b[0] >= fromS && b[0] <= toS) out.add(b);
+        Collections.sort(out, new java.util.Comparator<double[]>() { @Override public int compare(double[] a, double[] b) { return Double.compare(a[0], b[0]); } });
+        return out;
+    }
 
     /** Reads the last 3 days of H10 files from the app folder (call off the main thread). */
     static Result load(Context c) {

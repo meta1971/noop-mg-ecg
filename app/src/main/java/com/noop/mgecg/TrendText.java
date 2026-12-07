@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.117.0 (6 Dec 2026): (B1) ECG cards on Baseline's usual (TrendStats.Usual.baseline): the headline quotes the middle 80 % (p10 to p90) of comparable earlier readings, the
+// pill says "Just above your usual" when the newest reading is outside it by no more than its own error and "Above your usual" for a clear change; usualLine() and afeLine() are the
+// card's two lines ("Your usual (evening readings): 61 to 69 bpm, the middle 80 % of 14 comparable readings in 30 days. Darker band: the middle half, 63 to 67 bpm." and the readings left
+// out for the strap's sensor chip).
 // FILE VERSION 0.108.0 (2 Dec 2026): headline(): the card line "today 62 bpm · usual 58–64 · up 3 on your usual" (Part list; the up / down words carry the kind the screen colours: green the better way, amber the other way, grey where the measure has no better direction or the value sits inside your usual band); usualChip(): the card's status pill from the same usual (TrendStats.usual), NEUTRAL = moved, no better direction.
 // FILE VERSION 0.94.0 (26 Nov 2026): week(): the one sentence "what changed this week" (Part list, so the screen can colour the changed figures).
 // FILE VERSION 0.49.0 (9 Nov 2026): the words of the Trends screen (status chips, trend lines, the pattern summary), pure Java so they can be tested off the phone.
@@ -28,8 +32,9 @@ final class TrendText {
         List<Part> out = new ArrayList<>();
         if (u == null || Double.isNaN(u.last)) { out.add(new Part("No values yet.", 0)); return out; }
         out.add(new Part(when + " " + fmtU(s, u.last), 0));
+        if (!u.enough && u.baseline) { out.add(new Part(u.newMethod ? "  ·  learning your usual: measured a new way (" + u.n + " of " + u.need + " readings so far)" : "  ·  learning your usual (" + u.n + " of " + u.need + " comparable readings)", 0)); return out; }
         if (!u.enough) { out.add(new Part("  ·  learning your usual (" + u.n + " of " + TrendStats.USUAL_MIN + " values in the " + (int) TrendStats.USUAL_DAYS + " days before)", 0)); return out; }
-        out.add(new Part("  ·  usual " + fmt(s, u.p25) + "–" + fmt(s, u.p75) + "  ·  ", 0));
+        out.add(new Part("  ·  usual " + (u.baseline ? fmt(s, u.p10) + "–" + fmt(s, u.p90) : fmt(s, u.p25) + "–" + fmt(s, u.p75)) + "  ·  ", 0));
         String d = fmt(s, Math.abs(u.delta)); boolean zero; try { zero = Double.parseDouble(d) == 0.0; } catch (NumberFormatException e) { zero = false; }
         if (zero) { out.add(new Part("at your usual", 0)); return out; }
         out.add(new Part((u.delta > 0 ? "up " : "down ") + d, moveKind(s, u)));
@@ -44,7 +49,30 @@ final class TrendText {
         if (u == null || !u.enough) return new Object[] { "Learning your usual", LEARNING };
         if (u.side == 0) return new Object[] { "In your usual range", USUAL };
         int f = s.good == 0 ? 0 : favour(s, u.side);
-        return new Object[] { u.side > 0 ? "Above your usual" : "Below your usual", f > 0 ? BETTER : f < 0 ? WATCH : NEUTRAL };
+        String w = u.baseline && !u.clear ? (u.side > 0 ? "Just above your usual" : "Just below your usual") : (u.side > 0 ? "Above your usual" : "Below your usual");      // 0.117.0 (B1): within the reading's own error
+        return new Object[] { w, f > 0 ? BETTER : f < 0 ? WATCH : NEUTRAL };
+    }
+
+    /** 0.117.0 (B1): the time of day a Baseline usual came from, for the card ("evening readings"), or "". */
+    static String bucketWords(int b) { return b == 0 ? "morning readings" : b == 1 ? "afternoon readings" : b == 2 ? "evening readings" : ""; }
+
+    /** 0.117.0 (B1): "Your usual (evening readings): 61 to 69 bpm, the middle 80 % of 14 comparable readings in 30 days. Darker band: the middle half, 63 to 67 bpm." */
+    static String usualLine(TrendSeries.Series s, TrendStats.Usual u) {
+        if (u == null || !u.baseline) return "";
+        String b = bucketWords(u.bucket), ctx = b.isEmpty() ? "" : " (" + b + ")";
+        if (!u.enough) return u.newMethod ? "Your usual" + ctx + " is being learned again: this measure is made a new way, " + u.n + " of " + u.need + " readings so far."
+                : "Your usual" + ctx + " shows after " + u.need + " comparable readings (same strap, lead, posture and time of day); " + u.n + " so far.";
+        return "Your usual" + ctx + ": " + fmt(s, u.p10) + " to " + fmt(s, u.p90) + (s.unit.isEmpty() ? "" : " " + s.unit) + ", the middle 80 % of " + u.n + " comparable readings in "
+                + (int) Math.round(u.windowDays) + " days. Darker band: the middle half, " + fmt(s, u.p25) + " to " + fmt(s, u.p75) + (s.unit.isEmpty() ? "" : " " + s.unit) + ".";
+    }
+
+    /** 0.117.0 (B1): "3 readings from 5 Dec 13:08 to 6 Dec 14:02 are left out: the strap's sensor chip was not taking its settings." or "". */
+    static String afeLine(TrendSeries.Series s) {
+        if (s == null || s.afeOut <= 0) return "";
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("d MMM HH:mm", Locale.UK);
+        String a = f.format(new java.util.Date(s.afeFrom * 1000L)), b = f.format(new java.util.Date(s.afeTo * 1000L));
+        String when = s.afeOut == 1 ? " from " + a + " is" : a.equals(b) ? " from " + a + " are" : " from " + a + " to " + b + " are";
+        return s.afeOut + (s.afeOut == 1 ? " reading" : " readings") + when + " left out: the strap's sensor chip was not taking its settings.";
     }
 
     static String fmt(TrendSeries.Series s, double x) { return Double.isNaN(x) ? "\u2014" : String.format(Locale.UK, "%." + s.dec + "f", x); }
