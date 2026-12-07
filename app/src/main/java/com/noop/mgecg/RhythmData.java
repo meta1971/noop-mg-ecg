@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) REST_RULE 3: restNights applies the p60 rule to each night (HealthModel.stagerWake via NightFix), so the wellbeing brief and the
+//   sleep research list read the Rest page's asleep minutes; the stored rule-2 nights are not read again.
 // FILE VERSION 0.105.1 (2 Dec 2026): restNights passes the band states inside the gaps (DayLog.gapStates) to SleepNight.clusters, as every screen does; REST_RULE 2.
 // FILE VERSION 0.71.3 (20 Nov 2026): Bundle.nights = the nights of sri.nights with the bed, wake and minutes asleep of the SleepNight night they overlap (restNights / reconcile): the wellbeing brief now shows the
 // figure of the Today header and the Rest page. b.sri (the index, the research page) is unchanged. Finished nights are cached in the "rest_nights" preferences, keyed by REST_RULE and the cluster's first and last second.
@@ -103,9 +105,11 @@ final class RhythmData {
 
     // ------------------------------------------------------------------ 0.71.3: one source for the night
     /** Bump together with DayLog's night_rule whenever SleepNight's night rules change: it keys the stored nights. */
-    static final int REST_RULE = 2;      // 0.105.1: 2 (the up bridge, SleepNight.upBridge)
+    static final int REST_RULE = 3;      // 0.105.1: 2 (the up bridge, SleepNight.upBridge); 0.121.0: 3 (the p60 asleep, with DayLog.NIGHT_RULE 8)
 
     interface RecLoader { List<byte[]> load(long fromTs, long toTs); }
+    /** 0.121.0: applied to each analysed night before its asleep seconds are taken (the p60 rule on the phone); null = the frame alone. */
+    interface NightFix { void fix(SleepNight.Night n); }
     interface NightCache { String get(String key); void put(String key, String value); }
 
     /**
@@ -115,7 +119,10 @@ final class RhythmData {
     static List<long[]> restNightList(long[] sleepTs, long fromTs, long newest, RecLoader rl, NightCache cache) { return restNightList(sleepTs, null, fromTs, newest, rl, cache); }
 
     /** 0.105.1: the same with the band states inside the gaps (SleepNight.GapStates; null = not known), as every other screen now passes them. */
-    static List<long[]> restNightList(long[] sleepTs, SleepNight.GapStates gaps, long fromTs, long newest, RecLoader rl, NightCache cache) {
+    static List<long[]> restNightList(long[] sleepTs, SleepNight.GapStates gaps, long fromTs, long newest, RecLoader rl, NightCache cache) { return restNightList(sleepTs, gaps, fromTs, newest, rl, cache, null); }
+
+    /** 0.121.0: the same with each night passed through fix (HealthModel.stagerWake on the phone) before its asleep seconds are taken. */
+    static List<long[]> restNightList(long[] sleepTs, SleepNight.GapStates gaps, long fromTs, long newest, RecLoader rl, NightCache cache, NightFix fix) {
         List<long[]> out = new ArrayList<long[]>();
         for (long[] cc : SleepNight.clusters(sleepTs, gaps)) {
             if (cc[1] < fromTs) continue;
@@ -129,6 +136,7 @@ final class RhythmData {
             if (r == null) {
                 SleepNight.Night n = SleepNight.analyse(rl.load(cc[0] - 7200L, cc[1] + 600L));
                 if (n == null) continue;
+                if (fix != null) try { fix.fix(n); } catch (Throwable ignored) { }
                 r = new long[] {n.bedTs, n.endTs, Math.round(n.tstH * 3600.0)};
                 if (fin) cache.put(key, r[0] + "," + r[1] + "," + r[2]);
             }
@@ -148,6 +156,7 @@ final class RhythmData {
         q.close();
         if (k < st.length) st = Arrays.copyOf(st, k);
         final SharedPreferences sp = c.getApplicationContext().getSharedPreferences("rest_nights", Context.MODE_PRIVATE);
+        final Context app = c.getApplicationContext();
         return restNightList(st, DayLog.gapStates(d), m0, s.newest, new RecLoader() {
             @Override public List<byte[]> load(long fromTs, long toTs) {
                 List<byte[]> recs = new ArrayList<byte[]>();
@@ -159,6 +168,8 @@ final class RhythmData {
         }, new NightCache() {
             @Override public String get(String key) { return sp.getString(key, null); }
             @Override public void put(String key, String value) { sp.edit().putString(key, value).apply(); }
+        }, new NightFix() {
+            @Override public void fix(SleepNight.Night n) { HealthModel.stagerWake(app, d, n); }      // 0.121.0: the p60 rule, as the Rest page (V3 cached)
         });
     }
 

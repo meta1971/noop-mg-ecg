@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) mg_nights.csv: the p60 rule, as on the screens (HealthModel.stagesForExport with the night): asleep_h, efficiency_pct and the stage
+//   minutes are the Rest page's (light + deep + REM = asleep); three columns at the END (read by name, nothing shifts): waso_min (awake after first sleep, wall clock),
+//   woke_5min (wakings of 5 min or more), sure_wake_min (frame asleep minutes the stager's sure wake took out; 0 without its trees). Nights outside the window are not staged.
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) mg_nights.csv: sleep stager V3 is the main estimate, so its stage columns are V3's (HealthModel.stagesForExport, fed like the
 //   Rest page: H10 beats and phone light; a night the screens staged comes from the cache); nights that end before the export window are counted but not staged (their rows
 //   were dropped anyway). Columns unchanged; 'solid' bins = V3's 60 % confidence bins.
@@ -37,7 +40,7 @@ import java.util.TreeMap;
 
 /**
  * "Export summary": writes small CSV files into Download/MGsummary so the big raw history files never have to leave the phone.
- * Files: mg_nights.csv and mg_ecg_readings.csv (same columns as the project files of the same name), mg_idx_runs.csv (record counter
+ * Files: mg_nights.csv and mg_ecg_readings.csv (same columns as the project files of the same name; 0.121.0: mg_nights.csv adds seven at the end, the p60 rule's three then the night HRV check's four), mg_idx_runs.csv (record counter
  * against strap clock), mg_strap_events.csv (strap events and 0x1D timer messages from the app log), mg_v26.csv (one row per optical
  * pulse record), mg_ecg_status.csv (one row per stored-ECG second: status block, lead-off, contact, fast-recovery share, noise proxy),
  * mg_export_info.csv (what was read). The row logic is in the pure nested class {@link Rows} so it can be tested off the phone.
@@ -65,7 +68,7 @@ final class SummaryExport {
         static final String IDX_HEADER = "start_ts,end_ts,n,missing_s,idx_first,idx_last,offset_first,offset_min,offset_max,reason,dt_prev_s,offset_step";
         static final String NIGHTS_HEADER = "night_ending,bed_local,wake_local,bed_unix,wake_unix,asleep_h,in_bed_h,efficiency_pct,lowest5_hr,mean_hr,"
                 + "rmssd_optical_ms,skin_c,breathing_per_min,restless_spells,spo2_windows,spo2_median,spo2_min,spo2_max,stage_wake_min,"
-                + "stage_light_min,stage_deep_min,stage_rem_min,solid_bins,bins_total,logged_h,source_pull";
+                + "stage_light_min,stage_deep_min,stage_rem_min,solid_bins,bins_total,logged_h,source_pull,waso_min,woke_5min,sure_wake_min";      // 0.121.0: the last three
         static final String READINGS_HEADER = "start_local,start_unix,hr_bpm,hrv_ms,rhythm,grade,source_pull";
 
         /** Event ids left out because they are frequent and already decoded well enough: 3 battery, 29 condition report, 63 extended battery, 124 ECG state. */
@@ -377,7 +380,7 @@ final class SummaryExport {
         if (db != null) {
             // ---- nights (same columns as mg_nights.csv; logged_h = hours of per-second records in the analysed window)
             try {
-                files.put("mg_nights.csv", ExportCatalog.filterSince(nights(app, db, info, since), 4, 1, since));
+                files.put("mg_nights.csv", NightHrvCard.exportColumns(app, db, ExportCatalog.filterSince(nights(app, db, info, since), 4, 1, since)));      // 0.121.0 (HRV2): rmssd_app, rmssd_hrv1, rmssd_h10, h10_cover at the end
             } catch (Throwable t) { info.append("error_nights,").append(Rows.q(String.valueOf(t))).append('\n'); }
             // ---- record counter against the strap clock, from the day-logger database
             try {
@@ -572,7 +575,7 @@ final class SummaryExport {
                 Object[] lx = HealthModel.phoneLux(db, n.bedTs - 600L, n.endTs + 600L); luxT = (long[]) lx[0]; lux = (double[]) lx[1];
                 try { h10 = H10Hrv.beatsBetween(app, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
             }
-            HealthModel.stagesForExport(nr, n.bedTs, n.endTs, d, h10, luxT, lux);
+            HealthModel.stagesForExport(nr, n.bedTs, n.endTs, d, h10, luxT, lux, n);      // 0.121.0: the p60 rule on n (asleep, efficiency, WASO, woke), stages follow it
             int solid = 0;
             for (boolean s : d.binSure) if (s) solid++;
             b.append(day.format(new Date(n.endTs * 1000L))).append(',').append(mm.format(new Date(n.bedTs * 1000L))).append(',')
@@ -584,7 +587,8 @@ final class SummaryExport {
                     .append(sp == null || sp.min < 0 ? "" : String.valueOf(sp.min)).append(',').append(sp == null || sp.max < 0 ? "" : String.valueOf(sp.max)).append(',')
                     .append(Math.round(d.stageSecs[HealthModel.WAKE] / 60.0)).append(',').append(Math.round(d.stageSecs[HealthModel.LIGHT] / 60.0)).append(',')
                     .append(Math.round(d.stageSecs[HealthModel.DEEP] / 60.0)).append(',').append(Math.round(d.stageSecs[HealthModel.REM] / 60.0)).append(',')
-                    .append(solid).append(',').append(d.binSure.length).append(',').append(Rows.num(recs.size() / 3600.0, 2)).append(",app\n");
+                    .append(solid).append(',').append(d.binSure.length).append(',').append(Rows.num(recs.size() / 3600.0, 2)).append(",app,")
+                    .append(Rows.num(n.wasoMin, 0)).append(',').append(n.woke5 < 0 ? "" : String.valueOf(n.woke5)).append(',').append(Rows.num(n.stagerWakeMin, 1)).append('\n');
             rows++;
         }
         info.append("nights,").append(rows).append('\n');

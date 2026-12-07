@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the p60 rule: Rest shows 'Asleep 7 h 20 · awake 25 min after you first fell asleep · woke twice for 5 minutes or more.' under the
+//   ring; the Sleep ring page's 'Awake in bed (not counted as sleep)' becomes 'Awake after you first fell asleep' and 'Woke for 5 minutes or more'; restless spells are
+//   Research only (ring page, recovery page); THE SHAPE OF IT says light + deep + REM = asleep. Numbers come from SleepNight / HealthModel (stagerWake, staged).
 // FILE VERSION 0.120.0 (7 Dec 2026, review): THE WHOLE NIGHT 'Confidence 60 % or more' = the time share of V3's blocks at 60 % or more (= 100 - the hatched share, the chips' rule).
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleep stager V3 drives the night (HealthModel.V3_MAIN): nightBlocks draws V3's blocks cut where its confidence crosses 60 %
 //   (SleepStagerV3.Result.blocks), hatched under 60 %; chips, THE WHOLE NIGHT, the sleep ring page and the stage confidence card read 'Confidence 60 % or more' (binSure =
@@ -1749,6 +1752,9 @@ public class HealthActivity extends Activity {
         note(c, st.toString());
     }
 
+    /** 0.121.0 (SLP60): what asleep is under the p60 rule (Sleep ring page). */
+    static final String SLEEP_P60_NOTE = "Asleep is the strap's sleep state, with quiet still stretches counted as sleep, less the waking that the stage estimate is 60 % or more confident of (solid on the ring) after you first fell asleep. Hatched (less certain) waking inside the night counts as light sleep, so light, deep and REM add up to the asleep time. Wrist sensors miss quiet waking: in lab tests the real awake time was usually longer, most of all on broken nights.";
+
     private static String rcN0(double v) { return Double.isNaN(v) ? "-" : String.valueOf(Math.round(v)); }
 
     private static String rcByHour(double[] v) {
@@ -1775,7 +1781,7 @@ public class HealthActivity extends Activity {
         if (!Double.isNaN(n.rmssdAll) && !Double.isNaN(n.rmssd)) kv(c, "HRV with no filter", Math.round(n.rmssdAll) + " ms (the score used " + Math.round(n.rmssd) + " ms)");
         note(c, "The score's HRV uses only the seconds the strap does not mark as degraded or as having lost the pulse lock; the rest are left out.");
         kv(c, "In bed but still / awake / up", Math.round(n.minStill) + " / " + Math.round(n.minWake) + " / " + Math.round(n.minUp) + " min");
-        kv(c, "Restless spells", String.valueOf(n.restless.size()));
+        if (UxKit.research(this)) kv(c, "Restless spells", String.valueOf(n.restless.size()));      // 0.121.0: Research only
         if (n.partialStart || n.partialEnd) note(c, "The log starts or ends while the band is in sleep, so these numbers cover only the logged part of the night.");
         if (day.nowStat == null || day.earlierNights == null) return;
         TodayModel.RecDetail r = TodayModel.recoveryDetail(day.nowStat, day.earlierNights);
@@ -1955,13 +1961,19 @@ public class HealthActivity extends Activity {
             note(c, "A nap is a stretch of the band's SLEEP state of at least 20 minutes (gaps up to 10 minutes merged) that starts more than 30 minutes after the night ended. Getting up during the night does not end it: while the strap still shows its sleep session (its 'up' state), a later sleep within 3 hours stays part of the same night. Efficiency, heart rate, HRV and recovery use the night only. The 20 minute limit is a first guess.");
         }
         kv(c, "Efficiency", Math.round(n.effPct) + " %");
-        kv(c, "Awake in bed (not counted as sleep)", HealthModel.hm(Math.max(0.0, n.tibH - n.tstH)) + "  (settling " + Math.round(n.settleMin) + " min, " + n.restless.size() + " restless spells)");        // 0.33.0
+        if (!Double.isNaN(n.wasoMin) && n.woke5 >= 0) {                                       // 0.121.0 (SLP60): replace 'Awake in bed (not counted as sleep)'; restless spells go to Research
+            kv(c, "Awake after you first fell asleep", HealthModel.hm(n.wasoMin / 60.0));
+            kv(c, "Woke for 5 minutes or more", n.woke5 == 0 ? "no" : n.woke5 == 1 ? "once" : n.woke5 == 2 ? "twice" : n.woke5 + " times");
+            note(c, SleepNight.wakeLine(n));
+            if (UxKit.research(this) && n.stagerApplied) kv(c, "Taken off asleep: wake at 60 % confidence or more",Math.round(n.stagerWakeMin) + " min  (the frame alone: " + HealthModel.hm(n.tstFrameH) + ", awake after first sleep " + Math.round(n.wasoFrameMin) + " min, woke " + n.woke5Frame + ")");
+        } else kv(c, "Awake in bed (not counted as sleep)", HealthModel.hm(Math.max(0.0, n.tibH - n.tstH)) + "  (settling " + Math.round(n.settleMin) + " min)");
         if (!Double.isNaN(n.hrFirst3) || !Double.isNaN(n.hrLast3)) kv(c, "Heart rate, first 3 h / last 3 h", (Double.isNaN(n.hrFirst3) ? "-" : String.valueOf(Math.round(n.hrFirst3))) + " / " + (Double.isNaN(n.hrLast3) ? "-" : String.valueOf(Math.round(n.hrLast3))) + " bpm");
         if (!Double.isNaN(n.rmFirst3) || !Double.isNaN(n.rmLast3)) kv(c, "HRV (optical RMSSD), first 3 h / last 3 h", (Double.isNaN(n.rmFirst3) ? "-" : String.valueOf(Math.round(n.rmFirst3))) + " / " + (Double.isNaN(n.rmLast3) ? "-" : String.valueOf(Math.round(n.rmLast3))) + " ms");
-        note(c, "Asleep counts the strap's SLEEP state plus quiet STILL or UP stretches of 30 minutes or less inside the night (wrist still, heart rate within 6 bpm of your sleep rate). The stages below are a separate estimate and can differ by 20 to 30 minutes.");
+        note(c, n.stagerApplied ? SLEEP_P60_NOTE
+                : "Asleep counts the strap's SLEEP state plus quiet STILL or UP stretches of 30 minutes or less inside the night (wrist still, heart rate within 6 bpm of your sleep rate). The stages below are a separate estimate and can differ by 20 to 30 minutes.");
         kv(c, "Time to settle", Math.round(n.settleMin) + " min");
         kv(c, "In bed but still / awake / up", Math.round(n.minStill) + " / " + Math.round(n.minWake) + " / " + Math.round(n.minUp) + " min");
-        kv(c, "Restless spells", String.valueOf(n.restless.size()));
+        if (UxKit.research(this)) kv(c, "Restless spells", String.valueOf(n.restless.size()));      // 0.121.0: Research only
         if (!Double.isNaN(n.hrLow5)) kv(c, "Lowest 5-minute heart rate", Math.round(n.hrLow5) + " bpm" + (n.hrLow5Ts > 0 ? " at " + hhmm(n.hrLow5Ts) : ""));
         if (!Double.isNaN(n.hrMean)) kv(c, "Average heart rate", Math.round(n.hrMean) + " bpm");
         if (!Double.isNaN(n.rmssd)) kv(c, "HRV (RMSSD, optical)", Math.round(n.rmssd) + " ms");
@@ -3400,6 +3412,7 @@ public class HealthActivity extends Activity {
         TextView capt = tv("the sphere lights up to your need \u00b7 " + HealthModel.hm(goal), 12, MUT, 400);
         capt.setGravity(Gravity.CENTER);
         col.addView(capt, lp(-1, -2, 8));
+        if (!Double.isNaN(n.wasoMin) && n.woke5 >= 0) { TextView wl = tv(SleepNight.wakeLine(n), 13.5f, INK, 400); wl.setGravity(Gravity.CENTER); wl.setLineSpacing(0, 1.2f); col.addView(wl, lp(-1, -2, 10)); }      // 0.121.0 (SLP60)
         if (!nightB.isEmpty()) { col.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 12)); TextView slg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); slg.setLineSpacing(0, 1.2f); slg.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(slg, lp(-1, -2, 8)); }
         if (d.day.napH > 0) { TextView napT = tv("Nap " + HealthModel.hmShort((long) (d.day.napH * 3600)), 13, BLUE, 600); napT.setGravity(Gravity.CENTER); col.addView(napT, lp(-1, -2, 12)); }
         if (rangeC != null) col.addView(rangeC, lp(-1, -2, 12));
@@ -3416,7 +3429,8 @@ public class HealthActivity extends Activity {
             TextView lg = tv("Deep " + HealthModel.hmShort(d.stageSecs[HealthModel.DEEP]) + " \u00b7 REM " + HealthModel.hmShort(d.stageSecs[HealthModel.REM]) + " \u00b7 Light " + HealthModel.hmShort(d.stageSecs[HealthModel.LIGHT]) + " \u00b7 estimate", 12, MUT, 400);
             lg.setPadding(0, dpi(8), 0, 0);
             sh.addView(lg);
-            TextView sn = tv("Stages are an estimate from heart rate, movement and beat intervals. The asleep time above uses the strap's sleep state with quiet stretches credited, so the two can differ by 20 to 30 minutes.", 11.5f, MUT, 400);
+            TextView sn = tv(n.stagerApplied && d.stagesFromV3 ? "Light, deep and REM add up to the asleep time. Awake is the rest of the time in bed: settling in, and awake after you first fell asleep. Stages are an estimate from heart rate, movement and beat intervals."
+                    : "Stages are an estimate from heart rate, movement and beat intervals. The asleep time above uses the strap's sleep state with quiet stretches credited, so the two can differ by 20 to 30 minutes.", 11.5f, MUT, 400);      // 0.121.0
             sh.addView(sn, lp(-1, -2, 8));
         } else {
             sh.addView(tv("The night was too short to stage.", 13, MUT, 400), lp(-2, -2, 10));
@@ -3840,6 +3854,7 @@ public class HealthActivity extends Activity {
             TextView cpn = tv(EcgScenario.copyNote(), 11.5f, MUT, 400); cpn.setLineSpacing(0, 1.2f); q.addView(cpn, lp(-1, -2, 2));
         } }, "Open");
         gR.body.addView(rf, lp(-1, -2, 10));
+        NightHrvCard.add(this, gR.body);      // 0.121.0 (HRV2): Research card 'Night HRV check' (app vs HRV1 rule vs Polar H10, last 14 nights; measurement only, no HRV number or recovery changes)
         }
         // ---- Your numbers
         final TextView goalV = tv(String.format(Locale.UK, "%.1f h", goal()), 14, INK, 600);

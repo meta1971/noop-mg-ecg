@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) night_rule 8 (NIGHT_RULE): stored nights are rebuilt once with the p60 rule (HealthModel.stagerWake: asleep minus sleep stager
+//   V3's sure wake after first sleep; one V3 run per stored night, on the caller's worker thread, cached), one rebuild at a time (NIGHTS_LOCK). today(), sleepReport() and
+//   sleepSeries() apply the same rule to their nights, so every screen and the morning note read one asleep figure. Table layout unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026): (SL13) table r26 keeps the strap's pulse-wave snapshots (layout 26, 88 B, 25 Hz green; before, other_rec kept only ts / ver / len
 //   and the waveform was lost): created IF NOT EXISTS in Helper.onOpen (new, old and restored files alike; the database version stays 4), written in ingest() in the
 //   same transaction as other_rec (EXEC thread), rows older than 30 days deleted after an ingest at most every 6 hours (as live_hr), read by r26Rows / r26Count /
@@ -344,12 +347,23 @@ final class DayLog {
         };
     }
 
-    /** Stats of earlier complete nights (cached), for the recovery baseline. Skips the newest night. Slow the first time. */
+    /** 0.121.0: the rule the stored nights (night_stats) were made with; bump (and RhythmData.REST_RULE) whenever a night's numbers change. 8 = the p60 rule (SLP60). */
+    static final int NIGHT_RULE = 8;
+    /** 0.121.0: one nightStats at a time: a rebuild now runs V3 once per stored night (about a second each), and two threads (Today's load, the daily thread, the ring
+     *  pages) must not do it twice; a second caller waits, then reads the stored rows. */
+    private static final Object NIGHTS_LOCK = new Object();
+
+    /** Stats of earlier complete nights (cached), for the recovery baseline. Skips the newest night. Slow the first time (0.121.0: after an update to rule 8, about a second a
+     *  stored night for V3). Worker threads only: HealthModel.load, AlertWatch / Daily ('daily'), RingDetail and StressFullActivity (their own threads), Pair64 (Wellbeing threads). */
     static List<TodayModel.NightStat> nightStats(Context c) {
+        synchronized (NIGHTS_LOCK) { return nightStatsLocked(c); }
+    }
+
+    private static List<TodayModel.NightStat> nightStatsLocked(Context c) {
         List<TodayModel.NightStat> out = new ArrayList<>();
         try {
             SQLiteDatabase d = db(c);
-            try { android.content.SharedPreferences mp = c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE); if (mp.getInt("night_rule", 0) < 7) { d.execSQL("DELETE FROM night_stats"); mp.edit().putInt("night_rule", 7).apply(); } } catch (Throwable ignored) { }     // 0.105.1 (rule 7): getting up during the night does not end it (SleepNight.upBridge), so a night's sleep time can change     // 0.33.0: cached nights are rebuilt once with the new sleep-time rule; 0.44.0 (rule 3): naps no longer merge into the night; 0.54.1 (rule 4): the nightly RMSSD skips seconds the strap marks as degraded (SleepNight.rrGateOk); 0.54.2 (rule 5): a night broken by a 30-60 minute wake is one night (SleepNight.clusters); 0.54.3 (rule 6): the RMSSD keep share is 0.05 instead of 0.12 (SleepNight.RMSSD_KEEP_SHARE)
+            try { android.content.SharedPreferences mp = c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE); if (mp.getInt("night_rule", 0) < NIGHT_RULE) { d.execSQL("DELETE FROM night_stats"); mp.edit().putInt("night_rule", NIGHT_RULE).apply(); } } catch (Throwable ignored) { }     // 0.121.0 (rule 8): asleep = the frame minus sleep stager V3's sure wake after first sleep (the p60 rule, SleepNight.applyStagerWake)     // 0.105.1 (rule 7): getting up during the night does not end it (SleepNight.upBridge), so a night's sleep time can change     // 0.33.0: cached nights are rebuilt once with the new sleep-time rule; 0.44.0 (rule 3): naps no longer merge into the night; 0.54.1 (rule 4): the nightly RMSSD skips seconds the strap marks as degraded (SleepNight.rrGateOk); 0.54.2 (rule 5): a night broken by a 30-60 minute wake is one night (SleepNight.clusters); 0.54.3 (rule 6): the RMSSD keep share is 0.05 instead of 0.12 (SleepNight.RMSSD_KEEP_SHARE)
             Cursor q = d.rawQuery("SELECT ts FROM r18 WHERE state = 2 ORDER BY ts", null);
             List<Long> tl = new ArrayList<>();
             while (q.moveToNext()) tl.add(q.getLong(0));
@@ -380,6 +394,7 @@ final class DayLog {
                     r.close();
                     SleepNight.Night n = SleepNight.analyse(recs);
                     if (n == null) continue;
+                    HealthModel.stagerWake(c, d, n);                         // 0.121.0 (rule 8): the p60 rule, staged as the Rest page stages this night (frame totals without V3's trees)
                     s = TodayModel.statOf(n, Spo2.summarize(Spo2.windows(recs)));
                     s.bed = cc[0];
                     ContentValues v = new ContentValues();
@@ -424,7 +439,13 @@ final class DayLog {
             List<byte[]> recs = new ArrayList<>();
             while (q.moveToNext()) recs.add(q.getBlob(0));
             q.close();
-            return TodayModel.compute(recs, earlier != null ? earlier : nightStats(c), newest, maxHr, sleepGoalH);
+            TodayModel.Day day = TodayModel.compute(recs, earlier != null ? earlier : nightStats(c), newest, maxHr, sleepGoalH);
+            if (day.night != null) {                                       // 0.121.0: the p60 rule on the latest night (Today, Rest, the morning note, Heart Watch read the same asleep)
+                try { HealthModel.stagerWake(c, d, day.night); } catch (Throwable ignored) { }
+                day.sleepPct = 100.0 * (day.night.tstH + day.napH) / sleepGoalH;
+                if (day.nowStat != null) day.nowStat.tstH = day.night.tstH;
+            }
+            return day;
         } catch (Throwable t) {
             return new TodayModel.Day();
         }
@@ -610,9 +631,10 @@ final class DayLog {
                 r.close();
                 SleepNight.Night n = SleepNight.analyse(recs, logFirst, logLast);
                 if (n == null) continue;
+                try { HealthModel.stagerWake(c, d, n); } catch (Throwable ignored) { }      // 0.121.0: the p60 rule, as on the Rest page
                 s.append(SleepNight.describe(n, day, hm));
             }
-            s.append("Sleep window and restless spells come from the band's own state. Restless means arm movement while lying down, not getting up. Breathing is estimated from the beat-to-beat timing in clear 5-minute windows; it matched a WHOOP 5 at 9.4 per minute on the one 3.5 h stretch checked. RMSSD is the wrist strap's own figure and read lower than a WHOOP 5's on the same hours, so compare it with your own nights, not with other devices. No sleep stages are shown: none has been validated. Research only.\n");
+            s.append("Sleep window and restless spells come from the band's own state. Restless means arm movement while lying down, not getting up. Breathing is estimated from the beat-to-beat timing in clear 5-minute windows; it matched a WHOOP 5 at 9.4 per minute on the one 3.5 h stretch checked. RMSSD is the wrist strap's own figure and read lower than a WHOOP 5's on the same hours, so compare it with your own nights, not with other devices. No sleep stages are shown here. Asleep (0.121.0) is the band's SLEEP state with quiet still stretches credited, less the wake that sleep stager V3 gives 60 % confidence or more after you first fell asleep. 'After first sleep: awake' counts every second from then to the end that is not asleep (a second with no record counts as awake); 'woke' counts wakings of 5 minutes or more. Research only.\n");      // review: 'confidence', not 'sure'; the two counts said plainly
         } catch (Throwable t) { s.append("sleep report error: ").append(t); }
         return s.toString();
     }
@@ -641,6 +663,7 @@ final class DayLog {
             r.close();
             SleepNight.Night n = SleepNight.analyse(recs, logFirst, logLast);
             if (n == null) return null;
+            try { HealthModel.stagerWake(c, d, n); } catch (Throwable ignored) { }          // 0.121.0: the p60 rule, as on the Rest page
             SleepNight.Series s = SleepNight.series(recs, n);
             if (s == null) return null;
             SimpleDateFormat day = new SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault());

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the p60 rule: analyse() applies it to each night (SleepNight.applyStagerWake on the Rest page's V3 result) and stages the night by its
+//   mask (SleepNight.staged), so 'asleep h' and the stages read as on the Rest page; awake after sleep onset (total / second half, the alcohol medians) = the night's own
+//   wall-clock WASO from first sleep (SleepNight.wake), on this screen and on Rest's ARCHITECTURE card. Without V3's trees: the frame, as before.
 // FILE VERSION 0.120.0 (7 Dec 2026, review): confidenceRows with V3 counts minutes and share at 60 % or more on V3's blocks as drawn (StageRingLayout.fromV3), as the chips and
 //   the hatching do; load() feeds V3 the Rest page's H10 beats and phone light (same stages, same cache entry); 'a fixed 90 min for every night came closer' (SL11b: 52 vs 57-65).
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) V3 is the main estimate (HealthModel.V3_MAIN true): confidenceRows read 'Confidence 60 % or more' (V3's own confidence, not two
@@ -101,12 +104,25 @@ final class SleepArch {
                 try { Object[] lx = HealthModel.phoneLux(DayLog.db(c), nt.bedTs - 600L, nt.endTs + 600L); luxT = (long[]) lx[0]; lux = (double[]) lx[1]; } catch (Throwable ignored) { }
                 try { h10 = H10Hrv.beatsBetween(c, nt.bedTs - 600L, nt.endTs + 600L); } catch (Throwable ignored) { }
             }
-            try { SleepStagerV3.Result v = HealthModel.v3Cached(padded, nt.bedTs, nt.endTs, h10, luxT, lux); if (!v.segs.isEmpty() && v.withTrees) { b = a; a = SleepStagerV3.asSegments(v); } } catch (Throwable ignored) { }      // review: without trees today's stager, as HealthModel
+            SleepStagerV3.Result v = null;
+            try { v = HealthModel.v3Cached(padded, nt.bedTs, nt.endTs, h10, luxT, lux); } catch (Throwable ignored) { v = null; }
+            boolean main = v != null && !v.segs.isEmpty() && v.withTrees;                                                   // review: without trees today's stager, as HealthModel
+            SleepNight.applyStagerWake(nt, main ? v : null);                                                                // 0.121.0: the p60 rule, as HealthModel.stagesFor
+            SleepNight.Staged st = main ? SleepNight.staged(nt, v) : null;
+            if (main) { b = a; a = SleepStagerV3.asSegments(st != null ? st.r : v); }
         }
         Night n = new Night(); n.bed = nt.bedTs; n.end = nt.endTs; n.tibH = nt.tibH; n.tstH = nt.tstH; n.arch = of(a, nt.bedTs, nt.endTs); n.settle = nt.settleMin; n.hrFirst3 = nt.hrFirst3; n.hrLast3 = nt.hrLast3; n.rmFirst3 = nt.rmFirst3; n.rmLast3 = nt.rmLast3;
+        wasoOf(n.arch, nt);                                                                                                  // 0.121.0: the night's own WASO (mask), not the stage segments'
         int ag = 0, tot = 0; for (long t = nt.bedTs + 15; t < nt.endTs; t += 30) { int x = at(a, t), y = at(b, t); if (x < 0) continue; tot++; if (x == y) ag++; } n.agreePct = tot == 0 ? Double.NaN : 100.0 * ag / tot;
         return n;
     }
+    /** 0.121.0: awake after sleep onset (total / second half) from the night's mask when it has one (SleepNight.wake: wall clock from first sleep, as MG_sleep124), so the
+     *  architecture rows, this screen, the alcohol medians and the Rest page's 'awake after you first fell asleep' are one number. */
+    static void wasoOf(Arch a, SleepNight.Night nt) {
+        if (a == null || nt == null || Double.isNaN(nt.wasoMin) || Double.isNaN(nt.waso2Min)) return;
+        a.waso = nt.wasoMin; a.waso2 = nt.waso2Min;
+    }
+
     private static int at(List<SleepStager.Segment> seg, long t) { for (SleepStager.Segment s : seg) if (t >= s.start && t < s.end) return idx(s.stage); return -1; }
 
     /** The last nights from the day logger with the drinks logged around each (call off the main thread). */
@@ -179,6 +195,7 @@ final class SleepArch {
     /** Rows {label, value} for the architecture card (computed from the stages the Sleep tab already holds). */
     static List<String[]> architectureRows(HealthModel.Data d, long bed, long end) {
         List<String[]> r = new ArrayList<String[]>(); if (d == null || d.stages == null || d.stages.isEmpty()) return r; Arch a = of(d.stages, bed, end);
+        if (d.day != null && d.day.night != null && d.day.night.bedTs == bed && d.day.night.endTs == end) wasoOf(a, d.day.night);      // 0.121.0
         r.add(new String[] { "Awake after sleep onset: total / second half", Math.round(a.waso) + " / " + Math.round(a.waso2) + " min" });
         r.add(new String[] { "REM latency (stager's estimate)", Double.isNaN(a.remLatency) ? "no REM found" : Math.round(a.remLatency) + " min" });
         r.add(new String[] { "REM episodes of 3 min or more", String.valueOf(a.remEpisodes) });

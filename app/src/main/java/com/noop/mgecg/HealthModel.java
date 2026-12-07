@@ -16,6 +16,9 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the p60 rule (POST HOC): with V3's trees, asleep = the frame's asleep seconds minus V3's sure wake (WAKE at >= 0.6) after first sleep
+//   (SleepNight.applyStagerWake) and the stages follow that mask (SleepNight.staged: light + deep + REM = asleep). stagerWake() applies it to a night from the day log (the Rest
+//   page's V3 inputs and cache); load / forNight / stagesForExport take the night along. Without the trees the frame's totals stand.
 // FILE VERSION 0.120.0 (7 Dec 2026, review): V3 is the main estimate only when its trees ran (Result.withTrees); without them today's stager, as in 0.119.0.
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) V3_MAIN = true (sleep stager V3 arm E0p is the main estimate); binSure = V3's mean confidence (the trees' 5-epoch mean) >= 0.6
 //   per 5-min bin; stagesForExport for Export summary; V3 cache 16 nights, least recently used out, key + a record checksum.
@@ -114,28 +117,50 @@ final class HealthModel {
      */
     // 0.119.0 review: this short form (Export summary, one call per stored night) runs V3 only when V3 is the main estimate: its rows use today's totals and agreement, so
     // V3 there would add 1-4 s a night (up to 60 nights) and change nothing in the file.
-    static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d) { stagesFor(nightRecs, bed, wake, d, null, null, null, V3_MAIN); }
+    static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d) { stagesFor(nightRecs, bed, wake, d, null, null, null, V3_MAIN, null); }
 
     /** 0.120.0 (SL11c): Export summary. V3 only when it is the main estimate (then the file's stage columns are V3's), fed like the Rest page (H10 beats and phone light
      *  when the caller has them) so the exported minutes are the ones the app shows and a night the screens already staged comes from the cache. */
     static void stagesForExport(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux) {
-        stagesFor(nightRecs, bed, wake, d, h10, luxT, lux, V3_MAIN);
+        stagesFor(nightRecs, bed, wake, d, h10, luxT, lux, V3_MAIN, null);
+    }
+
+    /** 0.121.0 (SLP60): the same with the night itself: the p60 rule is applied to n (asleep, efficiency, WASO, woke) and the stages follow it, as on the Rest page. */
+    static void stagesForExport(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux, SleepNight.Night n) {
+        stagesFor(nightRecs, bed, wake, d, h10, luxT, lux, V3_MAIN, n);
     }
 
     /** 0.119.0 (SL11): also runs SleepStagerV3 (h10 = Polar H10 beats {time s, rr ms} or null; luxT / lux = phone light readings or null). With V3_MAIN false the
      *  stages, totals and 'sure' bins are today's (unchanged) and V3 goes to d.stagesV3; with V3_MAIN true they come from V3 and a bin is 'sure' when V3's mean confidence
      *  (0.120.0: SleepStagerV3.Result.conf, the trees' 5-epoch mean) over the bin's epochs of its main stage is >= 0.6. Call off the main thread: V3 takes 0.1-0.7 s a
      *  night on one desktop core (SL11c), longer on a phone; results are cached per night (v3Cached). */
-    static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux) { stagesFor(nightRecs, bed, wake, d, h10, luxT, lux, true); }
+    static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux) { stagesFor(nightRecs, bed, wake, d, h10, luxT, lux, true, null); }
 
-    private static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux, boolean withV3) {
-        if (wake - bed < 1800L) return;
+    /** 0.121.0 (SLP60): n = the night itself (bed = n.bedTs, wake = n.endTs): with V3's trees the p60 rule is applied to n and the stages, totals and bins follow its mask
+     *  (SleepNight.staged; d.stagesV3 is then that new Result, the cached one is untouched); without them n keeps the frame's totals. n null = as before. */
+    static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux, SleepNight.Night n) { stagesFor(nightRecs, bed, wake, d, h10, luxT, lux, true, n); }
+
+    private static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux, boolean withV3, SleepNight.Night night) {
+        if (night != null && (night.bedTs != bed || night.endTs != wake)) night = null;      // only the night these stages are for
+        if (wake - bed < 1800L) { if (night != null) SleepNight.applyStagerWake(night, null); return; }
         SleepStagerV3.Result v3 = null;
         if (withV3) try { v3 = v3Cached(nightRecs, bed, wake, h10, luxT, lux); } catch (Throwable ignored) { }
         d.stagesV3 = v3;
+        boolean main = V3_MAIN && v3 != null && !v3.segs.isEmpty() && v3.withTrees;
+        if (night != null) {                                      // 0.121.0: the p60 rule (frame totals when V3 does not drive the night)
+            SleepNight.applyStagerWake(night, main ? v3 : null);
+            SleepNight.Staged st = main ? SleepNight.staged(night, v3) : null;
+            if (st != null) {
+                d.stagesFromV3 = true; d.stagesV3 = st.r;
+                d.stages = SleepStagerV3.asSegments(st.r);
+                System.arraycopy(st.secs, 0, d.stageSecs, 0, 4);
+                d.binStart = bed; d.binStage = st.binStage; d.binSure = st.binSure;
+                return;
+            }
+        }
         // 0.120.0 review: V3 drives the night only WITH its trees (what was benched for 0.120.0). Without them (SleepGbData unreadable, or SleepGb failed on this night) V3 is
         // 0.119.0's logistic-only model, which failed the ship rule: today's stager is then the main estimate again and V3 the second estimate, exactly as in 0.119.0.
-        if (V3_MAIN && v3 != null && !v3.segs.isEmpty() && v3.withTrees) {
+        if (main) {
             d.stagesFromV3 = true;
             d.stages = SleepStagerV3.asSegments(v3);
             for (SleepStagerV3.Seg s : v3.segs) d.stageSecs[s.stage] += s.end - s.start;
@@ -203,6 +228,26 @@ final class HealthModel {
         SleepStagerV3.Result r = SleepStagerV3.stage(in);
         synchronized (V3_CACHE) { V3_CACHE.put(key, r); while (V3_CACHE.size() > V3_CACHE_MAX) V3_CACHE.remove(V3_CACHE.keySet().iterator().next()); }
         return r;
+    }
+
+    /** 0.121.0 (SLP60): the p60 rule on a night from the day log, staged as the Rest page stages it (records bed - 10 min .. end + 10 min, H10 beats, phone light; the
+     *  same cache entry). Sets n's asleep, efficiency, WASO and woke (frame totals when V3's trees did not run). Returns V3's result (null when it could not run). Reads
+     *  the day log and runs V3 (about a second a night, cached): call off the main thread. */
+    static SleepStagerV3.Result stagerWake(Context c, SQLiteDatabase db, SleepNight.Night n) {
+        if (n == null) return null;
+        SleepStagerV3.Result v = null;
+        if (V3_MAIN && n.endTs - n.bedTs >= 1800L) {
+            try {
+                List<byte[]> recs = new ArrayList<>();
+                Cursor q = db.rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(n.bedTs - 600L), String.valueOf(n.endTs + 600L)});
+                try { while (q.moveToNext()) recs.add(q.getBlob(0)); } finally { q.close(); }
+                Object[] lx = phoneLux(db, n.bedTs - 600L, n.endTs + 600L);
+                List<double[]> h10 = null; try { h10 = H10Hrv.beatsBetween(c, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
+                v = v3Cached(recs, n.bedTs, n.endTs, h10, (long[]) lx[0], (double[]) lx[1]);
+            } catch (Throwable t) { v = null; }
+        }
+        SleepNight.applyStagerWake(n, v);
+        return v;
     }
 
     /** Phone light readings (DayLog events 'phone', text lux=..;hpa=..) in [from, to] unix seconds: {times} and {lux}; never null. */
@@ -283,7 +328,9 @@ final class HealthModel {
                 q.close();
                 Object[] lx = phoneLux(db, n.bedTs - 600L, n.endTs + 600L);                          // 0.119.0 (SL11): V3 inputs beyond R18
                 List<double[]> h10 = null; try { h10 = H10Hrv.beatsBetween(c, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
-                stagesFor(recs, n.bedTs, n.endTs, d, h10, (long[]) lx[0], (double[]) lx[1]);
+                stagesFor(recs, n.bedTs, n.endTs, d, h10, (long[]) lx[0], (double[]) lx[1], n);          // 0.121.0: the p60 rule on the night (DayLog.today applied it already: same V3, cached)
+                d.day.sleepPct = 100.0 * (n.tstH + d.day.napH) / goalH;
+                if (d.day.nowStat != null) d.day.nowStat.tstH = n.tstH;
                 d.spo2Windows = Spo2.windows(recs);
             }
             // last seven nights
@@ -329,7 +376,8 @@ final class HealthModel {
             List<byte[]> nr = new ArrayList<>(); while (q.moveToNext()) nr.add(q.getBlob(0)); q.close();
             Object[] lx = phoneLux(db, n.bedTs - 600L, n.endTs + 600L);                              // 0.119.0 (SL11)
             List<double[]> h10 = null; try { h10 = H10Hrv.beatsBetween(c, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
-            stagesFor(nr, n.bedTs, n.endTs, d, h10, (long[]) lx[0], (double[]) lx[1]);
+            stagesFor(nr, n.bedTs, n.endTs, d, h10, (long[]) lx[0], (double[]) lx[1], n);            // 0.121.0: the p60 rule (asleep, efficiency, WASO, woke; stages follow)
+            dy.sleepPct = 100.0 * n.tstH / goalH;
             return d;
         } catch (Throwable t) { return null; }
     }

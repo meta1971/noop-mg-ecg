@@ -15,6 +15,9 @@ import java.util.List;
  * lying down (heart rate and posture stay as in sleep), not standing, and no staging method has been validated
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the p60 rule, POST HOC: Night.mark (the asleep mask per second), wake() (WASO wall clock, woke >= 5 min on 30-s epochs, as MG_sleep124
+//   124.3 frame_numbers), applyStagerWake (asleep minus the stager's sure wake after first sleep), staged() (stages that add up to asleep), wakeLine(); describe() adds one line.
+//   analyse()'s own numbers are unchanged (tstH / effPct are the frame's until applyStagerWake runs).
 // FILE VERSION 0.105.1 (2 Dec 2026): the "up bridge": clusters(sleepTs, gaps), GapStates, gapsOf, upBridge. A later sleep block within 3 hours stays in the night when the strap kept its sleep session through the gap (state 3 or 2 in 80 % of the gap's records, state 0 in at most 10 %, records for half of the gap). analyse() is unchanged.
 final class SleepNight {
     private SleepNight() {}
@@ -39,7 +42,29 @@ final class SleepNight {
         double brMedian = Double.NaN;                         // breaths per minute, median of the clear 5-minute windows
         int brWindows;
         double[] brByHour = new double[0];
+        // 0.121.0 (SLP60, the p60 rule; POST HOC): the asleep mask of the night and what the stager's sure wake takes out of it (applyStagerWake).
+        /** Per second from bedTs (index ts - bedTs; endTs - bedTs + 1 + TAIL_S long): M_NONE no record, M_AWAKE a record not asleep, M_ASLEEP asleep (band SLEEP + the 0.32.0
+         *  credit), M_SURE_WAKE asleep by the frame but cleared as the stager's sure wake. The last TAIL_S seconds after endTs only say whether a record is there (frame_numbers' epochs). */
+        byte[] mark = new byte[0];
+        int asleepFrameS;                                     // the frame's asleep seconds (= tstH before applyStagerWake)
+        double tstFrameH = Double.NaN, effFramePct = Double.NaN;
+        /** Awake after first falling asleep: seconds of [firstSleepTs, endTs] not asleep, wall clock (a second with no record counts as awake), in minutes; the same over the
+         *  second half [(firstSleepTs + endTs) / 2, endTs]. = MG_sleep124 frame_numbers' WASO. NaN without a mask. */
+        double wasoMin = Double.NaN, waso2Min = Double.NaN;
+        /** Woke for 5 minutes or more: runs of 10 or more 30-s epochs (from bedTs) not asleep between the epoch of firstSleepTs and that of endTs; an epoch is asleep when at least
+         *  half of its records are (none: not asleep). = MG_sleep124 frame_numbers' aw5. -1 without a mask. */
+        int woke5 = -1;
+        double wasoFrameMin = Double.NaN; int woke5Frame = -1;  // the same by the frame alone
+        double stagerWakeMin;                                 // frame asleep time the stager's sure wake took out, minutes (0 when not applied)
+        boolean stagerApplied;                                // applyStagerWake ran with the stager's trees (else the frame's totals stand)
     }
+
+    /** 0.121.0: mark codes (Night.mark). */
+    static final byte M_NONE = 0, M_AWAKE = 1, M_ASLEEP = 2, M_SURE_WAKE = 3;
+    /** 0.121.0: seconds kept after endTs in Night.mark (records there fill the last epoch's count, as MG_sleep124 frame_secs keeps final + 30 s). */
+    static final int TAIL_S = 30;
+    /** 0.121.0: 'woke' needs a run of this many 30-s epochs not asleep (5 minutes). */
+    static final int WOKE_EPOCHS = 10;
 
     /** 0.44.0 nap rule (decode log 50.6 B). The 20 min threshold, the 10 min merge gap and the 30 min guard are GUESSES, to be tuned on his own daytime data. */
     static final long NAP_MIN_S = 1200L, NAP_MERGE_GAP_S = 600L, NAP_GUARD_S = 1800L;
@@ -224,6 +249,10 @@ final class SleepNight {
         // the night's SLEEP median. Settling before the first SLEEP second and the last minutes are never credited.
         double[] sh = new double[asleep]; int sc = 0;
         for (int k = bed; k <= end && sc < sh.length; k++) if (st[k] == 2) { int h0 = R18Codec.hr(recs.get(k)); if (h0 > 0) sh[sc++] = h0; }
+        // 0.121.0: the asleep mask, per second from bed (SLEEP records now, credited runs below), plus TAIL_S seconds after the end (records there: present, not asleep)
+        int span = (int) Math.min(Integer.MAX_VALUE - TAIL_S, ts[end] - ts[bed] + 1);
+        byte[] mk = new byte[span + TAIL_S];
+        for (int q = bed; q < n && ts[q] - ts[bed] < mk.length; q++) { int o = (int) (ts[q] - ts[bed]); if (o >= 0 && mk[o] == M_NONE) mk[o] = q <= end && st[q] == 2 ? M_ASLEEP : M_AWAKE; }
         if (sc >= 600) {
             double hrSleep = median(sh, 0, sc); int credit = 0;
             int k2 = first;
@@ -234,7 +263,7 @@ final class SleepNight {
                     if (rl <= 1800 && ts[j] - ts[k2] <= 1800) {
                         int mv = 0, nh = 0; double[] hh = new double[rl];
                         for (int q = k2; q <= j; q++) { if (R18Codec.u8(recs.get(q), 63) > 0) mv++; int h1 = R18Codec.hr(recs.get(q)); if (h1 > 0) hh[nh++] = h1; }
-                        if (nh >= rl / 2 && mv <= 0.05 * rl && median(hh, 0, nh) <= hrSleep + 6.0) credit += rl;
+                        if (nh >= rl / 2 && mv <= 0.05 * rl && median(hh, 0, nh) <= hrSleep + 6.0) { credit += rl; for (int q = k2; q <= j; q++) mk[(int) (ts[q] - ts[bed])] = M_ASLEEP; }      // 0.121.0: in the mask too
                     }
                     k2 = j + 1;
                 } else k2++;
@@ -243,6 +272,8 @@ final class SleepNight {
         }
         nt.tstH = asleep / 3600.0;
         nt.effPct = 100.0 * nt.tstH / nt.tibH;
+        nt.mark = mk; nt.asleepFrameS = asleep; nt.tstFrameH = nt.tstH; nt.effFramePct = nt.effPct;      // 0.121.0
+        wake(nt); nt.wasoFrameMin = nt.wasoMin; nt.woke5Frame = nt.woke5;
         nt.settleMin = (ts[first] - ts[bed]) / 60.0;
         nt.partialStart = logStartTs > 0 && bed == 0 && ts[0] <= logStartTs + 120 && (st[0] == 1 || st[0] == 2);
         nt.partialEnd = logEndTs > 0 && end == n - 1 && ts[n - 1] >= logEndTs - 120;
@@ -345,6 +376,143 @@ final class SleepNight {
         return nt;
     }
 
+    // ------------------------------------------------------------------ 0.121.0 (SLP60): the p60 rule, POST HOC
+    // SLW (7 Dec 2026) chose it AFTER seeing the pre-listed rules fail: asleep = the frame's asleep seconds (band SLEEP + the 0.32.0 credit) minus the seconds after first sleep that
+    // sleep stager V3 (E0, with its trees) labels WAKE with confidence >= SleepStagerV3.SURE (0.6, solid on the ring). Bench, 72 nights against the frame: TST MAE +1.1 [-0.7, +2.8] min,
+    // WASO MAE -1.7 [-3.3, -0.1] min. Definitions = MG_sleep124 124.3 (S124_3) e0_wake / frame_numbers, so the phone script and the app give the same numbers.
+
+    /** WASO (wall clock), its second half, and woke >= 5 min (30-s epochs from bedTs) from the night's mask, as MG_sleep124 frame_numbers counts them. */
+    static void wake(Night n) {
+        if (n == null || n.mark.length == 0 || n.firstSleepTs < n.bedTs || n.endTs < n.firstSleepTs) return;
+        byte[] m = n.mark;
+        int o0 = (int) (n.firstSleepTs - n.bedTs), o1 = (int) (n.endTs - n.bedTs), om = (int) ((n.firstSleepTs + n.endTs) / 2 - n.bedTs);
+        int asl = 0, asl2 = 0;
+        for (int o = o0; o <= o1; o++) if (m[o] == M_ASLEEP) { asl++; if (o >= om) asl2++; }
+        n.wasoMin = ((o1 - o0 + 1) - asl) / 60.0;
+        n.waso2Min = ((o1 - om + 1) - asl2) / 60.0;
+        int run = 0, woke = 0;
+        for (int e = o0 / 30; e <= o1 / 30; e++) {
+            int c = 0, s = 0;
+            for (int o = 30 * e; o < 30 * e + 30 && o < m.length; o++) { if (m[o] == M_NONE) continue; c++; if (m[o] == M_ASLEEP && o >= o0 && o <= o1) s++; }
+            if (c > 0 && 2 * s >= c) { if (run >= WOKE_EPOCHS) woke++; run = 0; } else run++;
+        }
+        if (run >= WOKE_EPOCHS) woke++;
+        n.woke5 = woke;
+    }
+
+    /** True when r is sleep stager V3 WITH its trees (calibrated confidence) run on this night's own window [bedTs, endTs). */
+    static boolean stagerUsable(Night n, SleepStagerV3.Result r) {
+        if (n == null || r == null || !r.withTrees || r.label.length == 0 || r.conf.length != r.label.length) return false;
+        return r.firstEpoch >= n.bedTs && r.firstEpoch < n.bedTs + SleepStagerV3.EPOCH && r.firstEpoch + (long) SleepStagerV3.EPOCH * r.label.length >= n.endTs;
+    }
+
+    /** The stager's epoch of second t (SleepStagerV3.stage: the first epoch from the window's start, the last to its end). */
+    static int stagerEpoch(SleepStagerV3.Result r, long t) {
+        if (t < r.firstEpoch) return 0;
+        return (int) Math.min(r.label.length - 1, (t - r.firstEpoch) / SleepStagerV3.EPOCH);
+    }
+
+    /**
+     * 0.121.0: the p60 rule on one night. Clears, in [firstSleepTs, endTs) (the stager's window ends at endTs), every asleep second whose stager epoch is WAKE at
+     * SleepStagerV3.SURE or more, then sets tstH, effPct, wasoMin, waso2Min, woke5 and stagerWakeMin. Without the trees, or with a result of another window, the frame's
+     * totals stand (0.120.0's fallback). Idempotent: every call starts again from the frame. Returns the seconds taken out.
+     */
+    static int applyStagerWake(Night n, SleepStagerV3.Result r) {
+        if (n == null || n.mark.length == 0) return 0;
+        byte[] m = n.mark;
+        for (int i = 0; i < m.length; i++) if (m[i] == M_SURE_WAKE) m[i] = M_ASLEEP;
+        n.tstH = n.tstFrameH; n.effPct = n.effFramePct; n.stagerWakeMin = 0; n.stagerApplied = false;
+        int moved = 0;
+        if (stagerUsable(n, r)) {
+            int o0 = (int) (n.firstSleepTs - n.bedTs), o1 = (int) (n.endTs - 1 - n.bedTs);
+            for (int o = Math.max(0, o0); o <= o1; o++) {
+                if (m[o] != M_ASLEEP) continue;
+                int k = stagerEpoch(r, n.bedTs + o);
+                if (r.label[k] == SleepStagerV3.WAKE && r.conf[k] >= SleepStagerV3.SURE) { m[o] = M_SURE_WAKE; moved++; }
+            }
+            n.tstH = (n.asleepFrameS - moved) / 3600.0; n.effPct = 100.0 * n.tstH / n.tibH; n.stagerWakeMin = moved / 60.0; n.stagerApplied = true;
+        }
+        wake(n);
+        return moved;
+    }
+
+    /** 0.121.0: the night's stages under the p60 rule. r = a NEW SleepStagerV3.Result (the cached one is never changed) whose segs / blocks / stageSecs tile [bedTs, endTs]:
+     *  an asleep second takes its stager epoch's stage (WAKE there, i.e. hatched wake, counts as LIGHT), every other second is WAKE; so light + deep + REM = the asleep
+     *  seconds exactly and awake = in bed - asleep. A second is drawn plain only where its shown stage is the stager's own label at 60 % or more (conf = that label's
+     *  confidence; 0, hatched, where the shown stage is not the label). binStage / binSure: per 5 minutes from bedTs, the commonest stage and whether its mean
+     *  confidence is 60 % or more. */
+    static final class Staged {
+        SleepStagerV3.Result r; long[] secs = new long[4]; int[] binStage; boolean[] binSure;
+    }
+
+    /** null unless applyStagerWake has run with v on this night (stagerApplied). */
+    static Staged staged(Night n, SleepStagerV3.Result v) {
+        if (n == null || !n.stagerApplied || !stagerUsable(n, v)) return null;
+        int span = (int) (n.endTs - n.bedTs + 1);
+        if (span <= 0 || n.mark.length < span) return null;
+        byte[] stg = new byte[span]; float[] cf = new float[span];
+        for (int o = 0; o < span; o++) {
+            int k = stagerEpoch(v, n.bedTs + o), lab = v.label[k];
+            int s = n.mark[o] == M_ASLEEP ? (lab == SleepStagerV3.WAKE ? SleepStagerV3.LIGHT : lab) : SleepStagerV3.WAKE;
+            stg[o] = (byte) s; cf[o] = s == lab ? (float) v.conf[k] : 0f;
+        }
+        Staged S = new Staged();
+        SleepStagerV3.Result r = new SleepStagerV3.Result();
+        r.firstEpoch = v.firstEpoch; r.label = v.label; r.post = v.post; r.conf = v.conf; r.cycle = v.cycle; r.withTrees = v.withTrees;
+        r.epH = v.epH; r.epR = v.epR; r.epM = v.epM; r.epochs = v.epochs; r.sources = v.sources; r.remLatencyMin = v.remLatencyMin; r.remPeriods = v.remPeriods;
+        r.remFirstQuarterPct = v.remFirstQuarterPct; r.flags = new ArrayList<String>(v.flags);
+        int a = 0;
+        while (a < span) {                                                       // segs: runs of one stage; blocks: cut again where the 60 % line is crossed
+            int b = a; double cs = 0;
+            while (b < span && stg[b] == stg[a]) { cs += cf[b]; b++; }
+            r.segs.add(new SleepStagerV3.Seg(n.bedTs + a, n.bedTs + b, stg[a], (float) (cs / (b - a))));
+            r.stageSecs[stg[a]] += b - a;
+            int p = a;
+            while (p < b) {
+                boolean sure = cf[p] >= SleepStagerV3.SURE; int q = p; double cq = 0;
+                while (q < b && (cf[q] >= SleepStagerV3.SURE) == sure) { cq += cf[q]; q++; }
+                r.blocks.add(new SleepStagerV3.Seg(n.bedTs + p, n.bedTs + q, stg[a], (float) (cq / (q - p))));
+                p = q;
+            }
+            a = b;
+        }
+        long sleep = r.stageSecs[SleepStagerV3.LIGHT] + r.stageSecs[SleepStagerV3.DEEP] + r.stageSecs[SleepStagerV3.REM], all = sleep + r.stageSecs[SleepStagerV3.WAKE];
+        if (all > 0) r.pctOfSleep[SleepStagerV3.WAKE] = 100.0 * r.stageSecs[SleepStagerV3.WAKE] / all;
+        for (int s = 1; s < 4; s++) r.pctOfSleep[s] = sleep > 0 ? 100.0 * r.stageSecs[s] / sleep : Double.NaN;
+        System.arraycopy(r.stageSecs, 0, S.secs, 0, 4);
+        int bins = (int) ((n.endTs - n.bedTs + 299) / 300);
+        S.binStage = new int[bins]; S.binSure = new boolean[bins];
+        int[][] cnt = new int[bins][4]; double[][] csum = new double[bins][4];
+        for (int o = 0; o < span; o++) { int bi = Math.min(bins - 1, o / 300); cnt[bi][stg[o]]++; csum[bi][stg[o]] += cf[o]; }
+        for (int i = 0; i < bins; i++) {
+            int best = -1, bc = 0;
+            for (int k = 0; k < 4; k++) if (cnt[i][k] > bc) { bc = cnt[i][k]; best = k; }
+            S.binStage[i] = best;
+            S.binSure[i] = best >= 0 && csum[i][best] / cnt[i][best] >= SleepStagerV3.SURE;
+        }
+        S.r = r;
+        return S;
+    }
+
+    /** "7 h 20" (MG_sleep124 hmin). */
+    static String hmin(double minutes) { long m = Math.round(minutes); return (m / 60) + " h " + String.format(java.util.Locale.UK, "%02d", m % 60); }
+
+    /** 0.121.0: 'Asleep 7 h 20 · awake 25 min after you first fell asleep · woke twice for 5 minutes or more.' (just 'Asleep 7 h 20.' without a mask). */
+    static String wakeLine(Night n) {
+        if (n == null) return "";
+        StringBuilder b = new StringBuilder("Asleep ").append(hmin(n.tstH * 60.0));
+        if (!Double.isNaN(n.wasoMin) && n.woke5 >= 0) {
+            long w = Math.round(n.wasoMin);
+            b.append(" · awake ").append(w < 60 ? w + " min" : hmin(w)).append(" after you first fell asleep · ").append(wokeWords(n.woke5));
+        }
+        return b.append('.').toString();
+    }
+
+    /** 'did not wake for 5 minutes or more' / 'woke once ...' / 'woke twice ...' / 'woke 3 times ...'. */
+    static String wokeWords(int k) {
+        return (k <= 0 ? "did not wake" : k == 1 ? "woke once" : k == 2 ? "woke twice" : "woke " + k + " times") + " for 5 minutes or more";
+    }
+
     /**
      * Breathing rate from the R-R tachogram. Walks 5-minute windows from t0 to t1; a window needs at least 144 beats and no
      * gap over 8 s. The R-R series is resampled to 4 Hz, de-trended, and a Welch spectrum (512-sample Hann segments, half
@@ -436,6 +604,8 @@ final class SleepNight {
                 n.partialStart ? "logged" : "in bed", n.tibH, n.tstH, n.effPct,
                 n.partialStart ? "settle-in not known" : String.format(java.util.Locale.US, "settled in %.0f min", n.settleMin)));
         s.append(String.format(java.util.Locale.US, "  not asleep while in bed: still %.0f min, awake %.0f min, arm movement %.0f min\n", n.minStill, n.minWake, n.minUp));
+        if (!Double.isNaN(n.wasoMin)) s.append(String.format(java.util.Locale.US, "  after first sleep: awake %.0f min, %s%s\n", n.wasoMin, wokeWords(n.woke5),      // 0.121.0 (review: 'woke once', not 'woke 1 times'; 'confidence', not 'sure')
+                n.stagerApplied ? String.format(java.util.Locale.US, "; V3 wake at 60 %% confidence or more took %.0f min off asleep (frame alone: %.1f h, awake %.0f min)", n.stagerWakeMin, n.tstFrameH, n.wasoFrameMin) : ""));
         s.append("  restless: ");
         if (n.restless.isEmpty()) s.append("none");
         for (long[] x : n.restless) s.append(hm.format(new java.util.Date(x[0] * 1000L))).append(' ').append(x[1] / 60).append(" min  ");

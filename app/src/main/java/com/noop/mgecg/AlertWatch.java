@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the kept nights are refreshed when DayLog.NIGHT_RULE changes (key nc_rule), so Heart Watch's 3 h test reads the p60 asleep at once.
 // FILE VERSION 0.56.0 (14 Nov 2026): NEW. The phone-side half of HEART WATCH (AlertEngine is the rule). It gathers what the strap has stored: the nights (night_stats), the 5-minute pulse-regularity windows of the last 48 h
 // (rhythm_win, written by IrregularWatch) and the last quiet ten minutes of heart rate (r18), runs AlertEngine, keeps the answer for the Today ring, and posts a notification for a CHECK of the night signs or of the heart rate at rest.
 // A CHECK of the pulse rhythm is NOT posted here: IrregularWatch posts its own "Irregular pulse pattern" notification for it. Research only, not a medical device.
@@ -103,7 +104,7 @@ final class AlertWatch {
         try { if (q.moveToFirst()) maxSleep = q.getLong(0); } finally { q.close(); }
         if (maxSleep <= 0 || now - maxSleep < 1200L) return;
         boolean empty = p.getString("nights", "").isEmpty();
-        if (!empty && maxSleep == p.getLong("nc_sleep", 0L) && now - p.getLong("nc_at", 0L) < 24L * 3600L) return;
+        if (!empty && maxSleep == p.getLong("nc_sleep", 0L) && now - p.getLong("nc_at", 0L) < 24L * 3600L && p.getInt("nc_rule", 0) == DayLog.NIGHT_RULE) return;      // 0.121.0: a new night rule (8, the p60 asleep) refreshes the kept nights at once
         List<TodayModel.NightStat> ns = DayLog.nightStats(c);
         SharedPreferences tp = c.getApplicationContext().getSharedPreferences(TODAY_PREFS, Context.MODE_PRIVATE);
         TodayModel.Day d = DayLog.today(c, tp.getInt("maxhr", 167), tp.getFloat("goal", 8.0f));
@@ -118,7 +119,7 @@ final class AlertWatch {
             TodayModel.NightStat s = ns.get(i);
             sb.append(s.bed).append(',').append(enc(s.tstH)).append(',').append(enc(s.hrLow5)).append(',').append(enc(s.rmssd)).append(',').append(enc(s.skin)).append(',').append(enc(s.br)).append(',').append(s.spo2Median).append('\n');
         }
-        p.edit().putString("nights", sb.toString()).putLong("nc_sleep", maxSleep).putLong("nc_at", now).apply();
+        p.edit().putString("nights", sb.toString()).putLong("nc_sleep", maxSleep).putLong("nc_at", now).putInt("nc_rule", DayLog.NIGHT_RULE).apply();
     }
 
     /** Called from Daily.tick's thread (at most every ten minutes). Keeps the latest answer and posts the notifications. */
