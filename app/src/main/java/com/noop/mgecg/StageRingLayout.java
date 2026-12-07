@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.120.0 (7 Dec 2026, review): fromV3 / sureSecs: V3's blocks as drawn, and their seconds at 60 % or more, for THE WHOLE NIGHT row and the stage confidence card.
+// FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleep stager V3 is the main estimate: HATCH_V3 legends read 'Hatched: the method is less certain here (below 60 %).' on the
+//   ring and the hypnogram (Research adds the hatched share as its own sentence); the chips' third line reads 'Confidence 60 % or more: N %' (agreeLine(pct, mode)).
+//   The confidence is the trees' 5-epoch mean probability (SleepStagerV3.confidence), no longer the forward-backward posterior. Layout, colours and SURE_MIN unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026): NEW. How the night's stages are laid out on the night ring (NightRingView) and on the hypnogram (HypnogramView); Ame: "hard to distinguish between REM, deep and
 //   light sleep around the circumference" and "I want an accurate representation of my night's sleep". 0.108.2 drew the night as the sphere's heart trace, one 1.5 dp beat per five minutes in
 //   lilac / indigo / cyan / amber on a lilac sphere: light vs deep dE2000 9, light vs REM 0.6 for deuteranopes, light vs the sphere's own limb 6 (SL1 tools/stage_colours.py). Now:
@@ -75,6 +79,22 @@ final class StageRingLayout {
     static long[] secs(List<Block> bl) {
         long[] s = new long[4];
         if (bl != null) for (Block b : bl) if (valid(b.stage)) s[b.stage] += b.secs();
+        return s;
+    }
+
+    /** 0.120.0 review: sleep stager V3's own blocks (Result.blocks, cut where its confidence crosses 60 %; segs when there are none), as the ring and the hypnogram draw
+     *  them. One source for the drawing, the chips, THE WHOLE NIGHT row and the stage confidence card, so their 60 % figures are the same time share. Never null. */
+    static List<Block> fromV3(SleepStagerV3.Result v) {
+        List<Block> out = new ArrayList<Block>();
+        if (v == null) return out;
+        for (SleepStagerV3.Seg s : v.blocks.isEmpty() ? v.segs : v.blocks) out.add(new Block(s.start, s.end, s.stage, s.conf));
+        return out;
+    }
+
+    /** 0.120.0 review: seconds per stage (wake, light, deep, rem) at or over SURE_MIN, i.e. not hatched. */
+    static long[] sureSecs(List<Block> bl) {
+        long[] s = new long[4];
+        if (bl != null) for (Block b : bl) if (valid(b.stage) && b.sure()) s[b.stage] += b.secs();
         return s;
     }
 
@@ -235,11 +255,17 @@ final class StageRingLayout {
     /** The third line of a legend chip in Research mode: "agree 74%" (the share of that stage's time where the two estimates agree; never "sure": no wrist estimate is), "no time" when none. */
     static String agreeLine(int agreePct) { return agreePct < 0 ? "no time" : "agree " + agreePct + "%"; }
 
+    /** 0.120.0 (SL11c): with V3 driving the night (HATCH_V3) the line is the share of the stage's time at 60 % confidence or more: "Confidence 60 % or more: 74 %". */
+    static String agreeLine(int agreePct, int mode) {
+        if (mode != HATCH_V3) return agreeLine(agreePct);
+        return agreePct < 0 ? "no time" : "Confidence 60 % or more: " + agreePct + " %";
+    }
+
     /** The plain one-line note that goes with every stage view. */
     static final String NOTE = "Estimated from heart rate and movement; not a sleep-lab measurement.";
 
-    /** 0.119.0 (SL11): what the hatching means. HATCH_AGREE = today's stager, its two runs disagree; HATCH_V3 = sleep stager V3 drives the blocks, its forward-backward
-     *  confidence is under 60 %; HATCH_SECOND = today's stager drawn, V3 (a second, independent estimate) disagrees. */
+    /** 0.119.0 (SL11): what the hatching means. HATCH_AGREE = today's stager, its two runs disagree; HATCH_V3 = sleep stager V3 drives the blocks, its confidence is
+     *  under 60 % (0.120.0: the trees' 5-epoch mean probability, calibrated on the lab nights); HATCH_SECOND = today's stager drawn, V3 (a second estimate) disagrees. */
     static final int HATCH_AGREE = 0, HATCH_V3 = 1, HATCH_SECOND = 2;
 
     /** The sentence under the ring. research: also how the stripes are made and the share striped. */
@@ -250,7 +276,7 @@ final class StageRingLayout {
         b.append("Bedtime is just right of 12 o'clock and the night runs clockwise to waking, just left of it; the ticks are clock hours. ");
         b.append("Each stage has its own lane and colour: deep nearest the sphere, then light, REM, and awake on the outside. ");
         b.append(hatchLine(research, unsurePct, "Striped", mode));
-        if (research) b.append(mode == HATCH_V3 ? " 'Agree' under each stage is the share of its time at 60 % confidence or more." : " 'Agree' under each stage is the share of its time where they agree.");
+        if (research) b.append(mode == HATCH_V3 ? " 'Confidence 60 % or more' under each stage is the share of its time at that confidence." : " 'Agree' under each stage is the share of its time where they agree.");
         return b.toString();
     }
 
@@ -258,7 +284,7 @@ final class StageRingLayout {
     static String hatchLine(boolean research, int unsurePct, String word) { return hatchLine(research, unsurePct, word, HATCH_AGREE); }
 
     static String hatchLine(boolean research, int unsurePct, String word, int mode) {
-        if (mode == HATCH_V3) return word + ": the method is less certain here (below 60 %)" + (research ? " (" + unsurePct + "% of the night)." : ".");
+        if (mode == HATCH_V3) return "Hatched: the method is less certain here (below 60 %)." + (research ? " Hatched: " + unsurePct + " % of the night." : "");      // 0.120.0: one wording on the ring and the hypnogram
         if (mode == HATCH_SECOND && research) return word + " blocks: a second estimate (all sensors, fitted on lab sleep studies, no clock) disagrees there (" + unsurePct + "% of the night).";
         if (research) return word + " blocks: the two stage estimates (heart rate and movement, and the same with the beat intervals) disagree there (" + unsurePct + "% of the night).";
         return word + " blocks are less certain.";

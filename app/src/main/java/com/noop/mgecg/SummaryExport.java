@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) mg_nights.csv: sleep stager V3 is the main estimate, so its stage columns are V3's (HealthModel.stagesForExport, fed like the
+//   Rest page: H10 beats and phone light; a night the screens staged comes from the cache); nights that end before the export window are counted but not staged (their rows
+//   were dropped anyway). Columns unchanged; 'solid' bins = V3's 60 % confidence bins.
 // FILE VERSION 0.119.0 (6 Dec 2026): (SL13) mg_export_info.csv gains r26_rows and r26_runs, and the export gains mg_pulse_wave.csv: one row per pulse-wave snapshot
 //   kept in daylog.db table r26 in the period (PulseWave.csvRow: pulse rate, amplitude, amplitude per mA, level, PI where valid, rise, width, breathing, quality).
 
@@ -374,7 +377,7 @@ final class SummaryExport {
         if (db != null) {
             // ---- nights (same columns as mg_nights.csv; logged_h = hours of per-second records in the analysed window)
             try {
-                files.put("mg_nights.csv", ExportCatalog.filterSince(nights(db, info), 4, 1, since));
+                files.put("mg_nights.csv", ExportCatalog.filterSince(nights(app, db, info, since), 4, 1, since));
             } catch (Throwable t) { info.append("error_nights,").append(Rows.q(String.valueOf(t))).append('\n'); }
             // ---- record counter against the strap clock, from the day-logger database
             try {
@@ -544,7 +547,9 @@ final class SummaryExport {
     }
 
 
-    private static String nights(SQLiteDatabase db, StringBuilder info) {
+    /** 0.120.0 (SL11c): sinceSec = the export window (0 = all). A night that ends before it is counted but not staged (filterSince drops its row; sleep stager V3,
+     *  now the main estimate, takes a second or so a night on a phone); nights in the window are staged as the Rest page stages them (H10 beats, phone light). */
+    private static String nights(Context app, SQLiteDatabase db, StringBuilder info, long sinceSec) {
         Cursor q = db.rawQuery("SELECT ts FROM r18 WHERE state = 2 ORDER BY ts", null);
         List<Long> tl = new ArrayList<>();
         try { while (q.moveToNext()) tl.add(q.getLong(0)); } finally { q.close(); }
@@ -558,10 +563,16 @@ final class SummaryExport {
             List<byte[]> recs = recsBetween(db, cc[0] - 7200L, cc[1] + 600L);
             SleepNight.Night n = SleepNight.analyse(recs);
             if (n == null) continue;
+            if (sinceSec > 0 && n.endTs < sinceSec) { rows++; continue; }          // 0.120.0: outside the window, its row is dropped below: not staged
             List<byte[]> nr = recsBetween(db, n.bedTs - 600L, n.endTs + 600L);
             Spo2.Summary sp = Spo2.summarize(Spo2.windows(nr));
             HealthModel.Data d = new HealthModel.Data();
-            HealthModel.stagesFor(nr, n.bedTs, n.endTs, d);
+            List<double[]> h10 = null; long[] luxT = null; double[] lux = null;
+            if (HealthModel.V3_MAIN) {                                             // 0.120.0 (SL11c): the Rest page's V3 inputs, so the file matches the screen
+                Object[] lx = HealthModel.phoneLux(db, n.bedTs - 600L, n.endTs + 600L); luxT = (long[]) lx[0]; lux = (double[]) lx[1];
+                try { h10 = H10Hrv.beatsBetween(app, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
+            }
+            HealthModel.stagesForExport(nr, n.bedTs, n.endTs, d, h10, luxT, lux);
             int solid = 0;
             for (boolean s : d.binSure) if (s) solid++;
             b.append(day.format(new Date(n.endTs * 1000L))).append(',').append(mm.format(new Date(n.bedTs * 1000L))).append(',')

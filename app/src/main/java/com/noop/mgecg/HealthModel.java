@@ -16,6 +16,9 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// FILE VERSION 0.120.0 (7 Dec 2026, review): V3 is the main estimate only when its trees ran (Result.withTrees); without them today's stager, as in 0.119.0.
+// FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) V3_MAIN = true (sleep stager V3 arm E0p is the main estimate); binSure = V3's mean confidence (the trees' 5-epoch mean) >= 0.6
+//   per 5-min bin; stagesForExport for Export summary; V3 cache 16 nights, least recently used out, key + a record checksum.
 /**
  * Everything the heart-first screens show, gathered in one place. Pure computation lives in {@link #stagesFor} and
  * {@link #zonesFor}; {@link #load} is the thin database wrapper. Research only.
@@ -40,7 +43,7 @@ final class HealthModel {
         List<SleepStager.Segment> stages = new ArrayList<>();
         long[] stageSecs = new long[4];              // wake, light, deep, rem
         int[] binStage = new int[0];                 // one per 5-minute bin from bed, -1 when none
-        boolean[] binSure = new boolean[0];          // true where the two staging variants agree
+        boolean[] binSure = new boolean[0];          // true where the two staging variants agree; 0.120.0 (V3 drives the night): where V3's mean confidence is 60 % or more
         long binStart;                               // unix seconds of bin 0
         // heart-rate time in zones over the last 24 h logged, seconds: resting, easy, steady, hard, all out
         long[] zoneSec = new long[5];
@@ -61,10 +64,13 @@ final class HealthModel {
     }
 
     /** 0.119.0 (SL11): true = the Sleep screens draw V3's stages; false = today's SleepStager stays the main estimate and V3 is kept as a second estimate.
-     *  SL4 bench, 195 PSG nights, subject-grouped 5-fold, V3 minus today with paired bootstrap 95 % CI: kappa +0.13 [+0.11, +0.15], REM minutes in the 1st half
-     *  error -4.3 min [-7.9, -1.1] and correlation +0.25 [+0.10, +0.38]; but deep minutes in the 2nd half error -0.2 [-2.9, +2.2], its correlation +0.08 [-0.10, +0.23] and
-     *  REM latency error +10 min [-3, +25] do not exclude 0, so by the ship rule V3 is NOT the main estimate: it is the second estimate behind the hatching. */
-    static final boolean V3_MAIN = false;
+     *  0.119.0 had false (V3 = logistic experts alone: deep in the 2nd half and REM latency not better than today's). 0.120.0 (SL11c): TRUE. V3 is now SL11b's arm E0p
+     *  (the logistic experts + SL3's gradient-boosting trees in log space + the night's own NREM-REM cycle). SL4 bench, 195 PSG nights, subject-grouped 5-fold, E0 minus
+     *  today with paired bootstrap 95 % CI, on every fold split tried (E0: seeds 0, 1, 2; E0p, what ships: seeds 0, 1): kappa +0.16; REM minutes in the 1st half error -8.6 to -9.7 min;
+     *  deep minutes in the 2nd half correlation +0.20 to +0.23 (CI above 0 on every one); REM latency error -4.3 to +1.9 min. REM latency missed the pre-set rule
+     *  (CI upper bound under +10 min) on 2 of the 5 runs, one of them E0p's main split (upper +13.0); after seeing these results the coordinator accepted it as equal within noise (no method has a per-night first-REM
+     *  signal; a constant 90 min scores better than all of them). Confidence of a block = the trees' 5-epoch mean probability (calibrated: ECE 0.05). */
+    static final boolean V3_MAIN = true;
 
     // ------------------------------------------------------------------ pure parts
     private static List<SleepStager.Sec> secsFrom(List<byte[]> recs, boolean withRr) {
@@ -103,15 +109,23 @@ final class HealthModel {
     }
 
     /**
-     * Main labels come from the heart-rate-and-movement variant (no beat intervals). A second pass that adds the strap's optical
-     * beat intervals is run only to mark where the two disagree; a bin is "sure" when at least 60% of its epochs agree.
+     * Without V3 as the main estimate: main labels come from the heart-rate-and-movement variant (no beat intervals). A second pass that adds the strap's optical
+     * beat intervals is run only to mark where the two disagree; a bin is "sure" when at least 60% of its epochs agree. 0.120.0: V3_MAIN is true, see below.
      */
     // 0.119.0 review: this short form (Export summary, one call per stored night) runs V3 only when V3 is the main estimate: its rows use today's totals and agreement, so
     // V3 there would add 1-4 s a night (up to 60 nights) and change nothing in the file.
     static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d) { stagesFor(nightRecs, bed, wake, d, null, null, null, V3_MAIN); }
 
+    /** 0.120.0 (SL11c): Export summary. V3 only when it is the main estimate (then the file's stage columns are V3's), fed like the Rest page (H10 beats and phone light
+     *  when the caller has them) so the exported minutes are the ones the app shows and a night the screens already staged comes from the cache. */
+    static void stagesForExport(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux) {
+        stagesFor(nightRecs, bed, wake, d, h10, luxT, lux, V3_MAIN);
+    }
+
     /** 0.119.0 (SL11): also runs SleepStagerV3 (h10 = Polar H10 beats {time s, rr ms} or null; luxT / lux = phone light readings or null). With V3_MAIN false the
-     *  stages, totals and 'sure' bins are today's (unchanged) and V3 goes to d.stagesV3; with V3_MAIN true they come from V3 and a bin is 'sure' when V3's mean confidence is >= 0.6. */
+     *  stages, totals and 'sure' bins are today's (unchanged) and V3 goes to d.stagesV3; with V3_MAIN true they come from V3 and a bin is 'sure' when V3's mean confidence
+     *  (0.120.0: SleepStagerV3.Result.conf, the trees' 5-epoch mean) over the bin's epochs of its main stage is >= 0.6. Call off the main thread: V3 takes 0.1-0.7 s a
+     *  night on one desktop core (SL11c), longer on a phone; results are cached per night (v3Cached). */
     static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux) { stagesFor(nightRecs, bed, wake, d, h10, luxT, lux, true); }
 
     private static void stagesFor(List<byte[]> nightRecs, long bed, long wake, Data d, List<double[]> h10, long[] luxT, double[] lux, boolean withV3) {
@@ -119,7 +133,9 @@ final class HealthModel {
         SleepStagerV3.Result v3 = null;
         if (withV3) try { v3 = v3Cached(nightRecs, bed, wake, h10, luxT, lux); } catch (Throwable ignored) { }
         d.stagesV3 = v3;
-        if (V3_MAIN && v3 != null && !v3.segs.isEmpty()) {
+        // 0.120.0 review: V3 drives the night only WITH its trees (what was benched for 0.120.0). Without them (SleepGbData unreadable, or SleepGb failed on this night) V3 is
+        // 0.119.0's logistic-only model, which failed the ship rule: today's stager is then the main estimate again and V3 the second estimate, exactly as in 0.119.0.
+        if (V3_MAIN && v3 != null && !v3.segs.isEmpty() && v3.withTrees) {
             d.stagesFromV3 = true;
             d.stages = SleepStagerV3.asSegments(v3);
             for (SleepStagerV3.Seg s : v3.segs) d.stageSecs[s.stage] += s.end - s.start;
@@ -131,12 +147,12 @@ final class HealthModel {
                 for (long t = t0 + 15; t < t1; t += 30) {
                     int k = (int) ((t - v3.firstEpoch) / 30);
                     if (t < v3.firstEpoch || k >= v3.label.length) continue;
-                    cnt[v3.label[k]]++; conf[v3.label[k]] += v3.post[k][v3.label[k]];
+                    cnt[v3.label[k]]++; conf[v3.label[k]] += k < v3.conf.length ? v3.conf[k] : v3.post[k][v3.label[k]];      // 0.120.0: the trees' calibrated confidence
                 }
                 int best = -1, bc = 0;
                 for (int k = 0; k < 4; k++) if (cnt[k] > bc) { bc = cnt[k]; best = k; }
                 d.binStage[i] = best;
-                d.binSure[i] = best >= 0 && conf[best] / cnt[best] >= 0.6;
+                d.binSure[i] = best >= 0 && conf[best] / cnt[best] >= SleepStagerV3.SURE;
             }
             return;
         }
@@ -167,11 +183,15 @@ final class HealthModel {
     }
 
     // 0.119.0 (SL11): V3 takes about a second or more per night on a phone, and the Rest page reloads often: the last few results are kept, keyed by the night and its data.
-    private static final java.util.LinkedHashMap<String, SleepStagerV3.Result> V3_CACHE = new java.util.LinkedHashMap<String, SleepStagerV3.Result>();
+    // 0.120.0 (SL11c): 16 nights (was 8): Today, the Rest pager with its prefetch, the architecture screen and the export all ask for nights now that V3 is the main estimate.
+    private static final java.util.LinkedHashMap<String, SleepStagerV3.Result> V3_CACHE = new java.util.LinkedHashMap<String, SleepStagerV3.Result>(32, 0.75f, true);      // access order: least recently used goes first
+    static final int V3_CACHE_MAX = 16;
 
     static SleepStagerV3.Result v3Cached(List<byte[]> recs, long bed, long wake, List<double[]> h10, long[] luxT, double[] lux) {
         long lastTs = recs.isEmpty() ? 0 : R18Codec.ts(recs.get(recs.size() - 1));
-        String key = bed + "|" + wake + "|" + recs.size() + "|" + lastTs + "|" + (h10 == null ? 0 : h10.size()) + "|" + (luxT == null ? 0 : luxT.length);
+        java.util.zip.Adler32 sum = new java.util.zip.Adler32();                // 0.120.0 (SL11c): + a checksum of every 64th record, so two captures with the same times never share an entry
+        for (int i = 0; i < recs.size(); i += 64) { byte[] f = recs.get(i); if (f != null) sum.update(f, 0, f.length); }
+        String key = bed + "|" + wake + "|" + recs.size() + "|" + lastTs + "|" + (h10 == null ? 0 : h10.size()) + "|" + (luxT == null ? 0 : luxT.length) + "|" + Long.toHexString(sum.getValue());
         synchronized (V3_CACHE) { SleepStagerV3.Result r = V3_CACHE.get(key); if (r != null) return r; }
         SleepStagerV3.Input in = SleepStagerV3.fromR18(recs, bed, wake, h10);
         in.luxT = luxT; in.lux = lux;
@@ -181,7 +201,7 @@ final class HealthModel {
             if (pi.size() >= 600) { in.pulse = new double[in.ts.length]; for (int i = 0; i < in.ts.length; i++) { Double v = pi.get(in.ts[i]); in.pulse[i] = v != null ? v : Double.NaN; } }
         } catch (Throwable ignored) { }
         SleepStagerV3.Result r = SleepStagerV3.stage(in);
-        synchronized (V3_CACHE) { V3_CACHE.put(key, r); while (V3_CACHE.size() > 8) V3_CACHE.remove(V3_CACHE.keySet().iterator().next()); }
+        synchronized (V3_CACHE) { V3_CACHE.put(key, r); while (V3_CACHE.size() > V3_CACHE_MAX) V3_CACHE.remove(V3_CACHE.keySet().iterator().next()); }
         return r;
     }
 

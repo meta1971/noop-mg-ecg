@@ -1,5 +1,11 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.120.0 (7 Dec 2026, review): confidenceRows with V3 counts minutes and share at 60 % or more on V3's blocks as drawn (StageRingLayout.fromV3), as the chips and
+//   the hatching do; load() feeds V3 the Rest page's H10 beats and phone light (same stages, same cache entry); 'a fixed 90 min for every night came closer' (SL11b: 52 vs 57-65).
+// FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) V3 is the main estimate (HealthModel.V3_MAIN true): confidenceRows read 'Confidence 60 % or more' (V3's own confidence, not two
+//   estimates agreeing); analyse() stages past nights with HealthModel.v3Cached on the same padded window as the Rest page (cached, pulse strength as there); the texts no longer
+//   say the stager assumes deep early and REM late (V3 has no clock). Age check = SL8 expected_n3 itself (deep 10-30 % under 40; at 40-59 men 3-25 % typical 13,
+//   women 5-28 % typical 17, by Healthspan's 'male' setting, default male as there; 1-22 % from 60; was 3-28 % for both) and SL9 REM 12-28 %, flags only.
 // FILE VERSION 0.119.0 (6 Dec 2026): (SL11) V3 as the main estimate when HealthModel.V3_MAIN; age check deep 3-28 % at 40-59 and REM 12-28 % (flags only). (review) confidenceRows counts
 //   agreed minutes with the rule of the ring and the agree rows (HealthActivity.sureBins) and says 'agreed', not 'sure'.
 // FILE VERSION 0.34.0 (1 Nov 2026): sleep architecture: stage confidence by stage, the age check, architecture metrics (REM latency, REM episodes, deep and REM by half of the night, waking in the second half)
@@ -78,13 +84,24 @@ final class SleepArch {
     }
 
     /** Stages one night from its per-second records (with a margin either side); null when no night is found. */
-    static Night analyse(List<byte[]> recs) {
+    static Night analyse(List<byte[]> recs) { return analyse(recs, null); }
+
+    /** 0.120.0 review: c != null -> V3 gets the Rest page's inputs for the night too (H10 beats and phone light, as HealthModel.forNight), so this screen reads the same
+     *  stages as the Rest page and shares its cache entry (without them the key differs whenever the phone logged light: a second V3 run, and lux > 10 can move wake). */
+    static Night analyse(List<byte[]> recs, Context c) {
         SleepNight.Night nt = SleepNight.analyse(recs); if (nt == null) return null;
-        List<byte[]> night = new ArrayList<byte[]>(); for (byte[] f : recs) { long t = R18Codec.ts(f); if (t >= nt.bedTs && t <= nt.endTs) night.add(f); }
+        List<byte[]> night = new ArrayList<byte[]>(), padded = new ArrayList<byte[]>();
+        for (byte[] f : recs) { long t = R18Codec.ts(f); if (t >= nt.bedTs && t <= nt.endTs) night.add(f); if (t >= nt.bedTs - 600L && t <= nt.endTs + 600L) padded.add(f); }
         if (night.size() < 1800) return null;
         List<SleepStager.Segment> a = SleepStager.stage(nt.bedTs, nt.endTs, secsFrom(night, false)), b = SleepStager.stage(nt.bedTs, nt.endTs, secsFrom(night, true));
         if (HealthModel.V3_MAIN) {                                     // 0.119.0 (SL11): V3 is the main estimate; agreement is then V3 against today's stager
-            try { SleepStagerV3.Result v = SleepStagerV3.stage(SleepStagerV3.fromR18(night, nt.bedTs, nt.endTs, null)); if (!v.segs.isEmpty()) { b = a; a = SleepStagerV3.asSegments(v); } } catch (Throwable ignored) { }
+            // 0.120.0 (SL11c): the Rest page's window (+-10 min) and cache, so a night reads the same here as there; review: with its H10 beats and phone light too
+            List<double[]> h10 = null; long[] luxT = null; double[] lux = null;
+            if (c != null) {
+                try { Object[] lx = HealthModel.phoneLux(DayLog.db(c), nt.bedTs - 600L, nt.endTs + 600L); luxT = (long[]) lx[0]; lux = (double[]) lx[1]; } catch (Throwable ignored) { }
+                try { h10 = H10Hrv.beatsBetween(c, nt.bedTs - 600L, nt.endTs + 600L); } catch (Throwable ignored) { }
+            }
+            try { SleepStagerV3.Result v = HealthModel.v3Cached(padded, nt.bedTs, nt.endTs, h10, luxT, lux); if (!v.segs.isEmpty() && v.withTrees) { b = a; a = SleepStagerV3.asSegments(v); } } catch (Throwable ignored) { }      // review: without trees today's stager, as HealthModel
         }
         Night n = new Night(); n.bed = nt.bedTs; n.end = nt.endTs; n.tibH = nt.tibH; n.tstH = nt.tstH; n.arch = of(a, nt.bedTs, nt.endTs); n.settle = nt.settleMin; n.hrFirst3 = nt.hrFirst3; n.hrLast3 = nt.hrLast3; n.rmFirst3 = nt.rmFirst3; n.rmLast3 = nt.rmLast3;
         int ag = 0, tot = 0; for (long t = nt.bedTs + 15; t < nt.endTs; t += 30) { int x = at(a, t), y = at(b, t); if (x < 0) continue; tot++; if (x == y) ag++; } n.agreePct = tot == 0 ? Double.NaN : 100.0 * ag / tot;
@@ -103,7 +120,7 @@ final class SleepArch {
             try {
                 Cursor cu = DayLog.db(c).rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] { String.valueOf(s.bed - 7200L), String.valueOf(s.bed + 13 * 3600L) });
                 List<byte[]> recs = new ArrayList<byte[]>(); try { while (cu.moveToNext()) { byte[] b = cu.getBlob(0); if (b != null) recs.add(b); } } finally { cu.close(); }
-                Night n = analyse(recs); if (n == null) continue;
+                Night n = analyse(recs, c); if (n == null) continue;      // 0.120.0 review: the Rest page's V3 inputs
                 for (long m : drinks) if (m / 1000L >= n.bed - 10L * 3600L && m / 1000L <= n.bed + 3600L) n.drinks++;
                 for (long m : dry) if (m / 1000L >= n.bed - 10L * 3600L && m / 1000L <= n.bed + 3600L) n.dry++;
                 out.add(n);
@@ -118,23 +135,42 @@ final class SleepArch {
 
     /** 0.119.0 review: ok = per five-minute bin whether the shown stage is backed (HealthActivity.sureBins: the second estimate V3 where it ran, else today's two-run
      *  agreement), so this card counts with the same rule as the ring, the hypnogram and the 'agree' rows; the words say 'agreed', never 'sure'. */
-    static List<String[]> confidenceRows(HealthModel.Data d, double age, boolean[] ok) {
+    static List<String[]> confidenceRows(HealthModel.Data d, double age, boolean[] ok) { return confidenceRows(d, age, ok, null); }
+
+    /** 0.120.0 (SL11c): SL8 expected_n3 (AASM-scored deep % of sleep, flags only): {low, typical, high}; male null = the Healthspan default (male), as Healthspan reads it. */
+    static double[] expectedN3(double age, Boolean male) {
+        if (age < 40) return new double[] {10, 20, 30};
+        if (age < 60) return male == null || male ? new double[] {3, 13, 25} : new double[] {5, 17, 28};
+        return new double[] {1, 10, 22};
+    }
+
+    /** SL9: REM 12-28 % of sleep (flags only). */
+    static final double REM_LO = 12, REM_HI = 28;
+
+    static List<String[]> confidenceRows(HealthModel.Data d, double age, boolean[] ok, Boolean male) {
         List<String[]> r = new ArrayList<String[]>(); if (d == null || d.binStage == null || d.binStage.length == 0) return r;
         int[] sure = new int[4], all = new int[4]; int sb = 0, ab = 0;
         for (int i = 0; i < d.binStage.length; i++) { int k = d.binStage[i]; if (k < 0) continue; all[k]++; ab++; if (ok != null && i < ok.length && ok[i]) { sure[k]++; sb++; } }
         String[] nm = { "Awake", "Light", "Deep", "REM" }; int[] order = { DEEP, REM, LIGHT, WAKE };
-        for (int k : order) { double tot = d.stageSecs[k] / 60.0; r.add(new String[] { nm[k] + ", total (agreed)", String.format(Locale.UK, "%.0f min  (%.0f min agreed)", tot, Math.min(tot, sure[k] * 5.0)) }); }
-        r.add(new String[] { "The two estimates agree on", ab == 0 ? "-" : Math.round(100.0 * sb / ab) + " % of the night" });
+        boolean v3 = d.stagesFromV3;                                   // 0.120.0 (SL11c): V3's own confidence, not two estimates agreeing
+        // 0.120.0 review: with V3 the minutes and the share at 60 % or more are counted on V3's blocks as drawn (StageRingLayout.fromV3: the hatching, the chips and THE
+        // WHOLE NIGHT row), not on the 5-min bins, so this card never disagrees with them (bins gave 69 % beside 'Hatched: 34 %' on SL5's plain_7)
+        List<StageRingLayout.Block> vb = v3 ? StageRingLayout.fromV3(d.stagesV3) : null; boolean byBlocks = vb != null && !vb.isEmpty();
+        long[] okSecs = byBlocks ? StageRingLayout.sureSecs(vb) : null;
+        for (int k : order) { double tot = d.stageSecs[k] / 60.0, okMin = byBlocks ? okSecs[k] / 60.0 : sure[k] * 5.0; r.add(v3 ? new String[] { nm[k] + ", total (confidence 60 % or more)", String.format(Locale.UK, "%.0f min  (%.0f min)", tot, Math.min(tot, okMin)) }
+                : new String[] { nm[k] + ", total (agreed)", String.format(Locale.UK, "%.0f min  (%.0f min agreed)", tot, Math.min(tot, sure[k] * 5.0)) }); }
+        r.add(new String[] { v3 ? "Confidence 60 % or more" : "The two estimates agree on", byBlocks ? (100 - StageRingLayout.unsurePct(vb)) + " % of the night" : ab == 0 ? "-" : Math.round(100.0 * sb / ab) + " % of the night" });
         double sleep = (d.stageSecs[LIGHT] + d.stageSecs[DEEP] + d.stageSecs[REM]) / 60.0;
         if (sleep > 60) {
             double dp = 100.0 * d.stageSecs[DEEP] / 60.0 / sleep, rp = 100.0 * d.stageSecs[REM] / 60.0 / sleep;
             r.add(new String[] { "Share of sleep: deep / REM", String.format(Locale.UK, "%.0f %% / %.0f %%", dp, rp) });
             // 0.119.0 (SL8 / SL9): AASM-scored ranges, men and women together (SL8 expected_n3: deep 10-30 % under 40, 3-28 % at 40-59, 1-22 % from 60; HMC lab nights at
             // age ~54: deep median 24 %, REM 19 % [14-23]); REM 12-28 % (SL9). Was 20 - 0.375 x (age - 22.5) +- 3.5 for deep (5-12 % at 53, out of date) and 20-25 % for REM. Flags only.
-            double dLo = age < 40 ? 10 : age < 60 ? 3 : 1, dHi = age < 40 ? 30 : age < 60 ? 28 : 22;
-            r.add(new String[] { "Usual at your age: deep / REM", String.format(Locale.UK, "about %.0f to %.0f %% / 12 to 28 %%", dLo, dHi) });
+            // 0.120.0 (SL11c): SL8 expected_n3 itself (by sex when the Healthspan setting gives it; at 40-59 men 3-25 %, women 5-28 %) and SL9 REM 12-28 %. Flags only.
+            double[] n3 = expectedN3(age, male); double dLo = n3[0], dHi = n3[2];
+            r.add(new String[] { "Usual at your age: deep / REM", String.format(Locale.UK, "about %.0f to %.0f %% (typical %.0f) / %.0f to %.0f %%", dLo, dHi, n3[1], REM_LO, REM_HI) });
             StringBuilder v = new StringBuilder();
-            if (dp > dHi) v.append("Deep is above the usual range. "); if (dp < dLo) v.append("Deep is below the usual range. "); if (rp > 28) v.append("REM is above the usual range. "); if (rp < 12) v.append("REM is below the usual range. ");
+            if (dp > dHi) v.append("Deep is above the usual range. "); if (dp < dLo) v.append("Deep is below the usual range. "); if (rp > REM_HI) v.append("REM is above the usual range. "); if (rp < REM_LO) v.append("REM is below the usual range. ");
             r.add(new String[] { "Reading", v.length() == 0 ? "Within the usual ranges." : v.toString().trim() });
         }
         return r;
@@ -148,7 +184,8 @@ final class SleepArch {
         r.add(new String[] { "REM episodes of 3 min or more", String.valueOf(a.remEpisodes) });
         r.add(new String[] { "Deep: first half / second half of the night", Math.round(a.deep1) + " / " + Math.round(a.deep2) + " min" });
         r.add(new String[] { "REM: first half / second half", Math.round(a.rem1) + " / " + Math.round(a.rem2) + " min" });
-        r.add(new String[] { "Read with care", "The stager assumes deep sleep early and REM late (its cycle prior), so these halves and the REM latency reflect that assumption and cannot confirm the pattern. The awake time and your heart rate and HRV across the night are measured, not assumed." });
+        if (d.stagesFromV3) r.add(new String[] { "Read with care", "The stager has no clock: it does not assume deep early or REM late, it fits the night's own 70-130 min cycle. On 195 lab nights its REM latency was off by about an hour on average (a fixed 90 min for every night came closer), and its deep in the second half only loosely followed the lab's, so read these halves and the REM latency loosely. The awake time and your heart rate and HRV across the night are measured." });
+        else r.add(new String[] { "Read with care", "The stager assumes deep sleep early and REM late (its cycle prior), so these halves and the REM latency reflect that assumption and cannot confirm the pattern. The awake time and your heart rate and HRV across the night are measured, not assumed." });
         return r;
     }
 
@@ -194,8 +231,9 @@ final class SleepArch {
             : String.format(Locale.UK, "Your own comparison needs at least 2 nights of each. Logged so far: %d with drinks, %d alcohol-free. Use the A drink and No alcohol today buttons on the HRV screen.", nd, ny);
         LinearLayout c = new LinearLayout(a); c.setOrientation(LinearLayout.VERTICAL); c.setBackground(glass(a, 18)); int p = Math.round(dp(a, 16)); c.setPadding(p, p, p, p);
         c.addView(HeartGraph.label(a, "ALCOHOL PATTERN CHECK", 11, MUT, 400)); c.addView(text(a, cmp, 13, INK), HeartGraph.lp(a, -1, -2, 8));
-        c.addView(text(a, "What a review of 20 studies in healthy volunteers found (Ebrahim 2013): at every dose alcohol shortens the time to fall asleep, makes the first half more consolidated and the second half more disrupted, delays the first REM period, raises slow-wave sleep in the first half, and lowers total REM at moderate and high doses. The table uses what the strap measures (settling time, waking in the second half, heart rate and HRV). Deep and REM timing are left out: the stager assumes deep early and REM late, so it cannot test that part of the pattern.", 12, MUT), HeartGraph.lp(a, -1, -2, 10));
+        c.addView(text(a, "What a review of 20 studies in healthy volunteers found (Ebrahim 2013): at every dose alcohol shortens the time to fall asleep, makes the first half more consolidated and the second half more disrupted, delays the first REM period, raises slow-wave sleep in the first half, and lowers total REM at moderate and high doses. The table uses what the strap measures (settling time, waking in the second half, heart rate and HRV). Deep and REM timing are left out: " + (HealthModel.V3_MAIN ? "on lab nights the stager's timing of the first REM was off by about an hour on average, too loose to test that part of the pattern." : "the stager assumes deep early and REM late, so it cannot test that part of the pattern."), 12, MUT), HeartGraph.lp(a, -1, -2, 10));
         col.addView(c, HeartGraph.lp(a, -1, -2, 12));
-        TextView lim = text(a, "Stage totals are the app's own estimates from heart rate and movement, not polysomnography. On your 8 nights of 21 to 31 Oct they put deep at 11 to 26 % and REM at 10 to 45 % of sleep, above the usual ranges for your age, so look at changes between nights rather than the totals.", 12, MUT); col.addView(lim, HeartGraph.lp(a, -1, -2, 6));
+        TextView lim = text(a, HealthModel.V3_MAIN ? "Stage totals are the app's own estimates (sleep stager V3: heart rate, beat intervals and movement, fitted on 195 lab sleep studies), not polysomnography, so look at changes between nights rather than the totals."
+                : "Stage totals are the app's own estimates from heart rate and movement, not polysomnography. On your 8 nights of 21 to 31 Oct they put deep at 11 to 26 % and REM at 10 to 45 % of sleep, above the usual ranges for your age, so look at changes between nights rather than the totals.", 12, MUT); col.addView(lim, HeartGraph.lp(a, -1, -2, 6));
     }
 }

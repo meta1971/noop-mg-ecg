@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleep(binStage, binSure, v3): with sleep stager V3 driving the night the paler bins are those under 60 % confidence; legend says so.
 // FILE VERSION 0.119.0 (6 Dec 2026): STAGE_COL is StageRingLayout.COL (the colour-blind-safe stage palette: awake warm white, light sky blue, deep indigo, REM orange) and the sleep legend names
 //   those colours. The night itself is now drawn by NightRingView (Rest, the Sleep ring page, Today's LAST NIGHT card); sleep() stays for any other caller. Units unchanged.
 // FILE VERSION 0.112.0 (5 Dec 2026): the 24-hour rings (effort, stress, Heart Watch, Active) are drawn at SphereRing.BEATS_PAGE (12) beats, TWO HOURS per beat (Units.maxBeats; their legends say so); stress and Heart Watch carry a worst-first colour order (Units.order)
@@ -136,7 +137,10 @@ final class RingUnits {
     }
 
     // ------------------------------------------------------------------ sleep: five minutes at a time
-    static Units sleep(int[] binStage, boolean[] binSure) {
+    static Units sleep(int[] binStage, boolean[] binSure) { return sleep(binStage, binSure, false); }
+
+    /** v3: the bins come from sleep stager V3 (HealthModel.Data.stagesFromV3) and binSure is its confidence of 60 % or more. */
+    static Units sleep(int[] binStage, boolean[] binSure, boolean v3) {
         if (binStage == null || binStage.length == 0) return none("No night staged yet.");
         Units u = new Units(binStage.length);
         for (int i = 0; i < u.n; i++) {
@@ -145,7 +149,7 @@ final class RingUnits {
             else u.set(i, st == 0 ? 0.8f : 0.6f, STAGE_COL[st], binSure != null && i < binSure.length && binSure[i] ? 1f : 0.62f);
         }
         int per = SphereRing.groupSize(u);      // one beat per bin up to SphereRing.MAX_BEATS (96) bins; over that consecutive bins share a beat
-        u.legend = "One beat of the trace round the sphere is " + (per == 1 ? "five minutes" : (5 * per) + " minutes") + " of last night, from bed at the top, clockwise. White: awake. Sky blue: light. Indigo: deep. Orange: REM. Paler where the two stage estimates disagree.";
+        u.legend = "One beat of the trace round the sphere is " + (per == 1 ? "five minutes" : (5 * per) + " minutes") + " of last night, from bed at the top, clockwise. White: awake. Sky blue: light. Indigo: deep. Orange: REM. " + (v3 ? "Paler where the method is less certain (below 60 %)." : "Paler where the two stage estimates disagree.");
         return u;
     }
 

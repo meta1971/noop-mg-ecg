@@ -1,5 +1,13 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) the MAIN sleep stager (HealthModel.V3_MAIN). SL11b arm E0p: the logistic experts below are averaged in log space with
+//   SL3's gradient-boosting trees (SleepGb, weight 0.5 each: LL = KAPPA x (W_LR x expert LLR + (1 - W_LR) x (ln p_trees - LPR)) + DELTA), then the night's own NREM-REM
+//   cycle is added (SL9 ultradian: a 70-130 min sinusoid fitted to the pass-1 REM log-odds, cos(phase) x UA, learned weights), then the capped adjustments, then the
+//   same HMM. Confidence of an epoch = the mean of the trees' probability of its label over the epoch and 2 either side (SL11b: calibrated, ECE 0.05; 60 % or more on
+//   42 % of epochs, 72 % of them right), replacing the forward-backward posterior (over-confident: ECE 0.29). Result.blocks = the stage runs cut where that confidence
+//   crosses 60 %, for the ring / hypnogram hatching. Without the trees (SleepGbData unreadable) the 0.119.0 model runs (DELTA_LR, posterior confidence).
+//   SL4 bench, 195 nights, subject-grouped 5-fold, against today's stager, every fold split and both feature paths: kappa +0.16, REM in the 1st half error -8.6 to -9.7 min,
+//   deep in the 2nd half correlation +0.20 to +0.23, REM latency error -4 to +2 min (equal within noise; accepted after seeing the results, see build.gradle 0.120.0).
 // FILE VERSION 0.119.0 (6 Dec 2026): NEW (SL11). Sleep stager V3: every stored sensor that a lab bench can check, a fitted model instead of hand-set weights, no clock.
 //   Ame 6 Dec: "What can we gather from data from all other sensors into this. Program something that works." Today's SleepStager (NOOP SleepStagerV2 port) adds a fixed
 //   clock term (deep += 1.2 x max(0, 1 - c / 0.55), REM += 1.0 x c) that puts deep early and REM late on every night whatever the body does; its weights are hand-set.
@@ -78,7 +86,18 @@ final class SleepStagerV3 {
         int remPeriods;                               // REM periods (REM runs merged across gaps under 15 min)
         double remFirstQuarterPct = Double.NaN;       // REM as % of the first quarter of the sleep period
         List<String> flags = new ArrayList<String>(); // nightly self-check (SL9 norms at age ~54): flags only, nothing is forced
+        /** SL11c: per epoch, the confidence of its label (confidence()): the trees' 5-epoch mean, or the posterior without them. */
+        double[] conf = new double[0];
+        /** SL11c: cos(phase) of the night's NREM-REM cycle (+1 at the fitted REM crest); empty without trees. */
+        double[] cycle = new double[0];
+        /** SL11c: the trees took part (false = the 0.119.0 logistic-only model). */
+        boolean withTrees;
+        /** SL11c: segs cut where the confidence crosses SURE (60 %): each block's epochs are all at or over it, or all under (hatched). Tiles the night like segs. */
+        List<Seg> blocks = new ArrayList<Seg>();
     }
+
+    /** SL11c: an epoch's label is drawn plain at or over this confidence and hatched under it (= StageRingLayout.SURE_MIN). */
+    static final double SURE = 0.6;
 
     // ------------------------------------------------------------------ helpers (the same arithmetic as py/v3ref.py)
     static double medianSorted(double[] x, int n) { return n % 2 == 1 ? x[n / 2] : 0.5 * (x[n / 2 - 1] + x[n / 2]); }
@@ -643,19 +662,48 @@ final class SleepStagerV3 {
         if (n == 0) return r;
         double[][] adj = adjustments(in, F);
         double[][] LL = new double[n][4];
+        double[][] gbp = null;                                    // SL11c: the trees' p(W, L, D, R) per epoch (SleepGb); null = the 0.119.0 logistic-only model
+        try { gbp = SleepGb.stageProba(in.start, in.end, in.ts, in.hr, in.gx, in.gy, in.gz, in.beatT, in.beatRr); } catch (Throwable t) { gbp = null; }
+        if (gbp != null && gbp.length != n) gbp = null;
+        r.withTrees = gbp != null;
         for (int k = 0; k < n; k++) {
             double[] l = llr(F, k);
-            for (int s = 0; s < 4; s++) LL[k][s] = SleepV3Model.KAPPA * l[s] + SleepV3Model.DELTA[s] + adj[k][s];
+            for (int s = 0; s < 4; s++) {
+                if (gbp != null) {
+                    double g = Math.log(Math.min(1.0, Math.max(1e-6, gbp[k][s]))) - SleepV3Model.LPR[s];
+                    LL[k][s] = SleepV3Model.KAPPA * (SleepV3Model.W_LR * l[s] + (1.0 - SleepV3Model.W_LR) * g) + SleepV3Model.DELTA[s];
+                } else LL[k][s] = SleepV3Model.KAPPA * l[s] + SleepV3Model.DELTA_LR[s];
+            }
             if (F.hasH[k]) r.epH++; if (F.hasR[k]) r.epR++; if (F.hasM[k]) r.epM++;
         }
+        if (gbp != null) {                                        // SL9 two-pass: the night's own NREM-REM cycle from the pass-1 REM log-odds
+            double[] sig = new double[n]; boolean[] valid = new boolean[n];
+            for (int k = 0; k < n; k++) {
+                double zw = LL[k][WAKE] + SleepV3Model.LPR[WAKE], zl = LL[k][LIGHT] + SleepV3Model.LPR[LIGHT], zd = LL[k][DEEP] + SleepV3Model.LPR[DEEP], zr = LL[k][REM] + SleepV3Model.LPR[REM];
+                sig[k] = zr - logaddexp(logaddexp(zw, zl), zd);
+                valid[k] = F.hasH[k] || F.hasM[k];
+            }
+            r.cycle = ultradian(sig, valid);
+            for (int k = 0; k < n; k++) for (int s = 0; s < 4; s++) LL[k][s] += r.cycle[k] * SleepV3Model.UA[s];
+        }
+        for (int k = 0; k < n; k++) for (int s = 0; s < 4; s++) LL[k][s] += adj[k][s];
         r.label = new int[n]; r.post = new double[n][];
         decode(LL, r.label, r.post);
+        r.conf = confidence(gbp, r.label, r.post);
         int k = 0;
         while (k < n) {
             int j = k; double cs = 0;
-            while (j < n && r.label[j] == r.label[k]) { cs += r.post[j][r.label[k]]; j++; }
+            while (j < n && r.label[j] == r.label[k]) { cs += r.conf[j]; j++; }
             long s0 = k == 0 ? in.start : F.firstE + 30L * k, s1 = j == n ? in.end : F.firstE + 30L * j;
             if (s1 > s0) { r.segs.add(new Seg(s0, s1, r.label[k], (float) (cs / (j - k)))); r.stageSecs[r.label[k]] += s1 - s0; }
+            int a = k;                                            // SL11c: the run cut where the confidence crosses SURE (hatching follows the epochs under 60 %)
+            while (a < j) {
+                boolean sure = r.conf[a] >= SURE; int b = a; double cb = 0;
+                while (b < j && (r.conf[b] >= SURE) == sure) { cb += r.conf[b]; b++; }
+                long b0 = a == 0 ? in.start : F.firstE + 30L * a, b1 = b == n ? in.end : F.firstE + 30L * b;
+                if (b1 > b0) r.blocks.add(new Seg(b0, b1, r.label[k], (float) (cb / (b - a))));
+                a = b;
+            }
             k = j;
         }
         long sleep = r.stageSecs[LIGHT] + r.stageSecs[DEEP] + r.stageSecs[REM], all = sleep + r.stageSecs[WAKE];
@@ -664,8 +712,91 @@ final class SleepStagerV3 {
         int on = -1; for (int i = 0; i < n; i++) if (r.label[i] != WAKE) { on = i; break; }
         if (on >= 0) for (int i = on; i < n; i++) if (r.label[i] == REM) { r.remLatencyMin = (i - on) / 2.0; break; }
         selfCheck(r, n);
-        r.sources = "heart rate " + r.epH + ", beat intervals" + (in.beatSource.length() > 0 ? " (" + in.beatSource + ")" : "") + " " + r.epR + ", movement " + r.epM + " of " + n + " epochs";
+        r.sources = (r.withTrees ? "logistic + trees, " : "logistic only (no trees), ") + "heart rate " + r.epH + ", beat intervals" + (in.beatSource.length() > 0 ? " (" + in.beatSource + ")" : "") + " " + r.epR + ", movement " + r.epM + " of " + n + " epochs";
         return r;
+    }
+
+    /** numpy.logaddexp. */
+    static double logaddexp(double x, double y) {
+        if (x == y) return x + Math.log(2.0);
+        double t = x - y;
+        return t > 0 ? x + Math.log1p(Math.exp(-t)) : y + Math.log1p(Math.exp(t));
+    }
+
+    /** SL9 ultradian ('fit'): gaps filled linearly (ends held), 11-epoch centred mean, least squares a + b t + A cos(2 pi t / P) + B sin(2 pi t / P) on the valid
+     *  epochs for P = 70, 72 .. 130 min (time centred; normal equations), best R2 -> cos(2 pi t / P + phase), +1 at the fitted REM crest. Zeros under 120 valid epochs. */
+    static double[] ultradian(double[] sig, boolean[] valid) {
+        int E = sig.length; double[] out = new double[E];
+        int nok = 0; for (int k = 0; k < E; k++) if (fin(sig[k]) && valid[k]) nok++;
+        if (nok < SleepV3Model.ULTRA_MIN_EPOCHS) return out;
+        int[] oi = new int[nok]; int c = 0; for (int k = 0; k < E; k++) if (fin(sig[k]) && valid[k]) oi[c++] = k;
+        double[] s = new double[E]; int j = 0;
+        for (int k = 0; k < E; k++) {
+            if (fin(sig[k]) && valid[k]) { s[k] = sig[k]; continue; }
+            if (k < oi[0]) { s[k] = sig[oi[0]]; continue; }
+            if (k > oi[nok - 1]) { s[k] = sig[oi[nok - 1]]; continue; }
+            while (j + 1 < nok && oi[j + 1] <= k) j++;
+            double slope = (sig[oi[j + 1]] - sig[oi[j]]) / (oi[j + 1] - oi[j]);
+            s[k] = slope * (k - oi[j]) + sig[oi[j]];
+        }
+        int h = SleepV3Model.ULTRA_SMOOTH / 2; double[] sm = new double[E];
+        for (int k = 0; k < E; k++) { int a = Math.max(0, k - h), b = Math.min(E, k + h + 1); double t = 0; for (int i = a; i < b; i++) t += s[i]; sm[k] = t / (b - a); }
+        double[] so = new double[nok], to = new double[nok];
+        double tc = 0, mu = 0; for (int i = 0; i < nok; i++) { so[i] = sm[oi[i]]; to[i] = oi[i] * 0.5; tc += to[i]; mu += so[i]; }
+        tc /= nok; mu /= nok;
+        double vs = 0; for (int i = 0; i < nok; i++) vs += (so[i] - mu) * (so[i] - mu); vs /= nok;
+        double bestR2 = -1, bestP = 0; double[] bestB = null;
+        int nP = (int) Math.round((SleepV3Model.ULTRA_PMAX - SleepV3Model.ULTRA_PMIN) / SleepV3Model.ULTRA_STEP) + 1;
+        double[][] G = new double[4][4]; double[] rhs = new double[4], x = new double[4], cw = new double[nok], sw = new double[nok];
+        for (int ip = 0; ip < nP; ip++) {
+            double P = SleepV3Model.ULTRA_PMIN + SleepV3Model.ULTRA_STEP * ip;
+            for (double[] g : G) Arrays.fill(g, 0); Arrays.fill(rhs, 0);
+            for (int i = 0; i < nok; i++) {
+                double w = 2 * Math.PI * to[i] / P;
+                cw[i] = Math.cos(w); sw[i] = Math.sin(w);
+                x[0] = 1; x[1] = to[i] - tc; x[2] = cw[i]; x[3] = sw[i];
+                for (int a = 0; a < 4; a++) { rhs[a] += x[a] * so[i]; for (int b = 0; b < 4; b++) G[a][b] += x[a] * x[b]; }
+            }
+            double[] beta = solve4(G, rhs);
+            if (beta == null) continue;
+            double[] res = new double[nok]; double rm = 0;
+            for (int i = 0; i < nok; i++) { res[i] = so[i] - (beta[0] + beta[1] * (to[i] - tc) + beta[2] * cw[i] + beta[3] * sw[i]); rm += res[i]; }
+            rm /= nok; double rv = 0; for (int i = 0; i < nok; i++) rv += (res[i] - rm) * (res[i] - rm); rv /= nok;
+            double r2 = 1 - rv / Math.max(vs, 1e-12);
+            if (r2 > bestR2) { bestR2 = r2; bestP = P; bestB = beta; }
+        }
+        if (bestB == null) return out;
+        double phi = Math.atan2(-bestB[3], bestB[2]);
+        for (int k = 0; k < E; k++) out[k] = Math.cos(2 * Math.PI * (k * 0.5) / bestP + phi);
+        return out;
+    }
+
+    /** 4 x 4 linear system, Gaussian elimination with partial pivoting; null when singular. */
+    static double[] solve4(double[][] G0, double[] r0) {
+        double[][] A = new double[4][5];
+        for (int i = 0; i < 4; i++) { System.arraycopy(G0[i], 0, A[i], 0, 4); A[i][4] = r0[i]; }
+        for (int c = 0; c < 4; c++) {
+            int p = c; for (int i = c + 1; i < 4; i++) if (Math.abs(A[i][c]) > Math.abs(A[p][c])) p = i;
+            if (A[p][c] == 0) return null;
+            double[] t = A[c]; A[c] = A[p]; A[p] = t;
+            for (int i = c + 1; i < 4; i++) { double f = A[i][c] / A[c][c]; for (int k = c; k < 5; k++) A[i][k] -= f * A[c][k]; }
+        }
+        double[] b = new double[4];
+        for (int i = 3; i >= 0; i--) { double v = A[i][4]; for (int k = i + 1; k < 4; k++) v -= A[i][k] * b[k]; b[i] = v / A[i][i]; }
+        return b;
+    }
+
+    /** Confidence of each epoch's label. With the trees: the mean of their probability of that label over the epoch and its 2 neighbours each side (SL11b, E0p
+     *  out-of-fold on the bench: ECE 0.05; 60 % or more on 42 % of epochs, 72 % of them right); without: the forward-backward posterior (0.119.0). */
+    static double[] confidence(double[][] gbp, int[] lab, double[][] post) {
+        int n = lab.length; double[] c = new double[n];
+        for (int k = 0; k < n; k++) {
+            if (gbp == null) { c[k] = post[k][lab[k]]; continue; }
+            int a = Math.max(0, k - 2), b = Math.min(n, k + 3); double s = 0;
+            for (int i = a; i < b; i++) s += gbp[i][lab[k]];
+            c[k] = s / (b - a);
+        }
+        return c;
     }
 
     /** SL9 self-check (HMC truth at age ~54: REM 19 % [14-23] of sleep, latency 90 min [64-128], 4 [3-4] periods, REM by quarter 8 / 18 / 22 / 23 %). Flags, never forces. */

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.120.0 (7 Dec 2026, review): sleepNight(true) says every 30 seconds (V3's steps as drawn), not every five minutes.
+// FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleepShape(v3) / sleepNight(v3): with sleep stager V3 as the main estimate the hatching is its own confidence (below 60 %), not two estimates.
 // FILE VERSION 0.119.0 (6 Dec 2026, review): sleepNight() says hatched blocks (the 0.119.0 hypnogram), not dashed, and 'the two stage estimates'.
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) trend("QTc") ends with the one QTc range text (MetricMeaning.QTC_REF: 390 to 450 ms for men, 390 to 460 for women on a 12-lead; this lead reads
 //   tens of ms away; compare mainly with your own usual) instead of "never against a clinical limit"; noiseBands() HOW compares the report's figure with your own usual (Trends > Signal noise),
@@ -121,7 +123,14 @@ final class Explain {
         };
     }
 
-    static String[][] sleepShape() {
+    static String[][] sleepShape() { return sleepShape(false); }
+
+    static String[][] sleepShape(boolean v3) {
+        if (v3) return new String[][] {
+            {WHAT, "The night split into awake, light, deep and REM sleep."},
+            {READ, "Typical healthy adults spend very roughly 13 to 23 % of sleep in deep sleep and 20 to 25 % in REM, with light sleep making up the rest. Individual nights vary a lot."},
+            {WATCH, "These stages are estimated from heart rate, beat intervals and movement, not brain activity, by a method fitted on 195 lab sleep studies. They can be a stage out in places; the whole-night graph is hatched where the method is less certain (below 60 %)."}
+        };
         return new String[][] {
             {WHAT, "The night split into awake, light, deep and REM sleep."},
             {READ, "Typical healthy adults spend very roughly 13 to 23 % of sleep in deep sleep and 20 to 25 % in REM, with light sleep making up the rest. Individual nights vary a lot."},
@@ -129,7 +138,13 @@ final class Explain {
         };
     }
 
-    static String[][] sleepNight() {
+    static String[][] sleepNight() { return sleepNight(false); }
+
+    static String[][] sleepNight(boolean v3) {
+        if (v3) return new String[][] {
+            {WHAT, "Every 30 seconds of the night, placed in awake, REM, light or deep sleep."},      // 0.120.0 review: V3's blocks are drawn at its 30-s steps (was 'five minutes')
+            {READ, "Solid blocks are where the method is 60 % confident or more; hatched blocks are below 60 % and the stage is less certain (on lab nights stretches at 60 % or more were right about 7 times in 10, the rest about 5 in 10). The method has no clock: it does not assume deep early or REM late."}
+        };
         return new String[][] {
             {WHAT, "Every five minutes of the night, placed in awake, REM, light or deep sleep."},
             {READ, "Solid blocks are where the two stage estimates agree; hatched blocks are where they differ and the stage is less certain. Deep sleep usually clusters in the first half of the night, REM in the second."}      // 0.119.0 review: the hypnogram hatches (was dashed)

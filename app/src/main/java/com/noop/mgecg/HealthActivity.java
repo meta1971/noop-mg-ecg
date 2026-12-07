@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.120.0 (7 Dec 2026, review): THE WHOLE NIGHT 'Confidence 60 % or more' = the time share of V3's blocks at 60 % or more (= 100 - the hatched share, the chips' rule).
+// FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleep stager V3 drives the night (HealthModel.V3_MAIN): nightBlocks draws V3's blocks cut where its confidence crosses 60 %
+//   (SleepStagerV3.Result.blocks), hatched under 60 %; chips, THE WHOLE NIGHT, the sleep ring page and the stage confidence card read 'Confidence 60 % or more' (binSure =
+//   V3's mean confidence of the bin >= 0.6, so sureBins never compares V3 with itself); the card's note names the method. Stage minutes = V3's.
 // FILE VERSION 0.119.0 (6 Dec 2026): the night's stages, display only (SL1). The night ring on Rest, on the Sleep ring page and on Today's LAST NIGHT card is NightRingView (the sleep sphere lit to
 //   your need with the night round it as a radial hypnogram: deep, light, REM, awake lanes in a colour-blind-safe palette, striped where the two stage estimates disagree, clock-hour ticks, bedtime
 //   right of 12 o'clock) in place of the heart trace coloured by stage; under it a row of four chips (stage, time, % of the night; Research mode adds 'agree N%', the share where the two estimates agree) and one legend
@@ -1458,7 +1462,7 @@ public class HealthActivity extends Activity {
             int[] idx = {HealthModel.WAKE, HealthModel.REM, HealthModel.LIGHT, HealthModel.DEEP};
             for (int i = 0; i < 4; i++) kv(p, nm[i], HealthModel.hmShort(d.stageSecs[idx[i]]) + "  (" + Math.round(100.0 * d.stageSecs[idx[i]] / tot) + " %)");
         }
-        rows(p, Explain.sleepShape());
+        rows(p, Explain.sleepShape(d.stagesFromV3));
     }
 
     private void fillWholeNightPanel(LinearLayout p) {
@@ -1468,8 +1472,10 @@ public class HealthActivity extends Activity {
         for (int i = 0; i < d.binStage.length; i++) if (d.binStage[i] >= 0) { all++; if (ok != null && i < ok.length && ok[i]) sure++; }
         yours(p);
         kv(p, "Five-minute blocks", String.valueOf(all));
-        kv(p, d.stagesV3 != null && d.stagesV3.label.length > 0 && !d.stagesFromV3 ? "Where today's method and the second estimate agree" : "Where two methods agree", all == 0 ? "\u2014" : Math.round(100.0 * sure / all) + " %");
-        rows(p, Explain.sleepNight());
+        String share = all == 0 ? "\u2014" : Math.round(100.0 * sure / all) + " %";
+        if (d.stagesFromV3) { List<StageRingLayout.Block> bl = nightBlocks(d); share = bl.isEmpty() ? "\u2014" : (100 - StageRingLayout.unsurePct(bl)) + " %"; }      // 0.120.0 review: the time at 60 % or more = 100 - the legend's hatched share, by the chips' rule (was the 5-min bins: 69 % beside 'Hatched: 34 %' on plain_7)
+        kv(p, d.stagesFromV3 ? "Confidence 60 % or more" : d.stagesV3 != null && d.stagesV3.label.length > 0 ? "Where today's method and the second estimate agree" : "Where two methods agree", share);      // 0.120.0: V3's own confidence when it drives the night
+        rows(p, Explain.sleepNight(d.stagesFromV3));
     }
 
     private void fillSpo2Panel(LinearLayout p) {
@@ -1604,7 +1610,7 @@ public class HealthActivity extends Activity {
                 : new DotRing.UnitRingView(this, ringBig[i] == null ? "\u2014" : ringBig[i], ringLab[i] == null ? RING_NAMES[i].toUpperCase(Locale.UK) : ringLab[i], ringCapT[i] == null ? "" : ringCapT[i], ringFrac[i], ringCol[i] == 0 ? 0xFF8A93A0 : ringCol[i], un);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ow, ow); bp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
         top.addView(bigRing, bp);
-        if (nightB != null && !nightB.isEmpty()) { top.addView(stageChips(d.stageSecs, nightB), lp(-1, -2, 10)); TextView lg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
+        if (nightB != null && !nightB.isEmpty()) { top.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 10)); TextView lg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
         else if (un != null && un.legend.length() > 0) { TextView lg = tv(un.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
         col.addView(top, lp(-1, -2, 14));
         LinearLayout c = card(16);
@@ -1632,7 +1638,7 @@ public class HealthActivity extends Activity {
                 java.util.Calendar cal = java.util.Calendar.getInstance(); cal.setTimeInMillis(s.dayStart * 1000L);
                 return RingUnits.active(s.minState, nowMin, cal.get(java.util.Calendar.HOUR_OF_DAY));
             }
-            case 3: return RingUnits.sleep(d.binStage, sureBins(d));
+            case 3: return RingUnits.sleep(d.binStage, sureBins(d), d.stagesFromV3);
             case 4: return RingUnits.stress(d.stress, nowSec);
             case 5: return RingUnits.fatigue(d.nights, day.sleepGoalH, day.newestTs, 14);
             default: return RingUnits.heartWatch(d.alert);
@@ -2839,18 +2845,14 @@ public class HealthActivity extends Activity {
     }
 
     /** 0.119.0: the night's stages as blocks for NightRingView and HypnogramView. Never null.
-     *  SL11: when sleep stager V3 drives the night (HealthModel.V3_MAIN), its own blocks with their forward-backward confidence (hatched under 60 %);
+     *  SL11: when sleep stager V3 drives the night (HealthModel.V3_MAIN), its own blocks (0.120.0: cut where its confidence, the trees' 5-epoch mean, crosses 60 %; hatched under);
      *  otherwise today's five-minute bins, hatched where V3 (a second, independent estimate) gives another stage for most of the bin
      *  (it replaces today's two-run agreement, which shares its prior, heart rate and movement and so is not independent; SL2 review). */
     private List<StageRingLayout.Block> nightBlocks(HealthModel.Data d) {
         try {
             if (d == null) return new ArrayList<StageRingLayout.Block>();
             SleepStagerV3.Result v = d.stagesV3;
-            if (d.stagesFromV3 && v != null && !v.segs.isEmpty()) {
-                List<StageRingLayout.Block> out = new ArrayList<StageRingLayout.Block>();
-                for (SleepStagerV3.Seg s : v.segs) out.add(new StageRingLayout.Block(s.start, s.end, s.stage, s.conf));
-                return out;
-            }
+            if (d.stagesFromV3 && v != null && !v.segs.isEmpty()) return StageRingLayout.fromV3(v);      // 0.120.0: cut at 60 % confidence (review: one helper, also used by SleepArch's card)
             if (d.binStage == null || d.binStage.length == 0) return new ArrayList<StageRingLayout.Block>();
             long end = d.day != null && d.day.night != null && d.day.night.endTs > d.binStart ? d.day.night.endTs : 0L;
             return StageRingLayout.fromBins(d.binStage, sureBins(d), d.binStart, end);
@@ -2889,7 +2891,7 @@ public class HealthActivity extends Activity {
     }
 
     /** 0.119.0: the legend chips under the night ring, in its lane order (deep, light, REM, awake): a dot and the name, the time and % of the night; Research mode adds where the two estimates agree ('agree 74%'). */
-    private View stageChips(long[] secs, List<StageRingLayout.Block> bl) {
+    private View stageChips(long[] secs, List<StageRingLayout.Block> bl, int mode) {
         LinearLayout grid = new LinearLayout(this); grid.setOrientation(LinearLayout.VERTICAL);      // two rows of two, so the text-size setting never squeezes a chip
         boolean res = UxKit.research(this);
         int[] pct = StageRingLayout.percents(secs);
@@ -2906,7 +2908,7 @@ public class HealthActivity extends Activity {
             top.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
             top.addView(tv(StageRingLayout.chipLine(secs[st], pct[st]), 12.5f, INK, 400));
             ch.addView(top);
-            if (res) ch.addView(tv(StageRingLayout.agreeLine(StageRingLayout.agreePct(bl, st)), 11, MUT, 400), lp(-2, -2, 3));
+            if (res) ch.addView(tv(StageRingLayout.agreeLine(StageRingLayout.agreePct(bl, st), mode), 11, MUT, 400), lp(-2, -2, 3));      // 0.120.0: 'Confidence 60 % or more: N %' with V3
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f); if (k % 2 == 1) p.leftMargin = dpi(6);
             row.addView(ch, p);
         }
@@ -3398,7 +3400,7 @@ public class HealthActivity extends Activity {
         TextView capt = tv("the sphere lights up to your need \u00b7 " + HealthModel.hm(goal), 12, MUT, 400);
         capt.setGravity(Gravity.CENTER);
         col.addView(capt, lp(-1, -2, 8));
-        if (!nightB.isEmpty()) { col.addView(stageChips(d.stageSecs, nightB), lp(-1, -2, 12)); TextView slg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); slg.setLineSpacing(0, 1.2f); slg.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(slg, lp(-1, -2, 8)); }
+        if (!nightB.isEmpty()) { col.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 12)); TextView slg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); slg.setLineSpacing(0, 1.2f); slg.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(slg, lp(-1, -2, 8)); }
         if (d.day.napH > 0) { TextView napT = tv("Nap " + HealthModel.hmShort((long) (d.day.napH * 3600)), 13, BLUE, 600); napT.setGravity(Gravity.CENTER); col.addView(napT, lp(-1, -2, 12)); }
         if (rangeC != null) col.addView(rangeC, lp(-1, -2, 12));
         long tot = 0;
@@ -3521,8 +3523,10 @@ public class HealthActivity extends Activity {
             // 0.34.0: stage confidence and age check, architecture, and the by-night screen
             final double ageF = getSharedPreferences("healthspan", MODE_PRIVATE).getFloat("age", 53f);
             LinearLayout cf = card(16); cf.addView(caps("STAGE CONFIDENCE AND AGE CHECK"));
-            for (String[] row : SleepArch.confidenceRows(d, ageF, sureBins(d))) { if (row[0].equals("Reading")) note(cf, row[1]); else kv(cf, row[0], row[1]); }      // 0.119.0 review: the same agreement rule as the ring and the agree rows
-            note(cf, "Totals are the app's estimate from heart rate and movement. Agreed minutes are where a second estimate gives the same stage (the all-sensor estimate when it ran, otherwise a second pass with the strap's beat intervals). Usual ranges (0.119.0): lab sleep studies scored to today's rules, men and women together - deep 3 to 28 % of sleep at 40-59 (10-30 % younger, 1-22 % from 60), REM 12 to 28 %; 146 lab nights at a mean age of 54 had deep at a median of 24 % and REM 19 %. On this strap the staging tends to over-call deep and REM, so read changes between nights rather than totals.");
+            final Boolean maleB = Boolean.valueOf(getSharedPreferences("healthspan", MODE_PRIVATE).getBoolean("male", true));      // 0.120.0: SL8's deep band by sex (Healthspan's setting and default)
+            for (String[] row : SleepArch.confidenceRows(d, ageF, sureBins(d), maleB)) { if (row[0].equals("Reading")) note(cf, row[1]); else kv(cf, row[0], row[1]); }      // 0.119.0 review: the same agreement rule as the ring and the agree rows
+            if (d.stagesFromV3) note(cf, "Totals are the app's estimate (sleep stager V3: heart rate, the strap's beat intervals and movement, fitted on 195 lab sleep studies, no clock). Minutes at 60 % confidence or more are where the method rates its stage at 60 % or more; on lab nights such epochs were right 72 % of the time, the others 50 %. Usual ranges: lab sleep studies scored to today's rules - deep at 40-59 men 3 to 25 % of sleep (typical 13), women 5 to 28 % (typical 17); 10-30 % younger, 1-22 % from 60; REM 12 to 28 %; 146 lab nights at a mean age of 54 had deep at a median of 24 % and REM 19 %. Read changes between nights rather than totals.");
+            else note(cf, "Totals are the app's estimate from heart rate and movement. Agreed minutes are where a second estimate gives the same stage (the all-sensor estimate when it ran, otherwise a second pass with the strap's beat intervals). Usual ranges (0.119.0): lab sleep studies scored to today's rules, men and women together - deep 3 to 28 % of sleep at 40-59 (10-30 % younger, 1-22 % from 60), REM 12 to 28 %; 146 lab nights at a mean age of 54 had deep at a median of 24 % and REM 19 %. On this strap the staging tends to over-call deep and REM, so read changes between nights rather than totals.");
             col.addView(cf, lp(-1, -2, 12));
             LinearLayout ar = card(16); ar.addView(caps(latest ? "ARCHITECTURE: LAST NIGHT" : "ARCHITECTURE: " + new SimpleDateFormat("EEE d MMM", Locale.UK).format(new Date(n.bedTs * 1000L)).toUpperCase(Locale.UK)));
             for (String[] row : SleepArch.architectureRows(d, n.bedTs, n.endTs)) { if (row[0].equals("Read with care")) note(ar, row[1]); else kv(ar, row[0], row[1]); }
