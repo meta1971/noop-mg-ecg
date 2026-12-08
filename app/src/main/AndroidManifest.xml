@@ -186,6 +186,14 @@
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
             android:exported="false" />
 
+        <!-- 0.123.0 (READUX): the Readings page (every saved reading: shelves, time x tag grid, search, chips; open, share, send, delete); reads the app's own files, no new permission -->
+        <activity
+            android:name=".ReadingsActivity"
+            android:label="${appLabel}"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
+            android:exported="false" />
+
         <activity
             android:name=".TodayActivity"
             android:label="MG Today"
@@ -245,6 +253,12 @@
 
         <service
             android:name=".BackupService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 0.123.0: the data export runs in the foreground (goes on when its screen is left; a notification with Send when it is saved); no new permission -->
+        <service
+            android:name=".ExportService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
