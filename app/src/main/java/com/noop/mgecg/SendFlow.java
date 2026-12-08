@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (8 Dec 2026, EXPORTFIX): a Full pull / Send is shown from its start: state 'saving' (the button reads 'Saving... N s' and refreshes every second)
+//   until the zip is complete, then 'sent' (the button turns to its 'again' label at once) or 'failed' (back to the idle label; the toast says why). Until 0.122.0 the button
+//   kept its idle label during the pull and changed only when the screen was drawn again, so the zip showed in Download before the app showed the pull.
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): rebuildReport() lays the R18 per-second records on the strip (StrapDecode.attachR18) before the report is written again.
 // FILE VERSION 0.99.0 (28 Nov 2026): begin() also schedules the cuff-reading nudge (EcgReminder); attach() takes its own idle and "again" labels (Today's Full pull button); the Send button everywhere else is unchanged.
 // FILE VERSION 0.43.3 (6 Nov 2026): "ready" now needs a real report: on 6 Nov 22:43 the app analysed only 3 stored seconds right after Stop, wrote a 3-second fragment report (hidden from the list) and refresh said "ok" at 6 s, so Send went out without a report; now the report is rebuilt from the strap's history files (rebuildReport) when only a fragment exists. 0.43.0 (6 Nov 2026): ONE "Send" per reading (decode log 50.6 item 1a).
@@ -31,7 +34,9 @@ final class SendFlow {
     static final long PREP_CAP_S = 300L, STALE_MS = 420000L;
     private static final Handler H = new Handler(Looper.getMainLooper());
 
-    static final class St { int kind; long stopMs; boolean noEvents; }      // kind 0 none, 1 preparing, 2 ready, 3 sent
+    static final class St { int kind; long stopMs; boolean noEvents; }      // kind 0 none, 1 preparing, 2 ready, 3 sent, 4 saving (0.123.0; stopMs = when the save began)
+    /** 0.123.0: a 'saving' state older than this (the app was closed during the pull) no longer counts. */
+    static final long SAVE_STALE_MS = 600000L;
 
     // ------------------------------------------------------------------ state file
     static synchronized void put(File dir, long startSec, String status, String flag) {
@@ -50,6 +55,7 @@ final class SendFlow {
     /** The newest state of the reading that started within 30 s of startSec (kind 0 when the app never prepared it: then Send works at once). */
     static St status(File dir, long startSec) {
         St s = new St();
+        boolean sent = false;
         for (String[] c : lines(dir)) {
             long k; try { k = Long.parseLong(c[0]); } catch (NumberFormatException e) { continue; }
             if (Math.abs(k - startSec) > 30) continue;
@@ -57,9 +63,12 @@ final class SendFlow {
             String st = c[1];
             if (st.equals("prep")) { s.kind = 1; s.stopMs = ms; s.noEvents = false; }
             else if (st.equals("ready")) { s.kind = 2; s.noEvents = c.length > 3 && c[3].trim().equals("noev"); }
-            else if (st.equals("sent")) s.kind = 3;
+            else if (st.equals("sent")) { s.kind = 3; sent = true; }
+            else if (st.equals("saving")) { s.kind = 4; s.stopMs = ms; }                     // 0.123.0
+            else if (st.equals("failed")) s.kind = sent ? 3 : 2;
         }
         if (s.kind == 1 && System.currentTimeMillis() - s.stopMs > STALE_MS) s.kind = 2;      // a preparation that never finished (app killed) must not block Send
+        if (s.kind == 4 && System.currentTimeMillis() - s.stopMs > SAVE_STALE_MS) s.kind = sent ? 3 : 2;      // 0.123.0: a save the app never finished
         return s;
     }
 
@@ -185,8 +194,9 @@ final class SendFlow {
                 if (s.kind != 1) { waiting = false; go(); }
                 else b.setText("Sending when ready\u2026");
             } else if (s.kind == 1) b.setText("Preparing\u2026 " + Math.max(0, (System.currentTimeMillis() - s.stopMs) / 1000L) + " s");
+            else if (s.kind == 4) b.setText("Saving\u2026 " + Math.max(0, (System.currentTimeMillis() - s.stopMs) / 1000L) + " s");      // 0.123.0
             else b.setText(s.kind == 3 ? again : idle);
-            if (waiting || s.kind == 1) { if (!looping) { looping = true; b.postDelayed(loop, 1000L); } }
+            if (waiting || s.kind == 1 || s.kind == 4) { if (!looping) { looping = true; b.postDelayed(loop, 1000L); } }
         }
         void go() { doSend(a, startSec, html); refresh(); }
     }
@@ -201,7 +211,9 @@ final class SendFlow {
             final Binding nb = new Binding(); nb.a = a; nb.b = b; b.setTag(nb); bd = nb;
             b.setOnClickListener(new android.view.View.OnClickListener() { @Override public void onClick(android.view.View v) {
                 St s = status(a.getExternalFilesDir(null), nb.startSec);
-                if (s.kind == 1) { nb.waiting = true; Toast.makeText(a, "It will send as soon as it is ready.", Toast.LENGTH_SHORT).show(); nb.refresh(); } else nb.go();
+                if (s.kind == 1) { nb.waiting = true; Toast.makeText(a, "It will send as soon as it is ready.", Toast.LENGTH_SHORT).show(); nb.refresh(); }
+                else if (s.kind == 4) Toast.makeText(a, "It is being saved.", Toast.LENGTH_SHORT).show();      // 0.123.0
+                else nb.go();
             } });
             b.setOnLongClickListener(new android.view.View.OnLongClickListener() { @Override public boolean onLongClick(android.view.View v) { share(a, nb.startSec, nb.html); return true; } });
         }
@@ -214,7 +226,11 @@ final class SendFlow {
         File h = html0 != null && html0.exists() ? html0 : findReport(dir, startSec);
         if (h == null) h = pseudoReport(dir, startSec);
         if (h == null) { Toast.makeText(a, "Nothing is stored for this reading.", Toast.LENGTH_LONG).show(); return; }
-        ReadingPull.make(a, h, new Runnable() { @Override public void run() { put(dir, startSec, "sent", ""); } });
+        put(dir, startSec, "saving", "");                                     // 0.123.0: shown at once ('Saving... N s'), before the zip can appear in Download
+        boolean started = ReadingPull.make(a, h, null, new ReadingPull.Done() {
+            @Override public void done(boolean ok, Uri uri, String name, long bytes, String msg) { put(dir, startSec, ok ? "sent" : "failed", ""); }
+        });
+        if (!started) put(dir, startSec, "failed", "");
     }
 
     /** Long press on Send: the Android share sheet for the newest saved zip of this reading (no new permission: the file is in this app's own Downloads entry). */

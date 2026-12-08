@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.123.0 (REV123 review, 8 Dec 2026): what-it-needs texts follow the runs' own texts: L1 / LS a dry cloth between the wrist and the ankle, L3 / L8 a folded dry cloth
+//   (TriGo.runHow, POSTURE's protocol), L4 names strap C (it records lead I beside A). Kinds, badges and order unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026): NEW. What a run needs, one helper for every list that offers runs: HANDS ("Hands only": straps, fingertips or bare skin, a cloth where the run says), WIRE ("Needs a wire + foil": a T clip
 // on a clasp, a wire and a foil on the toe or chest) and KIT ("Needs meter / cable / resistors": the Scale lab rig, the old phone's audio cable, the divider, the cell, the meter). of(code) for the lead runs (L1 .. L12,
 // LS, L6V1 .. L6V6, L12a .. L12c, "12" = the wired 12-lead session, "12H" = its no-wire path), the guided Lab tests A .. G and T (TRI-GO); lab(title) classifies a Scale lab row from its own title (the rows were read
@@ -33,18 +35,18 @@ final class RunNeeds {
         if (!TriGo.site(c).isEmpty()) return new Need(WIRE, "strap A's T clip, a wire and a foil on the left big toe; strap B with its pod on the chest at " + TriGo.site(c));
         if (!TriGo.pair(c).isEmpty()) return of("L12");
         switch (c) {
-            case "L1": return new Need(HANDS, "straps A and C; sit with the left ankle on the right knee");
+            case "L1": return new Need(HANDS, "straps A and C; sit with the left ankle on the right knee; a dry cloth between the wrist and the ankle");
             case "L2": return new Need(HANDS, "straps B and C on the left ankle");
-            case "L3": return new Need(HANDS, "straps A and B, a table");
-            case "LS": return new Need(HANDS, "straps A and B; sit with the left ankle on the right knee");
+            case "L3": return new Need(HANDS, "straps A and B, a table, a folded dry cloth");
+            case "LS": return new Need(HANDS, "straps A and B; sit with the left ankle on the right knee; a dry cloth between the wrist and the ankle");
             case "L7": return new Need(HANDS, "all three straps, a dry cloth between the wrist and the ankle");
-            case "L8": return new Need(HANDS, "all three straps, a table");
+            case "L8": return new Need(HANDS, "all three straps, a table, a folded dry cloth");
             case "L9": return new Need(HANDS, "all three straps, a dry cloth between the wrist and the ankle");
             case "L10": return new Need(HANDS, "all three straps, bare lower legs (shorts, or trousers and socks pushed up)");
             case "L11": return new Need(HANDS, "all three straps, a table, sleeves pushed up, a folded dry cloth");
             case "L12": return new Need(HANDS, "all three straps, a dry towel, the chest bare at the two sites, an L1, L7 or L9 run of the same day");
             case "12H": return new Need(HANDS, "all three straps, a dry towel; runs L9 (or L1 / L7) and L12a to L12c");
-            case "L4": return new Need(WIRE, "strap A's T clip, a wire and a foil on the left big toe");
+            case "L4": return new Need(WIRE, "straps A and C; strap A's T clip, a wire and a foil on the left big toe");
             case "L5": return new Need(WIRE, "strap A's T clip, a wire and a foil on the left big toe; a dry cloth");
             case "L6": return new Need(WIRE, "strap A's T clip, a wire and a foil on the left big toe; strap B with its pod on the chest");
             case "12": return new Need(WIRE, "strap A's T clip, a wire and a foil on the left big toe; strap B on the chest; a cuff");

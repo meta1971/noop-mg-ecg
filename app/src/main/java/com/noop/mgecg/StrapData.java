@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) typeRows: COUNT(*), MIN(ts), MAX(ts) of r18 as three sub-queries (one select with all three is a full table scan; MIN and MAX alone are primary-key lookups). Same values.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) bytes 108 / 109 are named 'Pulse strength index' (a log pulse-power index, SL12), not 'Pulse signal-to-noise'.
 // FILE VERSION 0.119.0 (6 Dec 2026): (SL13) RECORD TYPES row "Pulse-wave snapshots": 'pulse-wave snapshots stored: N, last at hh:mm' from daylog.db table r26 (DayLog.r26Count, on the strapdata thread).
 // FILE VERSION 0.117.0 (6 Dec 2026): Simple mode only (UxKit.research false): group headings in plain words (Labels.plain), notes without their leading strap byte offsets (simpleNote), no record-layout group or live raw 500 Hz test row (simpleHides); pills 48 dp; raw exception text only in Research mode. Rows, values, Copy text and the row builders unchanged.
@@ -370,7 +371,7 @@ final class StrapData {
         List<String[]> r = new ArrayList<>();
         String G = "RECORD TYPES IN THE LOG";
         try {
-            Cursor q = DayLog.db(c).rawQuery("SELECT COUNT(*), MIN(ts), MAX(ts) FROM r18", null);
+            Cursor q = DayLog.db(c).rawQuery("SELECT (SELECT COUNT(*) FROM r18), (SELECT MIN(ts) FROM r18), (SELECT MAX(ts) FROM r18)", null);
             if (q.moveToFirst()) r.add(row(G, "Per-second records (layout 18)", q.getLong(0) + " seconds", q.getLong(0) > 0 ? "from " + clock(q.getLong(1)) : null));
             q.close();
             q = DayLog.db(c).rawQuery("SELECT ver, COUNT(*) FROM other_rec GROUP BY ver ORDER BY ver", null);

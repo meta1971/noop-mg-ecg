@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) stamp() is package-visible (SummaryExport.nightSig picks the same H10 files as beatsBetween).
 // FILE VERSION 0.33.0 (1 Nov 2026): ECG-grade HRV from the Polar H10's own R-R files (h10_rr_*.csv in the app folder), by local clock hour, for the HRV screen; also the H10 link health
 // (gaps, link losses, silent-stream restarts). Beat intervals are filtered (more than 20 % from the median of the previous 11 are dropped) and scored in 5-minute windows with at least 200 beats.
 
@@ -71,7 +72,7 @@ final class H10Hrv {
     }
 
     /** 0.119.0: the number after the last '_' (seconds; a millisecond stamp is divided by 1000). Before, every digit of the name was joined, so "h10_rr_<s>" read as 10<s> and the 3-day filter let every H10 file through. */
-    private static long stamp(String name) {
+    static long stamp(String name) {
         try { int u = name.lastIndexOf('_'), d = name.lastIndexOf('.'); long v = Long.parseLong(name.substring(u + 1, d > u ? d : name.length()).replaceAll("[^0-9]", "")); return v > 100000000000L ? v / 1000L : v; }
         catch (Exception e) { return 0L; }
     }

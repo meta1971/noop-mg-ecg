@@ -450,7 +450,7 @@ final class FollowerLink {
     }
 
     /** The newest strap battery level the day log holds and its age in seconds ({-1, -1} when none). The same row the battery alert reads. */
-    private static int[] battery(Context c) {
+    static int[] battery(Context c) {      // 0.123.0 (LEADUX): also read by the Lead runs card of copy A for its own strap (worker thread)
         int[] out = { -1, -1 };
         android.database.Cursor q = null;
         try {

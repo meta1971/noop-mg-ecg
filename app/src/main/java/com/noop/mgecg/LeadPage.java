@@ -1,0 +1,694 @@
+package com.noop.mgecg;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+
+// FILE VERSION 0.123.0 (REV123 review, 8 Dec 2026): one line under SIT LIKE THIS says the posture check is an estimate on inferred, uncalibrated strap axes, with no ground truth.
+// FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): NEW. The Lead runs card and page (the D2 layout of the MOCK_E mock-ups, with D1's live contact rows).
+//  card()   the card at the top of the ECG tab (HealthActivity) and of the ECG page (EcgPage), REST only. Copy A: each copy's state (linked / ready, version, strap battery when known), the most useful next
+//           run and why (LeadNext), one tap into the page. Copies B and C: runs are started from copy A, and this copy's own readiness; a tap opens copy A. Hidden in copy A when no other copy is installed
+//           (unless Research mode). It asks B and C for their state (FollowerLink.ping, as the settings screen does) at most every 30 s while it shows.
+//  open()   the page in copy A: run chips grouped HANDS ONLY / NEEDS A WIRE + FOIL (RunNeeds), the picked run's body map and clasp close-up (LeadDiagram / LeadDraw), its strap rows (strap, lead,
+//           site, what touches the clasp; LeadPlace), the CONTACT CHECK rows (before the start: each copy's state; from the shared start: each strap's live contact from LEAD_LIVE, LeadLive), the
+//           posture row per strap (PostureCheck on the strap's live gravity vector, hidden until its table is delivered), the spoken cues switch, one Start (EcgPage.leadStart: the cuff question once here, then TRI-GO as before), "Do a set" (the hands-only runs in LeadNext's order, one placement screen between
+//           them: the moves, the diagram, a spoken cue), and a link to the earlier runs (LeadSheet's sheet: Result, Send again).
+// Every run starts, records, stops, builds and sends its packet, pulls and shows its result exactly as before: the page only starts it through the same leadStart and watches. No strap command is sent
+// from here. Files are read on worker threads only (the packets for the next run, the strap battery row); the page's ticker reads memory only. Research display, no diagnosis. NOT RUN ON A DEVICE.
+final class LeadPage {
+    private LeadPage() { }
+
+    static final String RESULT_WHERE = "Lead run result is ready: Lead runs (on the ECG page), then Earlier runs and results, then Result.";
+    private static final int INK = HealthViews.INK, MUT = HealthViews.MUT, BLUE = HealthViews.BLUE, GOLD = HealthViews.GOLD, TEAL = HealthViews.TEAL, ROSE = HealthViews.ROSE, DARK = 0xFF05131E;
+    static final String PREFS = "lead_page", K_VOICE = "voice";
+    static final String[] WIRE_CHIPS = { "L5", "L4", "L6", "12" };
+
+    private static int dp(Context c, float v) { return Math.round(HealthViews.dp(c, v)); }
+    private static TextView t(Context c, String s, float sp, int color, int weight) { TextView x = HeartGraph.label(c, s, sp, color, weight); x.setIncludeFontPadding(false); x.setLineSpacing(0, 1.2f); return x; }
+    /** REV123: under SIT LIKE THIS: the posture check (PostureCheck) reads axes that are inferred, not calibrated (POSTURE: CALIBRATE is OPEN). */
+    static final String POSTURE_NOTE = "The posture check reads each strap's own motion sensor at seconds 16 to 26. Which way a strap's axes point is inferred, not calibrated: an estimate with no ground truth, not a gate.";
+    private static TextView caps(Context c, String s, int color) { TextView x = t(c, s, 11, color, 600); x.setLetterSpacing(0.12f); return x; }
+    private static LinearLayout.LayoutParams lp(Context c, int w, int h, float top) { return HeartGraph.lp(c, w, h, top); }
+    private static LinearLayout glass(Context c, float r, int pad) { LinearLayout l = new LinearLayout(c); l.setOrientation(LinearLayout.VERTICAL); l.setBackground(HealthViews.glass(c, r)); l.setPadding(dp(c, pad), dp(c, pad), dp(c, pad), dp(c, pad)); return l; }
+    private static LinearLayout hrow(Context c) { LinearLayout r = new LinearLayout(c); r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL); return r; }
+    private static GradientDrawable round(Context c, int fill, float r, int stroke) { GradientDrawable g = new GradientDrawable(); g.setColor(fill); g.setCornerRadius(HealthViews.dp(c, r)); if (stroke != 0) g.setStroke(Math.max(1, dp(c, 1)), stroke); return g; }
+    private static TextView badge(Context c, String letter, float size) {
+        TextView b = t(c, letter, size * 0.45f, DARK, 600); b.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(LeadDraw.colour(letter)); b.setBackground(g); return b;
+    }
+    /** The runs LeadText.menuWhy has no line for (they were only in the Lab): their line from their own wearing text (TriGo.runHow). */
+    static String whyOf(String b) {
+        if ("L2".equals(b)) return "B records lead II, C lead III, both on the left ankle; lead I = II minus III, to set against run L1.";
+        if ("L4".equals(b)) return "A records minus lead III (a wire to the toe), C lead I; II, aVR, aVL and aVF follow from the two.";
+        if ("L6".equals(b)) return "L4 plus strap B's pod on the chest at the site you pick: the chest lead V follows from all three.";
+        return "";
+    }
+    /** One copy's box of the copy band: the letter and the state word on the first line, the version and battery under them across the whole box (they no longer get cut). */
+    private static LinearLayout copyBox(Context a, String l, float radius, float badgeDp, float wordSp, TextView[] out) {
+        LinearLayout ch = new LinearLayout(a); ch.setOrientation(LinearLayout.VERTICAL);
+        ch.setBackground(round(a, HealthViews.alpha(LeadDraw.colour(l), 0.08f), radius, HealthViews.alpha(LeadDraw.colour(l), 0.40f))); ch.setPadding(dp(a, 8), dp(a, 8), dp(a, 6), dp(a, 9));
+        LinearLayout r1 = hrow(a);
+        r1.addView(badge(a, l, badgeDp + 2), new LinearLayout.LayoutParams(dp(a, badgeDp), dp(a, badgeDp)));
+        TextView w = t(a, "…", wordSp, INK, 600); w.setSingleLine(true); w.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, -2, 1f); wl.leftMargin = dp(a, 6); r1.addView(w, wl);
+        ch.addView(r1, new LinearLayout.LayoutParams(-1, -2));
+        TextView d = t(a, "", 10.5f, MUT, 400); d.setSingleLine(true); d.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        ch.addView(d, lp(a, -1, -2, 5));
+        out[0] = w; out[1] = d;
+        return ch;
+    }
+    static boolean voiceOn(Context c) { try { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(K_VOICE, true); } catch (Throwable e) { return true; } }
+    private static String me(Context c) { return LeadLink.letter(c); }
+
+    // ------------------------------------------------------------------ what the card and the page show, gathered on a worker thread
+    static final class Snap {
+        long ms, sumsMs, dirSig = -1L; boolean[] inst = new boolean[3]; String[] ver = { "", "", "" }; int ownBatt = -1; long ownBattAge = -1L;
+        Map<String, LeadNext.Summary> sums; LeadNext.Pick pick; List<String> set = new ArrayList<>();
+    }
+    private static volatile Snap snap;
+    private static volatile boolean gathering;
+
+    private static long dirSig(File d) {
+        File[] fs = d == null ? null : d.listFiles(); if (fs == null) return 0L;
+        long n = 0L, m = 0L; for (File f : fs) if (f.getName().endsWith(".bin")) { n++; m = Math.max(m, f.lastModified()); }
+        return n * 1000003L + m;
+    }
+
+    /** Versions, the own strap battery row, a ping of B and C (copy A, every 30 s at most), the packets' next run (only when the packet folder changed, or forced, or 5 minutes old). Worker thread. */
+    static void gather(final Context app, final boolean force, final Runnable done) {
+        if (app == null || gathering) return;
+        gathering = true;
+        new Thread(new Runnable() { @Override public void run() {
+            try {
+                Snap s = new Snap(), old = snap; long now = System.currentTimeMillis(); TimeZone tz = TimeZone.getDefault();
+                for (int i = 0; i < 3; i++) { String v = FollowerLink.installedVersion(app, TriGo.PKGS[i]); s.inst[i] = v != null; s.ver[i] = v == null ? "" : v; }
+                try { int[] b = FollowerLink.battery(app); s.ownBatt = b[0]; s.ownBattAge = b[1]; } catch (Throwable ignored) { }
+                try { if (FollowerLink.isA(app)) FollowerLink.pingIfDue(app); } catch (Throwable ignored) { }
+                if (!CopyB.B) {
+                    File dir = LeadLink.dir(app); long sig = dirSig(dir);
+                    if (!force && old != null && old.sums != null && old.dirSig == sig && now - old.sumsMs < 300000L) { s.sums = old.sums; s.sumsMs = old.sumsMs; }
+                    else { s.sums = LeadNext.summarise(LeadStore.all(dir)); s.sumsMs = now; }
+                    s.dirSig = sig;
+                    s.pick = LeadNext.pick(s.sums, now, tz); s.set = LeadNext.set(s.sums, now, tz);
+                }
+                s.ms = now; snap = s;
+            } catch (Throwable ignored) { } finally { gathering = false; }
+            if (done != null) try { new Handler(Looper.getMainLooper()).post(done); } catch (Throwable ignored) { }
+        } }, "lead-page").start();
+    }
+
+    /** { word, detail, ok } of one copy now (main thread: memory and the link state only). */
+    static String[] readyOf(Context c, String l) {
+        Snap s = snap; int i = "ABC".indexOf(l); boolean self = l.equals(me(c));
+        if (self) {
+            String code = ""; try { code = MainActivity.linkState(c).code; } catch (Throwable ignored) { }
+            return LeadLive.ready(l, true, true, BuildConfig.VERSION_NAME, code, s == null ? -1 : s.ownBatt, s == null ? -1L : s.ownBattAge, -1, "");
+        }
+        if (s == null) return new String[] { "…", "", "0" };
+        FollowerLink.Peer pp = FollowerLink.peer(l); long now = System.currentTimeMillis();
+        int st = CopyB.B ? 0 : FollowerCard.lineState(pp, FollowerLink.lastPing(), now);
+        return LeadLive.ready(l, false, s.inst[i], pp != null && !pp.ver.isEmpty() ? pp.ver : s.ver[i], pp == null ? "" : pp.link, pp == null ? -1 : pp.batt, pp == null ? -1L : pp.battAgeS, pp == null && st == 0 ? 2 : st, pp == null ? "" : pp.busy);
+    }
+
+    // ------------------------------------------------------------------ the card (ECG tab and ECG page)
+    /** The card; p = the ECG page it sits on (null = HealthActivity's ECG tab). Never throws (null on an error). */
+    static View card(final Activity a, final EcgPage p) {
+        try {
+            final boolean isA = !CopyB.B;
+            final Context app = a.getApplicationContext();
+            final FrameLayout wrap = new FrameLayout(a);
+            final LinearLayout c = glass(a, 22, 16);
+            c.setVisibility(View.GONE);
+            LinearLayout head = hrow(a);
+            head.addView(caps(a, "LEAD RUNS", HealthViews.TEAL), new LinearLayout.LayoutParams(0, -2, 1f));
+            head.addView(t(a, isA ? "Open  ›" : "Copy " + me(a), 13, isA ? BLUE : LeadDraw.colour(me(a)), 600));
+            c.addView(head, new LinearLayout.LayoutParams(-1, -2));
+            final TextView[] w = new TextView[3], dt = new TextView[3];
+            final TextView next, why;
+            if (isA) {
+                c.addView(t(a, "3-lead and 6-lead runs, one screen", 18, INK, 400), lp(a, -1, -2, 8));
+                LinearLayout band = hrow(a);
+                for (int i = 0; i < 3; i++) {
+                    String l = TriGo.LETTERS[i];
+                    TextView[] o = new TextView[2]; LinearLayout ch = copyBox(a, l, 14, 22, 12.5f, o); w[i] = o[0]; dt[i] = o[1];
+                    LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) cl.leftMargin = dp(a, 6); band.addView(ch, cl);
+                }
+                c.addView(band, lp(a, -1, -2, 12));
+                c.addView(caps(a, "MOST USEFUL NEXT", MUT), lp(a, -2, -2, 14));
+                next = t(a, "Working it out…", 14.5f, INK, 600); c.addView(next, lp(a, -1, -2, 6));
+                why = t(a, "", 12, MUT, 400); c.addView(why, lp(a, -1, -2, 3));
+                c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                    try {
+                        if (p != null) { p.openLeadPage(); return; }
+                        NewLookActivity.pendingLeadPage = true;
+                        a.startActivity(new Intent(a, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("stay", true));
+                    } catch (Throwable e) { try { android.widget.Toast.makeText(a, "The lead runs page could not open.", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) { } }
+                } });
+            } else {
+                c.addView(t(a, "Runs are started from copy A (MG Heart): its ECG tab, Lead runs. This copy opens, starts and stops by itself and takes the run's settings until it ends.", 13, INK, 400), lp(a, -1, -2, 8));
+                LinearLayout ch = hrow(a); ch.setBackground(round(a, HealthViews.alpha(LeadDraw.colour(me(a)), 0.08f), 14, HealthViews.alpha(LeadDraw.colour(me(a)), 0.35f))); ch.setPadding(dp(a, 10), dp(a, 8), dp(a, 10), dp(a, 8));
+                ch.addView(badge(a, me(a), 26), new LinearLayout.LayoutParams(dp(a, 24), dp(a, 24)));
+                LinearLayout tx = new LinearLayout(a); tx.setOrientation(LinearLayout.VERTICAL);
+                w[0] = t(a, "…", 13, INK, 600); dt[0] = t(a, "", 11.5f, MUT, 400);
+                tx.addView(w[0]); tx.addView(dt[0], lp(a, -2, -2, 2));
+                LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f); tl.leftMargin = dp(a, 8); ch.addView(tx, tl);
+                c.addView(ch, lp(a, -1, -2, 10));
+                next = null; why = null;
+                if (p != null && a instanceof NewLookActivity) {
+                    TextView own = t(a, "This copy's runs and Send again  ›", 13, BLUE, 500); own.setPadding(0, dp(a, 12), 0, dp(a, 4));
+                    own.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { try { if (!p.isRunning()) LeadSheet.openMenu(p, (NewLookActivity) a); } catch (Throwable ignored) { } } });
+                    c.addView(own);
+                }
+                c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                    try { Intent it = a.getPackageManager().getLaunchIntentForPackage(TriGo.PKGS[0]); if (it != null) a.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) { }
+                } });
+            }
+            wrap.addView(c, new FrameLayout.LayoutParams(-1, -2));
+            final Handler h = new Handler(Looper.getMainLooper());
+            final Runnable[] tick = new Runnable[1];
+            final Runnable fill = new Runnable() { @Override public void run() {
+                try {
+                    Snap s = snap;
+                    boolean show = s != null && (isA ? (s.inst[1] || s.inst[2] || UxKit.research(a)) : s.inst[0]);
+                    c.setVisibility(show ? View.VISIBLE : View.GONE);
+                    if (!show) return;
+                    if (isA) {
+                        for (int i = 0; i < 3; i++) { String[] r = readyOf(a, TriGo.LETTERS[i]); w[i].setText(r[0]); w[i].setTextColor("1".equals(r[2]) ? INK : GOLD); dt[i].setText(r[1]); }
+                        String ln = s.pick == null || s.pick.code.isEmpty() ? "" : LeadNext.shortCode(s.pick.code) + "  ·  " + LeadNext.title(s.pick.code);
+                        String sn = setNext();
+                        if (!sn.isEmpty()) { next.setText("Your set: " + LeadNext.shortCode(sn) + "  ·  " + LeadNext.title(sn)); why.setText(setLeftText() + ". Tap to see where the straps go."); }
+                        else { next.setText(ln.isEmpty() ? "Pick a run" : ln); why.setText(s.pick == null ? "" : s.pick.why); }
+                        c.setContentDescription("Lead runs. " + next.getText() + ". " + why.getText() + ". Double-tap to open.");
+                    } else {
+                        String[] r = readyOf(a, me(a)); w[0].setText("This copy: " + r[0]); w[0].setTextColor("1".equals(r[2]) ? INK : GOLD); dt[0].setText(r[1]);
+                    }
+                } catch (Throwable ignored) { }
+            } };
+            tick[0] = new Runnable() { @Override public void run() {
+                if (!wrap.isAttachedToWindow()) return;
+                Snap s = snap;
+                if (s == null || System.currentTimeMillis() - s.ms > 4000L) gather(app, false, fill);
+                fill.run();
+                h.postDelayed(this, 2000L);
+            } };
+            wrap.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { h.removeCallbacks(tick[0]); h.post(tick[0]); }
+                @Override public void onViewDetachedFromWindow(View v) { h.removeCallbacks(tick[0]); }
+            });
+            return wrap;
+        } catch (Throwable e) { return null; }
+    }
+
+    // ------------------------------------------------------------------ a run started from the page, and the set
+    static final int TAPPED = 0, ARMED = 1, RUN = 2, DONE = 3;
+    /** The run started from the page: what the ticker watches and speaks for. Main thread. */
+    static final class Flight {
+        String code = "", run = "", letters = ""; long tapMs, triAt, doneMs; int phase = TAPPED; boolean sawOwn, observe, introSaid, placeSaid;
+        final LeadLive.Voice voice = new LeadLive.Voice();
+        final Map<String, LeadLive.Row> rows = new HashMap<>();
+        final Map<String, double[]> post = new HashMap<>();      // each strap's posture { state, tilt, ref } (PostureCheck, seconds 16 to 26)
+        PostureCheck.Verdict ownP; String postFail = "";      // this copy's own verdict (kept after its reading ends); the first failed strap's words
+        WeakReference<NewLookActivity> a; WeakReference<EcgPage> p;
+    }
+    static Flight fl;
+    static String lastFailRun = "", lastFail = "";      // the newest run whose posture check failed, and why (the page offers it again)
+    static List<String> setRuns; static int setIdx; static String setPrev = ""; static int placeSpokenIdx = -1;
+
+    /** The set's next run ("" = no set, or it is over). */
+    static String setNext() { List<String> s = setRuns; return s != null && setIdx >= 0 && setIdx < s.size() ? s.get(setIdx) : ""; }
+    /** "run 2 of 6 of your set". */
+    static String setLeftText() { List<String> s = setRuns; return s == null ? "" : "run " + Math.min(s.size(), setIdx + 1) + " of " + s.size() + " of your set"; }
+
+    private static Handler H;      // made at first use (main thread)
+    private static Handler h() { if (H == null) H = new Handler(Looper.getMainLooper()); return H; }
+    private static boolean ticking;
+    private static final Runnable TICK = new Runnable() { @Override public void run() { ticking = false; try { tick(); } catch (Throwable ignored) { } } };
+    private static void schedule(long ms) { h().removeCallbacks(TICK); ticking = true; h().postDelayed(TICK, ms); }
+
+    private static boolean matches(String code, String run) { return run != null && (run.equals(code) || ("L6".equals(code) && "L6".equals(TriGo.base(run)))); }
+    private static String spoken(String code) { return !TriGo.pair(code).isEmpty() ? "L12, " + TriGo.pairText(code).replace(" + ", " and ") : TriGo.base(code); }
+
+    private static void say(Flight f, String s, boolean flush) {
+        try { EcgPage p = f.p.get(); NewLookActivity a = f.a.get(); if (p == null || a == null || s == null || s.isEmpty() || !voiceOn(a)) return; p.speak(s, flush); } catch (Throwable ignored) { }
+    }
+
+    /** Once a second (four times a second in the last 4 s before the start): the flight and the page. Memory only. */
+    private static void tick() {
+        long now = System.currentTimeMillis();
+        Flight f = fl; long next = 1000L;
+        if (f != null) {
+            NewLookActivity a = f.a.get();
+            if (a == null || a.isFinishing() || a.isDestroyed()) { fl = null; f = null; }
+            else {
+                if (f.phase == TAPPED) {
+                    long at = a.leadTriAt(); String r = a.leadTriRun();
+                    if (at > 0L && at >= f.tapMs && matches(f.code, r)) {
+                        f.triAt = at; f.run = r; f.phase = ARMED; f.letters = TriGo.straps(r); f.observe = !TriGo.uses(r, me(a));
+                        say(f, "Run " + spoken(r) + ". Hands on the clasps. Starting in " + Math.max(1L, (at - now + 999L) / 1000L) + " seconds.", true);
+                    } else if (now - f.tapMs > 600000L) { fl = null; f = null; }
+                }
+                if (f != null && f.phase == ARMED) {
+                    boolean armed = a.leadTriAt() == f.triAt;
+                    for (String s : f.voice.countdown(now, f.triAt, armed || now >= f.triAt - 150L)) say(f, s, true);
+                    if (f.voice.cancelled) { fl = null; f = null; }
+                    else if (now >= f.triAt) f.phase = RUN;
+                    else if (f.triAt - now < 4500L) next = 250L;
+                }
+                if (f != null && f.phase >= RUN) {
+                    if (f.phase == RUN) for (String s : f.voice.countdown(now, f.triAt, true)) say(f, s, true);
+                    int n = f.letters.length(); int[] st = new int[n], cs = new int[n], ps = new int[n]; String[] ph = new String[n]; boolean allEnd = n > 0;
+                    for (int i = 0; i < n; i++) {
+                        String l = String.valueOf(f.letters.charAt(i));
+                        LeadLive.In in = inOf(a, f, l, now);
+                        LeadLive.Row r = LeadLive.step(f.rows.get(l), in, l, TriGo.role(f.run, l), now, f.triAt, TriGo.STOP_S);
+                        f.rows.put(l, r); st[i] = r.state; cs[i] = r.contactS;
+                        double[] pp = LeadLive.postureOf(in); f.post.put(l, pp);
+                        String site = PostureCheck.siteOf(f.run, l); ps[i] = site.isEmpty() ? -2 : (int) pp[0]; ph[i] = PostureCheck.msgFor(l, site, ps[i], pp[1], pp[2]);
+                        if (PostureCheck.hard(ps[i]) && ps[i] != PostureCheck.NO_DATA && f.postFail.isEmpty()) f.postFail = ph[i];
+                        if (r.state != LeadLive.DONE && r.state != LeadLive.DROPPED && r.state != LeadLive.OFF) allEnd = false;
+                    }
+                    if (f.phase == RUN) {
+                        for (String s : f.voice.run(f.letters, st, cs)) say(f, s, false);
+                        for (String s : f.voice.posture(f.letters, ps, ph)) say(f, s, false);
+                        boolean late = now > f.triAt + LeadRun.capS(TriGo.STOP_S) * 1000L + 90000L;
+                        if (allEnd || late) { f.phase = DONE; f.doneMs = now; runEnded(f); }
+                    } else if (!f.placeSaid && now - f.doneMs > 3500L) {
+                        f.placeSaid = true;
+                        String sn = setNext();
+                        if (!sn.isEmpty() && placeSpokenIdx != setIdx) { placeSpokenIdx = setIdx; say(f, LeadPlace.movesSpoken(setPrev, sn), false); }
+                    }
+                    if (f.phase == DONE && now - f.doneMs > 20000L) { fl = null; f = null; Context c = a.getApplicationContext(); gather(c, true, PAGE_FILL); }
+                }
+            }
+        }
+        Page pg = cur;
+        if (pg != null && (pg.a.isFinishing() || pg.a.isDestroyed())) { cur = null; pg = null; }      // its activity went without a dismiss: let it go
+        if (pg != null && pg.d.isShowing()) pg.update();
+        if (fl != null || (pg != null && pg.d.isShowing())) schedule(next);
+    }
+    private static final Runnable PAGE_FILL = new Runnable() { @Override public void run() { Page pg = cur; if (pg != null && pg.d.isShowing()) pg.refreshAll(); } };
+
+    /** The run is over in every strap: the set moves on, unless a strap failed its posture check (then the same run is offered again). */
+    private static void runEnded(Flight f) {
+        List<String> s = setRuns;
+        if (!f.postFail.isEmpty()) { lastFailRun = f.code; lastFail = f.postFail; say(f, "The posture check failed. Run " + spoken(f.run) + " again, or skip it.", false); }
+        else { lastFailRun = ""; lastFail = ""; }
+        if (f.postFail.isEmpty() && s != null && setIdx < s.size() && matches(s.get(setIdx), f.run)) { setPrev = s.get(setIdx); setIdx++; if (setIdx >= s.size()) { say(f, "That was the last run of your set.", false); setRuns = null; } }
+        Page pg = cur; if (pg != null && pg.d.isShowing()) { String sn = setNext(); if (!sn.isEmpty()) pg.pick(sn); }
+    }
+
+    private static LeadLive.In inOf(NewLookActivity a, Flight f, String l, long now) {
+        LeadLive.In in = new LeadLive.In();
+        Snap s = snap; int i = "ABC".indexOf(l);
+        if (l.equals(me(a)) && !f.observe) {
+            in.self = true;
+            in.ownRec = LeadRun.active() && LeadRun.triAtNow() == f.triAt;
+            if (in.ownRec) f.sawOwn = true;
+            in.ownDone = f.sawOwn && !in.ownRec;
+            try { in.ownLive = Live500.isLive(now); in.ownLeadOn = Live500.everOn && Live500.openRun == 0; in.ownOpenS = Live500.openRun; in.ownBeats = Live500.cleanBeats(); } catch (Throwable ignored) { }
+            PostureCheck.Verdict v = in.ownRec ? LeadRun.postureVerdict() : null; if (v != null) f.ownP = v;
+            in.ownP = f.ownP;
+            in.ownContactS = LeadRun.contactSecs();
+            return in;
+        }
+        in.installed = s == null || s.inst[i];
+        in.ver = s == null ? "" : s.ver[i];
+        in.live = LeadLink.live(l, f.triAt);
+        in.status = LeadLink.peer(l, f.triAt);
+        in.statusContactS = LeadLink.contactS(l, f.triAt);
+        return in;
+    }
+
+    // ------------------------------------------------------------------ the page
+    private static Page cur;
+
+    /** Opens the page (copy A), or refreshes the one that shows. */
+    static void open(EcgPage p, NewLookActivity a) {
+        try {
+            Page old = cur;
+            if (old != null && old.d.isShowing() && old.a == a) { old.refreshAll(); return; }
+            final Page pg = new Page(a, p);
+            cur = pg;
+            pg.d.show();
+            gather(a.getApplicationContext(), true, PAGE_FILL);
+            schedule(50L);
+        } catch (Throwable e) { a.toast(UxKit.research(a) ? "Could not open the lead runs: " + e : "The lead runs page could not open; the rest works."); }
+    }
+
+    /** The result card's button: the page (on top), then the card closes (its "Cuff reading now?" comes as before). */
+    static void fromResult(Activity a) {
+        try {
+            if (a instanceof NewLookActivity) ((NewLookActivity) a).openLeadPageNow();
+            else { NewLookActivity.pendingLeadPage = true; a.startActivity(new Intent(a, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("stay", true)); }
+            Dialog d = LeadSheet.openCard.get(); if (d != null && d.isShowing()) d.dismiss();
+            Page pg = cur; String sn = setNext();
+            if (pg != null && !sn.isEmpty() && placeSpokenIdx != setIdx && a instanceof NewLookActivity && voiceOn(a)) { placeSpokenIdx = setIdx; pg.p.speak(LeadPlace.movesSpoken(setPrev, sn), false); }
+        } catch (Throwable ignored) { }
+    }
+
+    static final class Page {
+        final NewLookActivity a; final EcgPage p; final Dialog d;
+        String code = "L7";
+        final TextView[] cw = new TextView[3], cd = new TextView[3];
+        TextView nextLine, nextWhy, setLine, runCode, runTitle, runBadge, runWhy, runNeed, posture, howText, howBtn, moveHead, moveText, contactHead, voicePill, startBtn, startSub, setBtn, pickBtn;
+        LinearLayout setBox, moveBox, rowsBox, diagRow, setEnd, sitBox;
+        LeadDiagram body, clasp;
+        final Map<String, TextView> chips = new HashMap<>();
+        final Map<String, TextView[]> rowView = new HashMap<>();
+        final Map<String, View[]> rowPost = new HashMap<>();
+        String rowsFor = "";
+
+        Page(NewLookActivity act, EcgPage pg) {
+            a = act; p = pg;
+            d = new Dialog(a);
+            d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            FrameLayout root = new FrameLayout(a); root.setBackgroundColor(HealthViews.BG);
+            try { root.addView(new HealthActivity.GlowBg(a), new FrameLayout.LayoutParams(-1, -1)); } catch (Throwable ignored) { }
+            ScrollView sv = new ScrollView(a); sv.setVerticalScrollBarEnabled(false);
+            LinearLayout col = new LinearLayout(a); col.setOrientation(LinearLayout.VERTICAL); col.setPadding(dp(a, 18), dp(a, 28), dp(a, 18), dp(a, 150));
+            sv.addView(col, new FrameLayout.LayoutParams(-1, -2));
+            root.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+            Snap s = snap; String sn = setNext();
+            code = !sn.isEmpty() ? sn : s != null && s.pick != null && !s.pick.code.isEmpty() ? s.pick.code : "L7";
+            if (fl != null && !fl.code.isEmpty()) code = fl.code;
+            build(col);
+            root.addView(bar(), new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+            d.setContentView(root);
+            Window w = d.getWindow();
+            if (w != null) { w.setBackgroundDrawable(new ColorDrawable(HealthViews.BG)); w.setLayout(-1, -1); }
+            d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { @Override public void onDismiss(android.content.DialogInterface x) { if (cur == Page.this) cur = null; } });
+            refreshAll();
+        }
+
+        private void build(LinearLayout col) {
+            // header
+            LinearLayout head = hrow(a); head.setGravity(Gravity.TOP);
+            TextView back = t(a, "‹", 28, INK, 300); back.setGravity(Gravity.CENTER); back.setBackground(HealthViews.glass(a, 20)); back.setContentDescription("Back to the ECG page");
+            back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(a, 48), dp(a, 48)); bp.rightMargin = dp(a, 12); head.addView(back, bp);
+            LinearLayout tl = new LinearLayout(a); tl.setOrientation(LinearLayout.VERTICAL);
+            tl.addView(t(a, "One screen drives all three straps", 13, MUT, 400));
+            TextView title = t(a, "Lead runs", 28, INK, 400); title.setPadding(0, dp(a, 6), 0, 0); tl.addView(title);
+            head.addView(tl, new LinearLayout.LayoutParams(0, -2, 1f));
+            col.addView(head, new LinearLayout.LayoutParams(-1, -2));
+            // copy band
+            LinearLayout band = hrow(a);
+            for (int i = 0; i < 3; i++) {
+                String l = TriGo.LETTERS[i];
+                TextView[] o = new TextView[2]; LinearLayout ch = copyBox(a, l, 16, 26, 13, o); cw[i] = o[0]; cd[i] = o[1];
+                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) cl.leftMargin = dp(a, 6); band.addView(ch, cl);
+            }
+            col.addView(band, lp(a, -1, -2, 16));
+            // next run / the set
+            LinearLayout nc = glass(a, 18, 14);
+            nc.addView(caps(a, "MOST USEFUL NEXT", TEAL));
+            nextLine = t(a, "Working it out…", 14.5f, INK, 600); nc.addView(nextLine, lp(a, -1, -2, 6));
+            nextWhy = t(a, "", 12, MUT, 400); nc.addView(nextWhy, lp(a, -1, -2, 3));
+            LinearLayout nb = hrow(a);
+            pickBtn = small("Pick it", false); pickBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Snap s = snap; if (s != null && s.pick != null && !s.pick.code.isEmpty() && fl == null) pick(s.pick.code); } });
+            nb.addView(pickBtn, new LinearLayout.LayoutParams(-2, dp(a, 40)));
+            setBtn = small("Do a set  ›", true); setBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startSet(); } });
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(a, 40)); sl.leftMargin = dp(a, 8); nb.addView(setBtn, sl);
+            nc.addView(nb, lp(a, -1, -2, 10));
+            setBox = new LinearLayout(a); setBox.setOrientation(LinearLayout.VERTICAL); setBox.setVisibility(View.GONE);
+            setLine = t(a, "", 12.5f, INK, 400); setBox.addView(setLine, lp(a, -1, -2, 10));
+            setEnd = hrow(a);
+            TextView skip = small("Skip this run", false); skip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (fl != null || setRuns == null) return; setIdx++; if (setIdx >= setRuns.size()) setRuns = null; else pick(setNext()); refreshAll(); } });
+            setEnd.addView(skip, new LinearLayout.LayoutParams(-2, dp(a, 40)));
+            TextView end = small("End the set", false); end.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setRuns = null; refreshAll(); } });
+            LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-2, dp(a, 40)); el.leftMargin = dp(a, 8); setEnd.addView(end, el);
+            setBox.addView(setEnd, lp(a, -1, -2, 8));
+            nc.addView(setBox);
+            col.addView(nc, lp(a, -1, -2, 12));
+            // the chips
+            col.addView(caps(a, RunNeeds.groupHead(RunNeeds.HANDS), TEAL), lp(a, -2, -2, 18));
+            col.addView(chipRow(LeadNext.HANDS), lp(a, -1, -2, 8));
+            col.addView(caps(a, RunNeeds.groupHead(RunNeeds.WIRE), GOLD), lp(a, -2, -2, 14));
+            col.addView(chipRow(WIRE_CHIPS), lp(a, -1, -2, 8));
+            // the run
+            LinearLayout rc = glass(a, 22, 16);
+            moveBox = new LinearLayout(a); moveBox.setOrientation(LinearLayout.VERTICAL); moveBox.setVisibility(View.GONE); moveBox.setBackground(round(a, HealthViews.alpha(GOLD, 0.10f), 14, HealthViews.alpha(GOLD, 0.45f))); moveBox.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
+            moveHead = caps(a, "MOVE THE STRAPS", GOLD); moveBox.addView(moveHead);
+            moveText = t(a, "", 13.5f, INK, 500); moveBox.addView(moveText, lp(a, -1, -2, 6));
+            rc.addView(moveBox, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout tr = hrow(a);
+            runCode = t(a, "", 17, INK, 600); tr.addView(runCode);
+            runTitle = t(a, "", 15.5f, INK, 400); LinearLayout.LayoutParams rt = new LinearLayout.LayoutParams(0, -2, 1f); rt.leftMargin = dp(a, 10); tr.addView(runTitle, rt);
+            runBadge = t(a, "", 12, TEAL, 600); runBadge.setPadding(dp(a, 10), dp(a, 5), dp(a, 10), dp(a, 5)); tr.addView(runBadge);
+            LinearLayout.LayoutParams trl = lp(a, -1, -2, 10); rc.addView(tr, trl);
+            runWhy = t(a, "", 12.5f, MUT, 400); rc.addView(runWhy, lp(a, -1, -2, 6));
+            runNeed = t(a, "", 12, TEAL, 600); rc.addView(runNeed, lp(a, -1, -2, 6));
+            diagRow = hrow(a); diagRow.setGravity(Gravity.TOP);
+            body = new LeadDiagram(a, true); clasp = new LeadDiagram(a, false);
+            diagRow.addView(body, new LinearLayout.LayoutParams(0, dp(a, 196), 0.345f));
+            LinearLayout.LayoutParams cpl = new LinearLayout.LayoutParams(0, dp(a, 196), 0.655f); cpl.leftMargin = dp(a, 8); diagRow.addView(clasp, cpl);
+            rc.addView(diagRow, lp(a, -1, -2, 12));
+            posture = t(a, "", 11.5f, MUT, 400); rc.addView(posture, lp(a, -1, -2, 8));
+            sitBox = new LinearLayout(a); sitBox.setOrientation(LinearLayout.VERTICAL); rc.addView(sitBox, lp(a, -1, -2, 12));
+            rc.addView(caps(a, "STRAPS  ·  LIVE CONTACT FROM EACH COPY", MUT), lp(a, -2, -2, 14));
+            contactHead = t(a, "", 12.5f, INK, 500); rc.addView(contactHead, lp(a, -1, -2, 6));
+            rowsBox = new LinearLayout(a); rowsBox.setOrientation(LinearLayout.VERTICAL); rc.addView(rowsBox, lp(a, -1, -2, 4));
+            howBtn = t(a, "How to sit, in full  ▾", 12.5f, BLUE, 500); howBtn.setPadding(0, dp(a, 12), 0, dp(a, 4));
+            howText = t(a, "", 12, MUT, 400); howText.setVisibility(View.GONE);
+            howBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { boolean o = howText.getVisibility() == View.VISIBLE; howText.setVisibility(o ? View.GONE : View.VISIBLE); howBtn.setText(o ? "How to sit, in full  ▾" : "How to sit, in full  ▴"); } });
+            rc.addView(howBtn); rc.addView(howText, lp(a, -1, -2, 4));
+            col.addView(rc, lp(a, -1, -2, 14));
+            // the spoken cues
+            LinearLayout cc = glass(a, 22, 16);
+            LinearLayout vr = hrow(a);
+            LinearLayout vt = new LinearLayout(a); vt.setOrientation(LinearLayout.VERTICAL);
+            vt.addView(t(a, "Spoken cues", 14, INK, 500));
+            vt.addView(t(a, "The countdown, “contact on B”, “one minute”, “done, keep still”, “run complete”, a posture that fails its check at seconds 16 to 26 and, in a set, where the straps go next.", 11.5f, MUT, 400), lp(a, -1, -2, 3));
+            vr.addView(vt, new LinearLayout.LayoutParams(0, -2, 1f));
+            voicePill = t(a, "", 13, DARK, 600); voicePill.setGravity(Gravity.CENTER); voicePill.setPadding(dp(a, 16), dp(a, 8), dp(a, 16), dp(a, 8));
+            voicePill.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { boolean on = !voiceOn(a); a.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(K_VOICE, on).apply(); paintVoice(); if (on) p.speak("Spoken cues on.", true); } });
+            LinearLayout.LayoutParams vpl = new LinearLayout.LayoutParams(-2, dp(a, 40)); vpl.leftMargin = dp(a, 10); vr.addView(voicePill, vpl);
+            cc.addView(vr);
+            col.addView(cc, lp(a, -1, -2, 14));
+            // earlier runs
+            TextView older = t(a, "Earlier runs, results and Send again  ›", 13.5f, BLUE, 500); older.setPadding(dp(a, 4), dp(a, 16), dp(a, 4), dp(a, 8));
+            older.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { try { if (!p.isRunning()) LeadSheet.openMenu(p, a); } catch (Throwable ignored) { } } });
+            col.addView(older);
+            col.addView(t(a, "Research display from wrist straps, not a 12-lead ECG and not a diagnosis.", 11, MUT, 400), lp(a, -1, -2, 6));
+        }
+
+        private TextView small(String s, boolean strong) {
+            TextView x = t(a, s, 13, strong ? DARK : INK, 600); x.setGravity(Gravity.CENTER); x.setPadding(dp(a, 16), 0, dp(a, 16), 0);
+            x.setBackground(round(a, strong ? TEAL : 0x14FFFFFF, 20, 0)); return x;
+        }
+
+        private View chipRow(String[] codes) {
+            HorizontalScrollView hs = new HorizontalScrollView(a); hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout r = hrow(a);
+            for (final String k : codes) {
+                TextView c = t(a, "12".equals(k) ? "12-lead" : !TriGo.pair(k).isEmpty() ? "L12 " + TriGo.pair(k).replace("+", "·") : k, 14.5f, INK, 500);
+                c.setGravity(Gravity.CENTER); c.setPadding(dp(a, 16), 0, dp(a, 16), 0); c.setMinWidth(dp(a, 48));
+                c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (fl == null) pick(k); else a.toast("A run is on: its page stays on it until it ends."); } });
+                LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, dp(a, 44)); l.rightMargin = dp(a, 8);
+                r.addView(c, l); chips.put(k, c);
+            }
+            hs.addView(r);
+            return hs;
+        }
+
+        private View bar() {
+            LinearLayout b = new LinearLayout(a); b.setOrientation(LinearLayout.VERTICAL);
+            b.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0x0007090C, 0xF007090C, 0xFF07090C })); b.setPadding(dp(a, 18), dp(a, 26), dp(a, 18), dp(a, 16));
+            startBtn = t(a, "Start", 17, DARK, 600); startBtn.setGravity(Gravity.CENTER); startBtn.setBackground(round(a, GOLD, 29, 0));
+            startBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startTap(); } });
+            b.addView(startBtn, new LinearLayout.LayoutParams(-1, dp(a, 58)));
+            startSub = t(a, "", 11.5f, MUT, 400); startSub.setGravity(Gravity.CENTER); b.addView(startSub, lp(a, -1, -2, 8));
+            return b;
+        }
+
+        void pick(String k) { code = k; rowsFor = ""; refreshAll(); }
+
+        private void startSet() {
+            Snap s = snap;
+            if (fl != null) { a.toast("A run is on: start the set when it has ended."); return; }
+            if (s == null || s.set.isEmpty()) { a.toast("No hands-only run to put in a set."); return; }
+            setRuns = new ArrayList<>(s.set); setIdx = 0; setPrev = ""; placeSpokenIdx = 0;
+            pick(setRuns.get(0));
+            if (voiceOn(a)) p.speak("A set of " + setRuns.size() + " runs. First, " + spoken(setRuns.get(0)) + ". " + LeadPlace.movesSpoken("", setRuns.get(0)).replace("Next, " + TriGo.base(setRuns.get(0)) + ". ", ""), true);
+        }
+
+        private void startTap() {
+            Flight f = fl;
+            if (f != null && f.phase == ARMED) { a.cancelAutoCountdown(); return; }      // the same cancel as a tap on the countdown pill
+            if (f != null && f.phase >= RUN) { a.toast("The run records: it stops by itself."); return; }
+            if (p.isRunning()) { a.toast("A reading is running. It must end before a run starts."); return; }
+            if ("12".equals(code)) { try { a.startActivity(new Intent(a, TwelveLeadActivity.class)); } catch (Throwable e) { a.toast("Could not open the 12-lead session."); } return; }
+            if (TriGo.uses(code, me(a)) && !a.isConnected()) { a.toast("Strap " + me(a) + " is not linked yet: wait until it says Linked, then Start."); return; }
+            Flight n = new Flight(); n.code = code; n.tapMs = System.currentTimeMillis(); n.a = new WeakReference<>(a); n.p = new WeakReference<>(p);
+            fl = n;
+            p.leadStart(code);      // the cuff question once here (when due), then TRI-GO with the run, as from the Lab or the old sheet; L6 asks its chest site first
+            schedule(300L);
+        }
+
+        void paintVoice() { boolean on = voiceOn(a); voicePill.setText(on ? "On" : "Off"); voicePill.setBackground(round(a, on ? TEAL : 0x24FFFFFF, 20, 0)); voicePill.setTextColor(on ? DARK : INK); voicePill.setContentDescription("Spoken cues " + (on ? "on" : "off") + ". Double-tap to switch."); }
+
+        /** Everything that depends on the picked run or the snapshot. */
+        void refreshAll() {
+            try {
+                Snap s = snap;
+                String sn = setNext();
+                if (s != null && s.pick != null && !s.pick.code.isEmpty()) { nextLine.setText(LeadNext.shortCode(s.pick.code) + "  ·  " + LeadNext.title(s.pick.code)); nextWhy.setText(s.pick.why); }
+                else if (s != null) { nextLine.setText("Pick a run below"); nextWhy.setText(""); }
+                setBtn.setText(s == null || s.set.isEmpty() ? "Do a set  ›" : "Do a set (" + s.set.size() + ")  ›");
+                if (setRuns != null) {
+                    StringBuilder sb = new StringBuilder("YOUR SET  ·  ");
+                    for (int i = 0; i < setRuns.size(); i++) sb.append(i == 0 ? "" : "  ").append(LeadNext.shortCode(setRuns.get(i))).append(i < setIdx ? " ✓" : i == setIdx ? " ←" : "");
+                    setLine.setText(sb.toString()); setBox.setVisibility(View.VISIBLE);
+                } else setBox.setVisibility(View.GONE);
+                for (Map.Entry<String, TextView> e : chips.entrySet()) {
+                    boolean on = e.getKey().equals(code);
+                    boolean done = s != null && s.sums != null && s.sums.containsKey(LeadNext.keyOf(e.getKey()));
+                    e.getValue().setBackground(round(a, on ? INK : 0x0DFFFFFF, 22, on ? 0 : 0x1AFFFFFF));
+                    e.getValue().setTextColor(on ? DARK : done ? INK : MUT);
+                    e.getValue().setContentDescription("Run " + e.getKey() + (done ? ", done before" : ", never done") + (on ? ", picked" : ""));
+                }
+                boolean twelve = "12".equals(code);
+                String b = TriGo.base(code);
+                runCode.setText(twelve ? "12" : LeadNext.shortCode(code));
+                runTitle.setText(twelve ? LeadText.menuTitle("12") : LeadNext.title(code));
+                RunNeeds.Need need = RunNeeds.of(code);
+                runBadge.setText(need.label.replace("Needs a ", "").replace("wire + foil", "Wire + foil")); int bc = need.kind == RunNeeds.HANDS ? TEAL : GOLD;
+                runBadge.setTextColor(bc); runBadge.setBackground(round(a, HealthViews.alpha(bc, 0.10f), 14, HealthViews.alpha(bc, 0.5f)));
+                String why = LeadText.menuWhy(twelve ? "12" : b); if (why.isEmpty()) why = whyOf(b);
+                runWhy.setText(why);
+                runNeed.setText(need.need.isEmpty() ? "" : "you need: " + need.need); runNeed.setTextColor(bc);
+                diagRow.setVisibility(twelve ? View.GONE : View.VISIBLE);
+                body.setRun(twelve ? "" : code); clasp.setRun(twelve ? "" : code);
+                LeadPlace.Plan plan = LeadPlace.of(code);
+                posture.setText(twelve ? "Seven runs with a chest strap at V1 to V6, in their own screen, with cuff readings before and after." : "R right fingertip  ·  L left fingertip  ·  hatched: " + (plan.towel ? "towel" : "cloth"));
+                howText.setText(twelve ? "" : TriGo.runHow(code)); howBtn.setVisibility(twelve ? View.GONE : View.VISIBLE);
+                if (!code.equals(rowsFor)) {
+                    buildRows(); rowsFor = code;
+                    sitBox.removeAllViews();      // the protocol posture as a checklist (POSTURE's report): before the Start, not a gate
+                    List<String> items = LeadPlace.checklist(twelve ? "" : code);
+                    if (!items.isEmpty()) { sitBox.addView(caps(a, "SIT LIKE THIS", TEAL)); for (String it : items) sitBox.addView(t(a, "•  " + it, 12.5f, INK, 400), lp(a, -1, -2, 6)); sitBox.addView(t(a, POSTURE_NOTE, 11.5f, MUT, 400), lp(a, -1, -2, 8)); }      // REV123: the posture check is an estimate
+                }
+                boolean setHere = !sn.isEmpty() && sn.equals(code);
+                if (setHere) {
+                    List<String> mv = LeadPlace.moves(setPrev, code);
+                    String pos = "RUN " + Math.min(setRuns.size(), setIdx + 1) + " OF " + setRuns.size();
+                    moveHead.setText(setPrev.isEmpty() ? "PUT THE STRAPS ON  ·  " + pos : "MOVE THE STRAPS  ·  " + pos);
+                    String fg = LeadText.fingersLine(code, TriGo.straps(code));
+                    moveText.setText(String.join("\n", mv) + (fg.isEmpty() ? "" : "\n" + fg));
+                    moveBox.setVisibility(View.VISIBLE);
+                } else moveBox.setVisibility(View.GONE);
+                paintVoice();
+                update();
+            } catch (Throwable e) { try { p.fail("lead runs page", e); } catch (Throwable ignored) { } }
+        }
+
+        /** One row per strap of the picked run: strap, lead, site, what touches its clasp (LeadPlace), and under it its state: before the start the copy's state, from the start its live contact. */
+        private void buildRows() {
+            rowsBox.removeAllViews(); rowView.clear(); rowPost.clear();
+            if ("12".equals(code)) return;
+            boolean first = true;
+            for (String[] r : LeadPlace.rows(code)) {
+                if (!first) { View line = new View(a); line.setBackgroundColor(0x0FFFFFFF); rowsBox.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dp(a, 1)))); }
+                first = false;
+                LinearLayout row = hrow(a); row.setGravity(Gravity.TOP); row.setPadding(0, dp(a, 10), 0, dp(a, 10));
+                row.addView(badge(a, r[0], 26), new LinearLayout.LayoutParams(dp(a, 26), dp(a, 26)));
+                LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout l1 = hrow(a);
+                l1.addView(t(a, r[1], 13, MUT, 400), new LinearLayout.LayoutParams(dp(a, 64), -2));
+                l1.addView(t(a, r[2], 13, INK, 400), new LinearLayout.LayoutParams(0, -2, 1f));
+                TextView tc = t(a, r[3], 13, r[3].startsWith("LEFT") ? ROSE : INK, 600); tc.setGravity(Gravity.END);
+                LinearLayout.LayoutParams tcl = new LinearLayout.LayoutParams(0, -2, 1f); tcl.leftMargin = dp(a, 6); l1.addView(tc, tcl);
+                mid.addView(l1, new LinearLayout.LayoutParams(-1, -2));
+                LinearLayout l2 = hrow(a); l2.setGravity(Gravity.TOP);
+                TextView word = t(a, "", 13, GOLD, 600); l2.addView(word, new LinearLayout.LayoutParams(-2, -2));
+                TextView md = t(a, "", 11.5f, MUT, 400); LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, -2, 1f); ml.leftMargin = dp(a, 8); l2.addView(md, ml);
+                mid.addView(l2, lp(a, -1, -2, 5));
+                LinearLayout l3 = hrow(a); l3.setGravity(Gravity.TOP); l3.setVisibility(View.GONE);      // the posture row: hidden while PostureCheck has no expectation for this run and strap
+                TextView pw = t(a, "", 12.5f, GOLD, 600); l3.addView(pw, new LinearLayout.LayoutParams(-2, -2));
+                TextView pd = t(a, "", 11.5f, MUT, 400); LinearLayout.LayoutParams pdl = new LinearLayout.LayoutParams(0, -2, 1f); pdl.leftMargin = dp(a, 8); l3.addView(pd, pdl);
+                mid.addView(l3, lp(a, -1, -2, 4));
+                rowPost.put(r[0], new View[] { l3, pw, pd });
+                LinearLayout.LayoutParams mpl = new LinearLayout.LayoutParams(0, -2, 1f); mpl.leftMargin = dp(a, 10); row.addView(mid, mpl);
+                rowsBox.addView(row);
+                rowView.put(r[0], new TextView[] { word, md });
+            }
+        }
+
+        /** Once a second: the copy band, the contact rows, the Start bar. Memory only. */
+        void update() {
+            try {
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < 3; i++) { String[] r = readyOf(a, TriGo.LETTERS[i]); cw[i].setText(r[0]); cw[i].setTextColor("1".equals(r[2]) ? INK : GOLD); cd[i].setText(r[1]); }
+                Flight f = fl; boolean mine = f != null && (f.phase >= ARMED ? matches(code, f.run) : f.code.equals(code));
+                boolean flying = f != null && mine && f.phase >= ARMED;      // while its run is armed or records, the page keeps to the pictures and the rows
+                runWhy.setVisibility(flying ? View.GONE : View.VISIBLE); sitBox.setVisibility(flying || sitBox.getChildCount() == 0 ? View.GONE : View.VISIBLE); runNeed.setVisibility(flying || runNeed.getText().length() == 0 ? View.GONE : View.VISIBLE);
+                if (flying) moveBox.setVisibility(View.GONE);      // the moves were shown (and spoken) before the Start
+                String straps = TriGo.straps("12".equals(code) ? "" : code);
+                if (f != null && mine && f.phase == ARMED) {
+                    long left = Math.max(0L, f.triAt - now);
+                    contactHead.setText(TriGo.names(f.letters) + " start by themselves at " + TriGo.clock(f.triAt, TimeZone.getDefault()) + "  ·  in " + (left + 999L) / 1000L + " s\nHands on the clasps now. Live contact shows from the start: no strap sends ECG before it.");
+                    contactHead.setTextColor(GOLD);
+                    startBtn.setText("Cancel the start (" + (left + 999L) / 1000L + " s)"); startBtn.setBackground(round(a, 0x24FFFFFF, 29, 0)); startBtn.setTextColor(INK);
+                    startSub.setText("A tap on the countdown pill also cancels. B and C hear it and put their settings back.");
+                    for (String l : rowView.keySet()) { paintRow(l, LeadLive.WAITING, "waiting for the start", ready(l)); paintPosture(l, f.run, now - f.triAt, null, false); }
+                } else if (f != null && mine && f.phase >= RUN) {
+                    boolean done = f.phase == DONE;
+                    contactHead.setText(done ? "Run complete: the result opens by itself when every packet is in (and the Full pulls are made)." : "Recording: each strap stops by itself at " + TriGo.lenText(TriGo.STOP_S) + " of contact (4 minutes at most).");
+                    contactHead.setTextColor(done ? TEAL : INK);
+                    for (String l : rowView.keySet()) { LeadLive.Row r = f.rows.get(l); if (r != null) paintRow(l, r.state, LeadLive.word(r.state), LeadLive.detail(r)); paintPosture(l, f.run, now - f.triAt, f.post.get(l), r != null && r.state == LeadLive.OLD); }
+                    if (done && !f.postFail.isEmpty()) { contactHead.setText("Posture check failed: " + f.postFail + ". The run's notes say so; run it again when the posture is right."); contactHead.setTextColor(ROSE); }
+                    startBtn.setText(done ? (f.postFail.isEmpty() ? "Run complete" : "Run complete: posture failed") : "Recording…"); startBtn.setBackground(round(a, 0x24FFFFFF, 29, 0)); startBtn.setTextColor(INK);
+                    startSub.setText(done ? "Next: see MOST USEFUL NEXT above." : "Hands still. The page speaks when contact comes or goes.");
+                } else {
+                    boolean twelve = "12".equals(code);
+                    boolean again = !twelve && code.equals(lastFailRun) && !lastFail.isEmpty();
+                    contactHead.setText(twelve ? "The 12-lead session has its own screen." : again ? "Last time the posture check failed: " + lastFail + ". Start runs it again." : "Before the start: each copy's strap. Live contact (lead-on and beats) shows from the shared start.");
+                    contactHead.setTextColor(again ? ROSE : INK);
+                    for (String l : rowView.keySet()) { String[] r = readyOf(a, l); paintRow(l, "1".equals(r[2]) ? LeadLive.CONTACT : LeadLive.WAITING, r[0], r[1]); paintPosture(l, code, 0L, null, false); }
+                    String sn = setNext();
+                    startBtn.setText(twelve ? "Open the 12-lead session" : "Start " + LeadNext.shortCode(code) + " on " + TriGo.names(straps) + (sn.equals(code) ? "  (" + (setIdx + 1) + " of " + setRuns.size() + ")" : ""));
+                    startBtn.setBackground(round(a, GOLD, 29, 0)); startBtn.setTextColor(DARK);
+                    startSub.setText(twelve ? "Chest runs V1 to V6 with cuff readings before and after." : "The cuff question comes once, here in A. Then 30 s to sit: " + TriGo.lenText(TriGo.STOP_S) + " of contact each; " + TriGo.names(TriGo.without(straps, me(a))) + (TriGo.without(straps, me(a)).length() == 1 ? " starts" : " start") + " and stop by themselves.");
+                }
+            } catch (Throwable ignored) { }
+        }
+        private void paintPosture(String l, String run, long el, double[] pp, boolean old) {
+            View[] v = rowPost.get(l); if (v == null) return;
+            String[] p = LeadLive.postureRow(run, l, el, pp == null ? PostureCheck.PENDING : (int) pp[0], pp == null ? Double.NaN : pp[1], pp == null ? Double.NaN : pp[2], old);
+            v[0].setVisibility(p == null ? View.GONE : View.VISIBLE);
+            if (p == null) return;
+            ((TextView) v[1]).setText(p[0]); ((TextView) v[1]).setTextColor("0".equals(p[2]) ? HealthViews.GREEN : "3".equals(p[2]) ? ROSE : GOLD);
+            ((TextView) v[2]).setText(p[1]);
+        }
+        private String ready(String l) { String[] r = readyOf(a, l); return r[0] + (r[1].isEmpty() ? "" : " · " + r[1]); }
+        private void paintRow(String l, int state, String word, String detail) {
+            TextView[] v = rowView.get(l); if (v == null) return;
+            v[0].setText(word);
+            v[0].setTextColor(state == LeadLive.CONTACT || state == LeadLive.DONE ? HealthViews.GREEN : state == LeadLive.POOR || state == LeadLive.DROPPED || state == LeadLive.OFF ? ROSE : GOLD);
+            v[1].setText(detail == null ? "" : detail);
+        }
+    }
+}

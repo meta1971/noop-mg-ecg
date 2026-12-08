@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): VO2 max's awake still heart rate = stress VERSION 2's still baseline (HealthModel.Data.stressV2), as before, now that the Stress ring runs v3.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the medicine switch reads yes / no in the same case; heart-rate figures with such a medicine "can read wrong" (was "reads wrong").
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R, AUD-REC 1 and 9) VO2 max from heart rate = Voutilainen 2020's factor for the age (12.79 at 42 .. 11.32 at 60) x the profile's
 //   maximum (HrProfile: measured peak, else Tanaka) / the AWAKE resting heart rate (the stress screen's still baseline), +-15 %; a saved VO2 (entered, Rockport, step test) first;
@@ -300,7 +301,8 @@ final class Healthspan {
         col.addView(detBtn, HeartGraph.lp(a, -2, -2, 14)); col.addView(det, HeartGraph.lp(a, -1, -2, 8));
 
         // 0.122.0: awake resting heart rate = the stress screen's still baseline (20th percentile of awake, still 5-minute heart rates over 14 days); the regularity index comes from a worker
-        final double restAwake = d != null && d.stress != null && !d.stress.fallback && d.stress.bandN[0] >= StressModel.MIN_BAND_BINS ? d.stress.bandBase[0] : Double.NaN;
+        final StressModel.Result sv2 = d == null ? null : d.stressV2 != null ? d.stressV2 : d.stress;      // 0.123.0: VO2 max keeps stress v2's still baseline (Ame 7 Dec); d.stress is v3's 5-minute view
+        final double restAwake = sv2 != null && !sv2.fallback && sv2.bandN[0] >= StressModel.MIN_BAND_BINS ? sv2.bandBase[0] : Double.NaN;
         final double[] sriBox = { Double.NaN };
         final Runnable refresh = new Runnable() { @Override public void run() {
             double ag = HrProfile.age(a), v = sp.getFloat("vo2", 0f) > 0 ? sp.getFloat("vo2", 0f) : Double.NaN; boolean male = HrProfile.male(a), med = HrProfile.onMedicine(a);

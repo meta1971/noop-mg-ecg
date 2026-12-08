@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): recoveryV2(), stressV3(), fatigueV2(): the 'how it is worked out' words of the new rules (Recovery v2, Stress v3, Fatigue v2).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) spo2() HOW states the 0.122.0 rule (pulse lock + still wrist, no 'signal-to-noise'; asleep seconds) and READ says windows, not time;
 //   monitor(): resting rate asleep from clean intervals, breathing decimals, skin after the warm-up.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) fatigue() SLEEP DEBT: the one sleep debt (nights of the last 7 days, partial nights left out; its sum = Rest's week figure).
@@ -294,5 +295,42 @@ final class Explain {
         StringBuilder sb = new StringBuilder();
         for (String[] r : rows) { if (sb.length() > 0) sb.append("\n\n"); sb.append(r[0]).append("\n").append(r[1]); }
         return sb.toString();
+    }
+
+    // ------------------------------------------------------------------ 0.123.0 (RINGBUILD): the new rules, in plain words
+    /** Recovery v2 (RecoveryV2): the in-depth wording behind the ring page. Weights, limits and floors are RecoveryV2's constants. */
+    static String[][] recoveryV2() {
+        return new String[][] {
+            {WHAT, "How well last night's body signs look against YOUR usual: six things the strap measures, each against your own nights of the 30 days before. 1 to 99; 67 and over recovered, 34 to 66 partly, under 34 not recovered (the cut-offs will be set again on your own data)."},
+            {"THE SIX PARTS", "Heart rate variability 35 %, sleeping heart rate (the lowest 5 minutes asleep) 25 %, time asleep 15 %, breathing 10 %, skin temperature 10 %, how early in the night the heart rate settled 5 %. Higher HRV, a lower sleeping heart rate, more sleep and an earlier low are better; breathing and skin count only when higher than usual (a cool room or slow breathing is not better recovery)."},
+            {HOW, "Your usual for each part is the middle half (25th to 75th percentile) of your nights in the 30 days before, with at least 5 nights. Last night's value becomes 0 to 100: your median reads 50, the edges of your usual about 25 and 75, clearly outside about 2 or 98. The parts are added with the weights above; a part with no value is left out and the others share its weight. It needs HRV and sleeping heart rate. The same three words as everywhere else in the app (within your usual, a little, clearly) colour the lanes round the ring."},
+            {"QUALITY", "Beat coverage is the share of asleep seconds with a clean beat interval (your nights 82 to 88 %). Under 70 % HRV and breathing count half and the night is striped; under 50 % they are left out (no score). A night the strap logged only in part is striped and its time asleep is left out."},
+            {"SHOWN, NOT COUNTED", "Blood oxygen, deep + REM, pulse strength, the 7-night HRV trend, sleep debt and the day before's effort and stress have their own lines but no weight: some are not measured well enough on this strap, and load belongs to Fatigue (counting it here too would count it twice and make every workday night read worse)."},
+            {WATCH, "No ground truth: the weights and limits are choices, nothing was fitted to how anyone felt. Version 2 is narrower than version 1 (fewer 'recovered' nights on simulated data). Breathing and skin have not been checked on a real night; HRV from this strap moves about half as much as a chest strap's. Alcohol, a late meal, heat and illness move these signs too. Research only, not a medical measure. Research and tests has a switch for the old rule."}
+        };
+    }
+
+    /** Stress v3 (StressV3): the in-depth wording behind the ring page. */
+    static String[][] stressV3() {
+        return new String[][] {
+            {WHAT, "How far your heart rate sits above what YOUR OWN heart rate is for the same steps, arm work, wrist position and time of day, scored every minute you are awake, 0 to 100: under 20 low, 20 to 49 medium, 50 and over high."},
+            {HOW, "Expected heart rate: your own heart rate over 14 days in cells of steps and arm work (the share of each minute's seconds the accelerometer moved), taken from steady minutes; under load the expectation is a higher percentile, because then the spread is mostly how hard you work. After hard work the expectation falls back over about 5 minutes, so the recovery is not stress. The clock hour adds its own offset; when your two usual wrist positions differ by 3 bpm or more each gets its own. Score: 3 % above the expected reads 0, 25 % above reads 100. A short-term HRV lower than yours at that heart rate adds up to 15 points in quiet minutes; a cooling wrist in a still, indoor stretch adds 5, only when the heart rate already counts."},
+            {"HARD WORK", "A minute of hard physical work, walking, or one still raised by work before it is never scored above 49 (medium) and is striped: a wrist cannot tell stress from effort then. The page shows how long that held it."},
+            {"THE RING", "Each minute is scored; the ring draws a 3-minute middle value and joins runs shorter than 3 minutes to their neighbours, so it does not speckle. Asleep and the first hour after waking are not scored."},
+            {WATCH, "No ground truth: nothing was fitted to how anyone felt. Caffeine, alcohol, a meal, heat, illness and lifting the accelerometer misses all raise the heart rate like stress does: the score says 'above your usual for this load', not why. Still open: no run on your own export yet, no daytime chest-strap check of the HRV and breathing signs, the 15 \u00b0C 'indoors' line for skin is a guess, and the phone's time to work it out has not been measured. Breathing is shown, not counted. Research only."}
+        };
+    }
+
+    /** Fatigue v2 (FatigueV2): the in-depth wording behind the ring page. */
+    static String[][] fatigueV2() {
+        return new String[][] {
+            {WHAT, "One 0 to 100 estimate of how worn down you are, from twelve things the strap and the app can see in four groups: sleep 35 %, work load 25 %, body signs 25 %, day stress 15 %. 0 means nothing worse than your usual. Under 30 low, 30 to 59 moderate, 60 and over high (to be set again on your own data)."},
+            {"SLEEP", "Sleep debt against your Sleep goal setting (the last 7 nights, recent ones count more; 100 = 2 hours short a night), time awake since the night ended (0 up to 6 hours, 100 at 18), how regular your bed and wake times were over 7 days, a later bedtime than usual for that kind of night, and the deep + REM share (small weight: the stager misses by 7 to 10 points a night)."},
+            {"WORK LOAD", "Effort so far today (100 = 21) and this week against the month: the ratio of your 7-day and 28-day weighted daily load from the day-load history (0 at 1.0, 100 at 1.5). That ratio comes from sport injury research and is disputed there; here it only says 'this week has been heavier than your month', not a risk."},
+            {"BODY SIGNS", "Resting heart rate and HRV of the last 3 nights against your usual, the 7-day HRV and resting heart rate against your earlier weeks, and illness signs together (resting heart rate up, HRV down, breathing up, skin warmer on the same night)."},
+            {"DAY STRESS", "The last 3 finished days' stress against your usual for that kind of day (workday or day off), from the stress ring (version 3) and the day-load history behind it."},
+            {"THE RING", "Each of the last 14 days is worked out at the same clock time as now, from what was known then, so the days compare like for like. Brighter = more; a thin line = worked out and 0; striped = fewer data than the part's window."},
+            {WATCH, "No ground truth: nothing here was checked against how tired you felt; the weights and full-scale points are choices. Alcohol raises resting heart rate and lowers HRV, so a drinking night reads as strain. Research only, not a medical measure."}
+        };
     }
 }

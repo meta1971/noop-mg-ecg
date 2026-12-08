@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (REV123 review, 8 Dec 2026): the copy check counts r18 and reads its first and last second as three sub-queries, as EXPORTFIX did elsewhere (same values;
+//   the one select decoded every row: 283 ms against 102 ms on the 3.95 M-row bench file). It reads the temporary copy, never the live database. Nothing else changed.
 // FILE VERSION 0.16.0 (27 Oct): the daily backup of all app data. Research only.
 
 import android.app.AlarmManager;
@@ -261,7 +263,7 @@ final class Backup {
         try {                                                            // prove the copy opens, and say what is in it
             SQLiteDatabase s = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
             try {
-                Cursor q = s.rawQuery("SELECT COUNT(*), IFNULL(MIN(ts), 0), IFNULL(MAX(ts), 0) FROM r18", null);
+                Cursor q = s.rawQuery("SELECT (SELECT COUNT(*) FROM r18), (SELECT IFNULL(MIN(ts), 0) FROM r18), (SELECT IFNULL(MAX(ts), 0) FROM r18)", null);      // REV123: three sub-queries (one select with all three decodes every row)
                 try { if (q.moveToFirst()) { r.dbSeconds = q.getLong(0); r.dbFirst = q.getLong(1); r.dbLast = q.getLong(2); } } finally { q.close(); }
             } finally { s.close(); }
         } catch (Throwable t) {

@@ -7,6 +7,8 @@ package com.noop.mgecg;
 // accelerometer deviation from the median (g), the largest tilt of the gravity direction from its median (degrees) and the largest gyroscope magnitude (dps). A second counts as MOVING above the 95th
 // percentiles of the 62-reading analysis at rest (decode log 50.5 rev30): 0.027 g, 3.95 degrees, 7.3 dps; on 9 Nov two relaxed readings had 0 to 1 % of their seconds above them. Pure Java.
 
+// FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): also keeps the newest frame's per-axis accelerometer mean and its step (gravity(): the strap's gravity vector, = R18 gravity) for the lead runs' posture
+// check (PostureCheck). Every output above is unchanged.
 final class LiveMotion {
     private LiveMotion() {}
     static final double DEV_G = 0.027, TILT_DEG = 3.95, GYRO_DPS = 7.3;
@@ -15,7 +17,8 @@ final class LiveMotion {
     private static boolean moving; private static int frames, movingSec;
     private static long resetMs; private static final double[] mvTimes = new double[600]; private static int mvN;      // 0.61.0: seconds from the reading start of each MOVING second (at most 600)
 
-    static void reset() { synchronized (L) { lastMs = 0; dev = tilt = gyro = Double.NaN; moving = false; frames = 0; movingSec = 0; resetMs = System.currentTimeMillis(); mvN = 0; } }
+    static void reset() { synchronized (L) { lastMs = 0; dev = tilt = gyro = Double.NaN; moving = false; frames = 0; movingSec = 0; resetMs = System.currentTimeMillis(); mvN = 0; grav = null; } }
+    private static double[] grav;      // 0.123.0 (LEADUX): the newest frame's per-axis accelerometer MEAN (g, strap axes; = R18 gravity) and its step, for the lead runs' posture check (PostureCheck)
 
     private static int i16(byte[] f, int o) { return (short) ((f[o] & 0xFF) | ((f[o + 1] & 0xFF) << 8)); }
 
@@ -29,6 +32,8 @@ final class LiveMotion {
             gm[k] = Math.sqrt(gx * gx + gy * gy + gz * gz);
         }
         double[] med = new double[3]; double[] col = new double[100];
+        double[] ms = new double[4]; double prevN = Double.NaN;      // 0.123.0 (LEADUX): mean per axis and the step (largest | |a_k| - |a_(k-1)| |), as POSTURE's posture_check.txt reads R18
+        for (int k = 0; k < 100; k++) { ms[0] += a[k][0] / 100.0; ms[1] += a[k][1] / 100.0; ms[2] += a[k][2] / 100.0; double nk = Math.sqrt(a[k][0] * a[k][0] + a[k][1] * a[k][1] + a[k][2] * a[k][2]); if (prevN == prevN) ms[3] = Math.max(ms[3], Math.abs(nk - prevN)); prevN = nk; }
         for (int c = 0; c < 3; c++) { for (int k = 0; k < 100; k++) col[k] = a[k][c]; med[c] = ProDsp.median(col); }
         double mn = Math.sqrt(med[0] * med[0] + med[1] * med[1] + med[2] * med[2]); if (!(mn > 0.3)) return false;      // not a gravity vector: ignore
         double d = 0, t = 0, g = 0;
@@ -40,7 +45,7 @@ final class LiveMotion {
             g = Math.max(g, gm[k]);
         }
         synchronized (L) {
-            dev = d; tilt = t; gyro = g; lastMs = nowMs; frames++;
+            dev = d; tilt = t; gyro = g; lastMs = nowMs; frames++; grav = ms;
             moving = d > DEV_G || t > TILT_DEG || g > GYRO_DPS; if (moving) { movingSec++; if (mvN < mvTimes.length && resetMs > 0) mvTimes[mvN++] = Math.max(0.0, (nowMs - resetMs) / 1000.0); }
         }
         return true;
@@ -54,4 +59,6 @@ final class LiveMotion {
     static boolean fresh(long nowMs) { synchronized (L) { return frames > 0 && nowMs - lastMs <= 3000; } }
     static boolean moving() { synchronized (L) { return moving; } }
     static double[] last() { synchronized (L) { return new double[] { dev, tilt, gyro }; } }
+    /** 0.123.0 (LEADUX): the newest R21 frame's { mean gx, gy, gz (g, the axes as decoded above), step (g) }, or null when no frame arrived in the last 3 s. */
+    static double[] gravity(long nowMs) { synchronized (L) { return grav != null && frames > 0 && nowMs - lastMs <= 3000 ? grav.clone() : null; } }
 }

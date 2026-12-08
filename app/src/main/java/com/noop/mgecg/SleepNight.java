@@ -15,6 +15,8 @@ import java.util.List;
  * lying down (heart rate and posture stay as in sleep), not standing, and no staging method has been validated
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): Night.beatCoverPct = the share of asleep seconds with a gate-ok beat interval (worked out in vitals(), so it follows the p60 mask);
+//   Recovery v2 counts HRV and breathing half under 70 % and leaves them out under 50 % (REC2). No other number changes.
 // FILE VERSION 0.122.0 (7 Dec 2026): (INT122, POST HOC) DOZE_SHARE 0.60 -> 0.30 after B122-N1's lab bench: 0.60 called real sleep a nap on 4 of 60 HMC nights, 0.30 on 1;
 //   sleep-accel 0 of 31 at both. The two 0.122.0 blocks below are merged as written (night rule 9 frame + asleep-second vitals); DayLog.NIGHT_RULE is 10.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F1 F2 F5) night rule 9. (1) analyse(): a break of under 60 s (no record or a non-SLEEP second) between two SLEEP
@@ -82,6 +84,7 @@ final class SleepNight {
         double skinWarmMin = Double.NaN;                      // minutes of skin left out as the warm-up at the start of the night
         int skinN;                                            // seconds behind skinMedian / skinMin / skinMax
         long asleepS;                                         // asleep seconds of the mask the vitals were taken over
+        double beatCoverPct = Double.NaN;                     // 0.123.0: % of those asleep seconds with a gate-ok beat interval (300-2000 ms), NaN with none asleep
         Spo2.Summary spo2 = new Spo2.Summary();               // Spo2's rule over the asleep window seconds (nightSeconds = asleepS)
         List<Spo2.Window> spo2Windows = new ArrayList<>();
         Vit vit;                                              // the inputs of vitals(), kept so applyStagerWake can work them out again
@@ -525,6 +528,9 @@ final class SleepNight {
             n.hrByHour[hh] = k > 600 ? median(hb, 0, k) : Double.NaN;
         }
         restingHr(n, v, as, cumA);
+        { boolean[] hasB = new boolean[span]; int cov = 0;                   // 0.123.0: beat coverage (Recovery v2's quality rule)
+          for (int i = 0; i < v.nrr; i++) { int o = v.rrO[i] >> 2; if (o >= 0 && o < span && as[o] && !hasB[o]) { hasB[o] = true; cov++; } }
+          n.beatCoverPct = asl > 0 ? 100.0 * cov / asl : Double.NaN; }
         // breathing from the gate-ok intervals of asleep seconds
         List<double[]> rrA = new ArrayList<>();
         for (int i = 0; i < v.nrr; i++) { int o = v.rrO[i] >> 2; if (o < span && as[o]) rrA.add(new double[] {n.bedTs + o + (v.rrO[i] & 3) * 0.01, v.rrV[i]}); }

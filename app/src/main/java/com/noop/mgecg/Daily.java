@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): the recovery line counts the nights Recovery v2 needs (TodayModel.recoveryNeeds).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F9) the morning summary waits for the final wake: the night's end (its last 10-min sleep run) and then 20 minutes of
 //   records with no SLEEP second (morningDue); a night already announced that grows by more than 20 minutes (back to sleep) updates the same notification. Was: the first
 //   10 minutes awake after 05:00, and a 4-h guard that then blocked the real wake-up.
@@ -102,7 +103,7 @@ final class Daily {
     static String summaryText(TodayModel.Day d, double goalH) {
         SleepNight.Night n = d.night;
         StringBuilder s = new StringBuilder();
-        if (Double.isNaN(d.recovery)) s.append("Recovery shows after ").append(TodayModel.MIN_BASELINE).append(" nights (").append(d.baselineNights).append(" so far). ");
+        if (Double.isNaN(d.recovery)) s.append("Recovery shows after ").append(TodayModel.recoveryNeeds()).append(" nights (").append(d.baselineNights).append(" so far). ");
         else s.append("Recovery ").append(Math.round(d.recovery)).append("%. ");
         s.append("Slept ").append(HealthModel.hm(n.tstH)).append(" (goal ").append(Math.round(goalH)).append(" h).");
         if (n.partial) s.append(' ').append(SleepNight.partialNote(n));                    // 0.122.0 (F5)

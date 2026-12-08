@@ -11,6 +11,10 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
+// FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): a fourth action, com.noop.mgecg.action.LEAD_LIVE (same receiver, same signature permission, no manifest change): a copy whose strap records in a lead run sends
+// the home copy its live contact once a second (sendLive: letter, run, tri_at, live, lead_on, open_s, beats, contact_s, ver; checked by LeadLive.parse; live(); logs LEAD_LIVE_SENT / LEAD_LIVE_RX on a change
+// of state only, LEAD_LIVE_RX_REFUSED), the strap's gravity vector g_x, g_y, g_z when its motion frames come (LiveMotion.gravity), and its posture verdict of seconds 16 to 26 (p_state, p_tilt,
+// p_ref, p_gx/y/z; PostureCheck). An older copy ignores the action and never sends it. Packets, statuses and pulls are unchanged.
 // FILE VERSION 0.108.0 (2 Dec 2026): the status of a recording copy carries contact_s (seconds recorded WITH contact so far, LeadRun.CONTACT_TIMED; kept per letter here, contactS()); a copy that made its
 // automatic Full pull (LeadPull) tells the home copy with state "pulled" on the same LEAD_STATUS action (extras pull_ok, pull_name, pull_bytes, pull_why; sendPulled / pulled(); logs LEAD_PULL_SENT and LEAD_PULL_RX).
 // "pulled" is taken apart BEFORE the status check, so it never reaches the Peer model (LeadText.STATES is unchanged); a 0.107 home copy refuses it (LEAD_STATUS_RX_REFUSED), which is harmless.
@@ -166,9 +170,57 @@ final class LeadLink {
         log(c, "LEAD_PULL_RX from=" + l + " ok=" + (ok ? 1 : 0) + " name=" + (ok ? name : "-") + " bytes=" + p.bytes + " run=" + (run.isEmpty() ? "-" : run) + " tri_at=" + at + (ok ? "" : " why=" + p.why));
     }
 
+    // ------------------------------------------------------------------ 0.123.0 (LEADUX): the live contact of a recording copy, once a second, for the Lead runs page of the home copy
+    // A new action on the same receiver and permission: an older copy's three receivers ignore it (LeadLink.receive, LabLink.receive and FollowerLink.receive each take only their own actions), and an
+    // older copy never sends it, so the page says "version too old" for it. Nothing here touches the strap: the values are what the copy's own live ECG (Live500) already shows.
+    static final String ACTION_LIVE = "com.noop.mgecg.action.LEAD_LIVE";
+    static final String X_LIVE = "live", X_LEAD_ON = "lead_on", X_BEATS = "beats", X_VER = "ver", X_GX = "g_x", X_GY = "g_y", X_GZ = "g_z", X_P_STATE = "p_state", X_P_TILT = "p_tilt", X_P_REF = "p_ref", X_P_GX = "p_gx", X_P_GY = "p_gy", X_P_GZ = "p_gz";
+    private static final java.util.Map<String, LeadLive.Msg> LIVE = new java.util.HashMap<>();
+    private static final java.util.Map<String, String> liveLogged = new java.util.HashMap<>();
+    private static String lastLiveSent = "";
+
+    /** A recording copy of a run tells the home copy its live contact (nothing when this copy is the home copy or home is not one of the three). Never throws. */
+    static void sendLive(Context c, String homePkg, String run, long triAt, boolean live, boolean leadOn, int openS, int beats, int contactS, double[] g, PostureCheck.Verdict pv) {
+        try {
+            if (c == null || !TriGo.isCopy(homePkg) || homePkg.equals(c.getPackageName()) || triAt <= 0L) return;
+            String ver = BuildConfig.VERSION_NAME == null ? "" : BuildConfig.VERSION_NAME;      // no package-manager call once a second on the main thread
+            Intent it = new Intent(ACTION_LIVE).setComponent(new ComponentName(homePkg, RECEIVER)).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                    .putExtra(X_LETTER, letter(c)).putExtra(X_RUN, run == null ? "" : run).putExtra(X_TRI_AT, triAt).putExtra(X_T_MS, System.currentTimeMillis())
+                    .putExtra(X_LIVE, live ? 1 : 0).putExtra(X_LEAD_ON, leadOn ? 1 : 0).putExtra(X_OPEN_S, Math.max(0, openS)).putExtra(X_BEATS, Math.max(0, beats)).putExtra(X_CONTACT_S, contactS).putExtra(X_VER, ver);
+            if (g != null && g.length >= 3) it.putExtra(X_GX, g[0]).putExtra(X_GY, g[1]).putExtra(X_GZ, g[2]);      // the strap's gravity vector (LiveMotion, R21 mean), for the posture row
+            it.putExtra(X_P_STATE, pv == null ? PostureCheck.PENDING : pv.state);      // its posture verdict of seconds 16 to 26 (PostureCheck), -1 while pending
+            if (pv != null) { it.putExtra(X_P_TILT, pv.tilt).putExtra(X_P_REF, pv.refDeg); if (pv.g != null) it.putExtra(X_P_GX, pv.g[0]).putExtra(X_P_GY, pv.g[1]).putExtra(X_P_GZ, pv.g[2]); }
+            c.sendBroadcast(it, PERM);
+            String st = !live ? "nolive" : leadOn && openS == 0 ? "contact" : "off";
+            String k = triAt + ":" + st;
+            if (!k.equals(lastLiveSent)) { lastLiveSent = k; log(c, "LEAD_LIVE_SENT to=" + TriGo.suffix(homePkg) + " state=" + st + " run=" + run + " tri_at=" + triAt + " open_s=" + openS + " beats=" + beats + " contact_s=" + contactS); }
+        } catch (Throwable e) { log(c, "LEAD_LIVE_SEND_FAILED to=" + TriGo.suffix(homePkg) + " " + e); }
+    }
+
+    /** The newest live message of a copy for this shared start, or null. */
+    static LeadLive.Msg live(String letter, long triAt) { synchronized (PEERS) { LeadLive.Msg m = LIVE.get(letter); return m != null && triAt > 0L && m.triAt == triAt ? m : null; } }
+
+    private static void receiveLive(Context c, Intent in) {
+        long now = System.currentTimeMillis();
+        String l = in.getStringExtra(X_LETTER), run = in.getStringExtra(X_RUN), ver = in.getStringExtra(X_VER);
+        LeadLive.Msg m = LeadLive.parse(letter(c), l, run, in.getLongExtra(X_TRI_AT, 0L), in.getIntExtra(X_LIVE, -1), in.getIntExtra(X_LEAD_ON, -1), in.getIntExtra(X_OPEN_S, -1), in.getIntExtra(X_BEATS, -1), in.getIntExtra(X_CONTACT_S, -1), ver == null ? "" : ver, in.getLongExtra(X_T_MS, 0L), now,
+                in.getDoubleExtra(X_GX, Double.NaN), in.getDoubleExtra(X_GY, Double.NaN), in.getDoubleExtra(X_GZ, Double.NaN));
+        if (m != null) LeadLive.posture(m, in.getIntExtra(X_P_STATE, PostureCheck.PENDING), in.getDoubleExtra(X_P_TILT, Double.NaN), in.getDoubleExtra(X_P_REF, Double.NaN), in.getDoubleExtra(X_P_GX, Double.NaN), in.getDoubleExtra(X_P_GY, Double.NaN), in.getDoubleExtra(X_P_GZ, Double.NaN));
+        if (m == null) {
+            String k = "refused:" + l;
+            synchronized (PEERS) { if (k.equals(liveLogged.get(String.valueOf(l)))) return; liveLogged.put(String.valueOf(l), k); }
+            log(c, "LEAD_LIVE_RX_REFUSED from=" + l + " run=" + run + " tri_at=" + in.getLongExtra(X_TRI_AT, 0L)); return;
+        }
+        String st = !m.live ? "nolive" : m.leadOn && m.openS == 0 ? "contact" : "off", k = m.triAt + ":" + st;
+        boolean change;
+        synchronized (PEERS) { LIVE.put(m.letter, m); change = !k.equals(liveLogged.get(m.letter)); if (change) liveLogged.put(m.letter, k); }
+        if (change) log(c, "LEAD_LIVE_RX from=" + m.letter + " state=" + st + " run=" + m.run + " tri_at=" + m.triAt + " open_s=" + m.openS + " beats=" + m.beats + " contact_s=" + m.contactS + " ver=" + (m.ver.isEmpty() ? "-" : m.ver) + " lag_ms=" + (m.tMs > 0L ? now - m.tMs : -1));
+    }
+
     /** The receiver's work: check, store, log, tell the result card. 0.107.0: dispatches by action (a status, a packet); any other action is not this class's (LabLink takes its own). */
     static void receive(Context c, Intent in) {
         if (in == null) return;
+        if (ACTION_LIVE.equals(in.getAction())) { receiveLive(c, in); return; }      // 0.123.0 (LEADUX)
         if (ACTION_STATUS.equals(in.getAction())) { if (STATE_PULLED.equals(in.getStringExtra(X_STATE))) receivePulled(c, in); else receiveStatus(c, in); return; }      // 0.108.0: "pulled" first
         if (!ACTION.equals(in.getAction())) return;
         byte[] b = in.getByteArrayExtra(X_PACKET);

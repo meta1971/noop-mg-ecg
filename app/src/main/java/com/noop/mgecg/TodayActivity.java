@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): recovery colour cut-offs from RingRules (one place).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) breathing with 1 decimal only when the night median is that precise (SleepNight.brText); SpO2 'windows below 94 % / 90 %' as
 //   '2 of 21' with the share of the night the windows cover, from the night's own windows (no database read on the main thread); one resting heart rate (the night's).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) maximum heart rate = HrProfile.maxHr (the Max HR chip saves a measured peak, blank = Tanaka); steps = the corrected estimate; resting = the night's.
@@ -160,10 +161,10 @@ public class TodayActivity extends Activity {
         rings.setWeightSum(3f);
         double sleepFrac = Double.isNaN(d.sleepPct) ? 0 : Math.min(1.0, d.sleepPct / 100.0);
         rings.addView(ringCell(sleepFrac, SLEEP, d.night == null ? "\u2014" : hours(d.night.tstH + d.napH), "SLEEP", d.night == null ? "no night yet" : (int) Math.round(d.sleepPct) + "% of goal"));
-        int recCol = Double.isNaN(d.recovery) ? DIM : (d.recovery < 34 ? RED : (d.recovery < 67 ? AMBER : GREEN));
+        int recCol = Double.isNaN(d.recovery) ? DIM : (d.recovery < RingRules.REC_LOW_FROM ? RED : (d.recovery < RingRules.REC_HIGH_FROM ? AMBER : GREEN));      // 0.123.0: one place
         rings.addView(ringCell(Double.isNaN(d.recovery) ? 0 : d.recovery / 100.0, recCol,
                 Double.isNaN(d.recovery) ? "\u2014" : String.valueOf((int) Math.round(d.recovery)) + "%", "RECOVERY",
-                Double.isNaN(d.recovery) ? "est. needs " + TodayModel.MIN_BASELINE + " nights" : "estimate"));
+                Double.isNaN(d.recovery) ? "est. needs " + TodayModel.recoveryNeeds() + " nights" : "estimate"));
         rings.addView(ringCell(d.effort / 21.0, EFFORT, String.format(Locale.UK, "%.1f", d.effort), "EFFORT", "of 21, estimate"));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
         rp.topMargin = dp(22);
@@ -186,7 +187,7 @@ public class TodayActivity extends Activity {
             // ---- recovery contributors
             LinearLayout rc = card("RECOVERY  (ESTIMATE)");
             String why;
-            if (Double.isNaN(d.recovery)) why = "Compares tonight's resting heart rate and overnight HRV with your own earlier nights. It needs " + TodayModel.MIN_BASELINE + " of them; there are " + d.baselineNights + " so far.";
+            if (Double.isNaN(d.recovery)) why = "Compares last night's HRV, sleeping heart rate, time asleep, breathing, skin temperature and how early the heart rate settled with your own nights of the 30 days before. It needs " + TodayModel.recoveryNeeds() + " of them; there are " + d.baselineNights + " so far.";
             else why = "Against your last " + d.baselineNights + " nights. 50% is your usual night.";
             rc.addView(tv(why, 12, MUTED, false));
             rc.addView(statRow(new String[] {"RESTING HR", "HRV (OPTICAL)", "BREATHING", "SKIN TEMP"},

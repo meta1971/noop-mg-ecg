@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) the two night texts ask MIN(ts) and MAX(ts) of r18 as two sub-queries: "SELECT MIN(ts), MAX(ts)" in one select is a full table scan in SQLite (0.5 s desktop on 3.96 M rows, seconds on a phone, holding the database), each alone is a primary-key lookup. Same values.
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): NIGHT_RULE 11: night_stats gains end_ts, first_sleep, low_ts, cover (beat coverage %), deep_min, rem_min, light_min, wake_min (Recovery v2,
+//   Fatigue v2); the stored nights are rebuilt ONCE on the worker thread that first calls nightStats (as 0.122.0's rule 10; no other night number changes). The day-load history
+//   (table day_load, DayLoad) is opened, back-filled and closed by DayLoad on the same worker threads; nothing here runs on the UI thread.
 // FILE VERSION 0.122.0 (7 Dec 2026): (INT122) NIGHT_RULE 10 = B122-N1's and B122-N2's night_rule 9 together (each part alone bumped 8 -> 9); stored nights are rebuilt once.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F4 F5 F7) night_rule 9 (SleepNight night rule 9: frame bridge, main cluster, gap bridge, doze share, strap-off join).
 //   ingest() drops records stamped before 2024 or more than 10 min after the phone's clock (as StrapEvents and Export summary do) and notes the new r18 seconds' range;
@@ -123,7 +127,21 @@ final class DayLog {
             ok = true;
         } catch (Throwable ignored) { }
         nightColsOk = ok;
+        boolean ok2 = false;                                              // 0.123.0 (NIGHT_RULE 11): the night's end, first sleep, low time, beat coverage, V3's stage minutes
+        try {
+            java.util.HashSet<String> have = new java.util.HashSet<String>();
+            Cursor q = db.rawQuery("PRAGMA table_info(night_stats)", null);
+            try { while (q.moveToNext()) have.add(q.getString(1)); } finally { q.close(); }
+            for (String[] col : COLS_123) if (!have.contains(col[0])) db.execSQL("ALTER TABLE night_stats ADD COLUMN " + col[0] + " " + col[1]);
+            ok2 = true;
+        } catch (Throwable ignored) { }
+        nightCols123 = ok2;
+        try { DayLoad.create(db); } catch (Throwable ignored) { }       // 0.123.0: the day-load history table (empty until DayLoad back-fills it on a worker thread)
     }
+
+    /** 0.123.0: the columns NIGHT_RULE 11 adds to night_stats. */
+    static final String[][] COLS_123 = { {"end_ts", "INTEGER"}, {"first_sleep", "INTEGER"}, {"low_ts", "INTEGER"}, {"cover", "REAL"}, {"deep_min", "REAL"}, {"rem_min", "REAL"}, {"light_min", "REAL"}, {"wake_min", "REAL"} };
+    private static volatile boolean nightCols123 = false;
 
     /** False when the two columns could not be added: nightStats then reads and writes the 0.121.0 columns only (no refresh, no partial). */
     private static volatile boolean nightColsOk = false;
@@ -426,7 +444,7 @@ final class DayLog {
      *  9 (0.122.0, B122-N1) = SleepNight night rule 9 (frame bridge, main cluster, gap bridge, doze share, strap-off join) and the n_rec / partial columns.
      *  9 (0.122.0, B122-N2) = the vitals over asleep seconds (SleepNight.vitals) and SpO2 by Spo2's gated rule.
      *  10 (0.122.0, INT122) = both parts together (each part alone bumped 8 -> 9; 10 so a test build of either part also rebuilds its stored nights once). */
-    static final int NIGHT_RULE = 10;
+    static final int NIGHT_RULE = 11;      // 0.123.0 (RINGBUILD): 11 = the night's end, first sleep, low time, beat coverage and V3's stage minutes stored (COLS_123); one rebuild
     /** 0.121.0: one nightStats at a time: a rebuild now runs V3 once per stored night (about a second each), and two threads (Today's load, the daily thread, the ring
      *  pages) must not do it twice; a second caller waits, then reads the stored rows. */
     private static final Object NIGHTS_LOCK = new Object();
@@ -452,8 +470,8 @@ final class DayLog {
             long[] fresh = newRange(c);                                   // 0.122.0 (F7): r18 seconds ingested since the last look
             for (int k = 0; k < cl.size() - 1; k++) {            // the newest cluster is the night being scored
                 long[] cc = cl.get(k);
-                final boolean cols = nightColsOk;
-                Cursor cs = d.rawQuery("SELECT tst_h, hr_low5, rmssd, skin, br, spo2" + (cols ? ", n_rec, partial" : "") + " FROM night_stats WHERE bed = ?", new String[] {String.valueOf(cc[0])});
+                final boolean cols = nightColsOk, cols2 = cols && nightCols123;
+                Cursor cs = d.rawQuery("SELECT tst_h, hr_low5, rmssd, skin, br, spo2" + (cols ? ", n_rec, partial" : "") + (cols2 ? ", end_ts, first_sleep, low_ts, cover, deep_min, rem_min, light_min, wake_min" : "") + " FROM night_stats WHERE bed = ?", new String[] {String.valueOf(cc[0])});
                 TodayModel.NightStat s = new TodayModel.NightStat();
                 s.bed = cc[0];
                 boolean have = false;
@@ -465,6 +483,11 @@ final class DayLog {
                     s.br = cs.isNull(4) ? Double.NaN : cs.getDouble(4);
                     s.spo2Median = cs.isNull(5) ? -1 : cs.getInt(5);
                     s.partial = cols && !cs.isNull(7) && cs.getInt(7) != 0;
+                    if (cols2) {                                                  // 0.123.0 (NIGHT_RULE 11)
+                        s.end = cs.isNull(8) ? 0L : cs.getLong(8); s.firstSleep = cs.isNull(9) ? 0L : cs.getLong(9); s.lowTs = cs.isNull(10) ? 0L : cs.getLong(10);
+                        s.cover = cs.isNull(11) ? Double.NaN : cs.getDouble(11); s.deepMin = cs.isNull(12) ? Double.NaN : cs.getDouble(12); s.remMin = cs.isNull(13) ? Double.NaN : cs.getDouble(13);
+                        s.lightMin = cs.isNull(14) ? Double.NaN : cs.getDouble(14); s.wakeMin = cs.isNull(15) ? Double.NaN : cs.getDouble(15);
+                    }
                     have = true;
                     // 0.122.0 (F7): records arrived inside this night's window since it was stored (a late or out-of-order pull): the stored row is worked out again when
                     // the window's record count differs from the one it was made with (a primary-key range count, only for windows the new records touch)
@@ -482,9 +505,10 @@ final class DayLog {
                     r.close();
                     SleepNight.Night n = SleepNight.analyse(recs);
                     if (n == null) continue;
-                    HealthModel.stagerWake(c, d, n);                         // 0.121.0 (rule 8): the p60 rule, staged as the Rest page stages this night (frame totals without V3's trees)
+                    SleepStagerV3.Result v3 = HealthModel.stagerWake(c, d, n);      // 0.121.0 (rule 8): the p60 rule, staged as the Rest page stages this night (frame totals without V3's trees)
                     s = TodayModel.statOf(n, n.spo2);                         // 0.122.0 (rule 9): the night's own SpO2 (Spo2's rule over its asleep seconds; the vitals follow the p60 mask)
                     s.bed = cc[0];
+                    TodayModel.stagesInto(s, n, v3);                          // 0.123.0 (rule 11): V3's stage minutes under the p60 rule
                     ContentValues v = new ContentValues();
                     v.put("bed", s.bed);
                     if (!Double.isNaN(s.tstH)) v.put("tst_h", s.tstH);
@@ -494,6 +518,11 @@ final class DayLog {
                     if (!Double.isNaN(s.br)) v.put("br", s.br);
                     if (s.spo2Median >= 0) v.put("spo2", s.spo2Median);
                     if (cols) { v.put("n_rec", recs.size()); v.put("partial", s.partial ? 1 : 0); }      // 0.122.0 (F5, F7)
+                    if (cols2) {                                                  // 0.123.0 (NIGHT_RULE 11)
+                        if (s.end > 0) v.put("end_ts", s.end); if (s.firstSleep > 0) v.put("first_sleep", s.firstSleep); if (s.lowTs > 0) v.put("low_ts", s.lowTs);
+                        if (!Double.isNaN(s.cover)) v.put("cover", s.cover); if (!Double.isNaN(s.deepMin)) v.put("deep_min", s.deepMin); if (!Double.isNaN(s.remMin)) v.put("rem_min", s.remMin);
+                        if (!Double.isNaN(s.lightMin)) v.put("light_min", s.lightMin); if (!Double.isNaN(s.wakeMin)) v.put("wake_min", s.wakeMin);
+                    }
                     d.insertWithOnConflict("night_stats", null, v, SQLiteDatabase.CONFLICT_REPLACE);
                 }
                 out.add(s);
@@ -509,6 +538,7 @@ final class DayLog {
     /** 0.113.0: as today(c, maxHr, sleepGoalH) with the earlier nights already worked out by the caller (HealthModel.load runs nightStats once per refresh
      *  and passes a copy here; it was run twice). null = run nightStats here, as before. */
     static TodayModel.Day today(Context c, int maxHr, double sleepGoalH, List<TodayModel.NightStat> earlier) {
+        RingRules.read(c);                                                 // 0.123.0: the Research switch (Recovery v1) for every caller (Today, the morning note, Heart Watch)
         try {
             SQLiteDatabase d = db(c);
             long newest = 0;
@@ -531,8 +561,10 @@ final class DayLog {
             q.close();
             TodayModel.Day day = TodayModel.compute(recs, earlier != null ? earlier : nightStats(c), newest, maxHr, sleepGoalH);
             if (day.night != null) {                                       // 0.121.0: the p60 rule on the latest night (Today, Rest, the morning note, Heart Watch read the same asleep)
-                try { HealthModel.stagerWake(c, d, day.night); } catch (Throwable ignored) { }
+                SleepStagerV3.Result v3 = null;
+                try { v3 = HealthModel.stagerWake(c, d, day.night); } catch (Throwable ignored) { }
                 day.sleepPct = 100.0 * (day.night.tstH + day.napH) / sleepGoalH;
+                if (day.nowStat != null) TodayModel.stagesInto(day.nowStat, day.night, v3);      // 0.123.0: V3's stage minutes (Fatigue v2's deep + REM share), kept by refreshNight
                 TodayModel.refreshNight(day);                                  // 0.122.0: the vitals followed the p60 mask: the night's stat, SpO2, resting rate and recovery again
             }
             return day;
@@ -702,7 +734,7 @@ final class DayLog {
             long[] st = new long[tl.size()];
             for (int i = 0; i < st.length; i++) st[i] = tl.get(i);
             long logFirst = 0L, logLast = 0L;
-            Cursor lq = d.rawQuery("SELECT MIN(ts), MAX(ts) FROM r18", null);
+            Cursor lq = d.rawQuery("SELECT (SELECT MIN(ts) FROM r18), (SELECT MAX(ts) FROM r18)", null);
             if (lq.moveToFirst()) { logFirst = lq.getLong(0); logLast = lq.getLong(1); }
             lq.close();
             List<long[]> cl = SleepNight.clusters(st, gapStates(d));      // 0.105.1: with the band states inside the gaps
@@ -737,7 +769,7 @@ final class DayLog {
             long[] st = new long[tl.size()];
             for (int i = 0; i < st.length; i++) st[i] = tl.get(i);
             long logFirst = 0L, logLast = 0L;
-            Cursor lq = d.rawQuery("SELECT MIN(ts), MAX(ts) FROM r18", null);
+            Cursor lq = d.rawQuery("SELECT (SELECT MIN(ts) FROM r18), (SELECT MAX(ts) FROM r18)", null);
             if (lq.moveToFirst()) { logFirst = lq.getLong(0); logLast = lq.getLong(1); }
             lq.close();
             List<long[]> cl = SleepNight.clusters(st, gapStates(d));      // 0.105.1: with the band states inside the gaps

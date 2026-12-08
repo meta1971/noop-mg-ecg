@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) an export is listed from its start: begin() saves its row as 'making' (with the part it is on), finish() as 'done', fail() as
+//   'failed' (its half-written files are deleted); the zip and every folder file stay pending (MediaStore IS_PENDING = 1) until each is complete. The files are streamed
+//   through ExportSink (no texts in memory, no zip in memory). The index can carry notes (the raw-heavy 7-day limit of All data, the 'For analysis' preset);
+//   names mg_day_load.csv; id tag 'analysis' for the preset.
 // FILE VERSION 0.119.0 (6 Dec 2026): (SL13) names mg_pulse_wave.csv (what / time column) in the export index.
 // FILE VERSION 0.108.0 (2 Dec 2026): <id>_00_INDEX.txt starts with "made_by=MG Heart <versionName> copy=<A|B|C> kind=export_<24h|7d|all>" (ExportMark); the raw-history zip gets a first entry
 //   <id>_raw_00_MANIFEST.txt with the same line (kind=export_<tag>_raw_history) and the list of the history files. No file or folder renamed.
@@ -47,12 +51,19 @@ final class ExportCatalog {
         String id, scope, zipUri, indexUri, rawUri;
         long madeMs, dataFrom, dataTo, bytes;
         int files;
+        String state = DONE, note = "";                 // 0.123.0: making / done / failed, and the part a making export is on (or why it failed)
     }
+
+    /** 0.123.0: the states of a catalogue row (rows written before 0.123.0 have none: done). */
+    static final String MAKING = "making", DONE = "done", FAILED = "failed";
 
     // ------------------------------------------------------------------ names (pure)
     static String stamp(long ms) { return new SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(new Date(ms)); }
     static String scopeTag(int days) { return days <= 0 ? "all" : days == 1 ? "24h" : days + "d"; }
     static String scopeText(int days) { return days <= 0 ? "all data" : days == 1 ? "last 24 hours" : "last " + days + " days"; }
+    /** 0.123.0: the preset 'For analysis' has its own tag and words. */
+    static String scopeTag(int days, boolean analysis) { return analysis ? "analysis" : scopeTag(days); }
+    static String scopeText(int days, boolean analysis) { return analysis ? "for analysis (all days, small)" : scopeText(days); }
     static String id(long ms, int days) { return "MG_" + stamp(ms) + "_" + scopeTag(days); }
     static String shortName(String fileKey) { return fileKey.startsWith("mg_") ? fileKey.substring(3) : fileKey; }
 
@@ -71,6 +82,7 @@ final class ExportCatalog {
             case "r16_fixture.json": return "Real, unedited stored-ECG frames with every decoded field (for decoder tests)";
             case "r16_fixture_hex.txt": return "The same frames, one hex line each";
             case "app_log_key_lines.txt": return "Link-related lines of the app log (connect, disconnect, screen destroyed, watchdogs, errors)";
+            case "day_load.csv": return "One row per 04:00 day: steps, walk / run minutes, effort minutes in heart-rate zones, trimp, effort (TodayModel rules)";      // 0.123.0
             default: return "";
         }
     }
@@ -87,6 +99,7 @@ final class ExportCatalog {
             case "pulse_wave.csv": return new int[] {0, 0, 1};      // 0.119.0
             case "strap_events.csv": return new int[] {0, 0, 2};
             case "idx_runs.csv": return new int[] {0, 1, 1};
+            case "day_load.csv": return new int[] {2, 4, 1};           // 0.123.0
             default: return new int[] {0, 0, 0};
         }
     }
@@ -163,14 +176,20 @@ final class ExportCatalog {
     }
 
     static String buildIndex(String id, long madeMs, int days, long sinceSec, String appVersion, String phone, long newestStrapSec, boolean raw, List<Row> rows, String copy) {
+        return buildIndex(id, madeMs, days, sinceSec, appVersion, phone, newestStrapSec, raw, rows, copy, kind(days), scopeText(days), "");
+    }
+
+    /** 0.123.0: with the made_by kind, the period words and notes (a NOTES section after the files; "" = none, the index as before). */
+    static String buildIndex(String id, long madeMs, int days, long sinceSec, String appVersion, String phone, long newestStrapSec, boolean raw, List<Row> rows, String copy,
+                             String kind, String scope, String notes) {
         SimpleDateFormat tz = new SimpleDateFormat("EEE d MMM yyyy HH:mm:ss z (Z)", Locale.UK);
         StringBuilder s = new StringBuilder();
-        try { s.append(ExportMark.line(appVersion, copy, kind(days))).append('\n'); } catch (Throwable ignored) { }      // 0.108.0
+        try { s.append(ExportMark.line(appVersion, copy, kind)).append('\n'); } catch (Throwable ignored) { }      // 0.108.0
         s.append("MG strap data export\n");
         s.append("====================\n");
         s.append("Name:     ").append(id).append('\n');
         s.append("Made:     ").append(tz.format(new Date(madeMs))).append("   [").append(utc(madeMs / 1000L)).append("]\n");
-        s.append("Period:   ").append(scopeText(days));
+        s.append("Period:   ").append(scope);
         if (sinceSec > 0) s.append(", from ").append(local(sinceSec)).append(" to ").append(local(madeMs / 1000L));
         s.append('\n');
         s.append("Newest strap record: ").append(local(newestStrapSec)).append('\n');
@@ -186,6 +205,7 @@ final class ExportCatalog {
             s.append(", md5 ").append(r.md5).append('\n');
         }
         if (raw) s.append("\n- ").append(id).append("_raw_history.zip   (a separate file, NOT inside this zip: send it with the Raw button)\n    The raw history files (historical_bin_*.bin) of this period, as the strap sent them; its first entry " + id + "_raw_00_MANIFEST.txt (from app 0.108.0) holds the made_by line and the list of those files.\n");
+        if (notes != null && !notes.isEmpty()) s.append("\nNOTES\n").append(notes);      // 0.123.0
         return s.toString();
     }
 
@@ -284,8 +304,10 @@ final class ExportCatalog {
             Uri u = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
             if (u == null) throw new Exception("could not create " + name);
             OutputStream os = cr.openOutputStream(u);
-            if (os == null) throw new Exception("could not open " + name);
-            try { zipFiles(new CountingOut(os, cnt), files, firstName, first); } finally { os.close(); }
+            if (os == null) { try { cr.delete(u, null, null); } catch (Throwable ignored) { } throw new Exception("could not open " + name); }
+            try { zipFiles(new CountingOut(os, cnt), files, firstName, first); }
+            catch (Exception e) { try { os.close(); } catch (Throwable ignored) { } try { cr.delete(u, null, null); } catch (Throwable ignored) { } throw e; }      // 0.123.0: no half-written pending zip left
+            finally { try { os.close(); } catch (Throwable ignored) { } }
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
             cr.update(u, done, null, null);
@@ -316,9 +338,18 @@ final class ExportCatalog {
         } catch (Throwable t) { return false; }
     }
 
+    private static volatile boolean tableOk;
+
     static SQLiteDatabase table(Context c) {
         SQLiteDatabase d = DayLog.db(c);
+        if (tableOk) return d;
         d.execSQL("CREATE TABLE IF NOT EXISTS export_catalog (id TEXT PRIMARY KEY, made_ms INTEGER, scope TEXT, data_from INTEGER, data_to INTEGER, files INTEGER, bytes INTEGER, zip_uri TEXT, index_uri TEXT, raw_uri TEXT)");
+        boolean st = false, nt = false;                                          // 0.123.0: state and note (an older build ignores them)
+        Cursor q = d.rawQuery("PRAGMA table_info(export_catalog)", null);
+        try { while (q.moveToNext()) { String n = q.getString(1); if ("state".equals(n)) st = true; else if ("note".equals(n)) nt = true; } } finally { q.close(); }
+        if (!st) d.execSQL("ALTER TABLE export_catalog ADD COLUMN state TEXT");
+        if (!nt) d.execSQL("ALTER TABLE export_catalog ADD COLUMN note TEXT");
+        tableOk = true;
         return d;
     }
 
@@ -381,13 +412,167 @@ final class ExportCatalog {
         return res;
     }
 
+    // ------------------------------------------------------------------ 0.123.0 (EXPORTFIX): one export streamed, listed from its start
+    /** An export being written: its row ('making'), the zip being written (pending until complete) and the sink that streams the files into it and the folder. */
+    static final class Open {
+        Context app; String id, tag, scope, indexName; Entry en; ExportSink sink; long madeMs, sinceSec; int days; boolean analysis;
+        OutputStream zipOs; Uri zipUri; File zipFile; final long[] zipBytes = {0}; Folder folder;
+        volatile String lastNote = "";
+    }
+
+    /** The folder copies: MediaStore Downloads (Android 10+, pending until each file is complete) or the app's own folder before. Remembers each file's Uri. */
+    static final class Folder implements ExportSink.Folder {
+        final Context c; final String sub; final java.util.LinkedHashMap<String, Uri> uris = new java.util.LinkedHashMap<>();
+        Folder(Context c, String sub) { this.c = c; this.sub = sub; }
+        @Override public OutputStream open(String name, String mime) throws Exception {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentResolver cr = c.getContentResolver();
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/" + ROOT + "/" + sub + "/");
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                Uri u = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (u == null) throw new Exception("could not create " + name);
+                uris.put(name, u);
+                OutputStream os = cr.openOutputStream(u);
+                if (os == null) throw new Exception("could not open " + name);
+                return new java.io.BufferedOutputStream(os, 1 << 16);
+            }
+            File dir = new File(c.getExternalFilesDir(null), ROOT + "/" + sub);
+            dir.mkdirs();
+            File f = new File(dir, name);
+            uris.put(name, Uri.fromFile(f));
+            return new java.io.BufferedOutputStream(new java.io.FileOutputStream(f), 1 << 16);
+        }
+        @Override public void close(String name, OutputStream os, boolean ok) throws Exception {
+            try { os.close(); } finally {
+                Uri u = uris.get(name);
+                if (Build.VERSION.SDK_INT >= 29 && u != null) {
+                    ContentResolver cr = c.getContentResolver();
+                    if (ok) { ContentValues done = new ContentValues(); done.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(u, done, null, null); }
+                    else { try { cr.delete(u, null, null); } catch (Throwable ignored) { } uris.remove(name); }
+                } else if (!ok && u != null) { try { new File(u.getPath()).delete(); } catch (Throwable ignored) { } uris.remove(name); }
+            }
+        }
+    }
+
+    /** Picks the id, saves the row as 'making' (the list shows it at once, with its part), opens the zip (pending: not visible in Download until complete). */
+    static Open begin(Context app, long madeMs, int days, boolean analysis) throws Exception {
+        Open o = new Open();
+        o.app = app; o.madeMs = madeMs; o.days = days; o.analysis = analysis; o.tag = scopeTag(days, analysis); o.scope = scopeText(days, analysis);
+        String base = "MG_" + stamp(madeMs) + "_" + o.tag, id = base;
+        for (int n = 2; idTaken(app, id); n++) id = base + "-" + n;
+        o.id = id; o.indexName = id + "_00_INDEX.txt";
+        ExportJob.named(id);
+        Entry en = new Entry();
+        en.id = id; en.madeMs = madeMs; en.scope = o.scope; en.state = MAKING; en.note = "starting";
+        o.en = en;
+        save(app, en);
+        try { openZip(app, o); } catch (Exception ex) { fail(o, ex); throw ex; }      // the row says why, nothing half-made is left
+        return o;
+    }
+
+    private static void openZip(Context app, Open o) throws Exception {
+        String id = o.id, zipName = id + ".zip";
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentResolver cr = app.getContentResolver();
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, zipName);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/" + ROOT + "/" + id + "/");
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            o.zipUri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (o.zipUri == null) throw new Exception("could not create " + zipName);
+            OutputStream os = cr.openOutputStream(o.zipUri);
+            if (os == null) throw new Exception("could not open " + zipName);
+            o.zipOs = os;
+        } else {
+            File dir = new File(app.getExternalFilesDir(null), ROOT + "/" + id);
+            dir.mkdirs();
+            o.zipFile = new File(dir, zipName);
+            o.zipUri = Uri.fromFile(o.zipFile);
+            o.zipOs = new java.io.FileOutputStream(o.zipFile);
+        }
+        o.folder = new Folder(app, id);
+        o.sink = new ExportSink(id, new CountingOut(o.zipOs, o.zipBytes), o.folder, java.util.zip.Deflater.DEFAULT_COMPRESSION);
+    }
+
+    /** The part a making export is on, into its row (once per part: a few small writes an export). */
+    static void progress(Open o, String note) {
+        if (o == null || note == null || note.equals(o.lastNote)) return;
+        o.lastNote = note;
+        try { table(o.app).execSQL("UPDATE export_catalog SET note = ? WHERE id = ?", new Object[] {note, o.id}); } catch (Throwable ignored) { }
+    }
+
+    /** The index, the zip made visible, the raw-history zip (when asked), the row 'done'. */
+    static SummaryExport.Result finish(Open o, long sinceSec, String appVersion, String phone, long newestStrapSec, List<File> rawFiles, String notes, SummaryExport.Progress pg) throws Exception {
+        SummaryExport.Result res = new SummaryExport.Result();
+        boolean raw = rawFiles != null && !rawFiles.isEmpty();
+        String copy = ExportMark.copyLetter(o.app);
+        String kind = o.analysis ? "export_analysis" : kind(o.days);
+        String index = buildIndex(o.id, o.madeMs, o.days, sinceSec, appVersion, phone, newestStrapSec, raw, o.sink.rows, copy, kind, o.scope, notes);
+        long dataFrom = 0, dataTo = 0;
+        for (Row r : o.sink.rows) { if (r.from > 0 && (dataFrom == 0 || r.from < dataFrom)) dataFrom = r.from; if (r.to > dataTo) dataTo = r.to; }
+        int files = o.sink.rows.size() + 1;
+        o.sink.finish(o.indexName, index);
+        o.zipOs.close();
+        if (Build.VERSION.SDK_INT >= 29) { ContentValues done = new ContentValues(); done.put(MediaStore.MediaColumns.IS_PENDING, 0); o.app.getContentResolver().update(o.zipUri, done, null, null); }
+        Entry en = o.en;
+        en.dataFrom = dataFrom; en.dataTo = dataTo; en.files = files; en.zipUri = o.zipUri.toString(); en.bytes = o.zipBytes[0];
+        Uri iu = o.folder.uris.get(o.indexName);
+        en.indexUri = iu == null ? null : iu.toString();
+        res.uris.add(o.zipUri);
+        StringBuilder err = new StringBuilder();
+        if (raw) {
+            try {
+                if (pg != null) pg.pct(50);
+                long[] rawSize = new long[1];                                   // 0.53.4: streamed to the file, not built in memory
+                byte[] rm = null;
+                try { rm = rawManifest(ExportMark.line(appVersion, copy, kind + "_raw_history"), o.id, rawFiles).getBytes(StandardCharsets.UTF_8); } catch (Throwable ignored) { }      // 0.108.0
+                Uri ru = writeRawZip(o.app, o.id, o.id + "_raw_history.zip", rawFiles, rawSize, rm == null ? null : o.id + "_raw_00_MANIFEST.txt", rm);
+                en.rawUri = ru == null ? null : ru.toString();
+                en.bytes += rawSize[0];
+            } catch (Throwable t) { err.append(" RAW HISTORY FAILED: ").append(t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()); }
+        }
+        en.state = DONE; en.note = "";
+        save(o.app, en);
+        res.note = "Saved " + o.id + " (" + en.files + " files, " + sizeText(en.bytes) + ") in Download/" + ROOT + "/" + o.id + err;
+        return res;
+    }
+
+    /** A failed export: its streams closed, its half-written files deleted, its row 'failed' with the reason (the list shows it until deleted). */
+    static void fail(Open o, Throwable why) {
+        if (o == null) return;
+        try { if (o.sink != null) o.sink.abort(); } catch (Throwable ignored) { }
+        try { if (o.zipOs != null) o.zipOs.close(); } catch (Throwable ignored) { }
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentResolver cr = o.app.getContentResolver();
+                if (o.zipUri != null) try { cr.delete(o.zipUri, null, null); } catch (Throwable ignored) { }
+                for (Uri u : o.folder == null ? new ArrayList<Uri>() : new ArrayList<Uri>(o.folder.uris.values())) try { cr.delete(u, null, null); } catch (Throwable ignored) { }
+            } else {
+                File dir = new File(o.app.getExternalFilesDir(null), ROOT + "/" + o.id);
+                File[] fs = dir.listFiles();
+                if (fs != null) for (File f : fs) f.delete();
+                dir.delete();
+            }
+        } catch (Throwable ignored) { }
+        if (o.en != null) {
+            o.en.state = FAILED;
+            o.en.note = why == null ? "stopped" : (why.getMessage() == null ? why.getClass().getSimpleName() : why.getMessage());
+            o.en.zipUri = null; o.en.indexUri = null; o.en.bytes = 0;
+            save(o.app, o.en);
+        }
+    }
+
     static String sizeText(long b) { return b >= 1048576L ? String.format(Locale.UK, "%.1f MB", b / 1048576.0) : Math.max(1, b / 1024) + " KB"; }
 
     // ------------------------------------------------------------------ catalog
     static void save(Context c, Entry e) {
         try {
-            table(c).execSQL("INSERT OR REPLACE INTO export_catalog (id, made_ms, scope, data_from, data_to, files, bytes, zip_uri, index_uri, raw_uri) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    new Object[] {e.id, e.madeMs, e.scope, e.dataFrom, e.dataTo, e.files, e.bytes, e.zipUri, e.indexUri, e.rawUri});
+            table(c).execSQL("INSERT OR REPLACE INTO export_catalog (id, made_ms, scope, data_from, data_to, files, bytes, zip_uri, index_uri, raw_uri, state, note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    new Object[] {e.id, e.madeMs, e.scope, e.dataFrom, e.dataTo, e.files, e.bytes, e.zipUri, e.indexUri, e.rawUri, e.state, e.note});
         } catch (Throwable ignored) { }
     }
 
@@ -402,22 +587,27 @@ final class ExportCatalog {
         } catch (Throwable t) { return false; }
     }
 
-    /** Newest first. Exports whose zip was deleted in the Files app drop off the list. */
+    /** Newest first. Exports whose zip was deleted in the Files app drop off the list. 0.123.0: a making export is listed with its part; one that is no longer
+     *  being made (the app was closed half way) is marked failed; failed ones stay until deleted. Call off the main thread (database and MediaStore). */
     static List<Entry> list(Context c) {
         List<Entry> out = new ArrayList<>();
         try {
             SQLiteDatabase d = table(c);
-            Cursor q = d.rawQuery("SELECT id, made_ms, scope, data_from, data_to, files, bytes, zip_uri, index_uri, raw_uri FROM export_catalog ORDER BY made_ms DESC", null);
-            List<String> gone = new ArrayList<>();
+            Cursor q = d.rawQuery("SELECT id, made_ms, scope, data_from, data_to, files, bytes, zip_uri, index_uri, raw_uri, state, note FROM export_catalog ORDER BY made_ms DESC", null);
+            List<String> gone = new ArrayList<>(); List<Entry> stale = new ArrayList<>();
             try {
                 while (q.moveToNext()) {
                     Entry e = new Entry();
                     e.id = q.getString(0); e.madeMs = q.getLong(1); e.scope = q.getString(2); e.dataFrom = q.getLong(3); e.dataTo = q.getLong(4);
                     e.files = q.getInt(5); e.bytes = q.getLong(6); e.zipUri = q.getString(7); e.indexUri = q.getString(8); e.rawUri = q.getString(9);
-                    if (exists(c, e.zipUri)) out.add(e); else gone.add(e.id);
+                    e.state = q.isNull(10) ? DONE : q.getString(10); e.note = q.isNull(11) ? "" : q.getString(11);
+                    if (MAKING.equals(e.state)) { if (!ExportJob.makes(e.id)) { e.state = FAILED; e.note = "stopped before it was finished (the app was closed)"; stale.add(e); } out.add(e); }
+                    else if (FAILED.equals(e.state)) out.add(e);
+                    else if (exists(c, e.zipUri)) out.add(e); else gone.add(e.id);
                 }
             } finally { q.close(); }
             for (String g : gone) d.execSQL("DELETE FROM export_catalog WHERE id = ?", new Object[] {g});
+            for (Entry e : stale) save(c, e);
         } catch (Throwable ignored) { }
         return out;
     }

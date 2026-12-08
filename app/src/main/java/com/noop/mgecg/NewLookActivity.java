@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (7 Dec 2026, READUX): Home's 'All reports' button (older screens) is 'All readings' and opens the Readings page (ReadingsActivity), which has every action the old list had (Send, delete, the lead run's result). Nothing else changes.
+// FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the Lead runs page opens from the card on the ECG tab (pendingLeadPage, openLeadPageNow: the ECG page without the 5 s countdown, then the page); read-only
+// views of the armed shared start and of a watched run for the page (leadTriAt, leadTriRun, leadObsRun, leadObsAt). TRI-GO itself is unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026): the countdown pill of a lead run carries the run's badge of what it needs (RunNeeds.pillLine: "L9  ·  Hands only"). Nothing else changes.
 // FILE VERSION 0.117.0 (6 Dec 2026): UxKit.initMode first in onCreate (Simple / Research decided once, before the ECG page writes its settings); checkNewReport tells the ECG page the new report file (Done card: Open report / Share PDF); the TRI-GO failure toast names the exception in Research mode only.
 // FILE VERSION 0.108.1 (3 Dec 2026): staleStop(): when the button says STOP but the strap is no longer recording (MainActivity.readingRunning false for 3 s, or a STOP press then) the button goes back to START ECG and the page ends the reading; no reading is started. If the pull watchdog had cleared the flag without stopping the strap, MainActivity.stopLeftOn runs the full stop first.
@@ -451,7 +454,7 @@ public class NewLookActivity extends Activity {
         if (open != null) {
             boolean busy = ecgPage != null && ecgPage.isRunning();      // a new reading runs here: no card on top of it
             try { LeadLink.log(this, "LEAD_WAIT_END at_ms=" + at + " run=" + r + " why=" + (busy ? "busy" : why)); } catch (Throwable ignored) { }
-            if (busy) toast("Lead run result is ready: tap \u201c3-lead and 6-lead run\u201d, then Result.");
+            if (busy) toast(LeadPage.RESULT_WHERE);
             else { try { if (!isFinishing() && !isDestroyed()) open.run(); } catch (Throwable ignored) { } }
         } else {
             triLog("TRI_GO_OBSERVE_END at_ms=" + at + " run=" + r + " why=" + why);
@@ -577,8 +580,31 @@ public class NewLookActivity extends Activity {
             fromNew = true;
             showStarting("Getting your strap ready\u2026", "");
             ui.postDelayed(() -> takeEcg(), 250);
+        } else if (pendingLeadPage) {      // 0.123.0 (LEADUX): the Lead runs card of the ECG tab
+            pendingLeadPage = false;
+            ui.postDelayed(this::openLeadPageNow, 300);
         }
     }
+
+    // ------------------------------------------------------------------ 0.123.0 (LEADUX): the Lead runs page in one tap from the ECG tab's card; read-only views of the shared start for the page
+    /** Set by the Lead runs card of HealthActivity's ECG tab (copy A) just before it brings this screen forward; read in onResume (consumePending). */
+    static volatile boolean pendingLeadPage;
+    private boolean leadPageWanted;      // openEcgScreen opens the Lead runs page instead of the 5 s countdown
+    /** Opens the ECG page (connecting first when needed, no 5 s countdown) and the Lead runs page on it. */
+    void openLeadPageNow() {
+        try {
+            if (state == ST_ECG && ecgPage != null && ecgStartBtn != null) { ecgPage.openLeadPage(); return; }
+            leadPageWanted = true; fromNew = true;      // Back from the ECG page returns to the ECG tab, as after a reading started there
+            if (isConnected()) openEcgScreen();
+            else { showStarting("Getting your strap ready\u2026", ""); ui.postDelayed(() -> takeEcg(), 250); }
+        } catch (Throwable e) { leadPageWanted = false; toast(UxKit.research(this) ? "Could not open the lead runs: " + e : "The lead runs page could not open; the rest works."); }
+    }
+    /** The armed shared start of this copy (0 = none) and its run ("" = a plain TRI-GO or none). */
+    long leadTriAt() { return triAtMs; }
+    String leadTriRun() { return triLead == null ? "" : triLead; }
+    /** The run this copy watches without recording (it was tapped for a run that does not use its strap), its shared start; "" / 0 when none. */
+    String leadObsRun() { return obsRun == null ? "" : obsRun; }
+    long leadObsAt() { return obsRun == null || obsRun.isEmpty() ? 0L : obsAt; }
 
     // 0.67.0: this screen sits under the heart app all day (it owns the strap link). While it is not on screen it must not scan the report files or count
     // the database; and on a hand-off launch (MainActivity only passes the screen to HealthActivity) its layers are not laid out or drawn at all.
@@ -830,7 +856,8 @@ public class NewLookActivity extends Activity {
         if (ecgPage != null) ecgPage.onOpen();      // 0.43.1
         fontAll(ecgContainer());
         updateEcgExtras();
-        if (fromNew) beginCountdown();
+        if (leadPageWanted) { leadPageWanted = false; ui.postDelayed(() -> { try { if (ecgPage != null && state == ST_ECG) ecgPage.openLeadPage(); } catch (Throwable ignored) { } }, 400L); }      // 0.123.0 (LEADUX): the Lead runs page, no 5 s countdown
+        else if (fromNew) beginCountdown();
     }
 
     // ------------------------------------------------------------------ 0.22.0: starting, countdown, leaving
@@ -1489,8 +1516,8 @@ public class NewLookActivity extends Activity {
         tp.topMargin = dp(12);
         col.addView(take, tp);
 
-        Button reports = pillButton("All reports", CARD, TEXT);
-        reports.setOnClickListener(v -> showReports());
+        Button reports = pillButton("All readings", CARD, TEXT);      // 0.123.0 (READUX): was "All reports" (showReports)
+        reports.setOnClickListener(v -> startActivity(new Intent(this, ReadingsActivity.class)));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, dp(56));
         rp.topMargin = dp(12);
         col.addView(reports, rp);

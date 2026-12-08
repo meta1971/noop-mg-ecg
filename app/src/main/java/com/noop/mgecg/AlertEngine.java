@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): Result.win24 keeps the rhythm windows of the last 24 h (start, nr, n, hr, flags) for the Heart Watch lane ring; no number changes.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) NIGHT SIGNS judge each signal against THE usual (UsualRule): the 25th-75th percentile of the nights of 3 h or more in the 30 days before
 //   (at least 7 for Heart Watch), z = band widths beyond the nearer edge in the worse direction (0 inside). 'Away' (was robust z 2) = more than one band width out (= the Trends ring's
 //   'clearly outside'; 2.0 SD for normally spread nights), 'big' (was z 3) = 1.75 band widths (3.0 SD). Width floors = UsualRule's one table (= the old SD floors x 1.349, the IQR of
@@ -54,6 +55,7 @@ final class AlertEngine {
         final Stage drift = new Stage("Night signs"), rhythm = new Stage("Pulse rhythm"), rest = new Stage("Heart rate at rest");
         final Sig[] sig = new Sig[5];
         long nightBed; double nightTst; int devNow = -1, devPrev = -1, bigNow = -1, bigPrev = -1, signals;
+        final List<long[]> win24 = new ArrayList<long[]>();      // 0.123.0: the rhythm windows of the last 24 h, ascending (Heart Watch lane ring)
         final int[] hrUse = new int[24], hrIrr = new int[24]; long winNow;      // 0.99.0: the rest windows of the last 24 h by hour (index 23 = the newest hour): clean windows, irregular windows; winNow = the time they were counted at (0 = none)
         int usable, irregular, ecto, longestRun;
         double restHr = Double.NaN;
@@ -214,6 +216,7 @@ final class AlertEngine {
         R.winNow = nowTs;
         for (long[] r : w) {
             long ago = nowTs - r[0]; if (ago < 0 || ago >= 86400L) continue;
+            R.win24.add(r);                                                  // 0.123.0: the Heart Watch lane ring
             int k = 23 - (int) (ago / 3600L), f = (int) r[4];
             if ((f & 4) != 0) R.hrUse[k]++;
             if ((f & 2) != 0) R.hrIrr[k]++;

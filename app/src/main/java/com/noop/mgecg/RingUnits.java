@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): recovery dots = TodayModel.recoveryNow (v2). The ring pages now draw LaneRingView (LaneRingLayout); these units stay for older readers.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) effort(Day): the effort ring's hours from the day's own effort minutes (TodayModel.Day.trimpHour, walking-corrected) instead of the 5-minute medians.
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleep(binStage, binSure, v3): with sleep stager V3 driving the night the paler bins are those under 60 % confidence; legend says so.
 // FILE VERSION 0.119.0 (6 Dec 2026): STAGE_COL is StageRingLayout.COL (the colour-blind-safe stage palette: awake warm white, light sky blue, deep indigo, REM orange) and the sleep legend names
@@ -71,7 +72,7 @@ final class RingUnits {
         Units u = new Units(ns.size() - from);
         int scored = 0;
         for (int k = from; k < ns.size(); k++) {
-            double[] r = TodayModel.recovery(ns.get(k), ns);
+            double[] r = TodayModel.recoveryNow(ns.get(k), ns);      // 0.123.0: THE recovery
             int i = k - from;
             if (r == null) u.set(i, 0.35f, OUTLINE, 1f);
             else { u.set(i, 0.15f + 0.85f * (float) (r[0] / 100.0), recoveryColor(r[0]), 1f); scored++; }

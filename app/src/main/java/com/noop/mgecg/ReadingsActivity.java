@@ -1,0 +1,501 @@
+package com.noop.mgecg;
+
+// FILE VERSION 0.123.0 (7 Dec 2026, READUX): NEW. The Readings page (his pick of mock-ups B1 + B2, 7 Dec 20:38), opened from the ECG tab's 'All readings' card (and the older
+//   screens' 'All readings' button). TOP: three shelves Ordinary / Lead runs / Lab, each with its count and a grade bar (share A-B); the grid of time of day (Morning 04-11, Day 11-17,
+//   Evening 17-22, Night 22-04, phone's clock) x the reading tag (Table, Couch, Lying, Standing, After exercise, No tag), counts show the gaps, a tap on a cell filters.
+//   BELOW: search (run code, tag, date, time, where, strap position, rhythm, the report's first heart sentence), type tabs with counts, chips (Grade A-B, Has cuff, the four times,
+//   the tags), 'n of N shown · Clear filters', the readings by day: summary dot (hollow before 0.117.0), time, type badge (ECG / L7 / LS / LAB A), tag, bpm, grade,
+//   QTcF · R · cuff before -> after, and for a lead run this copy holds a packet of, the line that opens the run's result card. ONE filter state (ReadingsIndex.Filter).
+//   Every action the earlier lists had: tap = open the report; press and hold = Open report, Share PDF, Full PDF report (the Pro PDF), Send (Research mode, as on the ECG tab),
+//   the lead run's result, Delete (the report file, as All reports did). Rows are read on a worker thread and kept (ReadingsData); nothing here measures or judges.
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.text.style.AbsoluteSizeSpan;
+import android.text.style.ForegroundColorSpan;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+
+import static com.noop.mgecg.HealthViews.*;
+
+public class ReadingsActivity extends Activity {
+
+    /** Shelf / badge colours: Ordinary gold, Lead runs violet, Lab blue; the grid of every type teal. */
+    static final int[] KIND_COL = { GOLD, VIOLET, BLUE };
+    static final int ALL_COL = TEAL, DARK = 0xFF07090C, B_GREEN = 0xFF3BAE7C;
+    static final int PAGE = 150;      // rows drawn at once; 'Show more' adds the next
+    static final float[] TAB_W = { 0.8f, 1.15f, 1.25f, 0.8f };      // All, Ordinary, Lead runs, Lab: by the length of the word
+    static final int GRID_LABEL = 104;      // dp of the tag column ('After exercise' at 13.5 sp)
+
+    /** The numbers line breaks only between its parts ("QTcF 360 · R 1.25 mV" / "cuff 127/80 → 125/79"), never inside one. */
+    static String keepParts(String nums) { return nums.replace(" \u00b7 ", "\u0001").replace(' ', '\u00a0').replace("\u0001", "\u00a0\u00b7 "); }
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ReadingsIndex.Filter f = new ReadingsIndex.Filter();
+    private List<ReadingsIndex.Item> items = new ArrayList<ReadingsIndex.Item>();
+    private List<String> rows = new ArrayList<String>();
+    private int limit = PAGE;
+    private boolean loading, again;      // again: a reload was asked for while one ran (a delete): run it once more after
+
+    private ScrollView scroll; private LinearLayout col, shelfRow, gridBox, tabsRow, chipsRow, listBox, searchBox;
+    private TextView savedView, gridTitleView, countView, clearView, statusView;
+    private EditText search;
+    private final View[] shelfV = new View[3]; private final TextView[] shelfN = new TextView[3], shelfAb = new TextView[3]; private final GradeBar[] shelfBar = new GradeBar[3];
+    private final TextView[] tabV = new TextView[4];
+    private TextView[][] cells = new TextView[0][4];
+    private final List<TextView> chipV = new ArrayList<TextView>(); private final List<Runnable> chipOn = new ArrayList<Runnable>(); private final List<Object> chipKey = new ArrayList<Object>();
+    private NavBar nav; private View scrim;
+
+    @Override protected void attachBaseContext(Context base) { super.attachBaseContext(UxKit.scaled(base)); }
+
+    // ------------------------------------------------------------------ lifecycle
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        ScaleSetting.load(this);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(BG);
+        root.addView(new HealthActivity.GlowBg(this), new FrameLayout.LayoutParams(-1, -1));
+        scroll = new ScrollView(this); scroll.setVerticalScrollBarEnabled(false); scroll.setFillViewport(true);
+        col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dpi(18), dpi(40), dpi(18), dpi(120));
+        col.setFocusableInTouchMode(true);      // the search field does not take the focus (and the keyboard) when the page opens
+        scroll.addView(col, new FrameLayout.LayoutParams(-1, -2));
+        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        scrim = new View(this) {
+            @Override protected void onDraw(Canvas cv) {
+                Paint p = new Paint(); p.setShader(new android.graphics.LinearGradient(0, 0, 0, getHeight(), 0x0007090C, 0xFF07090C, android.graphics.Shader.TileMode.CLAMP));
+                cv.drawRect(0, 0, getWidth(), getHeight(), p);
+            }
+        };
+        root.addView(scrim, new FrameLayout.LayoutParams(-1, dpi(130), Gravity.BOTTOM));
+        nav = new NavBar(this, NavBar.ECG, new NavBar.Listener() { @Override public void onTab(int t) {
+            if (t != NavBar.ECG) startActivity(new Intent(ReadingsActivity.this, HealthActivity.class).putExtra("tab", t).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            finish();
+        } });
+        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, dpi(68), Gravity.BOTTOM); np.setMargins(dpi(14), 0, dpi(14), dpi(18));
+        root.addView(nav, np);
+        setContentView(root);
+        buildFrame();
+        col.requestFocus();      // not the search field (its focus hides the bottom bar)
+        ReadingsData.Snap s = ReadingsData.held();
+        if (s != null) setData(s);
+    }
+
+    @Override protected void onResume() { super.onResume(); reload(); }
+
+    @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); super.onDestroy(); }
+
+    /** The rows on a worker thread (ReadingsData keeps them: a second look reads only the folder listing). */
+    private void reload() {
+        if (loading) { again = true; return; }
+        loading = true; again = false;
+        new Thread(new Runnable() { @Override public void run() {
+            ReadingsData.Snap s = null;
+            try { s = ReadingsData.load(ReadingsActivity.this); } catch (Throwable ignored) { }
+            final ReadingsData.Snap got = s;
+            ui.post(new Runnable() { @Override public void run() {
+                loading = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (again) { reload(); return; }
+                if (got != null) setData(got);
+                else if (items.isEmpty()) statusView.setText("Could not read your saved readings.");
+            } });
+        } }, "readings-load").start();
+    }
+
+    // ------------------------------------------------------------------ the frame (built once)
+    private void buildFrame() {
+        savedView = tv("", 13, MUT, 400);
+        col.addView(savedView);
+        TextView title = tv("Readings", 28, INK, 400); title.setPadding(0, dpi(6), 0, 0);
+        col.addView(title);
+        statusView = tv("Reading your saved readings…", 14, MUT, 400);
+        col.addView(statusView, lp(-1, -2, 16));
+
+        // TOP: shelves
+        col.addView(caps("By type and quality"), lp(-2, -2, 22));
+        shelfRow = new LinearLayout(this); shelfRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int k = 0; k < 3; k++) {
+            final int kk = k;
+            LinearLayout c = new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL); c.setPadding(dpi(14), dpi(10), dpi(12), dpi(10));
+            c.addView(tv(ReadingsIndex.KIND[k], 13.5f, KIND_COL[k], 600));
+            shelfN[k] = tv("0", 28, INK, 300); c.addView(shelfN[k], lp(-2, -2, 6));
+            shelfBar[k] = new GradeBar(this); c.addView(shelfBar[k], lp(-1, dpi(6), 10));
+            shelfAb[k] = tv("", 11.5f, MUT, 400); c.addView(shelfAb[k], lp(-2, -2, 8));
+            c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { f.shelf(kk); limit = PAGE; apply(); } });
+            c.setMinimumHeight(tapMin());
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, -2, 1f); if (k > 0) sp.leftMargin = dpi(8);
+            shelfRow.addView(c, sp); shelfV[k] = c;
+        }
+        col.addView(shelfRow, lp(-1, -2, 10));
+
+        // TOP: the grid
+        LinearLayout gh = hrow();
+        gridTitleView = caps(""); gh.addView(gridTitleView, new LinearLayout.LayoutParams(0, -2, 1f));
+        gh.addView(tv("tap a cell", 12, MUT, 400));
+        col.addView(gh, lp(-1, -2, 20));
+        gridBox = new LinearLayout(this); gridBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(gridBox, lp(-1, -2, 8));
+        TextView rule = tv(ReadingsIndex.SLOT_RULE + " Counts follow the other filters; a dot is none.", 11.5f, MUT, 400);
+        rule.setLineSpacing(0, 1.2f);
+        col.addView(rule, lp(-1, -2, 8));
+
+        // BELOW: search
+        searchBox = hrow(); searchBox.setBackground(round(CARD, 27, 0x14FFFFFF)); searchBox.setPadding(dpi(16), 0, dpi(10), 0);
+        searchBox.addView(new SearchIcon(this), new LinearLayout.LayoutParams(dpi(22), dpi(22)));
+        search = new EditText(this);
+        search.setBackground(null); search.setSingleLine(true); search.setTextSize(15); search.setTextColor(INK); search.setHintTextColor(UxKit.muted(this, MUT)); search.setTypeface(font(this, 400));
+        search.setHint("Search: L7, lying, cuff, 6 Dec, work…"); search.setImeOptions(EditorInfo.IME_ACTION_SEARCH); search.setPadding(dpi(12), 0, dpi(4), 0);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable e) { ui.removeCallbacks(typed); ui.postDelayed(typed, 180L); }
+        });
+        search.setOnEditorActionListener(new TextView.OnEditorActionListener() { @Override public boolean onEditorAction(TextView v, int id, KeyEvent e) { hideKeys(); return true; } });
+        search.setOnFocusChangeListener(new View.OnFocusChangeListener() { @Override public void onFocusChange(View v, boolean has) {
+            nav.setVisibility(has ? View.GONE : View.VISIBLE); scrim.setVisibility(has ? View.GONE : View.VISIBLE);      // the bar would ride on the keyboard over the rows
+            if (has) ui.postDelayed(new Runnable() { @Override public void run() { try { scroll.smoothScrollTo(0, Math.max(0, searchBox.getTop() - dpi(12))); } catch (Throwable ignored) { } } }, 250L);
+        } });
+        searchBox.addView(search, new LinearLayout.LayoutParams(0, dpi(54), 1f));
+        col.addView(searchBox, lp(-1, dpi(54), 20));
+
+        // BELOW: type tabs
+        tabsRow = hrow(); tabsRow.setBackground(round(0x0DFFFFFF, 28, 0x0FFFFFFF)); tabsRow.setPadding(dpi(4), dpi(4), dpi(4), dpi(4));
+        for (int i = 0; i < 4; i++) {
+            final int k = i - 1;
+            TextView t = tv("", 13, INK, 600); t.setGravity(Gravity.CENTER); t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END); t.setPadding(dpi(4), 0, dpi(4), 0);
+            t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { f.kind = k; limit = PAGE; apply(); } });
+            tabsRow.addView(t, new LinearLayout.LayoutParams(0, Math.max(dpi(42), tapMin()), TAB_W[i])); tabV[i] = t;
+        }
+        col.addView(tabsRow, lp(-1, -2, 12));
+
+        // BELOW: chips
+        HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false);
+        chipsRow = hrow(); hs.addView(chipsRow, new FrameLayout.LayoutParams(-2, -2));
+        col.addView(hs, lp(-1, -2, 12));
+
+        // BELOW: n of N shown · Clear filters
+        LinearLayout cl = hrow();
+        countView = tv("", 13.5f, MUT, 400); cl.addView(countView);
+        clearView = tv("  ·  Clear filters", 13.5f, BLUE, 600); clearView.setPadding(0, dpi(6), dpi(12), dpi(6));
+        clearView.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { f.clear(); search.setText(""); limit = PAGE; apply(); } });
+        cl.addView(clearView);
+        col.addView(cl, lp(-1, -2, 8));
+
+        listBox = new LinearLayout(this); listBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(listBox, lp(-1, -2, 4));
+        TextView foot = tv("", 11.5f, MUT, 400); foot.setLineSpacing(0, 1.2f);
+        foot.setText("Tap a reading to open its report. Press and hold it for Share PDF, the full PDF report" + (UxKit.research(this) ? ", Send" : "") + " and Delete. Research only: not a diagnosis.");
+        col.addView(foot, lp(-1, -2, 18));
+    }
+
+    private final Runnable typed = new Runnable() { @Override public void run() { String q = search.getText().toString(); if (!q.equals(f.query)) { f.query = q; limit = PAGE; apply(); } } };
+
+    // ------------------------------------------------------------------ data in
+    private void setData(ReadingsData.Snap s) {
+        if (s.items == items) return;
+        items = s.items;
+        statusView.setVisibility(View.GONE);
+        savedView.setText(ReadingsIndex.savedLine(items, TimeZone.getDefault()));
+        rows = ReadingsIndex.gridRows(items);
+        for (String t : new ArrayList<String>(f.tags)) if (!rows.contains(t)) f.tags.remove(t);
+        buildGrid(); buildChips();
+        apply();
+    }
+
+    private void buildGrid() {
+        gridBox.removeAllViews();
+        LinearLayout hd = hrow();
+        hd.addView(new View(this), new LinearLayout.LayoutParams(dpi(GRID_LABEL), 1));
+        for (int s = 0; s < 4; s++) { TextView t = tv(ReadingsIndex.SLOT[s], 12.5f, MUT, 400); t.setGravity(Gravity.CENTER); hd.addView(t, new LinearLayout.LayoutParams(0, -2, 1f)); }
+        gridBox.addView(hd);
+        cells = new TextView[rows.size()][4];
+        for (int r = 0; r < rows.size(); r++) {
+            final String tag = rows.get(r);
+            LinearLayout row = hrow();
+            TextView lab = tv(tag, 13.5f, INK, 400); lab.setSingleLine(true); lab.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(lab, new LinearLayout.LayoutParams(dpi(GRID_LABEL), -2));
+            for (int s = 0; s < 4; s++) {
+                final int sl = s;
+                TextView c = tv("", 15, INK, 600); c.setGravity(Gravity.CENTER);
+                c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { f.cell(sl, tag); limit = PAGE; apply(); } });
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Math.max(dpi(34), tapMin()), 1f); cp.leftMargin = dpi(3); cp.rightMargin = dpi(3);
+                row.addView(c, cp); cells[r][s] = c;
+            }
+            gridBox.addView(row, lp(-1, -2, 5));
+        }
+    }
+
+    private void buildChips() {
+        chipsRow.removeAllViews(); chipV.clear(); chipOn.clear(); chipKey.clear();
+        chip("Grade A–B", "ab", new Runnable() { @Override public void run() { f.ab = !f.ab; } });
+        chip("Has cuff", "cuff", new Runnable() { @Override public void run() { f.cuff = !f.cuff; } });
+        for (int s = 0; s < 4; s++) { final int sl = s; chip(ReadingsIndex.SLOT[s], sl, new Runnable() { @Override public void run() { f.toggleSlot(sl); } }); }
+        for (final String t : rows) chip(t, "t:" + t, new Runnable() { @Override public void run() { f.toggleTag(t); } });
+    }
+
+    private void chip(String label, Object key, final Runnable act) {
+        TextView c = tv(label, 14, INK, 600); c.setGravity(Gravity.CENTER); c.setPadding(dpi(15), 0, dpi(15), 0);
+        c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act.run(); limit = PAGE; apply(); } });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, Math.max(dpi(40), tapMin())); if (!chipV.isEmpty()) p.leftMargin = dpi(8);
+        chipsRow.addView(c, p); chipV.add(c); chipOn.add(act); chipKey.add(key);
+    }
+
+    private boolean chipSet(Object key) {
+        if ("ab".equals(key)) return f.ab;
+        if ("cuff".equals(key)) return f.cuff;
+        if (key instanceof Integer) return f.slots.contains(key);
+        return key instanceof String && ((String) key).startsWith("t:") && f.tags.contains(((String) key).substring(2));
+    }
+
+    // ------------------------------------------------------------------ the one filter state, drawn
+    private void apply() {
+        int[] kc = ReadingsIndex.kindCounts(items);
+        ReadingsIndex.Shelf[] sh = ReadingsIndex.shelves(items);
+        for (int k = 0; k < 3; k++) {
+            shelfN[k].setText(String.valueOf(sh[k].n)); shelfAb[k].setText(sh[k].abText()); shelfBar[k].set(sh[k]);
+            boolean on = f.kind == k;
+            shelfV[k].setBackground(on ? round(alpha(KIND_COL[k], 0.10f), 22, KIND_COL[k], 1.5f) : glass(this, 22));
+            shelfV[k].setContentDescription(ReadingsIndex.KIND[k] + ": " + sh[k].n + " readings, " + sh[k].abText() + (on ? ", filter on" : ""));
+        }
+        String[] tn = { "All", "Ordinary", "Lead runs", "Lab" };
+        for (int i = 0; i < 4; i++) {
+            boolean on = f.kind == i - 1;
+            SpannableStringBuilder b = new SpannableStringBuilder(tn[i]); int st = b.length(); b.append("  ").append(String.valueOf(kc[i]));
+            b.setSpan(new ForegroundColorSpan(on ? 0xFF4A5563 : UxKit.muted(this, MUT)), st, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            b.setSpan(new AbsoluteSizeSpan(11, true), st, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            tabV[i].setText(b); tabV[i].setTextColor(on ? DARK : INK);
+            tabV[i].setBackground(on ? round(INK, 24, 0) : null);
+        }
+        gridTitleView.setText(ReadingsIndex.gridTitle(f.kind).toUpperCase(Locale.UK));
+        int[][] g = ReadingsIndex.grid(items, f, rows); int mx = ReadingsIndex.max(g);
+        int gc = f.kind == ReadingsIndex.ALL ? ALL_COL : KIND_COL[f.kind];
+        for (int r = 0; r < cells.length; r++) for (int s = 0; s < 4; s++) {
+            TextView c = cells[r][s]; int n = g[r][s]; boolean sel = f.isCell(s, rows.get(r));
+            float a = n == 0 ? 0f : 0.16f + 0.64f * n / Math.max(1, mx);
+            c.setText(n == 0 ? "·" : String.valueOf(n));
+            c.setTextColor(n == 0 ? UxKit.muted(this, MUT) : a > 0.55f ? DARK : INK);
+            c.setBackground(round(n == 0 ? 0x08FFFFFF : alpha(gc, a), 10, sel ? INK : 0, sel ? 2f : 0f));
+            c.setContentDescription(ReadingsIndex.SLOT[s] + ", " + rows.get(r) + ": " + (n == 1 ? "1 reading" : n + " readings") + (sel ? ", filter on" : ""));
+        }
+        for (int i = 0; i < chipV.size(); i++) {
+            TextView c = chipV.get(i); boolean on = chipSet(chipKey.get(i)); String base = c.getText().toString().replace("✓ ", "");
+            c.setText(on ? "✓ " + base : base); c.setTextColor(on ? TEAL : INK);
+            c.setBackground(on ? round(0x144EE3CB, 20, TEAL, 1.5f) : round(0x0DFFFFFF, 20, 0x14FFFFFF, 1f));
+        }
+        List<ReadingsIndex.Item> shown = ReadingsIndex.apply(items, f);
+        countView.setText(ReadingsIndex.shownLine(shown.size(), items.size()));
+        clearView.setVisibility(f.any() ? View.VISIBLE : View.GONE);
+        fillList(shown);
+    }
+
+    private void fillList(List<ReadingsIndex.Item> shown) {
+        listBox.removeAllViews();
+        if (items.isEmpty()) { listBox.addView(tv("No readings yet. Take an ECG and it appears here a minute or two after you stop.", 14, MUT, 400), lp(-1, -2, 14)); return; }
+        if (shown.isEmpty()) { listBox.addView(tv("No reading matches these filters.", 14, MUT, 400), lp(-1, -2, 14)); return; }
+        List<ReadingsIndex.Item> part = shown.size() > limit ? shown.subList(0, limit) : shown;
+        for (ReadingsIndex.Day d : ReadingsIndex.byDay(part, System.currentTimeMillis(), TimeZone.getDefault())) {
+            LinearLayout dh = hrow();
+            dh.addView(caps(d.label.toUpperCase(Locale.UK)), new LinearLayout.LayoutParams(0, -2, 1f));
+            dh.addView(tv(String.valueOf(d.items.size()), 13, MUT, 400));
+            listBox.addView(dh, lp(-1, -2, 20));
+            LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setBackground(glass(this, 22)); card.setPadding(dpi(14), dpi(2), dpi(14), dpi(2));
+            for (int i = 0; i < d.items.size(); i++) {
+                if (i > 0) { View dv = new View(this); dv.setBackgroundColor(0x0FFFFFFF); card.addView(dv, new LinearLayout.LayoutParams(-1, Math.max(1, dpi(1)))); }
+                card.addView(row(d.items.get(i)), new LinearLayout.LayoutParams(-1, -2));
+            }
+            listBox.addView(card, lp(-1, -2, 8));
+        }
+        if (shown.size() > limit) {
+            TextView more = tv("Show " + Math.min(PAGE, shown.size() - limit) + " more (" + (shown.size() - limit) + " not shown)", 14, BLUE, 600);
+            more.setGravity(Gravity.CENTER); more.setBackground(round(0x0DFFFFFF, 24, 0x14FFFFFF, 1f));
+            more.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { limit += PAGE; apply(); } });
+            listBox.addView(more, lp(-1, Math.max(dpi(48), tapMin()), 14));
+        }
+    }
+
+    /** One reading: summary dot, time, type badge, tag, bpm and grade; the numbers under it; the lead run's result line. */
+    private View row(final ReadingsIndex.Item it) {
+        LinearLayout r = hrow(); r.setPadding(0, dpi(14), 0, dpi(14)); r.setMinimumHeight(tapMin());
+        r.addView(new Dot(this, it.hollow() ? 0 : ReadingsTable.sumColour(it.sum)), new LinearLayout.LayoutParams(dpi(10), dpi(10)));
+        LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(dpi(12), 0, dpi(8), 0);
+        LinearLayout l1 = hrow();
+        l1.addView(tv(it.hhmm, 16.5f, INK, 600));
+        int bc = KIND_COL[it.kind];
+        TextView badge = tv(it.code, 11.5f, bc, 600); badge.setPadding(dpi(8), dpi(3), dpi(8), dpi(3)); badge.setBackground(round(alpha(bc, 0.10f), 9, alpha(bc, 0.55f), 1f));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.leftMargin = dpi(9); l1.addView(badge, bp);
+        TextView tg = tv(ReadingsIndex.NO_TAG.equals(it.tag) ? "" : it.tag, 15, INK, 400); tg.setSingleLine(true); tg.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f); tp.leftMargin = dpi(9); l1.addView(tg, tp);
+        mid.addView(l1);
+        String nums = ReadingsIndex.numbersLine(it);
+        TextView l2 = tv(nums.isEmpty() ? (it.hollow() ? "Older report: open it for its numbers" : "No QTc, R or cuff stored") : keepParts(nums), 12.5f, MUT, 400); l2.setLineSpacing(0, 1.15f);
+        mid.addView(l2, lp(-1, -2, 5));
+        if (!it.leadKey.isEmpty()) {
+            TextView lr = tv("Lead run " + it.code + "  ·  " + LeadText.leadName(it.leadRole) + "  ·  result  ›", 13, BLUE, 500); lr.setPadding(0, dpi(7), dpi(8), dpi(2));
+            lr.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LeadSheet.openResult(ReadingsActivity.this, it.leadKey); } });
+            mid.addView(lr);
+        }
+        r.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView bpm = tv("", 22, INK, 300);
+        if (!Double.isNaN(it.bpm)) { SpannableStringBuilder b = new SpannableStringBuilder(String.valueOf(Math.round(it.bpm))); int st = b.length(); b.append(" bpm");
+            b.setSpan(new AbsoluteSizeSpan(11, true), st, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); b.setSpan(new ForegroundColorSpan(UxKit.muted(this, MUT)), st, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); bpm.setText(b); }
+        r.addView(bpm);
+        char g = it.gradeLetter(); int gcol = g == 'A' || g == 'B' ? GREEN : g == 'C' ? GOLD : g == 'D' ? ROSE : MUT;
+        TextView gr = tv(g == '-' ? "–" : String.valueOf(g), 15, gcol, 600); gr.setGravity(Gravity.CENTER); gr.setBackground(round(alpha(gcol, 0.14f), 9, 0));
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dpi(32), dpi(32)); gp.leftMargin = dpi(10); r.addView(gr, gp);
+        r.setContentDescription(ReadingsIndex.fmt("EEE d MMM", it.ts * 1000L, TimeZone.getDefault()) + " " + it.hhmm + ", " + it.code + ", " + it.tag
+                + (Double.isNaN(it.bpm) ? "" : ", " + Math.round(it.bpm) + " beats a minute") + (g == '-' ? "" : ", grade " + g) + (nums.isEmpty() ? "" : ", " + nums.replace("→", "to"))
+                + ". Tap to open the report, press and hold for more.");
+        r.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(it.file); } });
+        r.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View v) { actions(it); return true; } });
+        return r;
+    }
+
+    // ------------------------------------------------------------------ actions on a reading (every one the earlier lists had)
+    private void open(File f) {
+        if (f == null || !f.exists()) { Toast.makeText(this, "Could not read that report.", Toast.LENGTH_SHORT).show(); return; }
+        startActivity(new Intent(this, ReportActivity.class).putExtra("path", f.getAbsolutePath()));      // its own process: this screen never makes a WebView
+    }
+
+    private void actions(final ReadingsIndex.Item it) {
+        try {
+            final Dialog d = new Dialog(this);
+            d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setBackground(glass(this, 26)); box.setPadding(dpi(18), dpi(18), dpi(18), dpi(18));
+            box.addView(tv(ReadingsIndex.fmt("EEE d MMM", it.ts * 1000L, TimeZone.getDefault()) + ", " + it.hhmm + "  ·  " + it.code, 19, INK, 400));
+            String sub = (ReadingsIndex.NO_TAG.equals(it.tag) ? "" : it.tag) + (it.gradeLetter() == '-' ? "" : (ReadingsIndex.NO_TAG.equals(it.tag) ? "" : "  ·  ") + "grade " + it.gradeLetter());
+            if (!sub.isEmpty()) box.addView(tv(sub, 13, MUT, 400), lp(-2, -2, 4));
+            box.addView(sheetBtn("Open report", INK, new Runnable() { @Override public void run() { d.dismiss(); open(it.file); } }), lp(-1, Math.max(dpi(48), tapMin()), 14));
+            box.addView(sheetBtn("Share PDF", BLUE, new Runnable() { @Override public void run() { d.dismiss(); ReadingPdf.make(ReadingsActivity.this, it.file, true); } }), lp(-1, Math.max(dpi(48), tapMin()), 8));
+            box.addView(sheetBtn("Full PDF report", GREEN, new Runnable() { @Override public void run() { d.dismiss(); ProReportMaker.make(ReadingsActivity.this, it.file); } }), lp(-1, Math.max(dpi(48), tapMin()), 8));
+            if (UxKit.research(this)) {      // Send (the whole pull, a zip) is a Research item, as on the ECG tab; its label shows Preparing / Send / Send again
+                TextView send = sheetBtn("Send", TEAL, null);
+                SendFlow.attach(this, send, it.ts, it.file);
+                box.addView(send, lp(-1, Math.max(dpi(48), tapMin()), 8));
+            }
+            if (!it.leadKey.isEmpty()) box.addView(sheetBtn("Lead run " + it.code + ": result", VIOLET, new Runnable() { @Override public void run() { d.dismiss(); LeadSheet.openResult(ReadingsActivity.this, it.leadKey); } }), lp(-1, Math.max(dpi(48), tapMin()), 8));
+            box.addView(sheetBtn("Delete this report", ROSE, new Runnable() { @Override public void run() { d.dismiss(); askDelete(it); } }), lp(-1, Math.max(dpi(48), tapMin()), 8));
+            TextView done = tv("Close", 15, MUT, 600); done.setGravity(Gravity.CENTER); done.setPadding(0, dpi(12), 0, dpi(4));
+            done.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
+            box.addView(done, lp(-1, -2, 6));
+            d.setContentView(box);
+            if (d.getWindow() != null) { d.getWindow().setBackgroundDrawable(new ColorDrawable(0)); d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.9f), ViewGroup.LayoutParams.WRAP_CONTENT); }
+            d.show();
+        } catch (Throwable t) { open(it.file); }
+    }
+
+    /** As All reports did: the report file goes; the raw files beside it stay. */
+    private void askDelete(final ReadingsIndex.Item it) {
+        new AlertDialog.Builder(this).setTitle("Delete this report?")
+                .setMessage(ReadingsIndex.fmt("EEE d MMM, HH:mm", it.ts * 1000L, TimeZone.getDefault()) + "  ·  " + it.code)
+                .setPositiveButton("Delete", (dd, w) -> { boolean ok = it.file != null && it.file.delete(); Toast.makeText(this, ok ? "Report deleted." : "Could not delete it.", Toast.LENGTH_SHORT).show(); reload(); })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private TextView sheetBtn(String s, int col, final Runnable act) {
+        TextView b = tv(s, 15, col, 600); b.setGravity(Gravity.CENTER); b.setBackground(round(alpha(col, 0.10f), 24, alpha(col, 0.30f), 1f));
+        if (act != null) b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { act.run(); } });
+        return b;
+    }
+
+    private void hideKeys() {
+        try { InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE); if (im != null) im.hideSoftInputFromWindow(search.getWindowToken(), 0); } catch (Throwable ignored) { }
+        search.clearFocus(); col.requestFocus();
+    }
+
+    @Override public void onBackPressed() { if (search != null && search.hasFocus()) { hideKeys(); return; } super.onBackPressed(); }
+
+    // ------------------------------------------------------------------ the ECG tab's card (HealthActivity)
+    /** "71 saved · 27 Nov to 7 Dec" from the readings the ECG tab already holds (no file read). */
+    static String entryLine(List<HealthModel.Reading> rs) {
+        int n = rs == null ? 0 : rs.size(); long[] t = new long[n];
+        for (int i = 0; i < n; i++) t[i] = rs.get(i).timeMs / 1000L;
+        return ReadingsIndex.savedLine(t, TimeZone.getDefault()) + ". Shelves by type, a time-of-day and tag grid, search; open, share or delete any reading.";
+    }
+
+    // ------------------------------------------------------------------ small views
+    /** The A, B, C, D and ungraded parts of a shelf, in that order (A and B the two greens). */
+    static final class GradeBar extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); private int[] n = new int[5];
+        GradeBar(Context c) { super(c); }
+        void set(ReadingsIndex.Shelf s) { n = new int[] { s.a, s.b, s.c, s.d, s.none }; invalidate(); }
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight(), gap = dp(getContext(), 2); int tot = 0; for (int v : n) tot += v;
+            int[] colr = { GREEN, B_GREEN, GOLD, ROSE, 0x33FFFFFF };
+            if (tot == 0) { p.setColor(0x14FFFFFF); cv.drawRoundRect(new RectF(0, 0, w, h), h / 2f, h / 2f, p); return; }
+            int parts = 0; for (int v : n) if (v > 0) parts++;
+            float avail = w - gap * (parts - 1), x = 0;
+            for (int i = 0; i < 5; i++) { if (n[i] == 0) continue; float sw = avail * n[i] / tot; p.setColor(colr[i]); cv.drawRoundRect(new RectF(x, 0, x + sw, h), h / 2f, h / 2f, p); x += sw + gap; }
+        }
+    }
+
+    /** The summary dot: the colour of the report's 'What your numbers mean' card; 0 = hollow (a report from before 0.117.0). */
+    static final class Dot extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); private final int col;
+        Dot(Context c, int col) { super(c); this.col = col; }
+        @Override protected void onDraw(Canvas cv) {
+            float r = Math.min(getWidth(), getHeight()) / 2f;
+            if (col == 0) { p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(getContext(), 1.5f)); p.setColor(MUT); cv.drawCircle(getWidth() / 2f, getHeight() / 2f, r - dp(getContext(), 1f), p); }
+            else { p.setStyle(Paint.Style.FILL); p.setColor(col); cv.drawCircle(getWidth() / 2f, getHeight() / 2f, r, p); }
+        }
+    }
+
+    static final class SearchIcon extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        SearchIcon(Context c) { super(c); }
+        @Override protected void onDraw(Canvas cv) {
+            float s = Math.min(getWidth(), getHeight()), sw = dp(getContext(), 2f), r = s * 0.32f, cx = r + sw, cy = r + sw;
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(sw); p.setStrokeCap(Paint.Cap.ROUND); p.setColor(MUT);
+            cv.drawCircle(cx, cy, r, p); float o = r * 0.7071f; cv.drawLine(cx + o, cy + o, s - sw, s - sw, p);
+        }
+    }
+
+    private int dpi(float v) { return Math.round(dp(this, v)); }
+    private int tapMin() { return UxKit.bigTaps(this) ? dpi(54) : 0; }
+    private TextView tv(String s, float sp, int color, int weight) {
+        TextView t = new TextView(this); t.setText(s); t.setTextSize(sp); t.setTextColor(UxKit.muted(this, color)); t.setTypeface(font(this, weight)); t.setIncludeFontPadding(false); return t;
+    }
+    private TextView caps(String s) { TextView t = tv(s.toUpperCase(Locale.UK), 11, MUT, 400); t.setLetterSpacing(0.16f); return t; }
+    private LinearLayout hrow() { LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL); return r; }
+    private LinearLayout.LayoutParams lp(int w, int h, float top) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h); p.topMargin = dpi(top); return p; }
+    private GradientDrawable round(int fill, float radiusDp, int stroke) { return round(fill, radiusDp, stroke, stroke == 0 ? 0f : 1f); }
+    private GradientDrawable round(int fill, float radiusDp, int stroke, float strokeDp) {
+        GradientDrawable g = new GradientDrawable(); g.setColor(fill); g.setCornerRadius(dp(this, radiusDp)); if (strokeDp > 0f && stroke != 0) g.setStroke(Math.max(1, Math.round(dp(this, strokeDp))), stroke); return g;
+    }
+}

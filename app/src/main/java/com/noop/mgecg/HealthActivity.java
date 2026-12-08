@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (7 Dec 2026, READUX): the ECG tab's readings by day are replaced by one 'All readings' card that opens the Readings page (ReadingsActivity); the SAVED READINGS card gets an 'All readings' link to it. Nothing else changes.
+// FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the Lead runs card (LeadPage.card) under Start ECG reading on the ECG tab. (INT123: line added at the merge; LEADUX changed one line here.)
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) Heart Watch's night-sign rows and note say band widths of the one usual (UsualRule), not 'spreads' (median absolute deviation);
 //   the KEY STATISTICS note gives the three tiers (green within or a little off, amber clearly off), not 'amber two spreads, red further'.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) night vitals words: breathing with 1 decimal only when precise (SleepNight.brText), SpO2 'windows below 94 %' as 'N of M' with the share of the
@@ -96,6 +98,11 @@ import static com.noop.mgecg.HealthViews.*;
  * this phone from the strap's own records. Sleep stages, recovery-style comparisons and zones are estimates and say so.
  * RESEARCH ONLY, not a medical device and not a diagnosis.
  */
+// >>> RINGBUILD FILE VERSION 0.123.0 (7 Dec 2026): the ring pages of Recovery, Effort, Active, Stress, Fatigue and Heart Watch draw their ring in the Rest circle's layout (LaneRingView,
+//   LaneRingLayout: lanes, chips per lane, the ring's legend); Recovery v2's panel (the parts adding up to the score, SHOWN NOT COUNTED), Stress v3's, Fatigue v2's (four lanes, twelve
+//   parts, v1 beside it); Today's grid: lane rings 3 to a row (MOCK_R R3b), Fatigue from v2 (worked out on the load thread, none on the UI thread); Research and tests: 'Recovery: the
+//   old rule (version 1, two inputs)'. Every change in this file sits between '>>> RINGBUILD' and '<<< RINGBUILD' or on a line marked RINGBUILD, for the merge with LEADUX / READUX.
+// <<< RINGBUILD
 public class HealthActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameLayout content;
@@ -1622,12 +1629,17 @@ public class HealthActivity extends Activity {
         RingUnits.Units un = null;
         try { un = ringUnits(i, d); } catch (Throwable ignored) { }
         final List<StageRingLayout.Block> nightB = i == 3 ? nightBlocks(d) : null;      // 0.119.0: the Sleep ring page shows the night as on Rest (NightRingView, chips, legend)
-        View bigRing = nightB != null && !nightB.isEmpty()
+        View bigRing = nightB != null && !nightB.isEmpty()      // RINGBUILD: replaced below by the lane ring for rings 0, 1, 2, 4, 5, 6
                 ? new NightRingView(this, ringBig[i] == null ? "\u2014" : ringBig[i], ringLab[i] == null ? RING_NAMES[i].toUpperCase(Locale.UK) : ringLab[i], ringCapT[i] == null ? "" : ringCapT[i], ringFrac[i], ringCol[i] == 0 ? 0xFF8A93A0 : ringCol[i], nightB, d.binStart, d.day.night != null && d.day.night.endTs > d.binStart ? d.day.night.endTs : d.binStart + 300L * d.binStage.length, true)
                 : new DotRing.UnitRingView(this, ringBig[i] == null ? "\u2014" : ringBig[i], ringLab[i] == null ? RING_NAMES[i].toUpperCase(Locale.UK) : ringLab[i], ringCapT[i] == null ? "" : ringCapT[i], ringFrac[i], ringCol[i] == 0 ? 0xFF8A93A0 : ringCol[i], un);
+        // >>> RINGBUILD 0.123.0: rings 0, 1, 2, 4, 5, 6 in the Rest circle's layout (LaneRingView), chips per lane and the ring's legend under it
+        LaneRingLayout.Model lm = i == 3 ? null : laneModel(i, d);
+        if (lm != null) bigRing = new LaneRingView(this, lm, true);
+        // <<< RINGBUILD
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ow, ow); bp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
         top.addView(bigRing, bp);
-        if (nightB != null && !nightB.isEmpty()) { top.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 10)); TextView lg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
+        if (lm != null) { top.addView(laneChips(lm), lp(-1, -2, 10)); TextView lg = tv(lm.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }      // RINGBUILD
+        else if (nightB != null && !nightB.isEmpty()) { top.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 10)); TextView lg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }      // RINGBUILD: 'else' added (the lane ring's chips above)
         else if (un != null && un.legend.length() > 0) { TextView lg = tv(un.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
         col.addView(top, lp(-1, -2, 14));
         LinearLayout c = card(16);
@@ -1662,6 +1674,57 @@ public class HealthActivity extends Activity {
         }
     }
 
+    // >>> RINGBUILD 0.123.0: the lane rings (LaneRingLayout / LaneRingView), their chips, and Today's grid models
+    /** The lane model of ring i (0 recovery, 1 effort, 2 active, 4 stress, 5 fatigue, 6 heart watch) or null (then the dot ring stays). Built off the UI thread except Active
+     *  (today's minute states, a 1440-step loop over memory). */
+    private LaneRingLayout.Model laneModel(int i, HealthModel.Data d) {
+        if (d == null) return null;
+        if (i == 2) {
+            ActivityPlus.DayStats s = actToday;
+            if (actMin < 0 || s == null) return null;
+            try { return LaneRingLayout.active(s, System.currentTimeMillis() / 1000L, actMin, Math.max(30, actGoal), java.util.TimeZone.getDefault()); } catch (Throwable e) { return null; }
+        }
+        if (i == 0 && RingRules.recoveryV1) return null;      // the Research switch: version 1's dot ring
+        return i >= 0 && i < d.rings.length ? d.rings[i] : null;
+    }
+
+    /** The small rings of Today's grid (score lanes only); index as RING_NAMES plus 7 = Trends (none). Sleep = the small Rest ring. */
+    private LaneRingLayout.Model[] gridModels(HealthModel.Data d, String sleepBig) {
+        LaneRingLayout.Model[] g = new LaneRingLayout.Model[8];
+        for (int i = 0; i < 7; i++) { if (i == 3) continue; try { g[i] = LaneRingLayout.gridOf(laneModel(i, d)); } catch (Throwable ignored) { } }
+        try {
+            List<StageRingLayout.Block> nb = nightBlocks(d);
+            if (nb != null && !nb.isEmpty() && d.day != null) {
+                long end = d.day.night != null && d.day.night.endTs > d.binStart ? d.day.night.endTs : d.binStart + 300L * d.binStage.length;
+                g[3] = LaneRingLayout.gridOf(LaneRingLayout.rest(sleepBig, "", "", ringFrac[3], ringCol[3] == 0 ? DailyViews.RING_SLEEP : ringCol[3], nb, d.binStart, end, java.util.TimeZone.getDefault()));
+            }
+        } catch (Throwable ignored) { }
+        return g;
+    }
+
+    /** One chip per lane (as stageChips): the lane's colour, its name and the model's chip line, two to a row. */
+    private View laneChips(LaneRingLayout.Model m) {
+        LinearLayout grid = new LinearLayout(this); grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = null;
+        for (int k = 0; k < m.lanes.length; k++) {
+            if (k % 2 == 0) { row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); grid.addView(row, lp(-1, -2, k == 0 ? 0 : 6)); }
+            int col = m.lanes[k].col;
+            LinearLayout ch = new LinearLayout(this); ch.setOrientation(LinearLayout.VERTICAL);
+            ch.setPadding(dpi(10), dpi(7), dpi(10), dpi(7));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(0x0DFFFFFF); bg.setCornerRadius(dp(this, 12)); bg.setStroke(dpi(1), alpha(col, 0.45f)); ch.setBackground(bg);
+            TextView nm = tv("\u25CF " + m.lanes[k].name, 13, INK, 400);
+            android.text.SpannableString ss = new android.text.SpannableString(nm.getText()); ss.setSpan(new android.text.style.ForegroundColorSpan(col), 0, 1, 0); nm.setText(ss);
+            ch.addView(nm);
+            ch.addView(tv(k < m.chip.length ? m.chip[k] : "", 12.5f, INK, 400), lp(-2, -2, 2));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f); if (k % 2 == 1) p.leftMargin = dpi(6);
+            row.addView(ch, p);
+        }
+        if (row != null && m.lanes.length % 2 == 1) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        grid.setContentDescription(m.desc);
+        return grid;
+    }
+    // <<< RINGBUILD
+
     private void kv(LinearLayout c, String k, String v) {
         if (v.length() > 22) {      // 0.75.1: a long value goes under its label (side by side it squeezed the label to one letter per line, seen on the 0.74.0 recovery page)
             LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
@@ -1688,6 +1751,7 @@ public class HealthActivity extends Activity {
     }
 
     private void fillRecovery(LinearLayout c, TodayModel.Day day) {
+        if (!RingRules.recoveryV1) { fillRecoveryV2(c, data, day); return; }      // RINGBUILD 0.123.0: Recovery v2 (v1 below under the Research switch)
         SleepNight.Night n = day.night;
         c.addView(caps("RECOVERY: HOW IT IS WORKED OUT"));
         if (Double.isNaN(day.recovery)) {
@@ -1833,6 +1897,7 @@ public class HealthActivity extends Activity {
 
     /** 0.53.5: the stress panel (StressModel version 2): headline, the day in bars, heart rate against what movement and the clock explain, time by level, highest stretches, your baselines, the method. */
     private void fillStress(LinearLayout c, HealthModel.Data d) {
+        if (d.stress3 != null) { fillStressV3(c, d); return; }      // RINGBUILD 0.123.0: stress v3 (v2 below when v3 could not be worked out)
         StressModel.Result r = d.stress;
         c.addView(caps("STRESS: TODAY"));
         if (r == null || Double.isNaN(r.baseline)) { note(c, "Not enough awake time with the strap on to set your baseline yet. It needs about two days of heart rate with your steps."); return; }
@@ -1893,6 +1958,7 @@ public class HealthActivity extends Activity {
 
     /** 0.54.4: the fatigue panel (FatigueModel version 1): headline, what built up and what today added, each part with its own number and weight, then the long explanation. */
     private void fillFatigue(LinearLayout c, HealthModel.Data d) {
+        if (d.fat != null && d.fat.length > 0) { fillFatigueV2(c, d); return; }      // RINGBUILD 0.123.0: Fatigue v2 replaces v1
         c.addView(caps("FATIGUE: HOW IT IS WORKED OUT"));
         FatigueModel.Result f = null;
         try { f = FatigueModel.compute(d.nights, d.day.sleepGoalH, d.stress, d.day.effort, d.day.night == null ? 0L : d.day.night.endTs, d.day.newestTs); } catch (Throwable ignored) { }
@@ -1924,6 +1990,118 @@ public class HealthActivity extends Activity {
         note(c, "Points add up to the score. A part that is left out hands its share to the others.");
         rows(c, Explain.fatigue());
     }
+
+    // >>> RINGBUILD 0.123.0: the Recovery v2, Stress v3 and Fatigue v2 panels
+    /** Recovery v2: the score, LAST NIGHT PART BY PART (value, your usual, tier, part x weight = points; the points add up to the score), SHOWN, NOT COUNTED, how it is worked out. */
+    private void fillRecoveryV2(LinearLayout c, HealthModel.Data d, TodayModel.Day day) {
+        c.addView(caps("RECOVERY: HOW IT IS WORKED OUT"));
+        RecoveryV2.Result r = null;
+        if (d != null && !d.recNights.isEmpty() && day.nowStat != null) { RecoveryV2.RingNight ln = d.recNights.get(d.recNights.size() - 1); if (ln.night.bed == day.nowStat.bed) r = ln.res; }
+        if (r == null) r = day.recV2;
+        if (r == null || !r.scored()) {
+            note(c, "Not shown yet. " + (r == null ? "It needs last night and " + UsualRule.MIN_N + " earlier nights in the 30 days before it." : r.why) + " Nights in the 30 days before: " + day.baselineNights + ".");
+            rows(c, Explain.recoveryV2()); return;
+        }
+        LinearLayout head = hrow();
+        head.addView(tv(Math.round(r.score) + "%", 46, DailyViews.recoveryColor(r.score), 600));
+        LinearLayout side = new LinearLayout(this); side.setOrientation(LinearLayout.VERTICAL); side.setPadding(dpi(14), 0, 0, 0);
+        side.addView(tv(RecoveryV2.bandName(r.band()), 16, INK, 600));
+        side.addView(tv("against your usual of " + r.baseNights + " nights in the 30 days before", 11.5f, MUT, 400));
+        head.addView(side);
+        c.addView(head, lp(-1, -2, 10));
+        try { double[] v1 = TodayModel.recovery(day.nowStat, day.earlierNights); kv(c, "Version 1 (2 inputs) would read", v1 == null ? "\u2014" : Math.round(v1[0]) + " %"); } catch (Throwable ignored) { }
+        c.addView(caps("LAST NIGHT, PART BY PART"), lp(-2, -2, 16));
+        double sum = 0;
+        for (int p = 0; p < RecoveryV2.N_COUNTED; p++) {
+            RecoveryV2.Part P = r.parts[p];
+            String v = P.counted ? String.format(Locale.UK, "%.0f x %.2f = %.1f", P.score, P.weight, P.contrib) : "left out";
+            kv(c, RecoveryV2.NAME[p] + "  (" + Math.round(RecoveryV2.WEIGHT[p] * 100) + " %)", v);
+            note(c, RecoveryV2.line(P));
+            if (P.counted) sum += P.contrib;
+        }
+        kv(c, "Points added up", String.format(Locale.UK, "%.1f \u2192 %d %%", sum, Math.round(r.score)));
+        note(c, "Each part is 0 to 100 from where last night sits in your usual (your median reads 50, the edges of your usual about 25 and 75); a part with no value is left out and the others share its weight. Breathing and skin count only when higher than usual: lower gets no credit.");
+        c.addView(caps("SHOWN, NOT COUNTED"), lp(-2, -2, 16));
+        for (int p = RecoveryV2.N_COUNTED; p < RecoveryV2.N_PARTS; p++) {
+            RecoveryV2.Part P = r.parts[p];
+            if (p == RecoveryV2.PERF && Double.isNaN(P.value)) { kv(c, RecoveryV2.NAME[p], "not on this page"); continue; }
+            kv(c, RecoveryV2.NAME[p], Double.isNaN(P.value) ? "\u2014" : RecoveryV2.valueText(p, P.value) + (RecoveryV2.UNIT[p].isEmpty() || p == RecoveryV2.RESTORE ? "" : " " + RecoveryV2.UNIT[p]) + (P.hasUsual() ? "  \u00b7  " + UsualRule.words(P.level) : ""));
+        }
+        note(c, "Shown for context with no weight: blood oxygen (no oximeter check), deep + REM (the stager is not good enough per night), pulse strength (unvalidated), the 7-night HRV trend, sleep debt and the day before's effort and stress (that is load, which Fatigue counts; counting it here too would count it twice). Beat coverage is the quality rule: under 70 % HRV and breathing count half and the night is striped, under 50 % they are left out.");
+        rows(c, Explain.recoveryV2());
+    }
+
+    /** Stress v3: today, the day strip, heart rate against expected, time by level, what held it at medium, the signs it counted, how it is worked out. */
+    private void fillStressV3(LinearLayout c, HealthModel.Data d) {
+        final StressV3.Result v = d.stress3; final StressModel.Result r = d.stress;
+        c.addView(caps("STRESS: TODAY"));
+        if (v == null || r == null) { note(c, "Not worked out yet."); rows(c, Explain.stressV3()); return; }
+        LinearLayout head = hrow();
+        head.addView(tv(v.today >= 0 ? String.valueOf(v.today) : "\u2014", 46, v.today >= 0 ? StressViews.levelColor(v.today) : MUT, 600));
+        LinearLayout side = new LinearLayout(this); side.setOrientation(LinearLayout.VERTICAL); side.setPadding(dpi(14), 0, 0, 0);
+        side.addView(tv(v.today >= 0 ? v.level() + " so far today" : "not scored yet", 16, INK, 600));
+        side.addView(tv(v.today >= 0 ? "out of 100, from " + HealthModel.hmShort(v.scoredMin * 60L) + " of scored minutes" : "needs about 30 minutes after your first hour awake", 11.5f, MUT, 400));
+        head.addView(side);
+        c.addView(head, lp(-1, -2, 10));
+        StringBuilder cmp = new StringBuilder();
+        if (!Double.isNaN(v.yesterday)) cmp.append("yesterday ").append(Math.round(v.yesterday));
+        if (!Double.isNaN(v.week)) { if (cmp.length() > 0) cmp.append("  \u00b7  "); cmp.append("your last week ").append(Math.round(v.week)); }
+        if (cmp.length() > 0) c.addView(tv(cmp.toString(), 12, MUT, 400), lp(-2, -2, 6));
+        if (v.today >= 0) { kv(c, "Last minutes", v.now >= 0 ? String.valueOf(v.now) : "\u2014"); kv(c, "Highest minute", v.peak >= 0 ? v.peak + " at " + hhmm(v.peakT) : "\u2014"); }
+        if (!r.bins.isEmpty()) {
+            c.addView(caps("THE DAY"), lp(-2, -2, 18));
+            View strip = new StressViews.DayStrip(this, r.bins, r.dayStart, r.nowT); strip.setClickable(true);
+            strip.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) { StressFullActivity.open(HealthActivity.this, StressFullActivity.MODE_TIME, 24); } });
+            c.addView(strip, lp(-1, dpi(130), 8));
+            note(c, "Each bar is 5 minutes (the mean of its scored minutes): green under 20, amber 20 to 49, red 50 and over. The ring above shows the minutes themselves. Tap for the full screen.");
+            c.addView(caps("HEART RATE AGAINST WHAT YOU WOULD EXPECT"), lp(-2, -2, 14));
+            View hrc = new StressViews.HrAgainstExpected(this, r.bins, r.nowT, 12); hrc.setClickable(true);
+            hrc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View w) { StressFullActivity.open(HealthActivity.this, StressFullActivity.MODE_TIME, 12); } });
+            c.addView(hrc, lp(-1, dpi(150), 8));
+            note(c, "Blue: your heart rate. Grey: what your steps, arm work, posture and the time of day explain. Amber between them: the part the score counts. Last 12 hours.");
+        }
+        c.addView(caps("TIME BY LEVEL"), lp(-2, -2, 14));
+        kv(c, "Low (under 20)", HealthModel.hmShort(v.lowMin * 60L));
+        kv(c, "Medium (20 to 49)", HealthModel.hmShort(v.medMin * 60L));
+        kv(c, "High (50 and over)", HealthModel.hmShort(v.highMin * 60L));
+        kv(c, "Held at medium by hard work", HealthModel.hmShort(v.cappedMin * 60L));
+        kv(c, "Less certain (striped)", HealthModel.hmShort(v.unsureMin * 60L));
+        c.addView(caps("WHAT IT USED TODAY"), lp(-2, -2, 14));
+        kv(c, "Arm work bands (your 60 / 80 / 93 %)", Double.isNaN(v.motEdges[0]) ? "not enough yet" : String.format(Locale.UK, "%.0f / %.0f / %.0f %% of seconds", 100 * v.motEdges[0], 100 * v.motEdges[1], 100 * v.motEdges[2]));
+        kv(c, "Posture offset", v.postureOn ? String.format(Locale.UK, "on (%.0f bpm between your two wrist positions)", v.postureSplitBpm) : "off (not enough of a difference)");
+        kv(c, "Minutes with HRV points", HealthModel.hmShort(v.hrvMin * 60L));
+        kv(c, "Minutes with skin-cooling points", HealthModel.hmShort(v.skinMin * 60L));
+        kv(c, "Breathing (shown, not counted)", Double.isNaN(v.brToday) ? "\u2014" : String.format(Locale.UK, "%.1f a minute (usual %s)", v.brToday, Double.isNaN(v.brUsual) ? "not known" : String.format(Locale.UK, "%.1f", v.brUsual)));
+        if (v.fallback) note(c, "Too few minutes in the movement cells yet: the baseline is the provisional one from your nights' resting heart rate.");
+        rows(c, Explain.stressV3());
+    }
+
+    /** Fatigue v2: the score and level, the four lanes with their points, the twelve parts (score, points, weight, detail), version 1 beside it, the no-ground-truth box. */
+    private void fillFatigueV2(LinearLayout c, HealthModel.Data d) {
+        c.addView(caps("FATIGUE: HOW IT IS WORKED OUT"));
+        FatigueV2.Result f = d.fat[d.fat.length - 1];
+        if (!f.scored()) { note(c, "Not scored yet: " + f.why); rows(c, Explain.fatigueV2()); return; }
+        LinearLayout head = hrow();
+        head.addView(tv(String.valueOf(f.rounded()), 46, fatigueColor(f.score), 600));
+        LinearLayout side = new LinearLayout(this); side.setOrientation(LinearLayout.VERTICAL); side.setPadding(dpi(14), 0, 0, 0);
+        side.addView(tv(f.level() + " fatigue", 16, INK, 600));
+        side.addView(tv("out of 100: 0 is nothing worse than your usual", 11.5f, MUT, 400));
+        head.addView(side);
+        c.addView(head, lp(-1, -2, 10));
+        try { FatigueModel.Result v1 = FatigueModel.compute(d.nights, d.day.sleepGoalH, d.stressV2, d.day.effort, d.day.night == null ? 0L : d.day.night.endTs, d.day.newestTs); if (v1 != null && v1.scored()) kv(c, "Version 1 would read", String.valueOf(v1.rounded())); } catch (Throwable ignored) { }
+        kv(c, "Added today (effort, time awake)", Double.isNaN(f.addedToday) ? "\u2014" : String.format(Locale.UK, "%.0f points", f.addedToday));
+        kv(c, "Sleep goal used", String.format(Locale.UK, "%.1f h (Sleep goal setting)", d.day.sleepGoalH));
+        c.addView(caps("THE FOUR LANES"), lp(-2, -2, 16));
+        for (int g = 0; g < FatigueV2.GROUPS; g++) kv(c, FatigueV2.GROUP_NAME[g], Double.isNaN(f.lane[g]) ? "not worked out" : Math.round(f.lane[g]) + "  \u2192  " + String.format(Locale.UK, "%.1f points", f.lanePts[g]) + (f.laneFull[g] ? "" : "  (fewer data)"));
+        c.addView(caps("THE TWELVE PARTS"), lp(-2, -2, 16));
+        for (String[] ln : FatigueV2.lines(f)) {
+            kv(c, ln[0] + "  (" + ln[3] + " %)", "-".equals(ln[1]) ? "left out" : ln[1] + (ln[2].isEmpty() ? "" : "  \u2192  " + ln[2] + " points"));
+            note(c, ln[4] + ".");
+        }
+        note(c, "Points add up to the score. A part that cannot be worked out is left out and the others share its weight. " + FatigueV2.NO_TRUTH);
+        rows(c, Explain.fatigueV2());
+    }
+    // <<< RINGBUILD
 
     private static String tierWord(int t) { return t == AlertEngine.CHECK ? "CHECK" : t == AlertEngine.WATCH ? "WATCH" : t == AlertEngine.GREEN ? "usual" : "not enough data"; }
 
@@ -2047,7 +2225,7 @@ public class HealthActivity extends Activity {
         rb = new String[] {rb[0], rb[1], rb[2], hasStress ? String.valueOf(stx.today) : "\u2014"};
         String[] rl = {"RECOVERY", "EFFORT", "SLEEP", "STRESS"};
         final boolean hasAct = actMin >= 0; final int goalMin = Math.max(30, actGoal);      // 0.54.0: ACTIVE, all-day moving time against the goal set on the Activity screen
-        String[] rcap = {Double.isNaN(rec) ? "needs " + TodayModel.MIN_BASELINE + " nights" : "vs your last " + day.baselineNights + " nights", "of 21 today",
+        String[] rcap = {Double.isNaN(rec) ? "needs " + TodayModel.recoveryNeeds() + " nights" : "vs your last " + day.baselineNights + " nights", "of 21 today",      // RINGBUILD: recoveryNeeds (v2: 5 nights)
                 n == null ? "no night yet" : HealthModel.hmShort((long) ((n.tstH + day.napH) * 3600)) + " of " + String.format(java.util.Locale.UK, "%.1f", day.sleepGoalH) + " h goal",
                 hasStress ? (Double.isNaN(stx.week) ? stx.level() + " today" : "usual " + Math.round(stx.week)) : "not scored"};      // 0.53.5: against your own usual of the last week
         rcap[0] = Double.isNaN(rec) ? "needs nights" : "vs " + day.baselineNights + " nights"; rcap[2] = n == null ? "no night yet" : HealthModel.hmShort((long) ((n.tstH + day.napH) * 3600)) + " of " + String.format(java.util.Locale.UK, "%.1f", day.sleepGoalH) + " h";      // shorter captions: four rings share the row
@@ -2057,8 +2235,9 @@ public class HealthActivity extends Activity {
         rl = new String[] {"RECOVERY", "EFFORT", "ACTIVE", "SLEEP", "STRESS"};
         rcap = new String[] {rcap[0], rcap[1], hasAct ? "goal " + (goalMin % 60 == 0 ? (goalMin / 60) + " h" : ActivityPlus.hmClock(goalMin)) : "no data", rcap[2], rcap[3]};
         // 0.54.4: the FATIGUE ring (FatigueModel version 1): built up over days plus what today added; six rings go four to a row
-        FatigueModel.Result fat = null;
-        try { fat = FatigueModel.compute(d.nights, day.sleepGoalH, d.stress, day.effort, n == null ? 0L : n.endTs, day.newestTs); } catch (Throwable ignored) { }
+        // >>> RINGBUILD 0.123.0: the FATIGUE ring = Fatigue v2 (worked out on the load thread: HealthModel.rings), no compute on the UI thread
+        final FatigueV2.Result fat = d.fat != null && d.fat.length > 0 ? d.fat[d.fat.length - 1] : null;
+        // <<< RINGBUILD
         final boolean hasFat = fat != null && fat.scored();
         rf = new float[] {rf[0], rf[1], rf[2], rf[3], rf[4], hasFat ? Math.max(0.02f, (float) (fat.score / 100.0)) : 0f};
         rc = new int[] {rc[0], rc[1], rc[2], rc[3], rc[4], hasFat ? fatigueColor(fat.score) : 0xFF8A93A0};
@@ -2081,6 +2260,7 @@ public class HealthActivity extends Activity {
         rcap = java.util.Arrays.copyOf(rcap, 8); rcap[7] = TrendsRing.cap(trm);
         DailyViews.RingsView rings = new DailyViews.RingsView(this, rf, rc, rb, rl, rcap);
         rings.setTrends(7, trm); todayRings = rings;
+        try { rings.setLanes(gridModels(d, rb[3])); } catch (Throwable ignored) { }      // RINGBUILD 0.123.0: Today's lane rings, 3 to a row (MOCK_R R3b)
         try {
             TrendsRing.request(getApplicationContext(), d, trm, new TrendsRing.Done() { @Override public void onModel(final TrendsRing.Model m) {
                 ui.post(new Runnable() { @Override public void run() { try { if (todayRings != null) todayRings.setTrends(7, m); } catch (Throwable ignored) { } } });
@@ -2634,6 +2814,7 @@ public class HealthActivity extends Activity {
         int n = d == null ? 0 : d.readings.size();
         col.addView(head("ECG", n == 0 ? "Take your first reading" : "Your heart, beat by beat", null));      // 0.97.0: board 17
         col.addView(startEcgButton(), lp(-1, Math.max(dpi(54), tapMin()), 16));      // 0.117.0 (F5): Start first, also when there are readings
+        try { View lc = LeadPage.card(this, null); if (lc != null) col.addView(lc, lp(-1, -2, 14)); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX): the Lead runs card (hidden in copy A when no other copy is installed)
         final boolean resE = UxKit.research(this);
         try {                                                                  // 0.61.0: the answer first
             long nowMs = System.currentTimeMillis(); int n7 = 0, ab = 0;
@@ -2690,26 +2871,15 @@ public class HealthActivity extends Activity {
         if (lastEnd > 0 && System.currentTimeMillis() - lastEnd < 6 * 60000L && (n == 0 || d.readings.get(0).timeMs < lastEnd - 300000L)) {
             col.addView(rowCard("Preparing your report\u2026", "This list fills in by itself.", null), lp(-1, -2, 12));
         }
-        if (d != null) {
-            // 0.27.0: readings grouped by day, newest first. Today and yesterday open; older days folded (tap a day to open or close it).
-            java.text.SimpleDateFormat dk = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.UK), dl = new java.text.SimpleDateFormat("EEE d MMM", Locale.UK);
-            String today = dk.format(new java.util.Date()), yest = dk.format(new java.util.Date(System.currentTimeMillis() - 86400000L));
-            java.util.LinkedHashMap<String, java.util.List<HealthModel.Reading>> days = new java.util.LinkedHashMap<>();
-            for (HealthModel.Reading r : d.readings) { long u = readingUnix(r); String k = u > 0 ? dk.format(new java.util.Date(u * 1000L)) : "undated"; java.util.List<HealthModel.Reading> l = days.get(k); if (l == null) { l = new java.util.ArrayList<>(); days.put(k, l); } l.add(r); }
-            for (java.util.Map.Entry<String, java.util.List<HealthModel.Reading>> e : days.entrySet()) {
-                final String k = e.getKey(); java.util.List<HealthModel.Reading> rs = e.getValue();
-                String label = k.equals(today) ? "Today" : k.equals(yest) ? "Yesterday" : k.equals("undated") ? "Undated" : k;
-                if (!k.equals(today) && !k.equals(yest) && !k.equals("undated")) try { label = dl.format(dk.parse(k)); } catch (Exception ignored) { }
-                String best = null; for (HealthModel.Reading r : rs) if (r.grade != null && !"-".equals(r.grade)) { String g = r.grade.toUpperCase(Locale.UK); if (best == null || g.compareTo(best) < 0) best = g; }
-                boolean open = openDays.contains(k) || (!closedDays.contains(k) && (k.equals(today) || k.equals(yest)));
-                final String head = label + (best != null ? "  \u00b7  best grade " + best : "");
-                final TextView ht = tv(head + (open ? "   \u25be" : "   \u25b8"), 13, INK, 600); ht.setPadding(dpi(4), dpi(10), dpi(4), dpi(6));
-                final LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setVisibility(open ? View.VISIBLE : View.GONE);
-                for (final HealthModel.Reading r : rs) box.addView(readingCard(r), lp(-1, -2, 12));
-                ht.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { boolean nowOpen = box.getVisibility() != View.VISIBLE; box.setVisibility(nowOpen ? View.VISIBLE : View.GONE); ht.setText(head + (nowOpen ? "   \u25be" : "   \u25b8")); if (nowOpen) { openDays.add(k); closedDays.remove(k); } else { closedDays.add(k); openDays.remove(k); } } });
-                col.addView(ht, lp(-1, -2, 2)); col.addView(box, lp(-1, -2, 4));
-            }
+        // ---- 0.123.0 (READUX) begin: the readings by day (0.27.0, folded days) are now the Readings page (ReadingsActivity: shelves, time x tag grid, search, chips, every action);
+        //      one card here opens it. readingCard, openDays and closedDays stay for now (unused).
+        if (n > 0) {
+            try {
+                col.addView(rowCard("All readings  \u203a", ReadingsActivity.entryLine(d.readings), new View.OnClickListener() { @Override public void onClick(View v) {
+                    startActivity(new Intent(HealthActivity.this, ReadingsActivity.class)); } }), lp(-1, -2, 12));
+            } catch (Throwable ignored) { }
         }
+        // ---- 0.123.0 (READUX) end
         // every tool under one link
         LinearLayout tc = card(16);
         tc.addView(caps("TOOLS"));
@@ -3099,7 +3269,7 @@ public class HealthActivity extends Activity {
         if (d != null && d.readings != null && d.readings.size() > 1) {
             LinearLayout rc = card(16);
             rc.addView(caps("SAVED READINGS"));
-            rc.addView(tv("Tap one to open its report. All of them are listed by day below.", 13, INK, 400), lp(-2, -2, 6));
+            rc.addView(tv("Tap one to open its report. All of them are on the Readings page.", 13, INK, 400), lp(-2, -2, 6));      // 0.123.0 (READUX): was 'listed by day below'
             LinearLayout rr = new LinearLayout(this); rr.setOrientation(LinearLayout.HORIZONTAL);
             int shown = 0;
             for (final HealthModel.Reading q : d.readings) {
@@ -3115,6 +3285,9 @@ public class HealthActivity extends Activity {
                 if (++shown >= 3) break;
             }
             rc.addView(rr, lp(-1, -2, 10));
+            TextView all = tv("All readings  \u203a", 13.5f, BLUE, 600); all.setPadding(0, dpi(8), dpi(12), dpi(4)); all.setMinHeight(tapMin());      // 0.123.0 (READUX): opens the Readings page
+            all.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, ReadingsActivity.class)); } });
+            rc.addView(all, lp(-2, -2, 6));
             col.addView(rc, lp(-1, -2, 12));
         }
     }
@@ -3823,6 +3996,10 @@ public class HealthActivity extends Activity {
         followNote(gR.body, "The strap settings and AFE readers below are buttons, not settings: they work in every copy.");      // 0.108.0
         gR.body.addView(toggleRow("Show the packet counters on the screen", ctl, "ecg_packets_open"), lp(-1, dpi(52), 6));
         gR.body.addView(toggleRow("Research: averaged beat, QT and HRV from 12.8 s", ctl, "ecg_settle128", false), lp(-1, -2, 0));      // 0.39.0
+        // >>> RINGBUILD 0.123.0: Recovery v1 for a while (RingRules.recoveryV1, read at each load)
+        gR.body.addView(toggleRow("Recovery: the old rule (version 1, two inputs)", getSharedPreferences(RingRules.PREFS, MODE_PRIVATE), RingRules.K_REC_V1, false), lp(-1, -2, 0));
+        { TextView rv = tv("Off by default: Recovery uses version 2 (HRV, sleeping heart rate, time asleep, breathing, skin temperature and how early the heart rate settles, each against your usual of the 30 days before). On: the 0.122 rule (resting heart rate and HRV against 4 to 14 earlier nights) on Today, the ring page, Trends and the export, from the next refresh.", 11.5f, MUT, 400); rv.setLineSpacing(0, 1.2f); gR.body.addView(rv, lp(-1, -2, 4)); }
+        // <<< RINGBUILD
         gR.body.addView(toggleRow("Set the strap clock to the sub-second", ctl, "clock_subsec"), lp(-1, dpi(52), 0));
         gR.body.addView(toggleRow("Write reconstructed_waveform files (old pulse-packet rebuild, unused)", ctl, "write_reconstructed", false), lp(-1, dpi(52), 0));      // 0.39.0
         gR.body.addView(toggleRow("Live motion capture (test)", ctl, "imu_live_test", false), lp(-1, dpi(52), 0));

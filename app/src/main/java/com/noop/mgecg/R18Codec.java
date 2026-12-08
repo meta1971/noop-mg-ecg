@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// 0.123.0 (8 Dec 2026, EXPORTFIX): scanFile(file, v, chunk, sel): frames are looked at in place and only the wanted ones copied (export: stored ECG and pulse packets).
 // 0.69.0 (17 Nov 2026): CSV header column 'cadence' renamed 'step_interval' (the field is an interval, about x 5 ms, decode log 205.4); no reader by that name exists in the repo. Exports made before 0.69.0 keep the old name.
 
 import java.util.Locale;
@@ -122,7 +123,14 @@ final class R18Codec {
      *  (the All data export read every history file whole and the app died; decode log 155). */
     static int scanFile(java.io.File file, Visitor v) throws java.io.IOException { return scanFile(file, v, 4 << 20); }
 
-    static int scanFile(java.io.File file, Visitor v, int chunk) throws java.io.IOException {
+    static int scanFile(java.io.File file, Visitor v, int chunk) throws java.io.IOException { return scanFile(file, v, chunk, null); }
+
+    /** 0.123.0 (EXPORTFIX): which CRC-valid frames to hand over, looked at in place (d[off .. off + len)), before any copy is made. */
+    interface Select { boolean want(byte[] d, int off, int len); }
+
+    /** 0.123.0: as scanFile(file, v, chunk), but only frames sel wants are copied and visited (null = all; the same frames, the same order). The export reads only the
+     *  stored-ECG and pulse-packet frames of the history files: the per-second records (most frames) are no longer copied one by one for nothing. */
+    static int scanFile(java.io.File file, Visitor v, int chunk, Select sel) throws java.io.IOException {
         final int MAXF = 8 + 65535;                                   // the longest frame the length field allows
         byte[] d = new byte[Math.max(chunk, 2 * MAXF) + MAXF]; int have = 0, n = 0; boolean eof = false;
         try (java.io.InputStream in = new java.io.FileInputStream(file)) {
@@ -138,9 +146,11 @@ final class R18Codec {
                     c.update(d, i + 8, tot - 12);
                     long want = (d[i + tot - 4] & 0xffL) | ((d[i + tot - 3] & 0xffL) << 8) | ((d[i + tot - 2] & 0xffL) << 16) | ((d[i + tot - 1] & 0xffL) << 24);
                     if (c.getValue() != want) { i++; continue; }
-                    byte[] f = new byte[tot];
-                    System.arraycopy(d, i, f, 0, tot);
-                    v.frame(f);
+                    if (sel == null || sel.want(d, i, tot)) {
+                        byte[] f = new byte[tot];
+                        System.arraycopy(d, i, f, 0, tot);
+                        v.frame(f);
+                    }
                     n++;
                     i += tot;
                 }

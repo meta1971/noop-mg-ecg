@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the Lead runs card under the page's title (LeadPage.card; hidden while a reading runs), openLeadPage() (copy A: the Lead runs page; B and C: the old sheet),
+// speak() (the page's spoken cues through this page's speech engine). Readings, the pill and everything else are unchanged.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the heart-rate ring fills against the app's one maximum (HrProfile.maxHr), not the old 'today' maxhr (167).
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 8): the live S-dip line says its R is raw (not moved for the time of day; the 0.176 R - 194 line was fitted on raw R). Words only.
 // FILE VERSION 0.119.0 (6 Dec 2026): Lab sheet rows carry the badge of what they need (needLine, RunNeeds: guided tests A to G, T, every lead run, S); the lead runs are listed hands only first; leadStart("L12") asks for the chest pair (L12a V1 + V4, L12b V2 + V5, L12c V3 + V6) as L6 asks for its site. Nothing else changes.
@@ -347,6 +349,7 @@ final class EcgPage {
         a.readingTag = pref("reading_tag", a.readingTag); a.positionTag = pref("position_tag", a.positionTag);
         if (!a.readingTag.isEmpty() && System.currentTimeMillis() - pr.getLong("reading_tag_ms", 0L) > NewLookActivity.TAG_FRESH_MS) { a.readingTag = ""; pr.edit().putString("reading_tag", "").apply(); }      // 0.71.3: an old posture tag is not shown as if it applied now
         try { buildHeader(col); } catch (Throwable e) { fail("header", e); }
+        try { leadCard = LeadPage.card(a, this); if (leadCard != null) col.addView(leadCard, lp(-1, -2, 14)); } catch (Throwable e) { fail("lead runs card", e); }      // 0.123.0 (LEADUX): the Lead runs card at the top
         try { buildStatus(col); } catch (Throwable e) { fail("status card", e); }
         try { buildRings(col); } catch (Throwable e) { fail("rings", e); }
         try { buildLive2(col); } catch (Throwable e) { fail("live screen", e); }      // 0.93.0
@@ -727,6 +730,7 @@ final class EcgPage {
             if (avgCard != null) avgCard.setVisibility(run || (done && lastOut != null) ? View.VISIBLE : View.GONE);
             if (setupCard != null) setupCard.setVisibility(run ? View.GONE : View.VISIBLE);
             if (leadPill != null) leadPill.setVisibility(run || !res ? View.GONE : View.VISIBLE);
+            if (leadCard != null) leadCard.setVisibility(run ? View.GONE : View.VISIBLE);      // 0.123.0 (LEADUX): the card's own content hides itself when no other copy is installed (Simple mode)
             if (labRow != null) labRow.setVisibility(res ? View.VISIBLE : View.GONE);
             if (done && doneFor != startMs / 1000L) { doneFor = startMs / 1000L; doneReport = null; }
             try { if (done && doneReport == null) doneReport = reportFor(dir(), startMs / 1000L); showDone(); } catch (Throwable ignored) { }
@@ -897,6 +901,18 @@ final class EcgPage {
     /** 0.104.0: the lead-run check found something: the cue pill may take three lines and the phone gives one long buzz. */
     void leadBuzz() { try { cueLines = 3; if (cueView != null && cueView.getMaxLines() < 3) cueView.setMaxLines(3); if (start != null) start.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); } catch (Throwable ignored) { } }
     private View leadPill;      // 0.104.0: "3-lead and 6-lead run", above START (LeadSheet)
+    private View leadCard;      // 0.123.0 (LEADUX): the Lead runs card under the page's title (LeadPage.card)
+    /** 0.123.0 (LEADUX): the Lead runs page (copy A; copies B and C get the old sheet, which says runs start from A). */
+    void openLeadPage() { try { if (running) { a.toast("A reading is running. Tap STOP to end it."); return; } initTts(); if (CopyB.B) LeadSheet.openMenu(this, a); else LeadPage.open(this, a); } catch (Throwable e) { fail("lead runs page", e); } }
+    /** 0.123.0 (LEADUX): one spoken cue of the Lead runs page through this page's speech engine, on the alarm stream like the guided runs' cues. flush = cut what is being said (the countdown). Main thread. */
+    void speak(String text, boolean flush) {
+        try {
+            initTts();
+            if (tts == null || !ttsOk || text == null || text.isEmpty()) return;
+            android.os.Bundle b = new android.os.Bundle(); b.putInt(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_ALARM);
+            tts.speak(text, flush ? android.speech.tts.TextToSpeech.QUEUE_FLUSH : android.speech.tts.TextToSpeech.QUEUE_ADD, b, "lead");
+        } catch (Throwable ignored) { }
+    }
 
     /** 0.45.0 (b): true while a lift of the fingers would end the reading (free reading, auto-stop on, at least 60 s and LIFT_MIN_CLEAN clean beats in). */
     boolean liftStopArmed() {

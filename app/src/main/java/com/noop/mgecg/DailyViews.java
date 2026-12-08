@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): RingsView: with lane models (setLanes) Today's grid goes 3 to a row (MOCK_R R3b: rings up to 100 dp, the number 18-25 dp) and each ring is
+//   its page ring at Today size (LaneRingView's operations, no words round it), drawing the score lanes only (Recovery: the band lane; Fatigue: each day's score); Sleep = the
+//   small Rest ring; the Trends ring as before. Recovery colour and plan cut-offs from RingRules.
 // FILE VERSION 0.122.0 (7 Dec 2026): (INT122) breathing: B122-N2's decimals (SleepNight.brDec) on B122-R's band (UsualRule floor 0.94 a minute of band width = SD 0.70);
 //   B122-N2's 0.5 SD floor (BR_SD_FLOOR) is not kept: the band floor is wider, so one old 0.47 step still cannot be coloured.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) monitor: breathing shows decimals as SleepNight.brText (1 only when the night median is that precise) and its smallest spread is
@@ -50,13 +53,13 @@ final class DailyViews {
     static int heartColor(int tier) { return tier == AlertEngine.CHECK ? RED : tier == AlertEngine.WATCH ? AMBER : tier == AlertEngine.GREEN ? RING_HEART : 0xFF8A93A0; }
 
     /** Recovery band colour: 67 and over green, 34 to 66 amber, below that red. */
-    static int recoveryColor(double r) { return Double.isNaN(r) ? GREY : r >= 67 ? OK : r >= 34 ? AMBER : RED; }
+    static int recoveryColor(double r) { return Double.isNaN(r) ? GREY : r >= RingRules.REC_HIGH_FROM ? OK : r >= RingRules.REC_LOW_FROM ? AMBER : RED; }      // 0.123.0: cut-offs in one place
 
     /** A plan for the day from recovery, as an effort range on the 0 to 21 scale. An estimate, not advice. */
     static String plan(double recovery) {
-        if (Double.isNaN(recovery)) return "Recovery appears after four nights are logged. Until then there is no effort target.";
-        if (recovery >= 67) return "Recovered. An effort of about 14 to 18 would suit today.";
-        if (recovery >= 34) return "Partly recovered. An effort of about 10 to 14 would suit today.";
+        if (Double.isNaN(recovery)) return "Recovery appears after " + TodayModel.recoveryNeeds() + " nights are logged. Until then there is no effort target.";
+        if (recovery >= RingRules.REC_HIGH_FROM) return "Recovered. An effort of about 14 to 18 would suit today.";
+        if (recovery >= RingRules.REC_LOW_FROM) return "Partly recovered. An effort of about 10 to 14 would suit today.";
         return "Not recovered. Keeping effort under about 10 would suit today.";
     }
 
@@ -105,14 +108,26 @@ final class DailyViews {
         }
         // 0.54.4: up to 3 rings stay in one row (as before); 4 or more go 4 to a row, bigger than the 5-in-a-row of 0.54.0, and the last row is centred
         static final int GRID_PER_ROW = 4;
+        // >>> RINGBUILD 0.123.0: Today's lane rings (MOCK_R R3b): 3 to a row, rings up to 100 dp
+        static final int LANE_PER_ROW = 3; static final float LANE_DIA_DP = 100f;
+        private LaneRingLayout.Model[] lanes; private LaneRingView.Painter painter; private List<LaneRingLayout.Op>[] laneOps; private int[] laneOpsPx;
+        /** Ring i drawn as its lane ring (LaneRingLayout.gridOf: score lanes only, no words round it) where ms[i] is not null; the grid goes 3 to a row. */
+        @SuppressWarnings("unchecked")
+        void setLanes(LaneRingLayout.Model[] ms) {
+            lanes = ms; laneOps = ms == null ? null : new List[ms.length]; laneOpsPx = ms == null ? null : new int[ms.length];
+            if (ms != null && painter == null) painter = new LaneRingView.Painter(getContext());
+            requestLayout(); invalidate();
+        }
+        private int gridPer() { return lanes != null ? LANE_PER_ROW : GRID_PER_ROW; }
+        // <<< RINGBUILD
         private boolean grid() { return frac.length > 3; }
-        private int perRow() { return grid() ? GRID_PER_ROW : Math.max(1, frac.length); }
-        private float gridDia(Context c, float w) { return Math.min(w / GRID_PER_ROW - dp(c, 8), dp(c, 92)); }
+        private int perRow() { return grid() ? gridPer() : Math.max(1, frac.length); }
+        private float gridDia(Context c, float w) { return lanes != null ? Math.min(w / LANE_PER_ROW - dp(c, 8), dp(c, LANE_DIA_DP)) : Math.min(w / GRID_PER_ROW - dp(c, 8), dp(c, 92)); }
         private float rowH(Context c, float w) { return grid() ? dp(c, 4) + gridDia(c, w) + dp(c, 50) : 0f; }
         @Override protected void onMeasure(int wSpec, int hSpec) {
             int w = View.MeasureSpec.getSize(wSpec);
             if (grid() && View.MeasureSpec.getMode(hSpec) != View.MeasureSpec.EXACTLY) {
-                int rows = (frac.length + GRID_PER_ROW - 1) / GRID_PER_ROW;
+                int rows = (frac.length + gridPer() - 1) / gridPer();
                 setMeasuredDimension(w, Math.round(rows * rowH(getContext(), w) + dp(getContext(), 4)));
             } else super.onMeasure(wSpec, hSpec);
         }
@@ -120,11 +135,12 @@ final class DailyViews {
         int ringAt(float x, float y) {
             int nr = frac.length; float w = getWidth(); if (nr == 0 || w <= 0) return -1;
             if (!grid()) return Math.max(0, Math.min(nr - 1, (int) (x / (w / nr))));
-            float rh = rowH(getContext(), w); int row = (int) (y / rh); int rows = (nr + GRID_PER_ROW - 1) / GRID_PER_ROW;
+            int per = gridPer();
+            float rh = rowH(getContext(), w); int row = (int) (y / rh); int rows = (nr + per - 1) / per;
             if (row < 0 || row >= rows) return -1;
-            int count = Math.min(GRID_PER_ROW, nr - row * GRID_PER_ROW); float off = (GRID_PER_ROW - count) / 2f;
-            int ci = (int) Math.floor(x / (w / GRID_PER_ROW) - off);
-            return ci < 0 || ci >= count ? -1 : row * GRID_PER_ROW + ci;
+            int count = Math.min(per, nr - row * per); float off = (per - count) / 2f;
+            int ci = (int) Math.floor(x / (w / per) - off);
+            return ci < 0 || ci >= count ? -1 : row * per + ci;
         }
         @Override protected void onDraw(Canvas cv) {
             Context c = getContext();
@@ -138,6 +154,28 @@ final class DailyViews {
                 float off = (per - count) / 2f;
                 float cx = cellW * (off + colI + 0.5f), top = dp(c, 4) + row * rh;
                 float f = Math.max(0f, Math.min(1f, frac[i]));
+                // >>> RINGBUILD 0.123.0: a lane ring (its page ring at Today size) with the number fitted inside its sphere
+                if (g && lanes != null && i < lanes.length && lanes[i] != null) {
+                    try {
+                        int px = Math.max(1, Math.round(dia));
+                        if (laneOps[i] == null || laneOpsPx[i] != px) { laneOps[i] = painter.render(lanes[i], px, false); laneOpsPx[i] = px; }
+                        painter.draw(cv, laneOps[i], cx - px / 2f, top);
+                        float R = LaneRingLayout.sphereR(px, density, lanes[i].lanes.length), maxW = 2f * R * 0.64f;
+                        Paint t = paint(INK); t.setTextAlign(Paint.Align.CENTER); t.setTypeface(font(c, 300));
+                        float size = Math.min(dp(c, big[i].length() > 3 ? 19 : 25), 2f * R * 0.62f); t.setTextSize(size);
+                        float tw = t.measureText(big[i]); if (tw > maxW && tw > 0f) { size = size * maxW / tw; t.setTextSize(size); }
+                        t.setTextSize(size * (i == pulseRing && !"--".equals(big[i]) ? pulse : 1f));
+                        cv.drawText(big[i], cx, top + px / 2f + size * 0.34f, t);
+                        Paint l = paint(INK); l.setTextAlign(Paint.Align.CENTER); l.setTypeface(font(c, 400)); l.setTextSize(dp(c, 10f)); l.setLetterSpacing(0.08f);
+                        float lw = l.measureText(label[i]); if (lw > cellW - dp(c, 4) && lw > 0f) l.setTextSize(dp(c, 10f) * (cellW - dp(c, 4)) / lw);
+                        cv.drawText(label[i], cx, top + dia + dp(c, 20), l);
+                        Paint k = paint(MUT); k.setTextAlign(Paint.Align.CENTER); k.setTypeface(font(c, 400)); k.setTextSize(dp(c, 9.5f));
+                        float kw = k.measureText(cap[i]); if (kw > cellW - dp(c, 4) && kw > 0f) k.setTextSize(dp(c, 9.5f) * (cellW - dp(c, 4)) / kw);
+                        cv.drawText(cap[i], cx, top + dia + dp(c, 36), k);
+                        continue;
+                    } catch (Throwable e) { lanes[i] = null; }      // a ring that cannot be drawn this way falls back to the sphere below
+                }
+                // <<< RINGBUILD
                 boolean sphere = false;
                 if (!sphereFailed) {
                     try { sphere = SphereRing.draw(cv, density, cx, top + dia / 2f, dia, f, col[i], SPHERE_SEED + i, trace(i)); }

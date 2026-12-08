@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the pill opens the Lead runs page in copy A (LeadPage; B and C keep this sheet); the result card, once every packet of the run is in, ends with NEXT RUN
+// (LeadNext: the most useful next run and why, or the set's next run) and a button to the page. Every result, line, log and panel is unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026): hands-only runs L9 to L12 and what every run needs. The sheet groups its runs by RunNeeds (HANDS ONLY first, then NEEDS A WIRE + FOIL) and every run card carries its badge
 // and what to have ready. Result cards: L9 (Goldberger aVF: w, the fit, C's gains, aVF against I / 2 + III, four aligned panels; log LEAD_GOLDBERGER), L10 (the floor: noise bands per strap, the ECG left on B and C
 // averaged on A's beats, B + C, the hand's share; A's beat and the floor averages on their own scale; log LEAD_FLOOR), L11 (the L8 gain match card as it is, plus the noise against the newest L8 run and the long-reading
@@ -73,7 +75,7 @@ final class LeadSheet {
         LeadLink.attach(a);
         TextView pill = HeartGraph.pill(a, "3-lead and 6-lead run  ›", 0x1A2FA8F0, BLUE);
         pill.setTextSize(14); pill.setContentDescription("3-lead and 6-lead run: choose a run with two or three straps");
-        pill.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!p.isRunning()) openMenu(p, a); } });
+        pill.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!p.isRunning()) p.openLeadPage(); } });      // 0.123.0 (LEADUX): copy A opens the Lead runs page, B and C this sheet
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, dp(a, 40)); l.bottomMargin = dp(a, 10);
         int at = start == null ? -1 : bar.indexOfChild(start);
         if (at >= 0) bar.addView(pill, at, l); else bar.addView(pill, l);
@@ -214,6 +216,7 @@ final class LeadSheet {
         SixLead.Same same;                                      // 0.114.0: the gain match of run L8 (null for every other run)
         // 0.119.0: the hands-only runs (null for every other run)
         HandLeads.Gold gold; HandLeads.Floor floor; HandLeads.Chest chest; HandLeads.Arms arms; List<String> armLines; String handLog;
+        LeadNext.Pick next;      // 0.123.0 (LEADUX): the most useful next run once this run's packets are all in (null = none worked out)
     }
 
     private static Loaded load(File dir, String key, String me) {
@@ -256,6 +259,7 @@ final class LeadSheet {
             else l.gainsNote = "Stored strap gains (" + LeadGains.line(stored) + ") do not cover every strap of this run.";
         }
         l.rows = LeadHistory.earlier(l.all, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.MAX_ROWS, stored);
+        try { if (LeadStore.waiting(run0, l.have).isEmpty()) l.next = LeadNext.pick(LeadNext.summarise(l.all), System.currentTimeMillis(), java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX)
         return l;
     }
 
@@ -279,6 +283,9 @@ final class LeadSheet {
             if (x.isShowing()) f.run();
         }
     }
+
+    /** 0.123.0 (LEADUX): the result card that shows now (main thread), for its "Continue the set" / "Open Lead runs" button. */
+    static WeakReference<Dialog> openCard = new WeakReference<>(null);
 
     /** The same card; onDismiss (null = none) runs once when it closes. True when the card is showing (false: it could not open, onDismiss will not run). */
     static boolean openResult(final Activity a, final String key, final Runnable onDismiss) {
@@ -322,6 +329,7 @@ final class LeadSheet {
                 } }, "lead-result").start();
             } };
             col.setTag(fill);      // the card itself keeps its fill alive; LeadLink holds it only weakly
+            openCard = new WeakReference<>(d);      // 0.123.0 (LEADUX): LeadPage.fromResult closes it
             final Redraw listener = new Redraw(d, fill);
             LeadLink.onChange = listener;
             d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { @Override public void onDismiss(android.content.DialogInterface x) {
@@ -367,7 +375,7 @@ final class LeadSheet {
         if (!wait.isEmpty()) {
             LinearLayout c = card(a);
             c.addView(t(a, wait, 14, GOLD, 600));
-            c.addView(t(a, "A strap's packet arrives when its copy has stopped and worked out its beats, a few seconds after the stop. If it stays away, open that copy, tap “3-lead and 6-lead run” and then Send again in the row of this run.", 12, MUT, 400), lp(a, -1, -2, 4));
+            c.addView(t(a, "A strap's packet arrives when its copy has stopped and worked out its beats, a few seconds after the stop. If it stays away, open that copy, tap the Lead runs card on its ECG page, then Send again in the row of this run.", 12, MUT, 400), lp(a, -1, -2, 4));
             if (newRun(run)) c.addView(t(a, NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // review fix
             else if (TriGo.isHandRun(run)) c.addView(t(a, HandText.NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // 0.119.0
             col.addView(c, lp(a, -1, -2, 10));
@@ -442,6 +450,16 @@ final class LeadSheet {
                 }
                 col.addView(c, lp(a, -1, -2, 6));
             }
+        }
+        if (l.next != null && !l.next.code.isEmpty() && !CopyB.B) {      // 0.123.0 (LEADUX): every packet is in: the most useful next run, and the set's next run
+            LinearLayout c = card(a);
+            TextView cap = t(a, "NEXT RUN", 11, TEAL, 600); cap.setLetterSpacing(0.12f); c.addView(cap);
+            final String setNext = LeadPage.setNext();
+            c.addView(t(a, setNext.isEmpty() ? LeadNext.line(l.next) : "Your set: " + LeadNext.shortCode(setNext) + "  ·  " + LeadNext.title(setNext) + "  ·  " + LeadPage.setLeftText(), 13.5f, INK, 500), lp(a, -1, -2, 6));
+            TextView go = button(a, setNext.isEmpty() ? "Open Lead runs  ›" : "Continue the set  ›", true);
+            go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LeadPage.fromResult(a); } });
+            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, dp(a, 42)); gl.topMargin = dp(a, 10); c.addView(go, gl);
+            col.addView(c, lp(a, -1, -2, 12));
         }
         col.addView(t(a, "Research display from wrist straps, not a 12-lead ECG and not a diagnosis.", 11, MUT, 400), lp(a, -1, -2, 12));
     }

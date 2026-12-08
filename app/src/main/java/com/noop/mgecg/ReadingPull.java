@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (8 Dec 2026, EXPORTFIX): make() deletes its pending zip when the write fails (makeBatch already did); the zip stays pending (IS_PENDING = 1) until complete, as before.
+
 // FILE VERSION 0.116.0 (6 Dec 2026): ecg_500hz_live.csv and ecg_500hz_stored_r16.csv get a LAST column 'counts' (the strap's own signed R16 number, no scale; old parsers keep working);
 //   the README says which scale the microvolts use and that counts is the strap's number. build() adds the sensor-chip check of this pull's console (AfeHealth: README line, and the
 //   afe_health note when the reading has none yet) and the R16 integrity note r16_integrity of this pull (CrossChecks.integrity: live and stored copies, CRC, counter gaps, short
@@ -229,6 +231,7 @@ final class ReadingPull {
         busy = true; Toast.makeText(a, "Collecting everything for this reading (about 20 seconds)...", Toast.LENGTH_LONG).show();
         new Thread(new Runnable() { @Override public void run() {
             String msg; boolean ok = false; Uri savedUri = null; String savedName = null; long savedBytes = 0L;      // 0.108.0: for done
+            Uri uri = null; ContentResolver cr = a.getContentResolver();
             try {
                 String ver = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName;
                 LinkedHashMap<String, byte[]> files = build(html.getParentFile(), html, ver, ExportMark.copyLetter(a), "full_pull");
@@ -241,11 +244,10 @@ final class ReadingPull {
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
                 try (ZipOutputStream z = new ZipOutputStream(bo)) { z.setLevel(6); for (Map.Entry<String, byte[]> e : files.entrySet()) { z.putNextEntry(new ZipEntry(e.getKey())); z.write(e.getValue()); z.closeEntry(); } }
                 String stamp = html.getName().replaceAll("[^0-9]", ""); String name = "MG_full_pull_" + (stamp.length() > 10 ? stamp.substring(0, 10) : stamp) + ".zip";
-                ContentResolver cr = a.getContentResolver();
-                Uri uri = newZipUri(cr, name);
+                uri = newZipUri(cr, name);
                 if (uri == null) msg = "Could not save the zip.";
                 else { try (OutputStream os = cr.openOutputStream(uri)) { os.write(bo.toByteArray()); } finishZipUri(cr, uri); lastUri = uri; ok = true; msg = "Saved: ready to upload. Download/" + FOLDER + "/" + name + " (" + String.format(Locale.UK, "%.1f", bo.size() / 1048576.0) + " MB)"; savedUri = uri; savedName = name; savedBytes = bo.size(); }
-            } catch (Throwable t) { msg = "The send failed: " + t; }
+            } catch (Throwable t) { msg = "The send failed: " + t; try { if (uri != null && !ok) cr.delete(uri, null, null); } catch (Throwable ignored) { } }      // 0.123.0: no half-written pending zip left behind
             busy = false; final String m = msg;
             if (ok && onSaved != null) { try { onSaved.run(); } catch (Throwable ignored) { } }
             if (done != null) { try { done.done(ok, ok ? savedUri : null, ok ? savedName : null, ok ? savedBytes : 0L, msg); } catch (Throwable ignored) { } }      // 0.108.0

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): the recovery series = TodayModel.recoveryNow (Recovery v2; v1 under Research > 'Recovery: the old rule').
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F8) weekSummary (Rest THIS WEEK) = the nights of the last 7 calendar days (evenings, noon to noon) ending with the
 //   newest night's, not the last 7 entries (2 nights missing: 'over 7 nights' had averaged 9 calendar days).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) weekSummary's sleep debt is THE sleep debt (SleepDebt.of: nights dated in the 7 days up to the newest night, partial nights left out).
@@ -68,7 +69,7 @@ final class Trends {
             TodayModel.NightStat s = all.get(i);
             double x = Double.NaN;
             switch (m) {
-                case 0: { double[] r = TodayModel.recovery(s, all.subList(0, i)); x = r == null ? Double.NaN : r[0]; break; }
+                case 0: { double[] r = TodayModel.recoveryNow(s, all.subList(0, i)); x = r == null ? Double.NaN : r[0]; break; }      // 0.123.0: THE recovery (v2 unless the Research switch)
                 case 1: x = s.hrLow5; break;
                 case 2: x = s.rmssd > 0 ? s.rmssd : Double.NaN; break;
                 case 3: x = s.tstH; break;

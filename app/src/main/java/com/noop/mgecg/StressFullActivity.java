@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): stress = the model in use (StressV3.inUse: version 3 as 5-minute bins; v2 if v3 fails).
 // FILE VERSION 0.53.8 (12 Nov 2026): the stress graphs full screen (decode log 181). Opened by a tap on a graph of the stress panel (the day in bars, the heart rate against what is expected, the time by level).
 // TIME: the heart rate against the expected heart rate (amber between them is what the score counts) over the score bars of the same 5-minute bins, 14 days; pinch to zoom the time axis (20 minutes to 14 days), drag to scroll,
 // fling, double tap to zoom in or back out, one tap for the values at that time, chips for 1 h / 6 h / 24 h / 3 d / 14 d. DAYS: minutes at each level for every day, a tap for a day's numbers. Landscape by default; the
@@ -70,7 +71,7 @@ public class StressFullActivity extends Activity {
                 android.database.sqlite.SQLiteDatabase db = DayLog.db(StressFullActivity.this); long newest = 0; android.database.Cursor m = db.rawQuery("SELECT MAX(ts) FROM r18", null);
                 try { if (m.moveToFirst() && !m.isNull(0)) newest = m.getLong(0); } finally { m.close(); }
                 if (newest <= 0) newest = System.currentTimeMillis() / 1000L;
-                final StressModel.Result r = StressModel.load(db, newest, DayLog.nightStats(StressFullActivity.this));
+                final StressModel.Result r = StressV3.inUse(db, newest, DayLog.nightStats(StressFullActivity.this));      // 0.123.0: the model in use (v3)
                 runOnUiThread(new Runnable() { @Override public void run() { show(r); } });
             } catch (final Throwable e) { runOnUiThread(new Runnable() { @Override public void run() { status.setText("Could not read the day log: " + e); } }); }
         } });

@@ -16,6 +16,10 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): load() also works out, on its worker thread: stress v3 (StressV3.load, table stress_min; d.stress = its 5-minute view for the
+//   older readers, d.stressV2 = version 2 kept for VO2 max's still baseline only), the day-load history (DayLoad: closed days written, the first-run back-fill on its own thread),
+//   Recovery v2 for the last 30 nights (the ring), Fatigue v2 for the last 14 days at this clock time (the Sleep goal setting, not a fixed 8 h) and the lane-ring models of
+//   Recovery, Effort, Stress, Fatigue and Heart Watch (LaneRingLayout). RingRules.read(c) first (the Research switch for Recovery v1).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F8) YOUR LAST SEVEN: lastSevenBed holds each slot's own evening (local noon of the noon-to-noon day the slot
 //   is), so a bed after midnight is labelled with the evening before and an empty slot with its own day (before: the bed's weekday, empty slots counted back from the last bed).
 //   The p60 mask is bridged inside SleepNight.analyse (gap bridge, MG_sleep124 124.4), so stagerWake and the stages see it.
@@ -71,7 +75,17 @@ final class HealthModel {
         // night ring / hypnogram. When V3_MAIN is false it is a SECOND ESTIMATE beside today's stager (the views may hatch where they disagree); when true the stages above are V3's.
         SleepStagerV3.Result stagesV3;
         boolean stagesFromV3;
+        // 0.123.0 (RINGBUILD): the rings in the Rest layout
+        StressModel.Result stressV2;                  // stress version 2: VO2 max's still baseline only (Healthspan); d.stress is the model in use (v3 as 5-minute bins)
+        StressV3.Result stress3;                      // stress version 3 (per minute), null when it could not be worked out or RingRules.STRESS_V3 is off
+        StressSource stressSrc;                       // the stress model in use, behind one interface
+        List<DayLoad.Row> dayLoads = new ArrayList<>();      // the day-load history (closed days of the last 56)
+        List<RecoveryV2.RingNight> recNights = new ArrayList<>();      // Recovery v2, the last 30 nights (oldest first)
+        FatigueV2.Result[] fat;                       // Fatigue v2, the last 14 days at this clock time ([13] = now)
+        final LaneRingLayout.Model[] rings = new LaneRingLayout.Model[7];      // 0 recovery, 1 effort, 4 stress, 5 fatigue, 6 heart watch (2 active, 3 sleep: built by the screen)
     }
+
+    static final int REC_NIGHTS = 30, FAT_DAYS = 14;
 
     /** 0.119.0 (SL11): true = the Sleep screens draw V3's stages; false = today's SleepStager stays the main estimate and V3 is kept as a second estimate.
      *  0.119.0 had false (V3 = logistic experts alone: deep in the 2nd half and REM latency not better than today's). 0.120.0 (SL11c): TRUE. V3 is now SL11b's arm E0p
@@ -308,6 +322,7 @@ final class HealthModel {
 
     // ------------------------------------------------------------------ database wrapper (call off the main thread)
     static Data load(Context c, int maxHr, double goalH) {
+        RingRules.read(c);                                                   // 0.123.0: the Research switch (Recovery v1) before any recovery is worked out
         Data d = new Data();
         List<TodayModel.NightStat> earlier = DayLog.nightStats(c);          // 0.113.0: once per refresh (it ran twice: inside today() and for the last seven nights below)
         d.day = DayLog.today(c, maxHr, goalH, new ArrayList<TodayModel.NightStat>(earlier));      // a copy: the Day keeps its list, d.nights gets the current night added below
@@ -355,13 +370,23 @@ final class HealthModel {
             }
             // last seven nights
             d.nights = earlier;                                                // 0.113.0: the same nightStats result as today() used
-            if (d.day != null && d.day.night != null) d.nights.add(TodayModel.statOf(d.day.night, d.day.spo2));
+            if (d.day != null && d.day.night != null) {
+                TodayModel.NightStat cur = TodayModel.statOf(d.day.night, d.day.spo2);
+                if (d.day.nowStat != null) { cur.deepMin = d.day.nowStat.deepMin; cur.remMin = d.day.nowStat.remMin; cur.lightMin = d.day.nowStat.lightMin; cur.wakeMin = d.day.nowStat.wakeMin; }      // 0.123.0
+                d.nights.add(cur);
+            }
             try { if (newest > 0) d.stress = StressModel.load(db, newest, d.nights); } catch (Throwable ignored) { }      // 0.53.0
+            d.stressV2 = d.stress;                                             // 0.123.0: version 2 kept for VO2 max's still baseline
+            if (RingRules.STRESS_V3 && newest > 0) {                           // 0.123.0: stress version 3 drives the ring, the page and Fatigue's day stress
+                try { d.stress3 = StressV3.load(db, newest, d.nights); d.stress = StressV3.asV2(d.stress3); } catch (Throwable ignored) { d.stress3 = null; d.stress = d.stressV2; }
+            }
+            d.stressSrc = d.stress3 != null ? new StressSource.V3(d.stress3) : new StressSource.V2(d.stressV2, java.util.TimeZone.getDefault());
             java.util.Arrays.fill(d.lastSeven, Double.NaN);
             Collections.sort(d.nights, new Comparator<TodayModel.NightStat>() {
                 @Override public int compare(TodayModel.NightStat a, TodayModel.NightStat b) { return Long.compare(a.bed, b.bed); }
             });
             try { d.alert = AlertWatch.current(c, d.nights); } catch (Throwable ignored) { }      // 0.56.0: Heart Watch
+            try { rings(c, db, d, maxHr, goalH, newest); } catch (Throwable ignored) { }      // 0.123.0 (RINGBUILD)
             if (!d.nights.isEmpty()) {
                 long lastDay = dayIndex(d.nights.get(d.nights.size() - 1).bed);
                 for (TodayModel.NightStat s : d.nights) {
@@ -373,6 +398,37 @@ final class HealthModel {
         } catch (Throwable ignored) { }
         d.readings = readings(c);
         return d;
+    }
+
+    // ------------------------------------------------------------------ 0.123.0 (RINGBUILD): the rings in the Rest layout (worker thread)
+    /** The day-load history (closed days; a back-fill runs on its own thread), Recovery v2's last 30 nights, Fatigue v2's last 14 days and the lane-ring models. d.nights sorted. */
+    static void rings(Context c, SQLiteDatabase db, Data d, int maxHr, double goalH, long newest) {
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        try { DayLoad.refresh(c, db, newest, d.nights, d.stressSrc, d.stress3, maxHr); } catch (Throwable ignored) { }
+        try { d.dayLoads = DayLoad.rows(db, DayLoad.shift(TodayModel.dayStartOf(Math.max(1L, newest)), -DayLoad.BACKFILL_DAYS)); } catch (Throwable ignored) { }
+        // Recovery v2: the last 30 nights, each against the nights before it; the day before's effort and stress (shown, not counted) from the day-load history
+        try {
+            List<RecoveryV2.Night> rn = RecoveryV2.ofAll(d.nights);
+            for (RecoveryV2.Night n : rn) for (DayLoad.Row r : d.dayLoads) if (n.bed >= r.day && n.bed < r.day + 86400L) { n.effortBefore = r.effort; n.stressBefore = r.stressMean; }
+            d.recNights = RecoveryV2.ring(rn, REC_NIGHTS);
+        } catch (Throwable ignored) { }
+        // Fatigue v2: the last 14 days, each at this clock time, from what was known then
+        try {
+            if (d.day != null && d.day.newestTs > 0) {
+                FatigueV2.Input in = new FatigueV2.Input();
+                for (TodayModel.NightStat s : d.nights) in.nights.add(FatigueV2.Night.of(s, s.end, s.deepMin, s.remMin));
+                in.days = DayLoad.fatDays(d.dayLoads, d.day);
+                in.stress = new DayLoad.StressHistory(d.dayLoads, d.stressSrc, tz);
+                in.goalH = goalH > 0 ? goalH : d.day.sleepGoalH;                 // the app's own Sleep goal setting
+                in.nowTs = d.day.newestTs; in.wakeTs = d.day.night != null ? d.day.night.endTs : 0L; in.tz = tz;
+                d.fat = FatigueV2.days(in, FAT_DAYS);
+            }
+        } catch (Throwable ignored) { d.fat = null; }
+        try { if (!d.recNights.isEmpty()) d.rings[0] = LaneRingLayout.recovery(d.recNights, REC_NIGHTS, tz); } catch (Throwable ignored) { }
+        try { if (d.day != null && d.day.newestTs > 0) d.rings[1] = LaneRingLayout.effort(d.day, tz); } catch (Throwable ignored) { }
+        try { if (d.stressSrc != null && d.stressSrc.dayStart() > 0) d.rings[4] = LaneRingLayout.stress(d.stressSrc, tz); } catch (Throwable ignored) { }
+        try { if (d.fat != null) d.rings[5] = LaneRingLayout.fatigue(d.fat, d.day.newestTs, tz); } catch (Throwable ignored) { }
+        try { d.rings[6] = LaneRingLayout.heartWatch(d.alert, newest, tz); } catch (Throwable ignored) { }
     }
 
     /** 0.53.1: the full Data of an EARLIER night (night numbers, stages, the shape of it, SpO2) for the pager on the Rest page; everything else is shared with [base]. Reads the day log: call off the main thread.
@@ -390,6 +446,8 @@ final class HealthModel {
             SleepNight.Night n = SleepNight.analyse(recs); if (n == null) return null;
             Data d = new Data(); d.nowHr = base.nowHr; d.nowTs = base.nowTs; d.zoneSec = base.zoneSec; d.hr24Min = base.hr24Min; d.hr24Max = base.hr24Max; d.hr24Mean = base.hr24Mean;
             d.lastSeven = base.lastSeven; d.lastSevenBed = base.lastSevenBed; d.nights = base.nights; d.stress = base.stress; d.readings = base.readings;
+            d.stressV2 = base.stressV2; d.stress3 = base.stress3; d.stressSrc = base.stressSrc; d.dayLoads = base.dayLoads; d.recNights = base.recNights; d.fat = base.fat;      // 0.123.0
+            System.arraycopy(base.rings, 0, d.rings, 0, d.rings.length);
             TodayModel.Day dy = new TodayModel.Day(); dy.sleepGoalH = goalH; dy.maxHr = base.day != null ? base.day.maxHr : 167; dy.night = n; dy.spo2 = n.spo2; dy.napH = 0; dy.sleepPct = 100.0 * n.tstH / goalH;
             d.day = dy; d.spo2Windows = n.spo2Windows;                                                 // 0.122.0: the night's own SpO2 (Spo2's rule over asleep seconds)
             q = db.rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(n.bedTs - 600L), String.valueOf(n.endTs + 600L)});

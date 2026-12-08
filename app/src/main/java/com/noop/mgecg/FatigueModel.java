@@ -33,7 +33,7 @@ final class FatigueModel {
     static final double[] WEIGHT = { 0.30, 0.25, 0.15, 0.10, 0.20 };
     static final double NIGHT_DECAY_PER_DAY = 0.85, DEBT_FULL_H = 2.0, BODY_FULL_Z = 2.5, STRESS_FULL_UP = 0.6, AWAKE_ZERO_H = 6.0, AWAKE_FULL_H = 18.0, STRESS_USUAL_FLOOR = 8.0;
     static final int SLEEP_DAYS = 7, MIN_SLEEP_NIGHTS = 3, BODY_NIGHTS = 3, MIN_BODY_NIGHTS = 2, STRESS_RECENT_DAYS = 3, STRESS_USUAL_DAYS = 11, MIN_DAY_BINS = 24, MIN_RECENT_DAYS = 2, MIN_USUAL_DAYS = 3;
-    static final double LOW_BELOW = 30, HIGH_FROM = 60;
+    static final double LOW_BELOW = RingRules.FAT_LOW_BELOW, HIGH_FROM = RingRules.FAT_HIGH_FROM;      // 0.123.0: one place (RingRules); v1 is replaced by FatigueV2 on every screen
 
     static final class Part {
         String name, detail = "";

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): tick() also sends the home copy this copy's live contact once a second (LeadLink.sendLive: frames arriving, lead-on, lead-off seconds, clean beats, contact
+// seconds, the strap's gravity vector; the values the run already reads); runNow / triAtNow / contactSecs for the Lead runs page; the strap's posture at the start of the run in the reading's notes
+// (POSTURE's check on seconds 16 to 26 of the run: posture_* notes, LEAD_POSTURE; the home copy also lead_posture_straps). The run, its timing, its stop rules, its packet and its pulls are unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026): a strap with no lead (run L10 B and C, role "floor: ...") builds the floor packet (LeadBeat.buildFloor: no beats needed, its noise blocks and trace); the hands-only runs L9 to L12
 // note their noise bands (lead_noise_05_5_uv, lead_noise_8_25_uv, lead_noise_50_uv: medians over the 10 s blocks with contact) and lead_packet_kind (floor | beats). Every other run is as 0.118.0.
 // FILE VERSION 0.108.1 (3 Dec 2026): contact time stops counting once the run has asked to stop (3 Dec 00:04: 124.6 and 133.8 s were noted for a 120 s run because the page ran on after the strap stopped).
@@ -86,6 +89,46 @@ final class LeadRun {
     static int armedStopS() { return armStopS; }
     static void fired(long now) { firedMs = now; }
     static boolean active() { return st.active(); }
+    /** 0.123.0 (LEADUX): for the Lead runs page of the home copy (read only): the run that records here, its shared start and its seconds with contact (-1 when no run records). */
+    static String runNow() { return st.active() ? run : ""; }
+    static long triAtNow() { return st.active() ? triAt : 0L; }
+    static int contactSecs() { return st.active() ? (int) (contactMs / 1000L) : -1; }
+
+    // 0.123.0 (LEADUX, posture; POSTURE's posture_check.txt, its fallback path: inside the run). Each copy checks its own strap on seconds 16 to 26 of its reading (the IMU frames of the reading
+    // begin about 15.6 s after its ECG start, MainActivity), writes the verdict into its reading's notes (posture_site, posture_state, posture_check passed | failed | not_checked, posture_g = the 10-s mean, posture_g_s = every
+    // second's vector "s:gx,gy,gz;...", posture_n, posture_tilt_deg, posture_wobble_deg, posture_step_p90_g, posture_ref_deg, posture_window 16-26 s; posture_trunk_deg is not measured: OPEN), logs
+    // LEAD_POSTURE, says a failed strap in a toast, and sends the verdict with LEAD_LIVE. The first run of a code whose strap passes keeps its 10-s mean as that strap's reference (soft check later).
+    static final String REF_PREFS = "lead_page";
+    private static PostureCheck.Window pw = new PostureCheck.Window(); private static int pwFrames;
+    /** This copy's posture verdict of the run that records (null = not made yet). */
+    static PostureCheck.Verdict postureVerdict() { return st.active() ? pw.verdict : null; }
+    private static String refKey(String r, String l) { return "posture_ref_" + TriGo.base(r) + "_" + l; }
+    private static double[] postureRef(android.content.Context c, String r, String l) { try { return PostureCheck.parse(c.getSharedPreferences(REF_PREFS, android.content.Context.MODE_PRIVATE).getString(refKey(r, l), null)); } catch (Throwable e) { return null; } }
+    private static void notePosture(NewLookActivity a, final File d, final long ss, final PostureCheck.Verdict v) {
+        final String chk = PostureCheck.checkWord(v.state), perSec = pw.perSec.length() == 0 ? "none" : pw.perSec.toString();
+        final String[][] kv = {
+            { "posture_site", v.site }, { "posture_state", PostureCheck.stateName(v.state) }, { "posture_check", chk }, { "posture_window", "16-26 s" }, { "posture_n", String.valueOf(v.n) },
+            { "posture_g", PostureCheck.note(v.g) }, { "posture_g_s", perSec }, { "posture_tilt_deg", f1(v.tilt) }, { "posture_wobble_deg", f1(v.wobble) },
+            { "posture_step_p90_g", Double.isNaN(v.stepP90) ? "-" : String.format(Locale.US, "%.4f", v.stepP90) }, { "posture_ref_deg", f1(v.refDeg) } };
+        LeadLink.log(a, "LEAD_POSTURE run=" + run + " copy=" + letter + " site=" + v.site + " state=" + PostureCheck.stateName(v.state) + " check=" + chk + " n=" + v.n + " g=" + PostureCheck.note(v.g) + " tilt=" + f1(v.tilt) + " wobble=" + f1(v.wobble) + " ref=" + f1(v.refDeg));
+        try { if (v.state == PostureCheck.OK && v.g != null && postureRef(a, run, letter) == null) a.getSharedPreferences(REF_PREFS, android.content.Context.MODE_PRIVATE).edit().putString(refKey(run, letter), PostureCheck.note(v.g)).apply(); } catch (Throwable ignored) { }
+        if (PostureCheck.hard(v.state) && v.state != PostureCheck.NO_DATA) { try { a.toast(v.msg); } catch (Throwable ignored) { } }
+        new Thread(new Runnable() { @Override public void run() { try { for (String[] e : kv) ReadingNotes.put(d, ss, e[0], e[1]); } catch (Throwable ignored) { } } }, "lead-posture").start();
+    }
+    /** Home copy at the end: "A:passed,B:failed,C:not_checked" (own verdict and the others' from LEAD_LIVE); "" in another copy. */
+    private static String fHomePostures(NewLookActivity a) {
+        if (!isHome(a) || triAt <= 0L) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String l : TriGo.LETTERS) {
+            if (!TriGo.uses(run, l)) continue;
+            int s = PostureCheck.PENDING;
+            if (l.equals(letter)) s = pw.verdict == null ? PostureCheck.PENDING : pw.verdict.state;
+            else { LeadLive.Msg m = LeadLink.live(l, triAt); if (m != null) s = m.pState; }
+            sb.append(sb.length() == 0 ? "" : ",").append(l).append(':').append(PostureCheck.checkWord(s));
+        }
+        return sb.toString();
+    }
+    private static String f1(double x) { return Double.isNaN(x) ? "-" : String.format(Locale.US, "%.1f", x); }
     /** A reading starts without a pending lead run (EcgPage.onRunning), or the run is over: nothing of an earlier lead run may reach this reading. */
     static void clear() { st.clear(); run = ""; problem = ""; if (stopper != null) { ui().removeCallbacks(stopper); stopper = null; } pageRef = new WeakReference<>(null); }
     /** NewLookActivity.onDestroy: the timers are cancelled and the page is let go. The run itself is cleared by the next reading (clear) or by end(). */
@@ -105,6 +148,7 @@ final class LeadRun {
             File d = page.dir(); long ss = startMs / 1000L;
             ReadingNotes.put(d, ss, "lead_stop_s", String.valueOf(stopS)); ReadingNotes.put(d, ss, "lead_tri_at", String.valueOf(triAt)); ReadingNotes.put(d, ss, "lead_home", TriGo.suffix(home));
             firstContactMs = 0L; lastStatusMs = 0L; lostNow = false; noneBuzzed = false; losses = 0; peerLost.clear();      // 0.107.0
+            pw = new PostureCheck.Window(); try { pwFrames = LiveMotion.frames(); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX): a new posture window
             try { ReadingNotes.put(d, ss, "lead_timing", CONTACT_TIMED ? "contact" : "clock"); if (CONTACT_TIMED) ReadingNotes.put(d, ss, "lead_cap_s", String.valueOf(capS(stopS))); } catch (Throwable ignored) { }      // 0.108.0
             try {
                 ReadingNotes.put(d, ss, "lead_armed", armAt > 0L ? "1" : "0"); ReadingNotes.put(d, ss, "lead_arm_ms", String.valueOf(armedMs)); ReadingNotes.put(d, ss, "lead_straps", TriGo.straps(lr));
@@ -144,6 +188,13 @@ final class LeadRun {
                 if (own == 1) { cue = LeadText.lostCue(letter, role); top = cue; }
                 else if (own == 2) { cue = "No contact on " + letter + " yet: " + LeadText.touchOn(role, letter); top = cue; }
                 if (CONTACT_TIMED) cue = LeadCue.cue(run, letter, role, top, contactMs, stopS * 1000L, stopAtMs - now, cNow);      // 0.108.0: "1:12 of contact recorded · 0:48 to go"
+                double[] grav = null; try { grav = LiveMotion.gravity(now); } catch (Throwable ignored) { }
+                try {      // 0.123.0 (LEADUX): the posture check on seconds 16 to 26 of the run, from the IMU frames this reading already receives (PostureCheck); nothing is sent to the strap
+                    int fr = LiveMotion.frames(); double[] nf = fr != pwFrames && grav != null ? grav : null; pwFrames = fr;
+                    PostureCheck.Verdict pv = pw.tick(now - startMs, nf, letter, PostureCheck.siteOf(run, letter), postureRef(a, run, letter));      // seconds of this copy's reading (its IMU frames start about 15.6 s after its ECG start)
+                    if (pv != null) notePosture(a, page.dir(), startMs / 1000L, pv);
+                } catch (Throwable ignored) { }
+                if (!isHome(a)) { try { LeadLink.sendLive(a, home, run, triAt, live, live && Live500.everOn && Live500.openRun == 0, live ? Live500.openRun : 0, Live500.cleanBeats(), (int) (contactMs / 1000L), grav, pw.verdict); } catch (Throwable ignored) { } }      // 0.123.0 (LEADUX): the live contact, gravity and posture verdict for the home copy's Lead runs page, once a second
                 if (isHome(a)) { if (triAt > 0L) { String pl = peerLines(a, run, letter, triAt, firedMs, now, launched, a.inFront()); if (!pl.isEmpty()) cue = cue + "\n" + pl; } }
                 else if (now - lastStatusMs >= STATUS_MS) {
                     lastStatusMs = now;
@@ -173,6 +224,8 @@ final class LeadRun {
         try {                                                                          // 0.107.0: the contact of this strap in the run, and its own settings back
             ReadingNotes.put(d, startSec, "lead_contact_s", firstContactMs > 0L ? String.format(Locale.US, "%.1f", Math.max(0L, firstContactMs - firedMs) / 1000.0) : "-1");
             ReadingNotes.put(d, startSec, "lead_contact_losses", String.valueOf(losses));
+            final boolean pNone = !pw.done; final String pAll = fHomePostures(a);      // 0.123.0 (LEADUX): the run ended before its posture window closed; the home copy notes every strap's check
+            if (pNone || !pAll.isEmpty()) new Thread(new Runnable() { @Override public void run() { try { if (pNone) { ReadingNotes.put(d, startSec, "posture_check", "not_checked"); ReadingNotes.put(d, startSec, "posture_window", "16-26 s"); } if (!pAll.isEmpty()) ReadingNotes.put(d, startSec, "lead_posture_straps", pAll); } catch (Throwable ignored) { } } }, "lead-posture").start();
         } catch (Throwable ignored) { }
         try {                                                                          // 0.108.0: how much was recorded with contact, and why the run ended
             ReadingNotes.put(d, startSec, "lead_contact_total_s", String.format(Locale.US, "%.1f", fContact / 1000.0));
@@ -224,11 +277,11 @@ final class LeadRun {
                     try {
                         Runnable r = LeadLink.onChange; if (r != null) r.run();
                         if (!isHome || a.isFinishing() || a.isDestroyed()) return;
-                        if (after != null && asked[0]) { a.toast("Lead run result is ready: tap \u201c3-lead and 6-lead run\u201d, then Result."); return; }      // the cuff question is already up: the card must not open on top of it
+                        if (after != null && asked[0]) { a.toast(LeadPage.RESULT_WHERE); return; }      // the cuff question is already up: the card must not open on top of it
                         if (held(a, app, fRun, fLetter, fTri, asked, ask)) return;      // 0.108.0 review B: a new reading, countdown or shared start is on here: no card, no wait
                         final Runnable open = new Runnable() { @Override public void run() {
                             try {
-                                if (after != null && asked[0]) { a.toast("Lead run result is ready: tap \u201c3-lead and 6-lead run\u201d, then Result."); return; }
+                                if (after != null && asked[0]) { a.toast(LeadPage.RESULT_WHERE); return; }
                                 if (held(a, app, fRun, fLetter, fTri, asked, ask)) return;      // 0.108.0 review B: the same at the end of a wait for the later stop
                                 if (!LeadSheet.openResult(a, key, ask)) { ask.run(); return; }
                                 if (afterWait == ask) { ui().removeCallbacks(ask); afterWait = null; }      // the card is up: the question now waits for its dismiss, not for the clock
@@ -268,7 +321,7 @@ final class LeadRun {
         asked[0] = true;
         if (afterWait == ask) { ui().removeCallbacks(ask); afterWait = null; }
         try { LeadLink.log(app, "LEAD_RESULT_HELD run=" + lr + " copy=" + self + " tri_at=" + tri + " why=busy cuff=" + (dropped ? "dropped" : "none")); } catch (Throwable ignored) { }
-        try { a.toast("Lead run result is ready: tap “3-lead and 6-lead run”, then Result."); } catch (Throwable ignored) { }
+        try { a.toast(LeadPage.RESULT_WHERE); } catch (Throwable ignored) { }
         return true;
     }
     /** True while a contact-timed run records here: the page's lift-stop must not end it (the run waits for contact up to its cap). */

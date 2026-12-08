@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): stress = the model in use (StressV3.inUse: version 3 as 5-minute bins; v2 if v3 fails).
 // FILE VERSION 0.53.7 (12 Nov 2026): what opens when a ring of the ECG page is tapped (decode log 180). HEART RATE: the heart rate by time of day over the last 14 days (morning, daytime, evening, asleep), still and awake,
 // a 24-hour chart with today on it. HRV: the ECG readings by time of day and the strap's own resting 5-minute windows by clock hour, plus the night values. The third ring: the quality of the last readings.
 // Rules (all stated on the screens): a 5-minute stretch counts as "still" when awake with under 5 steps a minute (the stress model's bins, StressModel); a resting HRV window is 5 minutes with at least 90 % of its seconds
@@ -202,7 +203,7 @@ final class RingDetail {
             if (newest <= 0) newest = d.now;
             List<TodayModel.NightStat> nights = DayLog.nightStats(c); double[] low = new double[nights.size()], rm = new double[nights.size()];
             for (int i = 0; i < low.length; i++) { low[i] = nights.get(i).hrLow5; rm[i] = nights.get(i).rmssd; }
-            List<StressModel.Bin> bins = new ArrayList<StressModel.Bin>(); try { StressModel.Result sr = StressModel.load(db, newest, nights); bins = sr.bins; } catch (Throwable t) { d.error += " stress bins: " + t; }
+            List<StressModel.Bin> bins = new ArrayList<StressModel.Bin>(); try { StressModel.Result sr = StressV3.inUse(db, newest, nights);      /* 0.123.0: the model in use (v3) */ bins = sr.bins; } catch (Throwable t) { d.error += " stress bins: " + t; }
             d.hr = hr(bins, newest, tz, DAYS, low);
             List<double[]> wins = new ArrayList<double[]>(); try { extendHrvBins(db, newest); wins = loadHrvBins(db, newest - DAYS * 86400L); } catch (Throwable t) { d.error += " hrv windows: " + t; }
             d.hrv = hrv(d.readings, wins, rm, tz, newest, DAYS);

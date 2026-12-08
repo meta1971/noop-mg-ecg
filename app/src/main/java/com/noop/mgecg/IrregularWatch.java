@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) csv(d, since, out) writes the rhythm windows straight into the export (csv(d, since) unchanged); the backfill asks MIN(ts) and MAX(ts)
+//   as two sub-queries (together in one select they are a full table scan).
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) statusLine says when most rest windows were not judged (too few clean intervals: no alert then does not mean a regular rhythm);
 //   the screen text names strap B's 20 % clean share and fixes the 'such seconds' sentence.
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 1 + AUD-NIGHT 11): the rest gate's heart-rate ceiling is 130 (was 100): on the public AF database the 100 cap kept only 61 % of
@@ -200,7 +202,7 @@ final class IrregularWatch {
         Thread t = new Thread(new Runnable() { @Override public void run() {
             try {
                 SQLiteDatabase d = DayLog.db(c); ensureTable(d); long lo = 0, hi = 0;
-                Cursor q = d.rawQuery("SELECT MIN(ts), MAX(ts) FROM r18", null);
+                Cursor q = d.rawQuery("SELECT (SELECT MIN(ts) FROM r18), (SELECT MAX(ts) FROM r18)", null);
                 try { if (q.moveToFirst() && !q.isNull(0)) { lo = q.getLong(0); hi = q.getLong(1); } } finally { q.close(); }
                 long B = 6L * 3600L, from = Math.max(lo, hi - 100L * 86400L);
                 for (long b = (from / B) * B; b <= hi && hi > 0; b += B) {
@@ -231,13 +233,20 @@ final class IrregularWatch {
 
     /** Export: mg_rhythm_screen.csv (one row per stored window since the given unix second). */
     static String csv(SQLiteDatabase d, long since) {
-        StringBuilder sb = new StringBuilder("start_unix,n,nr_x1000,hr,flags,snr,mot_x1000,lost_x1000,sleep_x1000\n");
+        StringBuilder sb = new StringBuilder();
+        try { csv(d, since, sb); } catch (java.io.IOException ignored) { }
+        return sb.toString();
+    }
+
+    /** 0.123.0 (EXPORTFIX): the same rows written into out as they are read (the export streams its files). */
+    static void csv(SQLiteDatabase d, long since, Appendable out) throws java.io.IOException {
+        out.append("start_unix,n,nr_x1000,hr,flags,snr,mot_x1000,lost_x1000,sleep_x1000\n");
+        StringBuilder sb = new StringBuilder(64);
         try {
             ensureTable(d);
             Cursor cu = d.rawQuery("SELECT start, n, nr, hr, flags, snr, mot, lost, sleep FROM rhythm_win WHERE start >= ? ORDER BY start", new String[] { String.valueOf(since) });
-            try { while (cu.moveToNext()) { for (int i = 0; i < 9; i++) { if (i > 0) sb.append(','); sb.append(cu.getLong(i)); } sb.append('\n'); } } finally { cu.close(); }
-        } catch (Throwable ignored) { }
-        return sb.toString();
+            try { while (cu.moveToNext()) { sb.setLength(0); for (int i = 0; i < 9; i++) { if (i > 0) sb.append(','); sb.append(cu.getLong(i)); } sb.append('\n'); out.append(sb); } } finally { cu.close(); }
+        } catch (java.io.IOException e) { throw e; } catch (Throwable ignored) { }
     }
 
     private static void notifyUser(Context c, long startSec, long endSec) {
