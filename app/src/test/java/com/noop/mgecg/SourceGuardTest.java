@@ -66,12 +66,12 @@ public final class SourceGuardTest {
 
         // 4. the pure classes (named in their headers as pure Java) stay free of Android
         String[] pure = { "AfScreen", "RecoveryV2", "FatigueV2", "SleepStager", "UsualRule", "LinkState", "BtStuckTracker", "Protocol", "BeatBank",
-                "RrHygiene", "SleepNight", "SleepStagerV3", "TrendStats", "Baseline", "SleepDebt" };
+                "RrHygiene", "SleepNight", "SleepStagerV3", "TrendStats", "Baseline", "SleepDebt", "SelfTestLogic", "DailySphere", "WakeHold" };
         for (String cls : pure) {
             File f = T.repo("app/src/main/java/com/noop/mgecg/" + cls + ".java");
             if (!f.exists()) { T.ok(cls + " exists", false); continue; }
             String src = T.text("app/src/main/java/com/noop/mgecg/" + cls + ".java");
-            T.ok(cls + " has no android. reference", !Pattern.compile("(^|[^A-Za-z0-9_.\"/])android\\.[a-z]+\\.[A-Z]", Pattern.MULTILINE).matcher(src).find());
+            T.ok(cls + " has no android. reference", !Pattern.compile("(^|[^A-Za-z0-9_.\"/])android\\.[a-z]+\\.[A-Z*]", Pattern.MULTILINE).matcher(src).find());
         }
 
         // 5. the workflows
