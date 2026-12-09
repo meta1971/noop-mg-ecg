@@ -1,0 +1,165 @@
+package com.noop.mgecg;
+
+// FILE VERSION 0.124.0 (8 Dec 2026): NEW (stability item 3). The phone side of the one-tap self-test: reads the database, the storage, the strap link, the stored seconds of the last 24 h, Android's
+//   exit history, CrashLog, the migration state and the ring data, and hands the plain values to SelfTestLogic. READ-ONLY: no strap command, no write to the day log, no export is made, no setting changes.
+//   Run it on a worker thread (the queries read up to 86,400 stored seconds). It writes one line to the app log (SELFTEST PASS / WARN / FAIL ...; the log FILE exists only while the strap-link screen runs, otherwise Android's log holds it) and keeps the last result in preferences.
+//   A check that throws becomes a FAIL row ("check could not run"), so a broken check is seen.
+
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.os.Build;
+import android.os.StatFs;
+
+import java.io.File;
+import java.util.List;
+
+final class SelfTest {
+    private SelfTest() {}
+
+    static final String PREFS = "selftest";
+    /** True while a run is going (the You tab is rebuilt at every load: the card reads this to keep one run at a time). */
+    static volatile boolean running = false;
+
+    static String version() { try { return BuildConfig.VERSION_NAME; } catch (Throwable t) { return "?"; } }
+    static String copy() { try { return BaselineStore.appCopy(); } catch (Throwable t) { return "?"; } }
+
+    private static SelfTestLogic.Row broke(String id, String label, Throwable t) {
+        return new SelfTestLogic.Row(id, label, SelfTestLogic.FAIL, "check could not run: " + t.getClass().getSimpleName() + (t.getMessage() == null ? "" : " " + t.getMessage().replace('\n', ' ')));
+    }
+
+    private static long scalar(SQLiteDatabase d, String sql, String[] args, long dflt) {
+        Cursor q = d.rawQuery(sql, args);
+        try { return q.moveToFirst() && !q.isNull(0) ? q.getLong(0) : dflt; } finally { q.close(); }
+    }
+
+    /** The whole test. Worker thread only. */
+    static List<SelfTestLogic.Row> run(Context ctx) {
+        final Context c = ctx.getApplicationContext();
+        List<SelfTestLogic.Row> rows = SelfTestLogic.newList();
+        long nowMs = System.currentTimeMillis(), nowS = nowMs / 1000L;
+        boolean loggerOn = false;
+        try { loggerOn = DayLog.enabled(c); } catch (Throwable ignored) { }
+        long first = 0L, last = 0L; boolean haveRecords = false; SQLiteDatabase d = null;
+
+        // 1 database
+        try {
+            d = DayLog.db(c);
+            first = scalar(d, "SELECT MIN(ts) FROM r18", null, 0L);
+            last = scalar(d, "SELECT MAX(ts) FROM r18", null, 0L);
+            haveRecords = last > 0L;
+            rows.add(SelfTestLogic.database(null, first, last, nowS));
+        } catch (Throwable t) { rows.add(SelfTestLogic.database(t.getClass().getSimpleName() + (t.getMessage() == null ? "" : " " + t.getMessage().replace('\n', ' ')), 0L, 0L, nowS)); }
+
+        // 2 storage
+        try {
+            long free = new StatFs(c.getFilesDir().getAbsolutePath()).getAvailableBytes();
+            long dbBytes = 0L; try { File f = c.getDatabasePath("daylog.db"); if (f != null && f.exists()) dbBytes = f.length(); } catch (Throwable ignored) { }
+            rows.add(SelfTestLogic.storage(free, dbBytes));
+        } catch (Throwable t) { rows.add(broke("space", "Storage", t)); }
+
+        // 3 strap link
+        try {
+            LinkState.Info li = MainActivity.linkState(c);
+            rows.add(SelfTestLogic.link(loggerOn, li == null ? 2 : li.level, li == null ? "no link state" : li.title, li == null ? "" : li.detail));
+        } catch (Throwable t) { rows.add(broke("link", "Strap link", t)); }
+
+        // 4 logger survival (the stored seconds of the last 24 h) and 5 battery
+        try {
+            long[] ts = new long[0]; int n = 0;
+            if (d != null && haveRecords) {
+                long since = nowS - SelfTestLogic.DAY_S;
+                Cursor q = d.rawQuery("SELECT ts FROM r18 WHERE ts >= ? ORDER BY ts", new String[] { String.valueOf(since) });
+                try {
+                    ts = new long[Math.max(16, q.getCount())];
+                    while (q.moveToNext() && n < ts.length) ts[n++] = q.getLong(0);
+                } finally { q.close(); }
+            }
+            rows.add(SelfTestLogic.logger(loggerOn, ts, n, nowS));
+        } catch (Throwable t) { rows.add(broke("logger", "Logger survival", t)); }
+        try { rows.add(SelfTestLogic.battery(KeepAlive.batteryExempt(c))); } catch (Throwable t) { rows.add(broke("batt", "Battery optimisation", t)); }
+
+        // 6 process exits (read only: ProcExit.check would move its own seen marker)
+        try {
+            int api = Build.VERSION.SDK_INT; int[] rs = new int[0]; long[] tm = new long[0]; int n = 0;
+            if (api >= 30) {
+                ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+                List<ApplicationExitInfo> l = am == null ? null : am.getHistoricalProcessExitReasons(c.getPackageName(), 0, 30);
+                if (l != null) { rs = new int[l.size()]; tm = new long[l.size()]; for (ApplicationExitInfo e : l) { rs[n] = e.getReason(); tm[n] = e.getTimestamp(); n++; } }
+            }
+            rows.add(SelfTestLogic.exits(api, rs, tm, n, nowMs));
+        } catch (Throwable t) { rows.add(broke("exits", "Process exits", t)); }
+
+        // 7 last crash
+        try {
+            SharedPreferences cp = c.getSharedPreferences("crashlog", Context.MODE_PRIVATE);
+            rows.add(SelfTestLogic.crash(CrashLog.last(c), cp.getLong("at_ms", 0L), nowMs));
+        } catch (Throwable t) { rows.add(broke("crash", "Last crash", t)); }
+
+        // 8 migrations
+        try {
+            int stored = c.getSharedPreferences("daylog_meta", Context.MODE_PRIVATE).getInt("night_rule", 0);
+            int miss = -1; long stress = -1L;
+            if (d != null && haveRecords) {
+                try { if (scalar(d, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'day_load'", null, 0L) > 0L) miss = DayLoad.missing(d, last); } catch (Throwable ignored) { }      // only when the table exists: DayLoad.missing() begins with its own CREATE TABLE IF NOT EXISTS, which this test must not run on a phone that lacks the table
+                try { stress = scalar(d, "SELECT COUNT(*) FROM stress_min WHERE t >= ?", new String[] { String.valueOf(last - 14L * SelfTestLogic.DAY_S) }, 0L); } catch (Throwable ignored) { }
+            }
+            rows.add(SelfTestLogic.migrations(stored, DayLog.NIGHT_RULE, miss, stress, haveRecords));
+        } catch (Throwable t) { rows.add(broke("migr", "Migrations", t)); }
+
+        // 9 ring data: last night's row and the day-load rows of the last two closed days
+        try {
+            boolean night = false; int dl = 0; int wanted = 2;
+            if (d != null && haveRecords) {
+                long today = TodayModel.dayStartOf(last), y1 = DayLoad.shift(today, -1), y2 = DayLoad.shift(today, -2);
+                night = scalar(d, "SELECT MAX(bed) FROM night_stats", null, 0L) >= today - 3L * SelfTestLogic.DAY_S;      // night_stats keeps only EARLIER nights (the newest cluster is the night being scored): an earlier night stored within 3 days
+                try {
+                    dl += scalar(d, "SELECT COUNT(*) FROM day_load WHERE day = ?", new String[] { String.valueOf(y1) }, 0L) > 0L ? 1 : 0;
+                    dl += scalar(d, "SELECT COUNT(*) FROM day_load WHERE day = ?", new String[] { String.valueOf(y2) }, 0L) > 0L ? 1 : 0;
+                } catch (Throwable ignored) { }
+            }
+            rows.add(SelfTestLogic.ringsData(haveRecords, night, dl, wanted));
+        } catch (Throwable t) { rows.add(broke("rings", "Ring data", t)); }
+
+        // 10 export (the newest of this run of the app; no export is made here)
+        try {
+            ExportJob.Snap s = ExportJob.snapshot();
+            boolean have = s != null && (s.running || s.updatedMs > 0L);
+            rows.add(SelfTestLogic.export(have, s != null && s.running, s != null && s.ok, s == null ? "" : s.result, s == null ? 0L : s.updatedMs, nowMs));
+        } catch (Throwable t) { rows.add(broke("export", "Data export", t)); }
+
+        return rows;
+    }
+
+    /** Runs the test, writes the log line and keeps the result; returns the rows. Worker thread only. */
+    static List<SelfTestLogic.Row> runAndRecord(Context ctx) {
+        if (running) return SelfTestLogic.newList();
+        running = true;
+        try {
+            List<SelfTestLogic.Row> rows = run(ctx);
+            long nowS = System.currentTimeMillis() / 1000L;
+            String line = SelfTestLogic.line(version(), copy(), rows);
+            try { MainActivity.appLog(line); } catch (Throwable ignored) { }
+            try { ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("at_s", nowS).putString("line", line).putString("text", SelfTestLogic.text(version(), copy(), nowS, rows)).apply(); } catch (Throwable ignored) { }
+            return rows;
+        } finally { running = false; }
+    }
+
+    /** "Last run 21:40 (3 min ago): PASS" or "Not run yet in this copy." */
+    static String lastSummary(Context c) {
+        try {
+            SharedPreferences p = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            long at = p.getLong("at_s", 0L); String line = p.getString("line", "");
+            if (at <= 0L || line.isEmpty()) return "Not run yet in this copy.";
+            String[] w = line.split(" ");
+            return "Last run " + SelfTestLogic.clock(at) + " (" + SelfTestLogic.ageWords(System.currentTimeMillis() / 1000L - at) + " ago): " + (w.length > 1 ? w[1] : "?");
+        } catch (Throwable t) { return "Not run yet in this copy."; }
+    }
+
+    static String lastText(Context c) {
+        try { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("text", ""); } catch (Throwable t) { return ""; }
+    }
+}

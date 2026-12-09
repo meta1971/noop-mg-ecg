@@ -205,9 +205,12 @@ final class StageRingLayout {
     }
 
     /** Every whole local hour strictly after bed and before end, in tz (null: UTC); none for a span that is empty or over 24 hours (not a night). No labels yet (see label). */
-    static List<Tick> ticks(long bed, long end, TimeZone tz) {
+    static List<Tick> ticks(long bed, long end, TimeZone tz) { return ticks(bed, end, tz, 86400L); }
+
+    /** As ticks(bed, end, tz) for a span of up to maxSpan seconds (0.125.0: the daily Recovery sphere's window is 20 to 48 hours; the night views keep the 24-hour limit above). */
+    static List<Tick> ticks(long bed, long end, TimeZone tz, long maxSpan) {
         List<Tick> out = new ArrayList<Tick>();
-        if (end <= bed || end - bed > 86400L || bed <= 0L) return out;
+        if (end <= bed || end - bed > maxSpan || bed <= 0L) return out;
         long off = tz == null ? 0L : tz.getOffset(bed * 1000L) / 1000L;
         long t = Math.floorDiv(bed + off, 3600L) * 3600L - off;
         if (t <= bed) t += 3600L;

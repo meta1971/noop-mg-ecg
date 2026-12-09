@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.125.0 (8 Dec 2026): the Recovery ring page shows the DAILY RECOVERY SPHERE (DailySphere / DailyData / DailySphereView: yesterday 04:00 to now in four lanes round a split sphere, Recovery left, Fatigue right; tap a dot for its name, the sphere for the numbers behind it) in place of the 30-night ring, which stays one tap away; loaded off the main thread when the page opens. SELF-TEST card (0.124.0) as before.
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): the ECG tab's readings by day are replaced by one 'All readings' card that opens the Readings page (ReadingsActivity); the SAVED READINGS card gets an 'All readings' link to it. Nothing else changes.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the Lead runs card (LeadPage.card) under Start ECG reading on the ECG tab. (INT123: line added at the merge; LEADUX changed one line here.)
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) Heart Watch's night-sign rows and note say band widths of the one usual (UsualRule), not 'spreads' (median absolute deviation);
@@ -124,6 +125,9 @@ public class HealthActivity extends Activity {
     static volatile int pendingTab = -1;               // 0.22.0: set by the old screens when they hand back to a tab (onNewIntent is not always called)
     private volatile String syncSub = "";           // 0.20.0: the strap line of the sync strip (pages behind, battery), read off the main thread
     private TextView syncTitleTv, syncSubTv;
+    // >>> DAILYSPHERE 0.125.0
+    private DailySphere.In dailyIn; private LaneRingLayout.Model dailyModel; private boolean dailyLoading, dailyShow30; private long dailyAt;
+    // <<< DAILYSPHERE
     private int ringPage = -1;                       // 0.71.0: which ring has its own page open on Today (0 recovery, 1 effort, 2 active, 3 sleep, 4 stress, 5 fatigue, 6 heart watch), -1 = the Today page itself
     private DailyViews.RingsView todayRings;          // 0.110.0: Today's rings as drawn now (the Trends ring is updated in place)
     private int ringBackY;                            // 0.71.0: Today's scroll position, put back when the ring page closes
@@ -1635,12 +1639,34 @@ public class HealthActivity extends Activity {
         // >>> RINGBUILD 0.123.0: rings 0, 1, 2, 4, 5, 6 in the Rest circle's layout (LaneRingView), chips per lane and the ring's legend under it
         LaneRingLayout.Model lm = i == 3 ? null : laneModel(i, d);
         if (lm != null) bigRing = new LaneRingView(this, lm, true);
+        // >>> DAILYSPHERE 0.125.0: ring 0 = the daily sphere once it is loaded (the 30-night ring until then, and when the pill below says so)
+        final boolean daily = i == 0 && !RingRules.recoveryV1 && !dailyShow30 && dailyModel != null && dailyIn != null;
+        final LinearLayout zBox = daily ? new LinearLayout(this) : null;
+        final TextView dotTv = daily ? tv("Tap a dot on the rim for its name; tap the sphere for the numbers behind it.", 12, MUT, 400) : null;
+        if (daily) {
+            lm = dailyModel;
+            bigRing = new DailySphereView(this, lm, new DailySphereView.Tap() {
+                @Override public void onDot(String name) { dotTv.setText(name); }
+                @Override public void onSphere() { zBox.setVisibility(zBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); }
+            });
+        }
+        if (i == 0 && !RingRules.recoveryV1) dailyLoadIfStale();
+        // <<< DAILYSPHERE
         // <<< RINGBUILD
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ow, ow); bp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
         top.addView(bigRing, bp);
         if (lm != null) { top.addView(laneChips(lm), lp(-1, -2, 10)); TextView lg = tv(lm.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }      // RINGBUILD
         else if (nightB != null && !nightB.isEmpty()) { top.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 10)); TextView lg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }      // RINGBUILD: 'else' added (the lane ring's chips above)
         else if (un != null && un.legend.length() > 0) { TextView lg = tv(un.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
+        // >>> DAILYSPHERE 0.125.0
+        if (i == 0 && !RingRules.recoveryV1) {
+            if (daily) top.addView(dotTv, lp(-1, -2, 8));
+            else if (!dailyShow30 && dailyModel == null && dailyLoading) top.addView(tv("Working out today's sphere\u2026", 11.5f, MUT, 400), lp(-1, -2, 8));
+            if (dailyModel != null && dailyIn != null)
+                top.addView(pillButton(dailyShow30 ? "Show today's sphere" : "Show the 30-night ring", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { dailyShow30 = !dailyShow30; render(); } }), lp(-1, dpi(40), 10));
+            if (daily) { buildZ(zBox, dailyIn, d); zBox.setVisibility(View.GONE); top.addView(zBox, lp(-1, -2, 10)); }
+        }
+        // <<< DAILYSPHERE
         col.addView(top, lp(-1, -2, 14));
         LinearLayout c = card(16);
         try {
@@ -1724,6 +1750,54 @@ public class HealthActivity extends Activity {
         return grid;
     }
     // <<< RINGBUILD
+
+    // >>> DAILYSPHERE 0.125.0
+    /** Loads the daily sphere off the main thread when it is missing or older than five minutes (a failed load is not retried for five minutes either), then redraws the ring page if it is still open. */
+    private void dailyLoadIfStale() {
+        final HealthModel.Data d = data;
+        long now = System.currentTimeMillis();
+        if (dailyLoading || d == null || d.day == null || (dailyAt != 0L && now - dailyAt < 300000L)) return;
+        dailyLoading = true;
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() { @Override public void run() {                // its own thread: the day-log thread is for short work (status line, marker inserts)
+            DailySphere.In in = null; LaneRingLayout.Model m = null;
+            try { in = DailyData.load(app, d); m = DailySphere.model(in); } catch (Throwable ignored) { in = null; m = null; }
+            final DailySphere.In fi = in; final LaneRingLayout.Model fm = m;
+            ui.post(new Runnable() { @Override public void run() {
+                dailyLoading = false; dailyAt = System.currentTimeMillis();
+                if (fm != null && fi != null) { dailyIn = fi; dailyModel = fm; }
+                if (!isFinishing() && !isDestroyed() && tab == 0 && ringPage == 0 && fm != null) render();
+            } });
+        } }, "dailysphere").start();
+    }
+
+    /** Z, behind the sphere: Fatigue by lane, the last seven nights' Recovery, yesterday and today side by side, today's markers and readings. */
+    private void buildZ(LinearLayout box, DailySphere.In in, HealthModel.Data d) {
+        box.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(0x0DFFFFFF); bg.setCornerRadius(dp(this, 12)); box.setBackground(bg);
+        box.setPadding(dpi(12), dpi(10), dpi(12), dpi(10));
+        box.addView(caps("BEHIND THE SPHERE"));
+        try {
+            FatigueV2.Result fr = d.fat != null && d.fat.length > 0 ? d.fat[d.fat.length - 1] : null;
+            if (fr != null) { box.addView(tv("Fatigue, by lane", 12.5f, INK, 600), lp(-2, -2, 8)); for (String[] r : DailySphere.fatLanes(FatigueV2.GROUP_NAME, fr.lane, fr.lanePts)) kv(box, r[0], r[1]); }
+        } catch (Throwable ignored) { }
+        try {
+            List<RecoveryV2.RingNight> rn = d.recNights; int n = Math.min(7, rn.size());
+            if (n > 0) {
+                double[] sc = new double[n]; String[] lb = new String[n];
+                for (int k = 0; k < n; k++) { RecoveryV2.RingNight r = rn.get(rn.size() - n + k); sc[k] = r.res != null && r.res.scored() ? r.res.score : Double.NaN; lb[k] = DailySphere.DOW[DailySphere.dow(r.night.bed + 12 * 3600L, in.tz)]; }
+                box.addView(tv("Last " + n + " nights, Recovery (lines at 34 and 67)", 12.5f, INK, 600), lp(-2, -2, 12));
+                box.addView(new DailySphereView.RecBars(this, sc, lb), lp(-1, -2, 4));
+            }
+        } catch (Throwable ignored) { }
+        box.addView(tv("Yesterday and today", 12.5f, INK, 600), lp(-2, -2, 12));
+        for (String[] r : DailySphere.twoDays(in.dayA, in.dayB)) kv(box, r[0], r[1] + "  \u00b7  " + r[2]);
+        box.addView(tv("Since 04:00 today", 12.5f, INK, 600), lp(-2, -2, 12));
+        List<String> ms = DailySphere.marksSince(in.marks, DailySphere.nextDay(in.a0, in.tz), in.tz);
+        if (ms.isEmpty()) note(box, "No markers or ECG readings since 04:00."); else for (String line : ms) box.addView(tv(line, 12.5f, INK, 400), lp(-2, -2, 3));
+        note(box, "An estimate from the strap's own records; there is no ground truth for it on this strap. The brightness scales and the 'still heart rate' rule are first guesses, not yet checked against your days.");
+    }
+    // <<< DAILYSPHERE
 
     private void kv(LinearLayout c, String k, String v) {
         if (v.length() > 22) {      // 0.75.1: a long value goes under its label (side by side it squeezed the label to one letter per line, seen on the 0.74.0 recovery page)
@@ -3992,6 +4066,43 @@ public class HealthActivity extends Activity {
                     .setNegativeButton("Cancel", null).show();
         } }), lp(-1, dpi(48), 10));
         TextView rn = tv("Sends one command, REBOOT_STRAP (29), only after you confirm. Refused while a reading or lead run, a pull, a probe or a settings scan runs. The app log keeps STRAP_RESTART lines: the strap's answer, when the link dropped and when it came back.", 11.5f, MUT, 400); rn.setLineSpacing(0, 1.2f); gR.body.addView(rn, lp(-1, -2, 6));
+        // >>> 0.124.0 (stability item 3): the one-tap self-test, in both modes. Read-only; SelfTest.runAndRecord writes one SELFTEST line to the app log. The You tab is rebuilt at every load,
+        //   so the card shows the saved text of the last run when it is built and takes its button state from SelfTest.running (review F1).
+        {
+            final LinearLayout stBox = new LinearLayout(this); stBox.setOrientation(LinearLayout.VERTICAL);
+            final TextView stSum = tv(SelfTest.running ? "Running\u2026" : SelfTest.lastSummary(this), 12.5f, MUT, 400); stSum.setPadding(0, dpi(6), 0, 0);
+            gR.body.addView(tv("SELF-TEST", 11f, MUT, 700), lp(-2, -2, 14));
+            gR.body.addView(stSum, lp(-1, -2, 0));
+            gR.body.addView(stBox, lp(-1, -2, 0));
+            { String lt = SelfTest.running ? "" : SelfTest.lastText(this); if (!lt.isEmpty()) { TextView t0 = tv(lt, 12f, MUT, 400); t0.setLineSpacing(0, 1.2f); stBox.addView(t0, lp(-1, -2, 6)); } }
+            View stBtn = pillButton("Run self-test", 0x1A5BD68A, GREEN, new View.OnClickListener() { @Override public void onClick(final View v) {
+                if (SelfTest.running) return;
+                v.setEnabled(false); stSum.setText("Running\u2026"); stSum.setTextColor(MUT); stBox.removeAllViews();
+                new Thread(new Runnable() { @Override public void run() {
+                    java.util.List<SelfTestLogic.Row> got = null;
+                    try { got = SelfTest.runAndRecord(HealthActivity.this); } catch (Throwable ignored) { }
+                    final java.util.List<SelfTestLogic.Row> rows = got;
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                        v.setEnabled(true);
+                        if (isFinishing() || isDestroyed()) return;
+                        stBox.removeAllViews();
+                        if (rows == null) { stSum.setText("The self-test itself failed to run."); stSum.setTextColor(ROSE); return; }
+                        int all = SelfTestLogic.overall(rows);
+                        stSum.setText(rows.size() + " checks, " + SelfTest.lastSummary(HealthActivity.this));
+                        stSum.setTextColor(all == SelfTestLogic.OK ? GREEN : all == SelfTestLogic.WARN ? GOLD : ROSE);
+                        for (SelfTestLogic.Row r : rows) {
+                            TextView t = tv(SelfTestLogic.statusWord(r.status) + "  " + r.label + ": " + r.detail, 12f, r.status == SelfTestLogic.OK ? GREEN : r.status == SelfTestLogic.WARN ? GOLD : r.status == SelfTestLogic.FAIL ? ROSE : MUT, 400);
+                            t.setLineSpacing(0, 1.2f); stBox.addView(t, lp(-1, -2, 6));
+                        }
+                    } });
+                } }, "selftest").start();
+            } });
+            stBtn.setEnabled(!SelfTest.running);
+            gR.body.addView(stBtn, lp(-1, dpi(48), 6));
+            TextView stNote = tv("Reads this phone only: the database, free space, the strap link, the stored seconds of the last 24 h, Android's exit history, the last crash, the migrations and the data the rings draw from. It sends no strap command, changes no setting and makes no export. One line, SELFTEST PASS / WARN / FAIL, goes to the app log (the log file exists while the strap-link screen runs; otherwise only Android's own log holds it). A PASS says these checks found nothing wrong at this moment; it does not test the strap, the ECG analysis or any score.", 11.5f, MUT, 400);
+            stNote.setLineSpacing(0, 1.2f); gR.body.addView(stNote, lp(-1, -2, 6));
+        }
+        // <<< 0.124.0
         if (res) {      // 0.117.0: every other row of Research and tests is a research row
         followNote(gR.body, "The strap settings and AFE readers below are buttons, not settings: they work in every copy.");      // 0.108.0
         gR.body.addView(toggleRow("Show the packet counters on the screen", ctl, "ecg_packets_open"), lp(-1, dpi(52), 6));

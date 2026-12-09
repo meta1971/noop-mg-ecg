@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.125.0 (8 Dec 2026): SPHERE ops with half 1 / 2 (the split daily sphere) are drawn clipped to the left / right half of the sphere, each with its own beat trace, and a fine line down the middle; whole
+//   spheres (half 0) are drawn exactly as before.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): NEW. Draws a LaneRingLayout.Model: the Rest circle's layout for every ring (Recovery, Effort, Active, Sleep / Rest, Stress, Fatigue,
 //   Heart Watch). It replays LaneRingLayout.render's operations with the Canvas calls and Paint settings NightRingView 0.122.0 used (one arc paint: stroke, butt cap, solid or the
 //   stripe dash; one line paint: round cap; one text paint for ticks, gap words and initials; a fresh HealthViews.paint for each sphere word; the sphere by SphereRing.drawScore with
@@ -18,8 +20,8 @@ import java.util.List;
 import static com.noop.mgecg.HealthViews.*;
 
 class LaneRingView extends View {
-    private final LaneRingLayout.Model m; private final boolean labels;
-    private final Painter pn;
+    final LaneRingLayout.Model m; final boolean labels;      // 0.125.0: package-private (DailySphereView reads them to find a tapped dot)
+    final Painter pn;
     private int kPx = -1; private List<LaneRingLayout.Op> ops;
 
     /** labels: numbered ticks and the words round the ring (off on Today's small cards). */
@@ -40,7 +42,7 @@ class LaneRingView extends View {
     /** The Canvas side, shared with Today's grid (DailyViews.RingsView): measures text, renders a model and replays its operations at an offset. */
     static final class Painter implements LaneRingLayout.Measure {
         private final Context c;
-        private final SphereRing.Trace trace = new SphereRing.Trace();
+        private final SphereRing.Trace trace = new SphereRing.Trace(), traceR = new SphereRing.Trace();
         private boolean sphereFailed;
         private final Paint arc = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), txt = new Paint(Paint.ANTI_ALIAS_FLAG), dot = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint meas = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -84,17 +86,21 @@ class LaneRingView extends View {
                 for (LaneRingLayout.Op o : ops) {
                     switch (o.kind) {
                         case LaneRingLayout.SPHERE: {
-                            boolean sphere = false;
-                            if (!sphereFailed) {
-                                boolean small = o.r / Math.max(0.5f, density) < 60f;
-                                try { sphere = SphereRing.drawScore(cv, density, o.x0, o.y0, o.r, o.frac, o.col, 0x0B1600L + (o.col & 0xFFFF), small ? SphereRing.BEATS_TODAY : SphereRing.BEATS_PAGE, small ? SphereRing.AMP_TODAY : SphereRing.AMP_PAGE, trace); }
-                                catch (Throwable e) { sphereFailed = true; sphere = false; }
-                            }
-                            if (!sphere) {
-                                arc.setPathEffect(null); arc.setStrokeWidth(dp(c, 3f)); arc.setColor(0x1FFFFFFF);
-                                band(cv, o.x0, o.y0, o.r - dp(c, 2f), 0f, 360f);
-                                if (o.frac > 0.004f) { arc.setColor(o.col); band(cv, o.x0, o.y0, o.r - dp(c, 2f), 0f, 360f * o.frac); }
-                            }
+                            boolean sphere = false, clipped = o.half != 0;
+                            if (clipped) { cv.save(); cv.clipRect(o.half == 1 ? o.x0 - o.r * 1.4f : o.x0, o.y0 - o.r * 1.4f, o.half == 1 ? o.x0 : o.x0 + o.r * 1.4f, o.y0 + o.r * 1.4f); }
+                            try {
+                                if (!sphereFailed) {
+                                    boolean small = o.r / Math.max(0.5f, density) < 60f;
+                                    try { sphere = SphereRing.drawScore(cv, density, o.x0, o.y0, o.r, o.frac, o.col, 0x0B1600L + (o.col & 0xFFFF), small ? SphereRing.BEATS_TODAY : SphereRing.BEATS_PAGE, small ? SphereRing.AMP_TODAY : SphereRing.AMP_PAGE, o.half == 2 ? traceR : trace); }
+                                    catch (Throwable e) { sphereFailed = true; sphere = false; }
+                                }
+                                if (!sphere) {
+                                    arc.setPathEffect(null); arc.setStrokeWidth(dp(c, 3f)); arc.setColor(0x1FFFFFFF);
+                                    band(cv, o.x0, o.y0, o.r - dp(c, 2f), 0f, 360f);
+                                    if (o.frac > 0.004f) { arc.setColor(o.col); band(cv, o.x0, o.y0, o.r - dp(c, 2f), 0f, 360f * o.frac); }
+                                }
+                            } finally { if (clipped) cv.restore(); }
+                            if (o.half == 2) { line.setStrokeWidth(Math.max(1f, density)); line.setColor(0x33FFFFFF); cv.drawLine(o.x0, o.y0 - o.r * 0.96f, o.x0, o.y0 + o.r * 0.96f, line); }
                             break;
                         }
                         case LaneRingLayout.ARC: {

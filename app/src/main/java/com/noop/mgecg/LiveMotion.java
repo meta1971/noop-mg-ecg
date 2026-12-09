@@ -7,6 +7,7 @@ package com.noop.mgecg;
 // accelerometer deviation from the median (g), the largest tilt of the gravity direction from its median (degrees) and the largest gyroscope magnitude (dps). A second counts as MOVING above the 95th
 // percentiles of the 62-reading analysis at rest (decode log 50.5 rev30): 0.027 g, 3.95 degrees, 7.3 dps; on 9 Nov two relaxed readings had 0 to 1 % of their seconds above them. Pure Java.
 
+// FILE VERSION 0.124.0 (8 Dec 2026): feed() leaves out empty slots (all six values 0) of an R21 frame; see feed().
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): also keeps the newest frame's per-axis accelerometer mean and its step (gravity(): the strap's gravity vector, = R18 gravity) for the lead runs' posture
 // check (PostureCheck). Every output above is unchanged.
 final class LiveMotion {
@@ -25,19 +26,25 @@ final class LiveMotion {
     /** One R21 frame (1,244 bytes). Returns true when it was decoded. */
     static boolean feed(byte[] f, long nowMs) {
         if (f == null || f.length != 1244) return false;
-        double[][] a = new double[100][3]; double[] gm = new double[100];
+        // 0.124.0 (L1 run 8 Dec 21:12): a frame can hold an EMPTY slot (all six values 0; frames whose count byte says 99; 4 in A's 123 frames, 3 in C's). Taken as a sample it was a drop of 1 g to 0: a false
+        //   "moving" second (2 of A's 8 moving seconds) and a step of 1 g, which failed A's posture check (step p90 0.998 g with the gravity steady to 0.5 deg). Empty slots are now left out of every
+        //   figure (mean, median, deviation, tilt, gyro, step); a frame with fewer than 50 samples is ignored. Frames without an empty slot give exactly the 0.123.0 numbers.
+        double[][] a = new double[100][3]; double[] gm = new double[100]; int m = 0;
         for (int k = 0; k < 100; k++) {
-            a[k][0] = i16(f, 28 + 2 * k) / 4096.0; a[k][1] = i16(f, 228 + 2 * k) / 4096.0; a[k][2] = i16(f, 428 + 2 * k) / 4096.0;
-            double gx = i16(f, 640 + 2 * k) / 16.384, gy = i16(f, 840 + 2 * k) / 16.384, gz = i16(f, 1040 + 2 * k) / 16.384;
-            gm[k] = Math.sqrt(gx * gx + gy * gy + gz * gz);
+            int ax = i16(f, 28 + 2 * k), ay = i16(f, 228 + 2 * k), az = i16(f, 428 + 2 * k), gx0 = i16(f, 640 + 2 * k), gy0 = i16(f, 840 + 2 * k), gz0 = i16(f, 1040 + 2 * k);
+            if (ax == 0 && ay == 0 && az == 0 && gx0 == 0 && gy0 == 0 && gz0 == 0) continue;      // an empty slot
+            a[m][0] = ax / 4096.0; a[m][1] = ay / 4096.0; a[m][2] = az / 4096.0;
+            double gx = gx0 / 16.384, gy = gy0 / 16.384, gz = gz0 / 16.384;
+            gm[m] = Math.sqrt(gx * gx + gy * gy + gz * gz); m++;
         }
-        double[] med = new double[3]; double[] col = new double[100];
+        if (m < 50) return false;
+        double[] med = new double[3]; double[] col = new double[m];
         double[] ms = new double[4]; double prevN = Double.NaN;      // 0.123.0 (LEADUX): mean per axis and the step (largest | |a_k| - |a_(k-1)| |), as POSTURE's posture_check.txt reads R18
-        for (int k = 0; k < 100; k++) { ms[0] += a[k][0] / 100.0; ms[1] += a[k][1] / 100.0; ms[2] += a[k][2] / 100.0; double nk = Math.sqrt(a[k][0] * a[k][0] + a[k][1] * a[k][1] + a[k][2] * a[k][2]); if (prevN == prevN) ms[3] = Math.max(ms[3], Math.abs(nk - prevN)); prevN = nk; }
-        for (int c = 0; c < 3; c++) { for (int k = 0; k < 100; k++) col[k] = a[k][c]; med[c] = ProDsp.median(col); }
+        for (int k = 0; k < m; k++) { ms[0] += a[k][0] / m; ms[1] += a[k][1] / m; ms[2] += a[k][2] / m; double nk = Math.sqrt(a[k][0] * a[k][0] + a[k][1] * a[k][1] + a[k][2] * a[k][2]); if (prevN == prevN) ms[3] = Math.max(ms[3], Math.abs(nk - prevN)); prevN = nk; }
+        for (int c = 0; c < 3; c++) { for (int k = 0; k < m; k++) col[k] = a[k][c]; med[c] = ProDsp.median(col); }
         double mn = Math.sqrt(med[0] * med[0] + med[1] * med[1] + med[2] * med[2]); if (!(mn > 0.3)) return false;      // not a gravity vector: ignore
         double d = 0, t = 0, g = 0;
-        for (int k = 0; k < 100; k++) {
+        for (int k = 0; k < m; k++) {
             for (int c = 0; c < 3; c++) d = Math.max(d, Math.abs(a[k][c] - med[c]));
             double nk = Math.sqrt(a[k][0] * a[k][0] + a[k][1] * a[k][1] + a[k][2] * a[k][2]); if (nk <= 0) continue;
             double dot = (a[k][0] * med[0] + a[k][1] * med[1] + a[k][2] * med[2]) / (nk * mn);

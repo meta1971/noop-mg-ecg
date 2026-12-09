@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.125.0 (8 Dec 2026): the daily Recovery sphere's needs, all additive (the Rest ring and every other ring draw operation for operation as before; RingOpsTest): a SPLIT sphere (Model.split: the left half lit to
+//   frac, the right half to frac2, with their own words), dotted 'your usual' hairlines over a lane (Model.hairs), faint spokes (Model.spokes), words that replace a clock tick's hour (Model.tickWord: the weekday at midnight),
+//   a name on a rim dot (Dot.name) and dotXY (where a dot is drawn, for a tap).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): NEW. THE REST CIRCLE'S LAYOUT FOR EVERY RING (Ame 7 Dec 20:31: "the layout of our rest circle should be used for the other rings";
 //   21:51: "Replace stress and fatigue and other rings using the same information view as the rest ring"). NightRingView's drawing, generalised: the same sphere, StageRingLayout
 //   geometry (4 lane slots; more lanes share the same width, the sphere keeps its size), lane widths, faint tracks, glow, radial steps, stripes for 'less certain', start and end
@@ -36,7 +39,7 @@ final class LaneRingLayout {
     }
     static final class Tk { final double at; final String text; final int key; boolean show; Tk(double at, String text, int key) { this.at = at; this.text = text; this.key = key; } }
     /** A dot on the tick circle (Fatigue: each day's score). */
-    static final class Dot { final double at; final int col; Dot(double at, int col) { this.at = at; this.col = col; } }
+    static final class Dot { final double at; final int col; final String name; Dot(double at, int col) { this(at, col, ""); } Dot(double at, int col, String name) { this.at = at; this.col = col; this.name = name == null ? "" : name; } }
 
     static final class Model {
         String name = "", legend = "", desc = "";
@@ -49,6 +52,12 @@ final class LaneRingLayout {
         List<Dot> dots = new ArrayList<>();
         int scoreLanes = -1;                                        // lanes that make the score (Today's small ring draws these only); -1 = all
         Model grid;                                                 // Today's small ring when it is not the first scoreLanes lanes of this one (Fatigue: the day scores)
+        // 0.125.0 (all default to 'off', so every older ring is unchanged)
+        boolean longTicks;      // clock axis over 24 hours (up to 48): hour ticks as well (default off: a span over 24 h gets none, as before 0.125.0)
+        boolean split; float frac2; int col2; String big2 = "\u2014", label2 = "", sub2 = "";      // a split sphere: left half = big / frac / col, right half = big2 / frac2 / col2
+        List<Blk> hairs = new ArrayList<>();                         // dotted 'your usual' arcs over a lane (drawn over the blocks)
+        List<Double> spokes = new ArrayList<>();                     // faint radial lines across the lanes (midnight)
+        java.util.Map<Long, String> tickWord = new java.util.HashMap<>();      // clock axis: the word that replaces the hour on the tick at this time (the weekday at midnight)
         int slots() { return Math.max(4, lanes.length); }
         boolean empty() { return blocks.isEmpty(); }
     }
@@ -96,7 +105,7 @@ final class LaneRingLayout {
      *  TEXT: text at x0 y0 (baseline), size, weight, align, letter spacing; words = drawn with a fresh HealthViews.paint (the sphere words) else the ring's text paint.
      *  SPHERE: centre x0 y0, radius r, lit share frac, colour col. DOT: a filled circle at x0 y0 of radius r. */
     static final class Op {
-        int kind, col, weight, align; float x0, y0, x1, y1, r, d0, d1, w, on, off, size, ls, frac; String text; boolean words;
+        int kind, col, weight, align, half; float x0, y0, x1, y1, r, d0, d1, w, on, off, size, ls, frac; String text; boolean words;      // half (0.125.0): 0 the whole sphere, 1 its left half, 2 its right half
     }
     private static Op arc(float cx, float cy, float r, float d0, float d1, float w, int col, float on, float off) { Op o = new Op(); o.kind = ARC; o.x0 = cx; o.y0 = cy; o.r = r; o.d0 = d0; o.d1 = d1; o.w = w; o.col = col; o.on = on; o.off = off; return o; }
     private static Op line(float x0, float y0, float x1, float y1, float w, int col) { Op o = new Op(); o.kind = LINE; o.x0 = x0; o.y0 = y0; o.x1 = x1; o.y1 = y1; o.w = w; o.col = col; return o; }
@@ -124,7 +133,7 @@ final class LaneRingLayout {
         List<Tk> out = new ArrayList<>();
         if (m.clock) {
             long a0 = (long) m.a0, a1 = (long) m.a1;
-            List<StageRingLayout.Tick> tl = StageRingLayout.ticks(a0, a1, m.tz);
+            List<StageRingLayout.Tick> tl = m.longTicks ? StageRingLayout.ticks(a0, a1, m.tz, 176400L) : StageRingLayout.ticks(a0, a1, m.tz);
             if (labels && !tl.isEmpty()) {
                 float lw = ms.width("00", labelPx, 400, 0f), perHour = (float) (Math.PI * g.labelR * (360f - StageRingLayout.GAP_DEG) / 180f * 3600.0 / Math.max(1L, a1 - a0));
                 float[] pos = new float[tl.size()];
@@ -132,7 +141,7 @@ final class LaneRingLayout {
                 float lo = (float) (Math.PI * g.labelR * StageRingLayout.GAP_DEG / 2f / 180f), hi = (float) (Math.PI * g.labelR * (360f - StageRingLayout.GAP_DEG / 2f) / 180f);
                 StageRingLayout.label(tl, pos, perHour, lw, lo, hi, ms.width("00:00", labelPx, 400, 0f) + 0.6f * lw);
             }
-            for (StageRingLayout.Tick x : tl) { Tk k = new Tk(x.ts, StageRingLayout.hh(x.hour), x.hour); k.show = x.label; out.add(k); }
+            for (StageRingLayout.Tick x : tl) { String w = m.tickWord.get(x.ts); Tk k = new Tk(x.ts, w != null ? w : StageRingLayout.hh(x.hour), x.hour); k.show = x.label; out.add(k); }
             return out;
         }
         for (Tk k : m.ticks) { Tk c = new Tk(k.at, k.text, k.key); out.add(c); }
@@ -161,7 +170,10 @@ final class LaneRingLayout {
         List<Tk> ticks = layoutTicks(m, g, labels, labelPx, ms);
         float R = g.sphereR;
         // 1. the sphere
-        Op sp = new Op(); sp.kind = SPHERE; sp.x0 = cx; sp.y0 = cy; sp.r = R; sp.frac = m.frac; sp.col = m.col; ops.add(sp);
+        if (m.split) {
+            Op l = new Op(); l.kind = SPHERE; l.half = 1; l.x0 = cx; l.y0 = cy; l.r = R; l.frac = m.frac; l.col = m.col; ops.add(l);
+            Op rt = new Op(); rt.kind = SPHERE; rt.half = 2; rt.x0 = cx; rt.y0 = cy; rt.r = R; rt.frac = m.frac2; rt.col = m.col2; ops.add(rt);
+        } else { Op sp = new Op(); sp.kind = SPHERE; sp.x0 = cx; sp.y0 = cy; sp.r = R; sp.frac = m.frac; sp.col = m.col; ops.add(sp); }
         float g0 = GAP / 2f, g1 = 360f - GAP / 2f;
         // 2. the lanes' own faint tracks
         for (int k = 0; k < nl; k++) ops.add(arc(cx, cy, g.laneR[k], g0, g1, g.band, DotRing.withA(m.lanes[k].col, StageRingLayout.GUIDE_ALPHA), 0f, 0f));
@@ -194,6 +206,11 @@ final class LaneRingLayout {
                 }
             }
         }
+        // 5b. (0.125.0) dotted 'your usual' arcs over the lanes
+        for (Blk b : m.hairs) {
+            if (b.lane < 0 || b.lane >= nl) continue;
+            ops.add(arc(cx, cy, g.laneR[b.lane], deg(m, b.s), deg(m, b.e), Math.max(1f, 1.1f * density), DotRing.withA(ink, 0.70f), Math.max(1f, 1.1f * density), 2.4f * density));
+        }
         // 6. the start and end marks across the lanes either side of the gap
         { float lw = Math.max(1f, 1.2f * density); int lc = DotRing.withA(ink, 0.55f);
           for (float d : new float[] { g0, g1 }) ops.add(radial(cx, cy, d, g.innerEdge(), g.tickOut, lw, lc)); }
@@ -205,6 +222,9 @@ final class LaneRingLayout {
               ops.add(line(cx + g.tickIn * co, cy + g.tickIn * si, cx + g.tickOut * co, cy + g.tickOut * si, lw, lc));
               if (labels && t.show) ops.add(text(t.text, cx + g.labelR * co, cy + g.labelR * si + labelPx * 0.36f, labelPx, 400, mutedText, CENTER, 0f, false));
           } }
+        // 7a. (0.125.0) faint spokes across the lanes (midnight)
+        { float lw = Math.max(1f, 1f * density); int lc = DotRing.withA(ink, 0.30f);
+          for (Double sp : m.spokes) ops.add(radial(cx, cy, deg(m, sp), g.innerEdge(), g.tickOut, lw, lc)); }
         // 7b. dots on the tick circle (Fatigue: each day's score)
         for (Dot dt : m.dots) {
             double a = Math.toRadians(StageRingLayout.android(deg(m, dt.at))); float rr = (g.tickIn + g.tickOut) / 2f;
@@ -221,7 +241,17 @@ final class LaneRingLayout {
                 for (int k = 0; k < nl; k++) ops.add(text(m.lanes[k].ini, cx, cy - g.laneR[k] + ls * 0.36f, ls, 600, DotRing.withA(m.lanes[k].col, 0.95f), CENTER, 0f, false));
         }
         // 9. the words in the sphere (as UnitRingView)
-        if (m.words) {
+        if (m.words && m.split) {
+            float maxW = R * 0.78f, off = R * 0.44f;
+            for (int side = 0; side < 2; side++) {
+                String bg = side == 0 ? m.big : m.big2, lb = side == 0 ? m.label : m.label2, sb = side == 0 ? m.sub : m.sub2; float x = cx + (side == 0 ? -off : off);
+                float bs = fit(ms, bg, maxW, 38f * density, 200, 0f);
+                ops.add(text(bg, x, cy + bs * 0.34f, bs, 200, ink, CENTER, 0f, true));
+                float cs = fit(ms, lb, maxW, 9f * density, 600, 0.14f);
+                ops.add(text(lb, x, cy - bs * 0.62f, cs, 600, mut, CENTER, 0.14f, true));
+                if (sb.length() > 0) { float ss = fit(ms, sb, maxW, 11f * density, 400, 0f); ops.add(text(sb, x, cy + bs * 0.62f + ss * 0.9f, ss, 400, mut, CENTER, 0f, true)); }
+            }
+        } else if (m.words) {
             float maxW = 2f * R * 0.64f;
             float bs = fit(ms, m.big, maxW, 56f * density, 200, 0f);
             ops.add(text(m.big, cx, cy + bs * 0.34f, bs, 200, ink, CENTER, 0f, true));
@@ -230,6 +260,15 @@ final class LaneRingLayout {
             if (m.sub.length() > 0) { float ss = fit(ms, m.sub, maxW, 13f * density, 400, 0f); ops.add(text(m.sub, cx, cy + bs * 0.62f + ss * 0.9f, ss, 400, mut, CENTER, 0f, true)); }
         }
         return ops;
+    }
+
+    /** Where dot k of m is drawn in a px x px square (the middle of the tick circle at the dot's time), as render does: {x, y}, or null when k is out of range. For a tap on a dot. */
+    static float[] dotXY(Model m, int px, float density, boolean labels, Measure ms, int k) {
+        if (m == null || k < 0 || k >= m.dots.size()) return null;
+        float half = px / 2f, labelPx = labels ? Math.min(ms.sp(10.5f), 0.085f * half) : 0f;
+        Geom g = geom(half, density, labelPx, m.slots());
+        double a = Math.toRadians(StageRingLayout.android(deg(m, m.dots.get(k).at))); float rr = (g.tickIn + g.tickOut) / 2f;
+        return new float[] { half + rr * (float) Math.cos(a), half + rr * (float) Math.sin(a) };
     }
 
     /** The sphere's radius at px (for a number drawn over a small ring). */

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.125.0 (8 Dec 2026): the H10 recorder holds a PARTIAL wake lock (with a 10-minute timeout, renewed every 4 minutes by its 2 s watchdog) while a recording is wanted, and gives it
+//   back at STOP / failure, so the watchdog and the reconnect keep ticking in deep sleep (31 Oct 22:22: 4 h lost with no log line). WakeHold decides; log lines WAKELOCK taken / renewed / released / error.
+//   The one deliberate change to this BLE layer since 0.113.0; the benefit is INFERRED, not measured.
 // FILE VERSION 0.113.0 (5 Dec 2026): no database call on the main thread: the status line (every 1 s) and the 24 h summary (every 60 s) are worked out on the
 //   daylog-bg thread and posted back, a tick being skipped while the previous one is still running (no pile-up); marker, note, cuff and H10 marker inserts
 //   take the tap's time and run on daylog-bg (DayLog.addEventAsync); EXPORT CSV runs on its own thread (a whole-table read) and shows the same toast when done.
@@ -594,6 +597,7 @@ final class PolarH10 {
     /** Turns a running preview into a recording: files open at the next data frame. */
     public static synchronized void beginRecording() {
         recordToFile = true; log("preview -> recording");
+        wakeTick();
         if (recording) set("RECORDING ECG");
     }
 
@@ -618,6 +622,7 @@ final class PolarH10 {
         addr = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("addr", null);
         openLog();
         log("START pressed (" + (recordToFile ? "recording" : "preview only") + "), Android " + Build.VERSION.SDK_INT + ", saved address " + addr);
+        wakeFailed = false; wakeTick();
         DayLogService.start(app);
         try { if (!btReceiverOn) { app.registerReceiver(btReceiver, new android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)); btReceiverOn = true; } } catch (Throwable ignored) { }
         H.postDelayed(notifyTick, 15000L);
@@ -630,6 +635,7 @@ final class PolarH10 {
         if (!wanted && !scanning && gatt == null) { return; }
         log("STOP pressed");
         wanted = false;
+        wakeTick();
         H.removeCallbacks(notifyTick); H.removeCallbacks(scanTimeout); H.removeCallbacks(reconnect); H.removeCallbacks(watchdog);
         stopScan();
         if (gatt != null && cpChar != null && recording) {
@@ -742,6 +748,7 @@ final class PolarH10 {
         @Override public void run() {
             synchronized (PolarH10.class) {
                 if (!wanted) return;
+                wakeTick();
                 try {
                     if (recording && gatt != null && cpChar != null) {
                         long now = System.currentTimeMillis();
@@ -1096,6 +1103,45 @@ final class PolarH10 {
         H.postDelayed(reconnect, status == 133 ? Math.min(30000L, 3000L + 4000L * attempts) : 3000L);
     }
 
+    // ------------------------------------------------------------------ 0.125.0: CPU wake lock while a recording is wanted (WakeHold decides; the one deliberate change to this BLE layer)
+    private static android.os.PowerManager.WakeLock wakeLock;
+    private static long wakeAtMs = -1L;                 // elapsedRealtime when the lock was last taken or renewed; -1 = not held
+    private static boolean wakeFailed = false;           // taking the lock threw (e.g. permission missing): log once, carry on without it
+
+    /** Takes, renews or gives back the PARTIAL wake lock as WakeHold says. Always with a timeout, so a crash cannot leak it. Never throws. */
+    private static void wakeTick() {
+        synchronized (PolarH10.class) {
+            try {
+                boolean want = wanted && recordToFile;
+                if (want && wakeFailed) return;
+                long ref = Math.max(lastFrameMs, sessionStamp * 1000L), silent = ref > 0L ? Math.max(0L, System.currentTimeMillis() - ref) : 0L;
+                int act = WakeHold.decide(want, wakeAtMs, android.os.SystemClock.elapsedRealtime(), silent);
+                if (act == WakeHold.NONE) return;
+                if (act == WakeHold.RELEASE) {
+                    if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+                    wakeAtMs = -1L; log(want ? "WAKELOCK released: no data for " + (silent / 60000L) + " min, taken again when data returns" : "WAKELOCK released");
+                    return;
+                }
+                if (app == null) return;
+                if (wakeLock == null) {
+                    android.os.PowerManager pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+                    if (pm == null) { wakeFailed = true; log("WAKELOCK error: no PowerManager"); return; }
+                    wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "mgecg:h10");
+                    wakeLock.setReferenceCounted(false);
+                }
+                wakeLock.acquire(WakeHold.LOCK_MS);
+                wakeAtMs = android.os.SystemClock.elapsedRealtime();
+                log(act == WakeHold.ACQUIRE ? "WAKELOCK taken (timeout " + (WakeHold.LOCK_MS / 1000) + " s, renewed every " + (WakeHold.RENEW_MS / 1000) + " s, released after " + (WakeHold.SILENT_MAX_MS / 3600000L) + " h without data) doze=" + doze(app) + " batteryExempt=" + KeepAlive.batteryExempt(app) : "WAKELOCK renewed");
+            } catch (Throwable t) {
+                wakeFailed = true; wakeAtMs = -1L;
+                log("WAKELOCK error " + t);
+                try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    private static boolean doze(Context c) { try { return ((android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE)).isDeviceIdleMode(); } catch (Throwable t) { return false; } }
+
     // ------------------------------------------------------------------ 0.32.0: liveness check and Bluetooth state log
     private static boolean btReceiverOn = false;
     private static long aliveLogMs = 0L;
@@ -1139,6 +1185,7 @@ final class PolarH10 {
     private static void finishStop() {
         synchronized (PolarH10.class) {
             wanted = false; recording = false;
+            wakeTick();
             try { if (btReceiverOn && app != null) { app.unregisterReceiver(btReceiver); } } catch (Throwable ignored) { } btReceiverOn = false;
             closeGatt();
             closeEcgFile();
