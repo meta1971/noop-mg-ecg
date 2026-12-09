@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.126.0 (9 Dec 2026): the Recovery ring page shows a colour key (colourKey) instead of the long legend paragraph; the fatigue colour is judged on the printed number.
 // FILE VERSION 0.125.0 (8 Dec 2026): the Recovery ring page shows the DAILY RECOVERY SPHERE (DailySphere / DailyData / DailySphereView: yesterday 04:00 to now in four lanes round a split sphere, Recovery left, Fatigue right; tap a dot for its name, the sphere for the numbers behind it) in place of the 30-night ring, which stays one tap away; loaded off the main thread when the page opens. SELF-TEST card (0.124.0) as before.
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): the ECG tab's readings by day are replaced by one 'All readings' card that opens the Readings page (ReadingsActivity); the SAVED READINGS card gets an 'All readings' link to it. Nothing else changes.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the Lead runs card (LeadPage.card) under Start ECG reading on the ECG tab. (INT123: line added at the merge; LEADUX changed one line here.)
@@ -1655,7 +1656,11 @@ public class HealthActivity extends Activity {
         // <<< RINGBUILD
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ow, ow); bp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
         top.addView(bigRing, bp);
-        if (lm != null) { top.addView(laneChips(lm), lp(-1, -2, 10)); TextView lg = tv(lm.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }      // RINGBUILD
+        if (lm != null) {
+            top.addView(laneChips(lm), lp(-1, -2, 10));
+            if (lm.keyTxt != null && lm.keyCol != null && lm.keyTxt.length == lm.keyCol.length) { try { top.addView(colourKey(lm), lp(-1, -2, 10)); } catch (Throwable ignored) { lm.keyTxt = null; } }      // 0.126.0: the colour key replaces the long paragraph
+            TextView lg = tv(lm.keyTxt != null && lm.legendShort.length() > 0 ? lm.legendShort : lm.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8));
+        }      // RINGBUILD
         else if (nightB != null && !nightB.isEmpty()) { top.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 10)); TextView lg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }      // RINGBUILD: 'else' added (the lane ring's chips above)
         else if (un != null && un.legend.length() > 0) { TextView lg = tv(un.legend, 11.5f, MUT, 400); lg.setLineSpacing(0, 1.2f); lg.setGravity(Gravity.CENTER_HORIZONTAL); top.addView(lg, lp(-1, -2, 8)); }
         // >>> DAILYSPHERE 0.125.0
@@ -1701,6 +1706,20 @@ public class HealthActivity extends Activity {
     }
 
     // >>> RINGBUILD 0.123.0: the lane rings (LaneRingLayout / LaneRingView), their chips, and Today's grid models
+    /** 0.126.0: a ring's colour key: heading lines (keyCol 0) and one swatch + words line per colour. */
+    private View colourKey(LaneRingLayout.Model lm) {
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        for (int k = 0; k < lm.keyTxt.length; k++) {
+            if (lm.keyCol[k] == 0) { TextView h = tv(lm.keyTxt[k], 11.5f, k == lm.keyTxt.length - 1 ? MUT : INK, k == lm.keyTxt.length - 1 ? 400 : 600); h.setLineSpacing(0, 1.2f); box.addView(h, lp(-1, -2, k == 0 ? 0 : 8)); continue; }
+            LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+            View sw = new View(this); android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); g.setShape(android.graphics.drawable.GradientDrawable.OVAL); g.setColor(lm.keyCol[k]); sw.setBackground(g);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(dpi(11), dpi(11)); sp.rightMargin = dpi(8); row.addView(sw, sp);
+            TextView t = tv(lm.keyTxt[k], 11.5f, MUT, 400); row.addView(t, new LinearLayout.LayoutParams(-2, -2));
+            box.addView(row, lp(-1, -2, 4));
+        }
+        return box;
+    }
+
     /** The lane model of ring i (0 recovery, 1 effort, 2 active, 4 stress, 5 fatigue, 6 heart watch) or null (then the dot ring stays). Built off the UI thread except Active
      *  (today's minute states, a 1440-step loop over memory). */
     private LaneRingLayout.Model laneModel(int i, HealthModel.Data d) {
@@ -2028,7 +2047,7 @@ public class HealthActivity extends Activity {
     }
 
     /** 0.54.4: the colour of the fatigue ring: under 30 green, 30 to 59 amber, 60 and over red. */
-    static int fatigueColor(double s) { return Double.isNaN(s) ? 0xFF8A93A0 : s < FatigueModel.LOW_BELOW ? DailyViews.OK : s < FatigueModel.HIGH_FROM ? DailyViews.AMBER : DailyViews.RED; }
+    static int fatigueColor(double s) { s = RingRules.shown(s); return Double.isNaN(s) ? 0xFF8A93A0 : s < FatigueModel.LOW_BELOW ? DailyViews.OK : s < FatigueModel.HIGH_FROM ? DailyViews.AMBER : DailyViews.RED; }
 
     /** 0.54.4: the fatigue panel (FatigueModel version 1): headline, what built up and what today added, each part with its own number and weight, then the long explanation. */
     private void fillFatigue(LinearLayout c, HealthModel.Data d) {

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): recovery dots = TodayModel.recoveryNow (v2). The ring pages now draw LaneRingView (LaneRingLayout); these units stay for older readers.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) effort(Day): the effort ring's hours from the day's own effort minutes (TodayModel.Day.trimpHour, walking-corrected) instead of the 5-minute medians.
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleep(binStage, binSure, v3): with sleep stager V3 driving the night the paler bins are those under 60 % confidence; legend says so.
@@ -60,9 +61,9 @@ final class RingUnits {
         return ns;
     }
 
-    static int recoveryColor(double r) { return r >= 67 ? OK : r >= 34 ? AMBER : RED; }
+    static int recoveryColor(double r) { r = RingRules.shown(r); return r >= RingRules.REC_HIGH_FROM ? OK : r >= RingRules.REC_LOW_FROM ? AMBER : RED; }      // 0.126.0: the one rule (RingRules), on the printed number
     static int levelColor(double s) { return s < 20 ? OK : s < 50 ? AMBER : RED; }
-    static int fatigueColor(double s) { return s < FatigueModel.LOW_BELOW ? OK : s < FatigueModel.HIGH_FROM ? AMBER : RED; }
+    static int fatigueColor(double s) { s = RingRules.shown(s); return s < FatigueModel.LOW_BELOW ? OK : s < FatigueModel.HIGH_FROM ? AMBER : RED; }      // 0.126.0: on the printed number
 
     // ------------------------------------------------------------------ recovery: the last nights
     static Units recovery(List<TodayModel.NightStat> nights, int max) {

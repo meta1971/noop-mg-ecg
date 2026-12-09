@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.126.0 (9 Dec 2026): the dial at the top is the Rest circle's layout (LaneRingView with LaneRingLayout.active: moving / still / asleep by the minute, clock ticks), as on the Active ring page; the 0.99.0 dot dial is the fallback if it cannot be built.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the maximum heart rate shown is the one profile's (HrProfile.source: measured peak, else Tanaka from the year of birth).
 // 0.55.0 (14 Nov 2026): YOUR DAY card gets an Expand the day graph button (ActivityDayFullActivity: landscape, pinch to zoom, drag to scroll, tap a minute).
 // FILE VERSION 0.99.0 (28 Nov 2026): the dial at the top is the thin goal arc around the day as 1,440 minute dots (DotRing.UnitRingView, RingUnits.active); the lit share no longer repeats the arc.
@@ -278,7 +279,14 @@ public class ActivityActivity extends Activity {
                 au = RingUnits.active(dayStats.minState, nowMin, cal.get(java.util.Calendar.HOUR_OF_DAY));
             }
         } catch (Throwable ignored) { }
-        View orb = new DotRing.UnitRingView(this, hm(r.activeMin), "ACTIVE", "", frac, DailyViews.RING_ACTIVE, au);
+        View orb = null;      // 0.126.0: the Rest circle's layout (LaneRingView, as on the Active ring page); the 0.99.0 dot dial stays as the fallback
+        try {
+            if (dayStats != null) {
+                LaneRingLayout.Model lm = LaneRingLayout.active(dayStats, System.currentTimeMillis() / 1000L, r.activeMin, Math.max(30, settings.activeGoalMin), java.util.TimeZone.getDefault());
+                if (lm != null) { orb = new LaneRingView(this, lm, true); ow = Math.min(getResources().getDisplayMetrics().widthPixels - dp(40), dp(340)); }
+            }
+        } catch (Throwable ignored) { orb = null; }
+        if (orb == null) orb = new DotRing.UnitRingView(this, hm(r.activeMin), "ACTIVE", "", frac, DailyViews.RING_ACTIVE, au);
         LinearLayout.LayoutParams op = lp(ow, ow, 8);
         op.gravity = Gravity.CENTER_HORIZONTAL;
         content.addView(orb, op);

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): WIRED IN: Fatigue v2 REPLACES v1 on Today, the ring page and its 14-day ring (HealthModel.load works it out on the worker thread).
 //   Inputs now come from the app: nights with their end and V3's stage minutes (night_stats, NIGHT_RULE 11), the day-load history (DayLoad, table day_load) for effort and the
 //   acute:chronic load, the sleep goal = the app's own Sleep goal setting (not a fixed 8 h), and day stress through DayStress from stress v3 (StressV3Days) with the stored day means
@@ -190,7 +191,7 @@ final class FatigueV2 {
         String level() { return levelOf(score); }
     }
 
-    static String levelOf(double s) { return Double.isNaN(s) ? "" : s < LOW_BELOW ? "low" : s < HIGH_FROM ? "moderate" : "high"; }
+    static String levelOf(double s) { s = RingRules.shown(s); return Double.isNaN(s) ? "" : s < LOW_BELOW ? "low" : s < HIGH_FROM ? "moderate" : "high"; }
     static double clamp01(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 
     // ------------------------------------------------------------------ time

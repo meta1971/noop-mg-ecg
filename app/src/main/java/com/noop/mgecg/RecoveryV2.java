@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): WIRED IN. Recovery v2 replaces v1 wherever recovery is used (Today, the ring page, Trends, mg_nights.csv; TodayModel.recoveryNow) unless
 //   Research > 'Recovery: the old rule (v1)' is on (RingRules.recoveryV1). The bands come from RingRules (67 / 34, one place). of(NightStat) now fills HR settling (lowTs / firstSleep / end),
 //   beat coverage and deep + REM from the night_stats columns NIGHT_RULE 11 adds; context parts (effort and stress the day before) from the day-load history (DayLoad).
@@ -192,8 +193,8 @@ final class RecoveryV2 {
         int band() { return bandOf(score); }
     }
 
-    /** 3 recovered (67+), 2 partly (34-66), 1 not recovered, 0 not scored. */
-    static int bandOf(double s) { return Double.isNaN(s) ? 0 : s >= HIGH_FROM ? 3 : s >= LOW_FROM ? 2 : 1; }
+    /** 3 recovered (67+), 2 partly (34-66), 1 not recovered, 0 not scored; on the whole number the screens print (66.5 and over counts as 67). */
+    static int bandOf(double s) { s = RingRules.shown(s); return Double.isNaN(s) ? 0 : s >= HIGH_FROM ? 3 : s >= LOW_FROM ? 2 : 1; }      // 0.126.0: judged on the printed whole number
     static String bandName(int b) { return b == 3 ? "Recovered" : b == 2 ? "Partly recovered" : b == 1 ? "Not recovered" : "Not scored"; }
 
     // ------------------------------------------------------------------ the numbers

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): recovery colour cut-offs from RingRules (one place).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) breathing with 1 decimal only when the night median is that precise (SleepNight.brText); SpO2 'windows below 94 % / 90 %' as
 //   '2 of 21' with the share of the night the windows cover, from the night's own windows (no database read on the main thread); one resting heart rate (the night's).
@@ -161,7 +162,7 @@ public class TodayActivity extends Activity {
         rings.setWeightSum(3f);
         double sleepFrac = Double.isNaN(d.sleepPct) ? 0 : Math.min(1.0, d.sleepPct / 100.0);
         rings.addView(ringCell(sleepFrac, SLEEP, d.night == null ? "\u2014" : hours(d.night.tstH + d.napH), "SLEEP", d.night == null ? "no night yet" : (int) Math.round(d.sleepPct) + "% of goal"));
-        int recCol = Double.isNaN(d.recovery) ? DIM : (d.recovery < RingRules.REC_LOW_FROM ? RED : (d.recovery < RingRules.REC_HIGH_FROM ? AMBER : GREEN));      // 0.123.0: one place
+        int recCol = Double.isNaN(d.recovery) ? DIM : (RingRules.shown(d.recovery) < RingRules.REC_LOW_FROM ? RED : (RingRules.shown(d.recovery) < RingRules.REC_HIGH_FROM ? AMBER : GREEN));      // 0.123.0: one place; 0.126.0: on the printed number
         rings.addView(ringCell(Double.isNaN(d.recovery) ? 0 : d.recovery / 100.0, recCol,
                 Double.isNaN(d.recovery) ? "\u2014" : String.valueOf((int) Math.round(d.recovery)) + "%", "RECOVERY",
                 Double.isNaN(d.recovery) ? "est. needs " + TodayModel.recoveryNeeds() + " nights" : "estimate"));

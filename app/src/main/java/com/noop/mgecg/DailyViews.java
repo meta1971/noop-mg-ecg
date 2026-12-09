@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): RingsView: with lane models (setLanes) Today's grid goes 3 to a row (MOCK_R R3b: rings up to 100 dp, the number 18-25 dp) and each ring is
 //   its page ring at Today size (LaneRingView's operations, no words round it), drawing the score lanes only (Recovery: the band lane; Fatigue: each day's score); Sleep = the
 //   small Rest ring; the Trends ring as before. Recovery colour and plan cut-offs from RingRules.
@@ -53,13 +54,13 @@ final class DailyViews {
     static int heartColor(int tier) { return tier == AlertEngine.CHECK ? RED : tier == AlertEngine.WATCH ? AMBER : tier == AlertEngine.GREEN ? RING_HEART : 0xFF8A93A0; }
 
     /** Recovery band colour: 67 and over green, 34 to 66 amber, below that red. */
-    static int recoveryColor(double r) { return Double.isNaN(r) ? GREY : r >= RingRules.REC_HIGH_FROM ? OK : r >= RingRules.REC_LOW_FROM ? AMBER : RED; }      // 0.123.0: cut-offs in one place
+    static int recoveryColor(double r) { r = RingRules.shown(r); return Double.isNaN(r) ? GREY : r >= RingRules.REC_HIGH_FROM ? OK : r >= RingRules.REC_LOW_FROM ? AMBER : RED; }      // 0.123.0: cut-offs in one place; 0.126.0: on the printed number
 
     /** A plan for the day from recovery, as an effort range on the 0 to 21 scale. An estimate, not advice. */
     static String plan(double recovery) {
         if (Double.isNaN(recovery)) return "Recovery appears after " + TodayModel.recoveryNeeds() + " nights are logged. Until then there is no effort target.";
-        if (recovery >= RingRules.REC_HIGH_FROM) return "Recovered. An effort of about 14 to 18 would suit today.";
-        if (recovery >= RingRules.REC_LOW_FROM) return "Partly recovered. An effort of about 10 to 14 would suit today.";
+        if (RingRules.shown(recovery) >= RingRules.REC_HIGH_FROM) return "Recovered. An effort of about 14 to 18 would suit today.";      // 0.126.0: the word follows the printed number
+        if (RingRules.shown(recovery) >= RingRules.REC_LOW_FROM) return "Partly recovered. An effort of about 10 to 14 would suit today.";
         return "Not recovered. Keeping effort under about 10 would suit today.";
     }
 

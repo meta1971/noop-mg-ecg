@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) part 1 (sleep debt) is THE sleep debt of the app (SleepDebt.of): the nights dated in the 7 days before today, partial nights left out;
 //   its 'plain total' is the figure Rest's THIS WEEK line shows. The score is unchanged in form (recency-weighted mean shortfall, 100 = 2 h a night, needs 3 nights).
 // FILE VERSION 0.54.4 (14 Nov 2026): NEW. The FATIGUE ring of the Today page, version 1. An ESTIMATE of how worn down you are: what has built up over the last days PLUS what today has added.
@@ -55,7 +56,7 @@ final class FatigueModel {
         String level() { return levelOf(score); }
     }
 
-    static String levelOf(double s) { return Double.isNaN(s) ? "" : s < LOW_BELOW ? "low" : s < HIGH_FROM ? "moderate" : "high"; }
+    static String levelOf(double s) { s = RingRules.shown(s); return Double.isNaN(s) ? "" : s < LOW_BELOW ? "low" : s < HIGH_FROM ? "moderate" : "high"; }
     static double clamp01(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 
     /**

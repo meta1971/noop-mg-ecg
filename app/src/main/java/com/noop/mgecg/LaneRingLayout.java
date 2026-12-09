@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.126.0 (9 Dec 2026): active() clamps to the 04:00 day (a finished day = the whole circle, for the Activity screen); the Recovery ring model carries a colour key (Model.keyCol / keyTxt / legendShort) shown instead of the long legend; the level colour is judged on the printed number (RingRules.shown).
 // FILE VERSION 0.125.0 (8 Dec 2026): the daily Recovery sphere's needs, all additive (the Rest ring and every other ring draw operation for operation as before; RingOpsTest): a SPLIT sphere (Model.split: the left half lit to
 //   frac, the right half to frac2, with their own words), dotted 'your usual' hairlines over a lane (Model.hairs), faint spokes (Model.spokes), words that replace a clock tick's hour (Model.tickWord: the weekday at midnight),
 //   a name on a rim dot (Dot.name) and dotXY (where a dot is drawn, for a tap).
@@ -58,6 +59,8 @@ final class LaneRingLayout {
         List<Blk> hairs = new ArrayList<>();                         // dotted 'your usual' arcs over a lane (drawn over the blocks)
         List<Double> spokes = new ArrayList<>();                     // faint radial lines across the lanes (midnight)
         java.util.Map<Long, String> tickWord = new java.util.HashMap<>();      // clock axis: the word that replaces the hour on the tick at this time (the weekday at midnight)
+        // 0.126.0 (default off, every older ring unchanged): a colour key shown under the ring instead of the long legend paragraph. keyCol[i] 0 = a heading line, else a swatch of that colour; keyTxt[i] its words.
+        int[] keyCol; String[] keyTxt; String legendShort = "";
         int slots() { return Math.max(4, lanes.length); }
         boolean empty() { return blocks.isEmpty(); }
     }
@@ -344,6 +347,13 @@ final class LaneRingLayout {
                 + "Nearest the sphere: each night's recovery band (green 67 and over, olive 34 to 66, magenta under 34). Outside it, one lane per input, each night against your usual "
                 + "of the 30 days before it: faint grey within, green better, magenta worse, rust lower but not scored; brighter = clearly outside, dimmer = a little. "
                 + "Striped: less certain (part of the night missing, or beats on under 70 % of it). Chips: last night. " + NO_TRUTH;
+        m.legendShort = "The last " + span + " nights round the ring, the oldest just right of 12 o'clock, last night just left of it; ticks are nights, labelled on Mondays. Chips: last night. " + NO_TRUTH;      // 0.126.0
+        m.keyCol = new int[] { 0, CALM, MID, HOT, 0, PALE, CALM, HOT, SAND, 0 };
+        m.keyTxt = new String[] { "Nearest the sphere: that night's recovery",
+                "Recovered, 67 and over", "Partly recovered, 34 to 66", "Not recovered, under 34",
+                "Outside it: one lane per input, that night against your usual of the 30 days before",
+                "Within your usual", "Better than usual", "Worse than usual", "Lower than usual, not part of the score",
+                "Brighter = clearly outside your usual, dimmer = a little. Striped = less certain (part of the night missing, or beats on under 70 % of it). The same green and magenta mean a band nearest the sphere and better / worse than usual outside it." };
         m.desc = "Recovery, the last " + n + " nights. " + (last != null && last.res.scored() ? "Last night " + Math.round(last.res.score) + " percent, " + RecoveryV2.bandName(last.band) + ". " : "Last night not scored. ")
                 + cnt[3] + " recovered, " + cnt[2] + " partly, " + cnt[1] + " not recovered.";
         return m;
@@ -388,7 +398,8 @@ final class LaneRingLayout {
     // ------------------------------------------------------------------ ACTIVE: moving / still / asleep by the minute, 04:00 to now
     static Model active(ActivityPlus.DayStats s, long nowTs, int movingMin, int goalMin, TimeZone tz) {
         Model m = new Model(); m.tz = tz == null ? TimeZone.getDefault() : tz;
-        m.name = "Active"; m.a0 = s.dayStart; m.a1 = Math.max(nowTs, s.dayStart + 60L); m.clock = true; m.t0 = StageRingLayout.clock(s.dayStart, m.tz); m.t1 = "now";
+        final boolean whole = nowTs >= s.dayStart + 86400L;      // 0.126.0: a finished day (the Activity screen browses days) is the whole circle, ending where it began; today is clamped to its own 04:00 day
+        m.name = "Active"; m.a0 = s.dayStart; m.a1 = Math.min(Math.max(nowTs, s.dayStart + 60L), s.dayStart + 86400L); m.clock = true; m.t0 = StageRingLayout.clock(s.dayStart, m.tz); m.t1 = whole ? m.t0 : "now";      // a finished day ends where it began (also on the two clock-change days)
         m.lanes = new Lane[] { new Lane("Moving", "M", CALM), new Lane("Still", "S", SAND), new Lane("Asleep", "A", SLP) };
         int nowMin = (int) Math.max(0L, Math.min(1440L, (nowTs - s.dayStart) / 60L)); int[] mins = new int[3];
         for (int i = 0; i < nowMin; ) {
@@ -401,9 +412,9 @@ final class LaneRingLayout {
         m.chip = new String[3]; for (int k = 0; k < 3; k++) m.chip[k] = hm(mins[k] * 60L) + " · " + Math.round(100.0 * mins[k] / Math.max(1, tot)) + " %";
         m.big = ActivityPlus.hmClock(Math.max(0, movingMin)); m.label = "ACTIVE"; int g = Math.max(30, goalMin);
         m.sub = "goal " + (g % 60 == 0 ? (g / 60) + " h" : ActivityPlus.hmClock(g)); m.frac = Math.max(0.02f, Math.min(1f, movingMin / (float) g)); m.col = DailyViews.RING_ACTIVE;
-        m.legend = "From 04:00, just right of 12 o'clock, clockwise to now; the ticks are clock hours. Each minute in its own lane: moving nearest the sphere, then still, then asleep "
+        m.legend = "From 04:00, just right of 12 o'clock, clockwise " + (whole ? "round the whole day" : "to now") + "; the ticks are clock hours. Each minute in its own lane: moving nearest the sphere, then still, then asleep "
                 + "(the Activity screen's detector). No stripes: the detector gives no certainty. Empty: no records. " + NO_TRUTH;
-        m.desc = "Active " + m.big + " moving today. Still " + hm(mins[1] * 60L) + ", asleep " + hm(mins[2] * 60L) + ".";
+        m.desc = "Active " + m.big + (whole ? " moving that day. Still " : " moving today. Still ") + hm(mins[1] * 60L) + ", asleep " + hm(mins[2] * 60L) + ".";
         return m;
     }
     static int laneOfState(int st) { return st == DotRing.S_MOVE ? 0 : st == DotRing.S_STILL ? 1 : st == DotRing.S_SLEEP ? 2 : -1; }
@@ -434,7 +445,7 @@ final class LaneRingLayout {
     static final int[] FAT_LANE_GROUP = { FatigueV2.G_SLEEP, FatigueV2.G_LOAD, FatigueV2.G_BODY, FatigueV2.G_STRESS };
     static final int[] FAT_COL = { SLP, SAND, CALM, HOT };
     static float fatAlpha(double v) { return v <= 0 ? 0.30f : v < 25 ? 0.38f : v < 50 ? 0.56f : v < 75 ? 0.74f : 0.92f; }
-    static int levelCol(double s) { return Double.isNaN(s) ? PALE : s < RingRules.FAT_LOW_BELOW ? CALM : s < RingRules.FAT_HIGH_FROM ? MID : HOT; }
+    static int levelCol(double s) { s = RingRules.shown(s); return Double.isNaN(s) ? PALE : s < RingRules.FAT_LOW_BELOW ? CALM : s < RingRules.FAT_HIGH_FROM ? MID : HOT; }
 
     static Model fatigue(FatigueV2.Result[] days, long nowTs, TimeZone tz) {
         Model m = new Model(); m.tz = tz == null ? TimeZone.getDefault() : tz;
