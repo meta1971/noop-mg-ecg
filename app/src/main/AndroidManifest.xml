@@ -53,6 +53,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 0.125.0: the H10 recorder holds a CPU wake lock (with a timeout) while a recording is wanted; a normal permission, granted at install, no prompt -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 0.42.3: the guided-run cue buzzes with the phone's vibrator -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />      <!-- 0.57.0: optional Do Not Disturb during a reading; granted by the user in Settings, not at install -->
