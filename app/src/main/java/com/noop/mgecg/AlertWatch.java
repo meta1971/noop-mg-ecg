@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.128.0 (10 Dec 2026): a Heart Watch CHECK notification (heart rate at rest, night signs) opens the Heart Watch page (extra NavRules.EXTRA_RING); request code and flags unchanged.
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the kept nights are refreshed when DayLog.NIGHT_RULE changes (key nc_rule), so Heart Watch's 3 h test reads the p60 asleep at once.
 // FILE VERSION 0.56.0 (14 Nov 2026): NEW. The phone-side half of HEART WATCH (AlertEngine is the rule). It gathers what the strap has stored: the nights (night_stats), the 5-minute pulse-regularity windows of the last 48 h
 // (rhythm_win, written by IrregularWatch) and the last quiet ten minutes of heart rate (r18), runs AlertEngine, keeps the answer for the Today ring, and posts a notification for a CHECK of the night signs or of the heart rate at rest.
@@ -152,6 +153,7 @@ final class AlertWatch {
                 nm.createNotificationChannel(ch);
             }
             Intent open = new Intent(c, HealthActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int ring = NavRules.ringForNotice(id); if (ring >= 0) open.putExtra(NavRules.EXTRA_RING, ring);      // 0.128.0: the Heart Watch page, not Today
             PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
             b.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(text)

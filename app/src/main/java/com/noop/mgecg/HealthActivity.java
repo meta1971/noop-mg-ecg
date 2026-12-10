@@ -1,5 +1,13 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) three texts only: the Storage button reads 'Storage: space, archive, weekly backup, restore', its Find label and keywords follow.
+// FILE VERSION 0.129.0 (10 Dec 2026): (MEANING 0.129.0, builder M) every ring page gets 'WHAT THE NUMBERS MEAN' under its ring and chips (addMeaning: RingMeaning rows, RingMeaningView card), and the Recovery page one hook below it for builder X (XrefCard.addTo: X's 'More from your data' card); the rings, chips, Z and the 'how it is worked out' cards are untouched (RingMeaningTest compares them with 0.128.0).
+// FILE VERSION 0.129.0 (10 Dec 2026): (XREF) onDestroy closes a 'More from your data' detail page left open (XrefCard.dismissAll); nothing else in the page's life changes.
+// FILE VERSION 0.128.0 (10 Dec 2026): (NavRules) Back on Heart, ECG, Rest and You goes to Today (Back on Today leaves as before); a ring page goes back to the tab it was opened from
+//   (Find on You = You; its '<' link and pill name that tab; ringFrom); the extra 'ring' (NavRules.EXTRA_RING) opens a ring page from a notification (onCreate, onNewIntent: openRingFromOutside).
+//   Words: Stress's 'usual' is its 7-day average (LaneRingLayout.stressSub / stressVsWeek); Fatigue's 'Added today' points with one decimal like its lanes. No number changes.
+//   Review fixes: one name for the stress week number on both stress pages ('7-day average N'); the Effort page's 'Load points' with one decimal as the sphere chip; the Heart Watch page
+//   offers 'Start an ECG now' also within 12 h of an irregular pulse pattern (NavRules.ecgPill), so the note's 'Take an ECG' always has a button.
 // FILE VERSION 0.126.0 (9 Dec 2026): the Recovery ring page shows a colour key (colourKey) instead of the long legend paragraph; the fatigue colour is judged on the printed number.
 // FILE VERSION 0.125.0 (8 Dec 2026): the Recovery ring page shows the DAILY RECOVERY SPHERE (DailySphere / DailyData / DailySphereView: yesterday 04:00 to now in four lanes round a split sphere, Recovery left, Fatigue right; tap a dot for its name, the sphere for the numbers behind it) in place of the 30-night ring, which stays one tap away; loaded off the main thread when the page opens. SELF-TEST card (0.124.0) as before.
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): the ECG tab's readings by day are replaced by one 'All readings' card that opens the Readings page (ReadingsActivity); the SAVED READINGS card gets an 'All readings' link to it. Nothing else changes.
@@ -132,6 +140,7 @@ public class HealthActivity extends Activity {
     private int ringPage = -1;                       // 0.71.0: which ring has its own page open on Today (0 recovery, 1 effort, 2 active, 3 sleep, 4 stress, 5 fatigue, 6 heart watch), -1 = the Today page itself
     private DailyViews.RingsView todayRings;          // 0.110.0: Today's rings as drawn now (the Trends ring is updated in place)
     private int ringBackY;                            // 0.71.0: Today's scroll position, put back when the ring page closes
+    private int ringFrom = NavRules.TODAY;            // 0.128.0: the tab the open ring page was opened from (Back, its '<' link and its pill return there; ringBackY is that tab's scroll)
     private final String[] ringBig = new String[7], ringLab = new String[7], ringCapT = new String[7]; private final int[] ringCol = new int[7]; private final float[] ringFrac = new float[7];      // 0.71.0: what each ring shows, kept for its page
     private LinearLayout srBox; private long srBoxAt;      // 0.71.0: the SLEEP RESEARCH section of the Rest page, kept between redraws so the scroll position survives
     private TextView liveNum, liveUnit;
@@ -174,6 +183,8 @@ public class HealthActivity extends Activity {
         content = new FrameLayout(this);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
         tab = Math.max(0, Math.min(4, getIntent().getIntExtra("tab", 0)));      // other screens open a given tab
+        int askRing = b == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 ? NavRules.ringFromExtra(getIntent().getIntExtra(NavRules.EXTRA_RING, -1)) : -1;
+        if (askRing >= 0) { getIntent().removeExtra(NavRules.EXTRA_RING); pendingTab = -1; tab = NavRules.TODAY; ringFrom = NavRules.TODAY; ringBackY = 0; ringPage = askRing; }      // 0.128.0: a notification asks for a ring page (not again when recreated or opened from Recents)
         nav = new NavBar(this, tab, new NavBar.Listener() {
             @Override public void onTab(int t) { if (t == 0) ringPage = -1; tab = t; render(); }
         });
@@ -206,6 +217,8 @@ public class HealthActivity extends Activity {
         super.onNewIntent(i);
         setIntent(i);
         tab = Math.max(0, Math.min(4, i.getIntExtra("tab", tab)));
+        int askRing = NavRules.ringFromExtra(i.getIntExtra(NavRules.EXTRA_RING, -1));      // 0.128.0: a notification asks for a ring page
+        if (askRing >= 0) { i.removeExtra(NavRules.EXTRA_RING); openRingFromOutside(askRing); return; }
         if (nav != null) nav.setActive(tab);
         render();
     }
@@ -774,6 +787,9 @@ public class HealthActivity extends Activity {
     // ------------------------------------------------------------------ small builders
     private int dpi(float v) { return Math.round(dp(this, v)); }
 
+    /** 0.129.0 (XREF, optional): a More-from-your-data page left open is closed with this page (no leaked window). */
+    @Override protected void onDestroy() { try { XrefCard.dismissAll(this); } catch (Throwable ignored) { } super.onDestroy(); }
+
     private TextView tv(String s, float sp, int color, int weight) {
         TextView t = new TextView(this);
         t.setText(s);
@@ -1101,7 +1117,12 @@ public class HealthActivity extends Activity {
 
     private void openReport(java.io.File f) { startActivity(new Intent(this, ReportActivity.class).putExtra("path", f.getAbsolutePath())); }        // 0.19.2: its own process, so the logger process never loads WebView
 
-    @Override public void onBackPressed() { if (tab == 0 && ringPage >= 0) { closeRingPage(); return; } moveTaskToBack(true); }
+    @Override public void onBackPressed() {      // 0.128.0 (NavRules.backAction): a ring page goes back where it came from; Heart / ECG / Rest / You go to Today; Today leaves the app as before
+        int act = NavRules.backAction(tab, ringPage);
+        if (act == NavRules.BACK_CLOSE_RING) { closeRingPage(); return; }
+        if (act == NavRules.BACK_TODAY) { go(NavRules.TODAY); return; }
+        moveTaskToBack(true);
+    }
 
     private void go(int t) { tab = t; nav.setActive(t); render(); }
 
@@ -1601,19 +1622,36 @@ public class HealthActivity extends Activity {
 
     private void openRingPage(int i) {
         try { View c0 = content.getChildAt(0); ringBackY = c0 instanceof ScrollView ? c0.getScrollY() : 0; } catch (Throwable e) { ringBackY = 0; }
+        ringFrom = NavRules.TODAY;                                                     // 0.128.0: a ring tapped on Today goes back to Today
         ringPage = Math.max(0, Math.min(6, i));
         render();
     }
 
-    /** Opens a ring's own page from anywhere: the Heart Watch row on Today, the Find row on You. */
+    /** Opens a ring's own page from anywhere: the Heart Watch row on Today, the Find row on You. 0.128.0: the page goes back to the tab it was opened from, at the same scroll. */
     private void showRing(int i) {
-        if (tab != 0) { tab = 0; if (nav != null) nav.setActive(0); ringBackY = 0; ringPage = Math.max(0, Math.min(6, i)); render(); }
+        if (tab != 0) {
+            try { View c0 = content.getChildAt(0); ringBackY = c0 instanceof ScrollView ? c0.getScrollY() : 0; } catch (Throwable e) { ringBackY = 0; }
+            ringFrom = NavRules.ringSource(tab);
+            tab = 0; if (nav != null) nav.setActive(0); ringPage = Math.max(0, Math.min(6, i)); render();
+        }
         else openRingPage(i);
+    }
+
+    /** 0.128.0: a notification asks for ring page i (NavRules.ringForNotice): drawn on Today, and Back returns to Today (at Today's scroll when Today was showing). */
+    private void openRingFromOutside(int i) {
+        pendingTab = -1;                                                               // an older hand-back must not move the screen off the page in onResume
+        if (tab == 0 && ringPage < 0) { openRingPage(i); return; }
+        tab = 0; ringFrom = NavRules.TODAY; ringBackY = 0;
+        if (nav != null) nav.setActive(0);
+        ringPage = Math.max(0, Math.min(6, i));
+        render();
     }
 
     private void closeRingPage() {
         if (ringPage < 0) return;
         ringPage = -1;
+        int back = NavRules.afterRingClose(ringFrom); ringFrom = NavRules.TODAY;      // 0.128.0: back to the tab the page was opened from
+        if (back != tab) { tab = back; if (nav != null) nav.setActive(back); }
         render();
         final int y = ringBackY;
         content.post(new Runnable() { @Override public void run() { try { View c0 = content.getChildAt(0); if (c0 instanceof ScrollView) c0.scrollTo(0, y); } catch (Throwable ignored) { } } });
@@ -1622,7 +1660,7 @@ public class HealthActivity extends Activity {
     /** The page of one ring: back arrow, the ring's number and caption as Today showed them, then the same "how it is worked out" content the drop-down used to hold. */
     private View ringPageView(final int i) {
         LinearLayout col = screen();
-        TextView back = tv("\u2039  Today", 15, BLUE, 400);
+        TextView back = tv("\u2039  " + NavRules.backWord(ringFrom), 15, BLUE, 400);      // 0.128.0: names the tab it goes back to
         back.setPadding(0, dpi(4), dpi(24), dpi(12));
         back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { closeRingPage(); } });
         col.addView(back, lp(-2, -2, 0));
@@ -1673,6 +1711,8 @@ public class HealthActivity extends Activity {
         }
         // <<< DAILYSPHERE
         col.addView(top, lp(-1, -2, 14));
+        addMeaning(col, i, d, lm, daily, nightB);      // MEANING 0.129.0: 'WHAT THE NUMBERS MEAN' under the ring and its chips (RingMeaning / RingMeaningView); nothing above or below it changes
+        if (i == 0) { try { XrefCard.addTo(this, col); } catch (Throwable ignored) { } }      // MEANING 0.129.0: HOOK for builder X, directly below the card on the Recovery page (XrefCard: X's 'More from your data' card)
         LinearLayout c = card(16);
         try {
             if (i == 0) fillRecovery(c, d.day); else if (i == 1) fillEffort(c, d.day); else if (i == 2) fillActiveRing(c); else if (i == 4) fillStress(c, d); else if (i == 5) fillFatigue(c, d); else if (i == 6) fillHeartWatch(c, d); else fillSleep(c, d.day);      // 0 recovery, 1 effort, 2 active, 3 sleep, 4 stress, 5 fatigue, 6 heart watch (as in 0.56.0)
@@ -1680,9 +1720,29 @@ public class HealthActivity extends Activity {
         col.addView(c, lp(-1, -2, 12));
         if (i == 3) col.addView(pillButton("Open the Rest page", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { go(3); } }), lp(-1, dpi(46), 14));
         if (i == 6) col.addView(pillButton("Open the Heart page", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { go(1); } }), lp(-1, dpi(46), 14));
-        col.addView(pillButton("Back to Today", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { closeRingPage(); } }), lp(-1, dpi(46), i == 3 || i == 6 ? 10 : 14));
+        col.addView(pillButton("Back to " + NavRules.backWord(ringFrom), 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { closeRingPage(); } }), lp(-1, dpi(46), i == 3 || i == 6 ? 10 : 14));
         return wrap(col);
     }
+
+    // >>> MEANING 0.129.0
+    /** The 'WHAT THE NUMBERS MEAN' card of ring page i from the objects the page already holds (no data read): the daily sphere's In, the 30-night ring's nights, the lane models' sources;
+     *  a page still on the dot ring (no lane model) gets its number only, from the same strings the ring view was given. Any error: no card, the page as before. */
+    private void addMeaning(LinearLayout col, int i, HealthModel.Data d, LaneRingLayout.Model lm, boolean daily, List<StageRingLayout.Block> nightB) {
+        List<RingMeaning.Row> rows = null;
+        try {
+            if (i == 0) rows = daily ? RingMeaning.sphere(dailyIn) : lm != null ? RingMeaning.recovery30(d.recNights, HealthModel.REC_NIGHTS) : RingRules.recoveryV1 ? RingMeaning.recoveryV1(ringBig[0], ringCapT[0]) : RingMeaning.plain(0, ringBig[0], ringCapT[0]);
+            else if (i == 3) rows = nightB != null && !nightB.isEmpty() ? RingMeaning.sleep(ringBig[3], ringCapT[3], d.stageSecs, d.day.sleepGoalH) : RingMeaning.plain(3, ringBig[3], ringCapT[3]);
+            else if (lm == null) rows = RingMeaning.plain(i, ringBig[i], ringCapT[i]);
+            else if (i == 1) rows = RingMeaning.effort(d.day, lm.tz);
+            else if (i == 2) rows = RingMeaning.active(lm);
+            else if (i == 4) rows = RingMeaning.stress(d.stressSrc);
+            else if (i == 5) rows = RingMeaning.fatigue(d.fat);
+            else if (i == 6) rows = RingMeaning.heartWatch(d.alert);
+        } catch (Throwable e) { rows = null; }
+        if (rows == null || rows.isEmpty()) return;
+        try { col.addView(RingMeaningView.card(this, rows), lp(-1, -2, 12)); } catch (Throwable ignored) { }
+    }
+    // <<< MEANING 0.129.0
 
     /** 0.99.0: the dots of ring i (0 recovery, 1 effort, 2 active, 3 sleep, 4 stress, 5 fatigue, 6 heart watch), each one real unit of the person's own data. Never null for a valid i. */
     private RingUnits.Units ringUnits(int i, HealthModel.Data d) {
@@ -1980,7 +2040,7 @@ public class HealthActivity extends Activity {
             int a = Math.round(lo[z] * day.maxHr / 100f), b = z == 5 ? day.maxHr : Math.round(lo[z + 1] * day.maxHr / 100f) - 1;
             kv(c, nm[z] + "  " + (z == 0 ? "under " + (Math.round(50 * day.maxHr / 100f)) : a + " to " + b) + " bpm  (x" + z + ")", day.zoneMin[z] + " min");
         }
-        kv(c, "Load (minutes x zone weight)", String.format(Locale.UK, "%.0f", day.trimp));
+        kv(c, "Load points (minutes x zone weight)", String.format(Locale.UK, "%.1f", day.trimp));      // 0.128.0 review: the sphere chip's name and one decimal
         note(c, "Effort = 21 x (1 - e^(-load / 150)). A minute counts when the strap logged at least 20 heart-rate seconds in it; its median sets the zone from your maximum heart rate of " + day.maxHr + " bpm (" + HrProfile.source(this) + "). A minute of 100 or more steps is zoned at its heart rate minus 24, as on the Activity screen (the strap read 24 bpm high in sustained walking against a chest strap): " + day.walkCorrectedMin + " minutes today.");
         kv(c, "Steps (estimate)", String.valueOf(day.steps));
         kv(c, "Strap step counter", day.stepsRaw + "  (the estimate weights each minute by its pace: the wrist over-counts when you are not walking steadily)");
@@ -2003,8 +2063,8 @@ public class HealthActivity extends Activity {
         c.addView(head, lp(-1, -2, 10));
         StringBuilder cmp = new StringBuilder();
         if (!Double.isNaN(r.yesterday)) cmp.append("yesterday ").append(Math.round(r.yesterday));
-        if (!Double.isNaN(r.week)) { if (cmp.length() > 0) cmp.append("  \u00b7  "); cmp.append("your last week ").append(Math.round(r.week)); }
-        if (r.today >= 0 && !Double.isNaN(r.week)) { long df = Math.round(r.today - r.week); cmp.append("  \u00b7  ").append(Math.abs(df) <= 3 ? "about your usual" : df > 0 ? df + " above your usual" : (-df) + " below your usual"); }
+        if (!Double.isNaN(r.week)) { if (cmp.length() > 0) cmp.append("  \u00b7  "); cmp.append(LaneRingLayout.STRESS_WEEK).append(' ').append(Math.round(r.week)); }      // 0.128.0 review: one name for it
+        if (r.today >= 0 && !Double.isNaN(r.week)) { long df = Math.round(r.today - r.week); cmp.append("  \u00b7  ").append(LaneRingLayout.stressVsWeek(df)); }      // 0.128.0: against the 7-day average, not 'usual'
         if (cmp.length() > 0) c.addView(tv(cmp.toString(), 12, MUT, 400), lp(-2, -2, 6));
         if (r.today >= 0) {
             kv(c, "Last 20 minutes", r.now >= 0 ? String.valueOf(r.now) : "\u2014");
@@ -2138,7 +2198,7 @@ public class HealthActivity extends Activity {
         c.addView(head, lp(-1, -2, 10));
         StringBuilder cmp = new StringBuilder();
         if (!Double.isNaN(v.yesterday)) cmp.append("yesterday ").append(Math.round(v.yesterday));
-        if (!Double.isNaN(v.week)) { if (cmp.length() > 0) cmp.append("  \u00b7  "); cmp.append("your last week ").append(Math.round(v.week)); }
+        if (!Double.isNaN(v.week)) { if (cmp.length() > 0) cmp.append("  \u00b7  "); cmp.append(LaneRingLayout.STRESS_WEEK).append(' ').append(Math.round(v.week)); }      // 0.128.0 review: one name for it
         if (cmp.length() > 0) c.addView(tv(cmp.toString(), 12, MUT, 400), lp(-2, -2, 6));
         if (v.today >= 0) { kv(c, "Last minutes", v.now >= 0 ? String.valueOf(v.now) : "\u2014"); kv(c, "Highest minute", v.peak >= 0 ? v.peak + " at " + hhmm(v.peakT) : "\u2014"); }
         if (!r.bins.isEmpty()) {
@@ -2182,7 +2242,7 @@ public class HealthActivity extends Activity {
         head.addView(side);
         c.addView(head, lp(-1, -2, 10));
         try { FatigueModel.Result v1 = FatigueModel.compute(d.nights, d.day.sleepGoalH, d.stressV2, d.day.effort, d.day.night == null ? 0L : d.day.night.endTs, d.day.newestTs); if (v1 != null && v1.scored()) kv(c, "Version 1 would read", String.valueOf(v1.rounded())); } catch (Throwable ignored) { }
-        kv(c, "Added today (effort, time awake)", Double.isNaN(f.addedToday) ? "\u2014" : String.format(Locale.UK, "%.0f points", f.addedToday));
+        kv(c, "Added today (effort, time awake)", Double.isNaN(f.addedToday) ? "\u2014" : String.format(Locale.UK, "%.1f points", f.addedToday));      // 0.128.0: one decimal, as the lanes and parts below
         kv(c, "Sleep goal used", String.format(Locale.UK, "%.1f h (Sleep goal setting)", d.day.sleepGoalH));
         c.addView(caps("THE FOUR LANES"), lp(-2, -2, 16));
         for (int g = 0; g < FatigueV2.GROUPS; g++) kv(c, FatigueV2.GROUP_NAME[g], Double.isNaN(f.lane[g]) ? "not worked out" : Math.round(f.lane[g]) + "  \u2192  " + String.format(Locale.UK, "%.1f points", f.lanePts[g]) + (f.laneFull[g] ? "" : "  (fewer data)"));
@@ -2228,7 +2288,7 @@ public class HealthActivity extends Activity {
         }
         c.addView(caps("WHAT TO DO"), lp(-2, -2, 16));
         note(c, r.advice);
-        if (r.rhythm.tier >= AlertEngine.WATCH) c.addView(pillButton("Start an ECG now", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { startEcg(); } }), lp(-1, dpi(46), 12));
+        if (NavRules.ecgPill(r.rhythm.tier >= AlertEngine.WATCH, IrregularWatch.lastAlertEnd(this), System.currentTimeMillis() / 1000L)) c.addView(pillButton("Start an ECG now", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { startEcg(); } }), lp(-1, dpi(46), 12));
         c.addView(caps("IF THE PULSE FLAG SHOWS"), lp(-2, -2, 16));      // 0.64.0: wording per rule 50.1 (h): no disease is named; no alert rule changed
         note(c, "1. Sit down, rest the wrist on a table and keep still for a minute.\n2. Take an ECG reading of at least 30 seconds (ECG tab, START ECG) and stay still the whole time.\n3. Open that reading's report and show it, with this page, to a doctor or nurse. They read the ECG; this app only counts and times beats and cannot say what a rhythm is.\nChest pain, fainting or being unable to get your breath: do not wait for a reading, call 999.");
         final boolean on = AlertWatch.on(this);
@@ -2320,7 +2380,7 @@ public class HealthActivity extends Activity {
         final boolean hasAct = actMin >= 0; final int goalMin = Math.max(30, actGoal);      // 0.54.0: ACTIVE, all-day moving time against the goal set on the Activity screen
         String[] rcap = {Double.isNaN(rec) ? "needs " + TodayModel.recoveryNeeds() + " nights" : "vs your last " + day.baselineNights + " nights", "of 21 today",      // RINGBUILD: recoveryNeeds (v2: 5 nights)
                 n == null ? "no night yet" : HealthModel.hmShort((long) ((n.tstH + day.napH) * 3600)) + " of " + String.format(java.util.Locale.UK, "%.1f", day.sleepGoalH) + " h goal",
-                hasStress ? (Double.isNaN(stx.week) ? stx.level() + " today" : "usual " + Math.round(stx.week)) : "not scored"};      // 0.53.5: against your own usual of the last week
+                hasStress ? LaneRingLayout.stressSub(stx.today, stx.week, stx.level()) : "not scored"};      // 0.53.5: against your own last week; 0.128.0: labelled '7-day average', what it is
         rcap[0] = Double.isNaN(rec) ? "needs nights" : "vs " + day.baselineNights + " nights"; rcap[2] = n == null ? "no night yet" : HealthModel.hmShort((long) ((n.tstH + day.napH) * 3600)) + " of " + String.format(java.util.Locale.UK, "%.1f", day.sleepGoalH) + " h";      // shorter captions: four rings share the row
         rf = new float[] {rf[0], rf[1], hasAct ? Math.max(0.02f, Math.min(1f, actMin / (float) goalMin)) : 0f, rf[2], rf[3]};
         rc = new int[] {rc[0], rc[1], hasAct ? TEAL : 0xFF8A93A0, rc[2], rc[3]};
@@ -4246,7 +4306,7 @@ public class HealthActivity extends Activity {
         exNote.setPadding(0, dpi(6), 0, 0);
         dt.addView(exNote);
         dt.addView(pillButton("Daily backup", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { BackupScreen.show(HealthActivity.this); } }), lp(-1, dpi(48), 12));
-        dt.addView(pillButton("Storage: sizes, trim, one backup zip, restore", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { StorageScreen.show(HealthActivity.this); } }), lp(-1, dpi(48), 12));      // 0.36.0
+        dt.addView(pillButton("Storage: space, archive, weekly backup, restore", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { StorageScreen.show(HealthActivity.this); } }), lp(-1, dpi(48), 12));      // 0.36.0
         TextView bkNote = tv("Copies all the app's data every day at a time you choose into Download/" + Backup.ROOT + ".  Backup: " + Backup.shortStatus(this), 11.5f, MUT, 400);
         bkNote.setPadding(0, dpi(6), 0, 0);
         dt.addView(bkNote);
@@ -4293,8 +4353,8 @@ public class HealthActivity extends Activity {
         final android.widget.EditText q = new android.widget.EditText(this); q.setHint("Type: backup, scale, wellbeing, trends, export..."); q.setTextColor(INK); q.setHintTextColor(MUT); q.setSingleLine(true); q.setTextSize(15);
         c.addView(q, lp(-1, -2, 6));
         final LinearLayout res = new LinearLayout(this); res.setOrientation(LinearLayout.VERTICAL); c.addView(res, lp(-1, -2, 4));
-        final String[] lab = { "Wellbeing page", "Heart Watch", "Trends", "Quick guide", "Export and send data", "Daily backup", "Storage: sizes, trim, restore", "Import a pull (zip)", "Sleep research", "Day logger and export", "Export ECG data for analysis", "Live frames", "Older screens (ECG tools)", "Settings, ECG and lab options", "Your data", "Scale lab (Lab S) steps" };
-        final String[] kw = { "mood energy calm minute breathing if then week good things who-5 sleep plan", "rhythm pulse night signs alert notify", "graphs 7 30 90 nights recovery", "help rings colours tabs", "share zip pull send", "copy restore", "space trim delete", "pull zip load", "regularity body clock", "logger csv", "ecg csv analysis", "packets stream", "ecg tools lab report start reading", "toggles switches notifications strap link battery text size everyday copy multi runs", "export backup import storage", "calibration simulator high-pass corner ladder scale tones old phone" };
+        final String[] lab = { "Wellbeing page", "Heart Watch", "Trends", "Quick guide", "Export and send data", "Daily backup", "Storage: space, archive, weekly backup", "Import a pull (zip)", "Sleep research", "Day logger and export", "Export ECG data for analysis", "Live frames", "Older screens (ECG tools)", "Settings, ECG and lab options", "Your data", "Scale lab (Lab S) steps" };
+        final String[] kw = { "mood energy calm minute breathing if then week good things who-5 sleep plan", "rhythm pulse night signs alert notify", "graphs 7 30 90 nights recovery", "help rings colours tabs", "share zip pull send", "copy restore", "space free archive backup share copy", "pull zip load", "regularity body clock", "logger csv", "ecg csv analysis", "packets stream", "ecg tools lab report start reading", "toggles switches notifications strap link battery text size everyday copy multi runs", "export backup import storage", "calibration simulator high-pass corner ladder scale tones old phone" };
         final Runnable[] go = new Runnable[lab.length];
         go[0] = new Runnable() { @Override public void run() { try { startActivity(new Intent(HealthActivity.this, WellbeingActivity.class)); } catch (Throwable ignored) { } } };
         go[1] = new Runnable() { @Override public void run() { showRing(6); } };

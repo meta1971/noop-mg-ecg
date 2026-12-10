@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP, review fix S 6) fromLogs also reads app logs the nightly archive packed (newest maxFiles by name among the folder's and the packed ones).
 // FILE VERSION 0.108.0 (2 Dec 2026): NEW. The strap's answer to GET_DATA_RANGE (command 34): a 20 B PENDING reply (result 2), then an 84 B result-1 reply that
 // MainActivity.noteDataRange already reads for the pointers (prefs "backlog": write, read, ring, behind, at_ms) but whose record times it does not keep.
 // This class parses the whole 84 B reply (pure parse), keeps the newest one (static holder + prefs "datarange", filled by the one-line hook in
@@ -133,9 +134,15 @@ final class DataRange {
         if (fs == null) return null;
         List<File> logs = new ArrayList<>();
         for (File f : fs) { String n = f.getName(); if (n.startsWith("labrador_log_") && n.endsWith(".txt") && stampOf(n) > 0) logs.add(f); }
+        // 0.129.0 (SAFEKEEP): app logs the nightly archive packed count too (by the same name order); one is unpacked (checked) into the cache only when it is read
+        final java.util.Set<String> flat = new java.util.HashSet<>(); for (File f : logs) flat.add(f.getName());
+        final java.util.Map<String, ArchiveRead.Entry> packed = new java.util.HashMap<>();
+        for (ArchiveRead.Entry e : ArchiveRead.find(dir, new ArchiveRead.Want() { @Override public boolean take(String n, long st, long mt) { return n.startsWith("labrador_log_") && n.endsWith(".txt") && !flat.contains(n) && stampOf(n) > 0; } }, null, null)) {
+            packed.put(e.name, e); logs.add(new File(dir, e.name)); }
         Collections.sort(logs, new Comparator<File>() { @Override public int compare(File a, File b) { return Long.compare(stampOf(b.getName()), stampOf(a.getName())); } });      // newest first
         for (int k = 0; k < logs.size() && k < maxFiles; k++) {
-            try { Info d = lastInFile(logs.get(k), maxBytes); if (d != null) return d; } catch (Throwable ignored) { }
+            try { File f = logs.get(k); ArchiveRead.Entry e = packed.get(f.getName()); if (e != null) f = ArchiveRead.unpackOne(e, ArchiveRead.oneDir("mg_arch_one"), 8); if (f == null) continue;
+                Info d = lastInFile(f, maxBytes); if (d != null) return d; } catch (Throwable ignored) { }
         }
         return null;
     }

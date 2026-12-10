@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.128.0 (10 Dec 2026): the 'Irregular pulse pattern' notification opens the Heart Watch page (extra NavRules.EXTRA_RING) instead of the ECG tab; it no longer sets
+//   HealthActivity.pendingTab when it is POSTED (that moved the next Health screen resume to the ECG tab even when the note was never tapped). Request code 4402 and FLAG_IMMUTABLE unchanged.
+//   lastAlertEnd(c): the end of the last irregular run, read from the existing pref (no new key), for the Heart Watch page's ECG button (review fix).
 // FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) csv(d, since, out) writes the rhythm windows straight into the export (csv(d, since) unchanged); the backfill asks MIN(ts) and MAX(ts)
 //   as two sub-queries (together in one select they are a full table scan).
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) statusLine says when most rest windows were not judged (too few clean intervals: no alert then does not mean a regular rhythm);
@@ -139,6 +142,8 @@ final class IrregularWatch {
 
     private static SharedPreferences sp(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
     static boolean on(Context c) { return sp(c).getBoolean("on", true); }
+    /** 0.128.0: the end (unix s) of the last irregular run that queued a note, 0 = none (the existing key lastAlertEnd, read only). */
+    static long lastAlertEnd(Context c) { try { return sp(c).getLong("lastAlertEnd", 0L); } catch (Throwable e) { return 0L; } }
     static void setOn(Context c, boolean v) { sp(c).edit().putBoolean("on", v).apply(); }
 
     /** Called from DayLog after each ingest (background thread). */
@@ -253,9 +258,8 @@ final class IrregularWatch {
         try {
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel(CH, "Irregular rhythm watch", NotificationManager.IMPORTANCE_DEFAULT));
-            HealthActivity.pendingTab = 2;
-            Intent open = new Intent(c, HealthActivity.class).putExtra("tab", 2).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            PendingIntent pi = PendingIntent.getActivity(c, 4402, open, PendingIntent.FLAG_UPDATE_CURRENT | 0x04000000);      // FLAG_IMMUTABLE
+            Intent open = new Intent(c, HealthActivity.class).putExtra(NavRules.EXTRA_RING, NavRules.ringForNotice(NavRules.NOTE_IRREGULAR)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);      // 0.128.0: the Heart Watch page
+            PendingIntent pi = PendingIntent.getActivity(c, NavRules.NOTE_IRREGULAR, open, PendingIntent.FLAG_UPDATE_CURRENT | 0x04000000);      // FLAG_IMMUTABLE; request code 4402 as before
             SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.UK); String at = hm.format(new Date(startSec * 1000L)) + "-" + hm.format(new Date(endSec * 1000L));
             Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CH) : new Notification.Builder(c);
             b.setSmallIcon(android.R.drawable.ic_dialog_info)

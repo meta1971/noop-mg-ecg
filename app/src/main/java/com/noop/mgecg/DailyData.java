@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.128.0 (10 Dec 2026): the Asleep 'usual' (chip and dotted line) is worked out on the same nights, DailySphere.usualNights: the newest 14 in the 30 days before last night
+//   (it was the OLDEST 14 stored nights for the chip, because HealthModel sorts the nights oldest first, and every stored night for the dotted line). Nothing else changes.
 // FILE VERSION 0.125.0 (8 Dec 2026): NEW. Reads the phone's records into DailySphere.In (the daily Recovery sphere's input). load() is the Android part (the strap's asleep minutes and your markers from the
 //   database; call off the main thread); fill() is the rest, a plain function of lists the Health screen already holds (HealthModel.Data), tested in DailyDataTest.
 //   Still heart rate of a minute = a StressV3 minute that is quiet (4 steps or fewer, little arm work, not recovering from effort), not read at the walking correction, with at least MIN_HR_SEC seconds of heart rate:
@@ -58,7 +60,7 @@ final class DailyData {
         for (HealthModel.Reading r : d.readings) { long t = r.timeMs / 1000L; if (t >= a0 && t <= now) in.marks.add(new DailySphere.Mark(t, "ECG reading" + (r.hr == null || "-".equals(r.hr) ? "" : ", " + r.hr + " bpm"), LaneRingLayout.PALE)); }
         minutes(d.stress3, in, a0, now, ds, tz);
         load(d, in, a0, now, ds);
-        nights(d, in, a0, tz);
+        nights(d, in, a0, now, tz);
         sphere(d, in);
         chips(d, in, a0, now, ds, tz);
         days(d, in, a0, now, ds, tz);
@@ -135,20 +137,25 @@ final class DailyData {
     }
 
     // your usual bed and time in bed; last night's asleep time against your usual
-    private static void nights(HealthModel.Data d, DailySphere.In in, long a0, TimeZone tz) {
+    private static void nights(HealthModel.Data d, DailySphere.In in, long a0, long now, TimeZone tz) {
         List<TodayModel.NightStat> ns = new ArrayList<>();
         for (TodayModel.NightStat s : d.nights) if (!s.partial && s.bed > 0 && s.end > s.bed) ns.add(s);
-        long[] bed = new long[ns.size()], end = new long[ns.size()];
-        for (int i = 0; i < ns.size(); i++) { bed[i] = ns.get(i).bed; end[i] = ns.get(i).end; }
-        long[] w = DailySphere.usualSleepWindow(bed, end, ns.size(), tz);
-        in.usualBedAfterNoon = w[0]; in.usualSleepLen = w[1];
         TodayModel.NightStat last = null;
         for (TodayModel.NightStat s : ns) if (s.end > a0 + 12 * 3600L && !Double.isNaN(s.tstH) && (last == null || s.end > last.end)) last = s;
+        // 0.128.0: ONE set of nights for the chip's usual and the dotted line (DailySphere.usualNights: the newest 14 in the 30 days before last night's bed, or before now when there is no
+        // last night), from the nights that can serve both (a time asleep, 16 h in bed or less); the list is sorted oldest first, so it must not be cut at its first 14 (0.125.0 did).
+        List<TodayModel.NightStat> ok = new ArrayList<>();
+        for (TodayModel.NightStat s : ns) if (s != last && !Double.isNaN(s.tstH) && s.end - s.bed <= 16 * 3600L) ok.add(s);
+        long[] okBed = new long[ok.size()];
+        for (int i = 0; i < ok.size(); i++) okBed[i] = ok.get(i).bed;
+        int[] pick = DailySphere.usualNights(okBed, ok.size(), last != null ? last.bed : now);
+        long[] bed = new long[pick.length], end = new long[pick.length]; double[] u = new double[pick.length];
+        for (int j = 0; j < pick.length; j++) { TodayModel.NightStat s = ok.get(pick[j]); bed[j] = s.bed; end[j] = s.end; u[j] = s.tstH * 60.0; }
+        long[] w = DailySphere.usualSleepWindow(bed, end, pick.length, tz);
+        in.usualBedAfterNoon = w[0]; in.usualSleepLen = w[1];
         if (last == null) return;
         in.asleepMin = last.tstH * 60.0;
-        double[] u = new double[ns.size()]; int k = 0;
-        for (TodayModel.NightStat s : ns) if (s != last && !Double.isNaN(s.tstH) && k < u.length) u[k++] = s.tstH * 60.0;
-        if (k >= MIN_USUAL_DAYS) in.usualAsleepMin = DailySphere.median(u, Math.min(k, 14));
+        if (pick.length >= MIN_USUAL_DAYS) in.usualAsleepMin = DailySphere.median(u, pick.length);
     }
 
     // the sphere's two halves: the Recovery and Fatigue rings the screen already has

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026, review): the per-second record's bytes 71-72 row is named as event 63's board row, 'Board temperature (near skin)' (one sensor, one name; it was
+//   'Ambient (inside the strap)'). Display words only: no stored text, CSV header or export changes.
+// FILE VERSION 0.129.0 (10 Dec 2026): (B129-L) STRAP BATTERY (EVENT 63) temperatures follow R18 (INFERRED post hoc, D3 T2): 'Cell temperature' = body bytes 7-8 (= R18 69-70), 'Board temperature (near skin)' = body bytes 5-6 (= R18 71-72); the cell was read from 5-6 and 7-8 called ambient. STATUS 'Strap battery current' note names the stored order. Values, stored text, tables and CSV unchanged.
 // FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) typeRows: COUNT(*), MIN(ts), MAX(ts) of r18 as three sub-queries (one select with all three is a full table scan; MIN and MAX alone are primary-key lookups). Same values.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) bytes 108 / 109 are named 'Pulse strength index' (a log pulse-power index, SL12), not 'Pulse signal-to-noise'.
 // FILE VERSION 0.119.0 (6 Dec 2026): (SL13) RECORD TYPES row "Pulse-wave snapshots": 'pulse-wave snapshots stored: N, last at hh:mm' from daylog.db table r26 (DayLog.r26Count, on the strapdata thread).
@@ -277,7 +280,7 @@ final class StrapData {
         String T = "TEMPERATURE";
         r.add(row(T, "Skin", R18Codec.skinOk(f) ? String.format(L, "%.2f \u00b0C", R18Codec.skinC(f)) : "not available", "bytes 73 and 74"));
         r.add(row(T, "Strap battery cell", String.format(L, "%.1f \u00b0C", R18Codec.i16(f, 69) / 10.0), "bytes 69 and 70"));
-        r.add(row(T, "Ambient (inside the strap)", String.format(L, "%.1f \u00b0C", R18Codec.i16(f, 71) / 10.0), "bytes 71 and 72"));
+        r.add(row(T, EV63_BOARD_LABEL, String.format(L, "%.1f \u00b0C", R18Codec.i16(f, 71) / 10.0), "bytes 71 and 72; the same sensor as the board temperature of event 63 (STRAP BATTERY)"));      // 0.129.0 review: one name for one sensor
         String S = "STATE";
         r.add(row(S, "Sleep state", state(R18Codec.state(f)), "byte 81 bits 4 and 5: awake, still, sleep or up; an envelope, not a stage. Awake and still are the firmware's own wake/still flag (still after motion stays under 1 to 5 parts in 150)"));
         r.add(row(S, "Byte 81 bits 0-1", String.valueOf(R18Codec.u8(f, 81) & 0x03), "a flags snapshot, meaning open; always 0 or 1. Bits 2-3 are the strap fit check (Heart section); bits 4-5 the sleep state"));
@@ -389,11 +392,15 @@ final class StrapData {
 
     /**
      * 0.39.0: event 63 (extended battery) body, layout checked on 11 MG and 221 WHOOP 5 events (decode log 102.4): 00 | average current s16 (0.01 mA) |
-     * present current s16 (0.01 mA) | cell temperature s16 (0.1 C) | ambient temperature s16 (0.1 C) | remaining u16. remaining = 21.93-21.95 x the event 3
-     * battery level % in 11 of 11 (unit INFERRED 0.1 mAh, so about 220 mAh at 100 %). Pure.
+     * present current s16 (0.01 mA) | board temperature s16 (0.1 C, = R18 bytes 71-72) | cell temperature s16 (0.1 C, = R18 bytes 69-70) | remaining u16.
+     * remaining = 21.93-21.95 x the event 3 battery level % in 11 of 11 (unit INFERRED 0.1 mAh, so about 220 mAh at 100 %). Pure.
      * 0.113.0: that factor does not hold (5 Dec: 1346 against 68.7 % = 19.59), so the page shows remaining / battery % of the newest condition report
      * (event 29) when one is given ([pct] > 0, at strap time [pctTs]), and no level line otherwise.
+     * 0.129.0: the two temperatures follow R18 (StrapEvents.ev63CellC / ev63BoardC; INFERRED post hoc, D3 T2): 'Cell temperature' = body 7-8, 'Board temperature
+     * (near skin)' = body 5-6. Before, the cell was read from 5-6 and 7-8 was called ambient. Values and the stored event text are unchanged.
      */
+    static final String EV63_CELL_LABEL = "Cell temperature", EV63_BOARD_LABEL = "Board temperature (near skin)";      // 0.129.0
+
     static List<String[]> battery63Rows(byte[] in, long ts, long nowSec) { return battery63Rows(in, ts, nowSec, Double.NaN, 0L); }
 
     static List<String[]> battery63Rows(byte[] in, long ts, long nowSec, double pct, long pctTs) {
@@ -402,15 +409,15 @@ final class StrapData {
         if (in == null || in.length < 11) { r.add(row(G, "Extended battery", "none stored yet", "kept from 0.39.0 on; the strap sends event 63 now and then while connected")); return r; }
         int rem = StrapEvents.u16(in, 9);
         double avg = (short) StrapEvents.u16(in, 1) / 100.0, now = (short) StrapEvents.u16(in, 3) / 100.0;
-        double cell = (short) StrapEvents.u16(in, 5) / 10.0, amb = (short) StrapEvents.u16(in, 7) / 10.0;
+        double cell = StrapEvents.ev63CellC(in), board = StrapEvents.ev63BoardC(in);      // 0.129.0: cell = body 7-8, board = body 5-6 (as R18 69-70 / 71-72)
         r.add(row(G, "Received", clock(ts), ageText(Math.max(0, nowSec - ts)) + " ago"));
         r.add(row(G, "Remaining capacity", String.format(Locale.UK, "%d (about %.1f mAh)", rem, rem / 10.0), "bytes 9-10; unit INFERRED 0.1 mAh"));
         if (pct > 0) r.add(row(G, "Remaining / battery %", String.format(Locale.UK, "%.1f", rem / pct), String.format(Locale.UK, "remaining %d / battery %.1f %% of the newest condition report", rem, pct)
                 + (pctTs > 0 ? " (" + clock(pctTs) + ")" : "") + "; not a fixed factor: 21.93 to 21.95 against the event 3 level in 11 events on 3 Nov"));
         r.add(row(G, "Average current", String.format(Locale.UK, "%+.2f mA", avg), "bytes 1-2, 0.01 mA; negative = draining, positive = charging"));
         r.add(row(G, "Present current", String.format(Locale.UK, "%+.2f mA", now), "bytes 3-4, 0.01 mA"));
-        r.add(row(G, "Cell temperature", String.format(Locale.UK, "%.1f C", cell), "bytes 5-6, 0.1 C; equals the per-second cell temperature"));
-        r.add(row(G, "Ambient temperature", String.format(Locale.UK, "%.1f C", amb), "bytes 7-8, 0.1 C; 0.9-2.2 C below R18 skin on the MG"));
+        r.add(row(G, EV63_CELL_LABEL, String.format(Locale.UK, "%.1f C", cell), "bytes 7-8, 0.1 C; the battery cell (inferred); equals 'Strap battery cell' of the per-second record (bytes 69-70)"));
+        r.add(row(G, EV63_BOARD_LABEL, String.format(Locale.UK, "%.1f C", board), "bytes 5-6, 0.1 C; a sensor on the board near the skin and the charge input (inferred); equals the per-second record's 'Board temperature (near skin)' (bytes 71-72); 0.9-2.2 C below R18 skin on the MG"));
         return r;
     }
 
@@ -569,7 +576,7 @@ final class StrapData {
                     android.content.SharedPreferences bl = a.getSharedPreferences("backlog", Context.MODE_PRIVATE);
                     {   String b3 = StrapEvents.lastDec(a, 3), b63 = StrapEvents.lastDec(a, 63);      // 0.27.1
                         if (b3 != null) st.add(Math.min(5, st.size()), row("STATUS", "Strap battery detail", b3, "Event 3: level, voltage and charger flag."));
-                        if (b63 != null) st.add(Math.min(6, st.size()), row("STATUS", "Strap battery current", b63, "Event 63: average and present current (negative on the wrist, about +137 mA on the charger), cell and ambient temperature, remaining capacity."));
+                        if (b63 != null) st.add(Math.min(6, st.size()), row("STATUS", "Strap battery current", b63, "Event 63: average and present current (negative on the wrist, about +137 mA on the charger), the two temperatures (first the board near the skin, then the battery cell), remaining capacity."));      // 0.129.0: the order named as stored (board 5-6, cell 7-8)
                     }
                     String cond = StrapEvents.lastDec(a, 29);
                     if (bl.getLong("ring", 0L) > 0 || cond != null) {

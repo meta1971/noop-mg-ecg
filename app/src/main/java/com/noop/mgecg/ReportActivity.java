@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.128.0 (10 Dec 2026, STAGED, not delivered): report actions = one main button (Share PDF) + a full-width list (his pick B); helpers mainButton, listRow, Chevron; SendFlow keeps the label 'Send data (zip)'.
 // FILE VERSION 0.117.0 (6 Dec 2026): report buttons in two rows (plan117 F5): Share PDF (ReadingPdf.make(a, report, true): the one-page PDF through Android's share sheet), Doctor page, Strip; Full PDF report (was Pro PDF), Print (was Save PDF), Send data (zip; Research mode only). 48 dp targets, role Button; plain print failure text in Simple mode.
 // FILE VERSION 0.43.0 (6 Nov 2026): the "Full pull" pill is now ONE "Send" (SendFlow: Preparing... N s, then Send), Save PDF opens every fold first. 0.19.2 (27 Oct 2026): shows one saved ECG report in a WebView, in its OWN PROCESS (":report" in the manifest).
 //
@@ -39,21 +40,46 @@ public class ReportActivity extends Activity {
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
-    private TextView pill(String t) {
+    /** 0.128.0: the one main action: full width, blue, one line. */
+    private TextView mainButton(String t) {
         TextView b = new TextView(this);
-        b.setText(t);
-        b.setTextColor(TEXT);
-        b.setTextSize(14);
-        b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(12), 0, dp(12), 0);
-        b.setMinHeight(dp(48)); b.setSingleLine(false); b.setMaxLines(2);
-        try { HealthActivity.asButton(b); } catch (Throwable ignored) { }      // 0.117.0 (F9): spoken as a button
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD);
-        g.setCornerRadius(dp(22));
-        b.setBackground(g);
+        b.setText(t); b.setTextColor(0xFF05131E); b.setTextSize(15); b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true); b.setMinHeight(dp(48)); b.setPadding(dp(16), dp(10), dp(16), dp(10));
+        try { HealthActivity.asButton(b); } catch (Throwable ignored) { }
+        GradientDrawable g = new GradientDrawable(); g.setColor(0xFF2FA8F0); g.setCornerRadius(dp(24)); b.setBackground(g);
         try { b.setTypeface(HealthViews.font(this, 600)); } catch (Throwable ignored) { b.setTypeface(Typeface.DEFAULT_BOLD); }
         return b;
+    }
+
+    /** 0.128.0: one list row: the whole label on the left, a chevron on the right, 48 dp at least; the text grows with the phone's font size. */
+    private TextView listRow(String t) {
+        TextView b = new TextView(this);
+        b.setText(t); b.setTextColor(TEXT); b.setTextSize(14); b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setSingleLine(false); b.setMaxLines(3); b.setMinHeight(dp(48)); b.setPadding(dp(16), dp(10), dp(14), dp(10));
+        try { HealthActivity.asButton(b); } catch (Throwable ignored) { }
+        GradientDrawable g = new GradientDrawable(); g.setColor(CARD); g.setCornerRadius(dp(14)); b.setBackground(g);
+        b.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, new Chevron(dp(8), dp(14), 0xFF8B95A5, dp(2)), null);
+        b.setCompoundDrawablePadding(dp(12));
+        try { b.setTypeface(HealthViews.font(this, 500)); } catch (Throwable ignored) { }
+        return b;
+    }
+
+    private LinearLayout.LayoutParams listLp(boolean gapBefore) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); if (gapBefore) p.topMargin = dp(6); return p; }
+
+    /** 0.128.0: a small right-pointing chevron drawn in code (the app has no image resources for it). */
+    static final class Chevron extends android.graphics.drawable.Drawable {
+        private final int w, h; private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        Chevron(int w, int h, int color, int stroke) { this.w = w; this.h = h; p.setColor(color); p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(stroke); p.setStrokeCap(android.graphics.Paint.Cap.ROUND); p.setStrokeJoin(android.graphics.Paint.Join.ROUND); }
+        @Override public int getIntrinsicWidth() { return w; }
+        @Override public int getIntrinsicHeight() { return h; }
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect r = getBounds(); float s = p.getStrokeWidth() / 2f;
+            android.graphics.Path path = new android.graphics.Path(); path.moveTo(r.left + s, r.top + s); path.lineTo(r.right - s, r.exactCenterY()); path.lineTo(r.left + s, r.bottom - s);
+            c.drawPath(path, p);
+        }
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     private String reportPath; private long loadedMtime;
@@ -103,31 +129,34 @@ public class ReportActivity extends Activity {
         title.setPadding(dp(14), 0, 0, 0);
         try { title.setTypeface(HealthViews.font(this, 600)); } catch (Throwable ignored) { }
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        // 0.117.0 (F5): top row Share PDF, Doctor page, Strip; second row Full PDF report, Print, Send data (zip, Research mode only)
+        // 0.128.0 (his pick B, 10 Dec): one main button (Share PDF) and a full-width list with the whole words (Doctor page, Full PDF report, Strip,
+        // Print, Send data (zip) in Research mode). The 0.117.0 pill rows (three equal cells, maxLines 2, baseline-aligned) cut the second line of a
+        // label that wrapped ("Doctor page", "Full PDF report"); one label per full-width row never wraps at normal sizes and grows with large text.
         final File repFile = new File(path);
         final boolean res = UxKit.research(this);
-        TextView share = pill("Share PDF");                                 // the one-page PDF (ReadingPdf) to any app: Android's share sheet
+        final LinearLayout acts = new LinearLayout(this); acts.setOrientation(LinearLayout.VERTICAL); acts.setPadding(dp(12), 0, dp(12), dp(8));
+        TextView share = mainButton("Share PDF");                           // the one-page PDF (ReadingPdf) to any app: Android's share sheet
         share.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { ReadingPdf.make(ReportActivity.this, repFile, true); } });
-        final TextView docBtn = pill("Doctor page");                       // 0.91.0: the one-page printout (hidden section of the report); Print then prints it
+        acts.addView(share, listLp(false));
+        final TextView docBtn = listRow("Doctor page");                    // 0.91.0: the one-page printout (hidden section of the report); Print then prints it
         docBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleDoctor(docBtn); } });
-        TextView stripBtn = pill("Strip");                                  // 0.92.0: the interactive strip of this reading (StripActivity)
-        stripBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new android.content.Intent(ReportActivity.this, StripActivity.class).putExtra("path", path)); } });
-        final LinearLayout pills = new LinearLayout(this); pills.setOrientation(LinearLayout.HORIZONTAL); pills.setPadding(dp(12), 0, dp(12), dp(8));
-        pills.addView(share, rowLp(true)); pills.addView(docBtn, rowLp(true)); pills.addView(stripBtn, rowLp(false));
-        TextView pro = pill("Full PDF report");                            // 0.23.0: the professional report from the reading's own 500 Hz frames (was "Pro PDF")
+        acts.addView(docBtn, listLp(true));
+        TextView pro = listRow("Full PDF report");                         // 0.23.0: the professional report from the reading's own 500 Hz frames
         pro.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { ProReportMaker.make(ReportActivity.this, repFile); } });
-        TextView save = pill("Print");                                     // Android's print screen (Save as PDF there); was "Save PDF"
+        acts.addView(pro, listLp(true));
+        TextView stripBtn = listRow("Strip");                              // 0.92.0: the interactive strip of this reading (StripActivity)
+        stripBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new android.content.Intent(ReportActivity.this, StripActivity.class).putExtra("path", path)); } });
+        acts.addView(stripBtn, listLp(true));
+        TextView save = listRow("Print");                                  // Android's print screen (Save as PDF there)
         save.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { printReport(); } });
-        final LinearLayout pills2 = new LinearLayout(this); pills2.setOrientation(LinearLayout.HORIZONTAL); pills2.setPadding(dp(12), 0, dp(12), dp(8));
-        pills2.addView(pro, rowLp(true)); pills2.addView(save, rowLp(res));
+        acts.addView(save, listLp(true));
         if (res) {                                                          // 0.43.0: the whole pull of this reading (SendFlow): for analysis, not for a doctor
-            TextView pull = pill("Send data (zip)");
-            try { SendFlow.attach(this, pull, ProReportMaker.unixOf(repFile), repFile); } catch (Throwable ignored) { }
-            pills2.addView(pull, rowLp(false));
+            TextView pull = listRow("Send data (zip)");
+            try { SendFlow.attach(this, pull, ProReportMaker.unixOf(repFile), repFile, "Send data (zip)", "Send data again"); } catch (Throwable ignored) { }
+            acts.addView(pull, listLp(true));
         }
         root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        root.addView(pills, new LinearLayout.LayoutParams(-1, -2));
-        root.addView(pills2, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(acts, new LinearLayout.LayoutParams(-1, -2));
 
         webView = new WebView(this);
         webView.setBackgroundColor(BG);
@@ -143,8 +172,6 @@ public class ReportActivity extends Activity {
     private String rawHtml;
     private boolean docMode;
 
-    /** One cell of a pill row: equal widths, 48 dp at least, a gap after all but the last. */
-    private LinearLayout.LayoutParams rowLp(boolean gapAfter) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1f); if (gapAfter) p.rightMargin = dp(8); return p; }
 
     /** 0.91.0: shows the Doctor page alone (the report's hidden "dp" section) or goes back to the report. Reports written before 0.91.0 have no such section. */
     private void toggleDoctor(TextView btn) {

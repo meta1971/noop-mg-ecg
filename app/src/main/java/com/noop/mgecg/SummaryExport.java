@@ -1,5 +1,11 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026, review fix S 11): run() lets one export run at a time whichever screen starts it (HealthActivity's summary export did not go
+//   through ExportJob); a second gets 'An export is already being made'.
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) the raw-heavy parts (history files, app log lines, strap events, Include raw) also read the files the nightly archive packed:
+//   those of the period are unpacked, each checked (size and CRC32), into the cache for this run only (SafeKeep.unpackForExport) and removed again at its end; listed()
+//   adds them to the folder's files. export_info gains archived_files_read / archived_files_left_out (left out only when there is no room to unpack) ONLY when the
+//   period has packed files, so an export without any is byte for byte as before. The nights' H10 files (h10_rr_) are never packed and are read as before.
 // FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) every file is streamed into the export zip and its folder copy (ExportSink; no whole-file texts, no zip in memory);
 //   progress 'part k of n' with a percentage (Progress); presets (Options): All data reads the raw-heavy parts (ecg_status, r16 fixture, v26, log lines, strap events) for the
 //   last 7 days unless raw is ticked (export_info raw_parts_from_unix, an index note); 'For analysis' = readings, nights, minutes and mg_day_load.csv (DayLoad, same pass as
@@ -432,7 +438,15 @@ final class SummaryExport {
         return raw || (since > 0 && since >= lim) ? since : lim;
     }
 
+    /** 0.129.0 (review S 11): one export at a time, whichever screen starts it (the unpacked copies of packed files are shared by the run). */
+    private static final java.util.concurrent.atomic.AtomicBoolean IN_RUN = new java.util.concurrent.atomic.AtomicBoolean(false);
+
     static Result run(Context c, Options o, Progress pg) {
+        if (!IN_RUN.compareAndSet(false, true)) { Result busy = new Result(); busy.note = "An export is already being made; try again when it is done."; return busy; }
+        try { return runOne(c, o, pg); } finally { IN_RUN.set(false); }
+    }
+
+    private static Result runOne(Context c, Options o, Progress pg) {
         final Progress P = pg != null ? pg : NO_PROGRESS;
         Result res = new Result();
         Context app = c.getApplicationContext();
@@ -461,6 +475,7 @@ final class SummaryExport {
         try { db = DayLog.db(app); } catch (Throwable t) { info.append("error_db,").append(Rows.q(String.valueOf(t))).append('\n'); }
         ExportCatalog.Open out = null;
         List<double[]> nightEnds = new ArrayList<>();
+        ArchiveRead.Unpacked up = null;      // 0.129.0
         try {
             out = ExportCatalog.begin(app, nowMs, days, o.analysis);
             ExportSink sink = out.sink;
@@ -561,6 +576,17 @@ final class SummaryExport {
                     } catch (Throwable t) { sink.abort(); info.append("error_r26,").append(Rows.q(String.valueOf(t))).append('\n'); }
                 } else while (k < 6) PP.part(++k, np, names[k - 1]);
 
+                // ---- 0.129.0 (SAFEKEEP): packed history files and app logs of the raw period, unpacked (checked) for this run
+                try {
+                    up = SafeKeep.unpackForExport(app, rs);
+                    if (up.wanted > 0) {
+                        UNPACKED = up.files;
+                        info.append("archived_files_read,").append(up.files.size()).append('\n');
+                        if (up.leftOut > 0) info.append("archived_files_left_out,").append(up.leftOut).append('\n');
+                        notes.append(up.files.size()).append(" history and log files of this period were read from the archive (Download/").append(Backup.ROOT).append("/archive holds a copy).\n");
+                        if (up.leftOut > 0) notes.append(up.leftOut).append(" archived files were left out: no room to unpack them. Free some space (share and delete old backup zips) and export again.\n");
+                    }
+                } catch (Throwable t) { info.append("error_archive,").append(Rows.q(String.valueOf(t))).append('\n'); }
                 // ---- v16 (stored ECG) and v26 (optical pulse) records from the raw history files (0.123.0: All data: the last RAW_DAYS days unless raw is ticked)
                 PP.part(++k, np, names[k - 1]);
                 try { scanBins(app, db, rs, now, sink, info, PP); } catch (Throwable t) { sink.abort(); info.append("error_bins,").append(Rows.q(String.valueOf(t))).append('\n'); }
@@ -585,7 +611,7 @@ final class SummaryExport {
             ExportCatalog.fail(out, t);
             res.note = "Export failed: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
             return res;
-        }
+        } finally { UNPACKED = null; ArchiveRead.release(up); }      // 0.129.0: the unpacked copies go; the zips keep the files
     }
 
     /** {MIN(ts), MAX(ts)} of r18 ({0, 0} when empty): two primary-key lookups. 0.123.0: as two sub-queries; "SELECT MIN(ts), MAX(ts) FROM r18" in one select is a FULL table
@@ -618,6 +644,16 @@ final class SummaryExport {
 
     static final String[] LOG_TOKENS = {"HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124"};      // 0.27.1
 
+    /** 0.129.0 (SAFEKEEP): this run's unpacked copies of packed history files and app logs; null outside a run (exports run one at a time). */
+    private static volatile List<File> UNPACKED;
+
+    /** The app folder's files, plus this run's unpacked copies (their names and write times are the originals'). */
+    static File[] listed(File dir) {
+        File[] fs = dir == null ? null : dir.listFiles(); List<File> u = UNPACKED;
+        if (fs == null || u == null || u.isEmpty()) return fs;
+        File[] o = Arrays.copyOf(fs, fs.length + u.size()); for (int i = 0; i < u.size(); i++) o[fs.length + i] = u.get(i); return o;
+    }
+
     /** Pure: is this log line about the strap link? */
     static boolean isLinkLine(String line) {
         for (String t : LOG_TOKENS) if (line.indexOf(t) >= 0) return true;
@@ -627,7 +663,7 @@ final class SummaryExport {
     /** The newest 3,000 link-related lines of the app's text logs in the period, oldest first. */
     static String logKeyLines(Context app, long since) throws Exception {
         File dir = app.getExternalFilesDir(null);
-        File[] fs = dir == null ? null : dir.listFiles();
+        File[] fs = dir == null ? null : listed(dir);      // 0.129.0: and this run's unpacked copies of packed files
         List<File> logs = new ArrayList<>();
         if (fs != null) for (File f : fs) {
             String n = f.getName();
@@ -653,7 +689,7 @@ final class SummaryExport {
     static List<File> rawBins(Context app, long since) {
         List<File> out = new ArrayList<>();
         File dir = app.getExternalFilesDir(null);
-        File[] fs = dir == null ? null : dir.listFiles();
+        File[] fs = dir == null ? null : listed(dir);      // 0.129.0: and this run's unpacked copies of packed files
         if (fs == null) return out;
         for (File f : fs) {
             String n = f.getName();
@@ -903,7 +939,7 @@ final class SummaryExport {
     private static void scanBins(Context app, SQLiteDatabase db, final long since, final long now, ExportSink sink, StringBuilder info, final Progress pg) throws Exception {
         File dir = app.getExternalFilesDir(null);
         if (dir == null) return;
-        File[] fs = dir.listFiles();
+        File[] fs = listed(dir);      // 0.129.0: and this run's unpacked copies of packed files
         if (fs == null) return;
         List<File> bins = new ArrayList<>();
         long total = 0;
@@ -1030,7 +1066,7 @@ final class SummaryExport {
     private static void events(Context app, long since, ExportSink sink, StringBuilder info, Progress pg) throws Exception {
         File dir = app.getExternalFilesDir(null);
         if (dir == null) return;
-        File[] fs = dir.listFiles();
+        File[] fs = listed(dir);      // 0.129.0: and this run's unpacked copies of packed files
         if (fs == null) return;
         List<File> logs = new ArrayList<>();
         for (File f : fs) {

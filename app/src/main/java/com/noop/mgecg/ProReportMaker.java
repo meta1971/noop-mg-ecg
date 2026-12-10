@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP, review fix S 6) findH10 / findH10All also find H10 ECG files the nightly archive packed (H10Validation.packedH10*: unpacked, checked, into the cache).
 // FILE VERSION 0.117.0 (6 Dec 2026): B3 (plan117 F5 PDF part, F7, F8): make(a, html, share): share = after saving, hand the PDF to the share sheet (ACTION_SEND, application/pdf, the content Uri with a read
 // grant and ClipData) instead of opening it; make(a, html) = share false. The report's time in local time with its zone (PdfLayout.whenLocal; was UTC), the lead from the reading's notes
 // (PdfLayout.leadShort) and the rhythm in plain words (RhythmStatement, page 1's first bullet) go into ProPdf.Info. In Simple mode (UxKit.research false) a failure says only
@@ -45,6 +46,7 @@ final class ProReportMaker {
             String n = f.getName(); if (!n.startsWith("h10_ecg_") || !n.endsWith(".csv")) continue;
             try { long s = Long.parseLong(n.substring(8, n.length() - 4)); if (s <= readingStart + 5 && s >= readingStart - 1800 && s > bs) { bs = s; best = f; } } catch (NumberFormatException ignored) { }
         }
+        if (best == null) best = H10Validation.packedH10(dir, readingStart, readingStart - 1800, readingStart + 5, true);      // 0.129.0: one the nightly archive packed
         return best;
     }
     /** 0.34.1: every H10 ECG file that overlaps the reading: the one running at its start and any that began (after a reconnect) before it ended, oldest first. */
@@ -54,7 +56,9 @@ final class ProReportMaker {
             String n = f.getName(); if (!n.startsWith("h10_ecg_") || !n.endsWith(".csv")) continue;
             try { long st = Long.parseLong(n.substring(8, n.length() - 4)); if (st <= readingStart + 5 && st >= readingStart - 1800 && st > fs0) { fs0 = st; first = f; } else if (st > readingStart + 5 && st <= readingStart + readingSeconds + 5) out.add(f); } catch (NumberFormatException ignored) { }
         }
+        if (first == null) first = H10Validation.packedH10(dir, readingStart, readingStart - 1800, readingStart + 5, true);      // 0.129.0: packed by the nightly archive
         if (first != null) out.add(first);
+        for (File p : H10Validation.packedH10All(dir, readingStart, readingStart + 5.0001, readingStart + readingSeconds + 5)) out.add(p);
         java.util.Collections.sort(out, new java.util.Comparator<File>() { @Override public int compare(File a, File b) { return a.getName().compareTo(b.getName()); } });
         return out;
     }

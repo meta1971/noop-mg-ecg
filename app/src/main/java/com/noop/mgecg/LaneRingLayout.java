@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.128.0 (10 Dec 2026): words only: the Stress ring says "7-day average N" (stressSub; it was "usual N", but that number is the plain average of the 7 days before
+//   yesterday, not the 30-day middle half); Fatigue lane chips print their points with one decimal (fatChip) as the Fatigue page and Z do. Ring geometry and every number unchanged.
 // FILE VERSION 0.127.0 (9 Dec 2026): (agent E) the burn-rate ring's needs (EnergyRing, Activity page), all additive and off by default, so every older ring draws operation for operation as before
 //   (RingOpsTest, EnergyRingTest): RADIAL BARS (Model.bars: one bar per stretch, from the inner edge of lane 0 outward, height = value / Model.barMax of the space up to the outer edge of the
 //   last slot; solid, or striped across in rungs where less certain), a DOTTED LINE at the height of each stretch's usual value joined by dotted risers (Model.usual; LINE ops may now carry a
@@ -465,6 +467,17 @@ final class LaneRingLayout {
     static int laneOfState(int st) { return st == DotRing.S_MOVE ? 0 : st == DotRing.S_STILL ? 1 : st == DotRing.S_SLEEP ? 2 : -1; }
 
     // ------------------------------------------------------------------ STRESS: high / medium / low, 04:00 to now (v3 per minute, drawn in runs of 3 minutes or more)
+    // >>> 0.128.0: Stress's 'usual' is the plain average of its 7 days before yesterday (StressV3 / StressModel Result.week), not the middle half of 30 days that 'usual' means
+    //   everywhere else: the words say '7-day average'. The number itself is unchanged.
+    static final String STRESS_WEEK = "7-day average";
+    /** The Stress ring's line under its number: "not scored" (today < 0), "low today" (no 7-day average yet), else "7-day average 23". */
+    static String stressSub(int today, double week, String level) { return today < 0 ? "not scored" : Double.isNaN(week) ? level + " today" : STRESS_WEEK + " " + Math.round(week); }
+    /** Today against the 7-day average, df = round(today - average): "about your 7-day average" (within 3), "5 above your 7-day average", "4 below your 7-day average". */
+    static String stressVsWeek(long df) { return Math.abs(df) <= 3 ? "about your " + STRESS_WEEK : df > 0 ? df + " above your " + STRESS_WEEK : (-df) + " below your " + STRESS_WEEK; }
+    /** A Fatigue lane chip: "63 · 12.4 pts" (lane score whole, its points with one decimal as on the Fatigue page and in Z), "63" before the score is worked out, or "not worked out". */
+    static String fatChip(double lane, double pts, boolean scored) { return Double.isNaN(lane) ? "not worked out" : Math.round(lane) + (scored && !Double.isNaN(pts) ? " · " + String.format(Locale.UK, "%.1f", pts) + " pts" : ""); }
+    // <<< 0.128.0
+
     static Model stress(StressSource src, TimeZone tz) {
         Model m = new Model(); m.tz = tz == null ? TimeZone.getDefault() : tz;
         long ds = src.dayStart(), now = Math.max(src.now(), ds + 60L);
@@ -475,7 +488,7 @@ final class LaneRingLayout {
         long tot = secs[0] + secs[1] + secs[2];
         m.chip = new String[3]; for (int k = 0; k < 3; k++) m.chip[k] = hm(secs[k]) + " · " + Math.round(100.0 * secs[k] / Math.max(1L, tot)) + " %";
         int t = src.today();
-        m.big = t >= 0 ? String.valueOf(t) : "—"; m.label = "STRESS"; m.sub = t < 0 ? "not scored" : Double.isNaN(src.week()) ? src.level() + " today" : "usual " + Math.round(src.week());
+        m.big = t >= 0 ? String.valueOf(t) : "—"; m.label = "STRESS"; m.sub = stressSub(t, src.week(), src.level());      // 0.128.0: "7-day average N", was "usual N"
         m.frac = t >= 0 ? Math.max(0.02f, t / 100f) : 0f; m.col = DailyViews.RING_STRESS;
         boolean v3 = src.version() >= 3;
         m.legend = "From 04:00, just right of 12 o'clock, clockwise to now; the ticks are clock hours. High (50 and over) nearest the sphere, then medium (20 to 49), then low. "
@@ -513,7 +526,7 @@ final class LaneRingLayout {
         g.ticks = m.ticks; m.grid = g; m.t1 = "now"; g.t0 = m.t0; g.t1 = m.t1;
         FatigueV2.Result f = n > 0 ? days[n - 1] : null;
         m.chip = new String[4];
-        for (int k = 0; k < 4; k++) { int gi = FAT_LANE_GROUP[k]; m.chip[k] = f == null || Double.isNaN(f.lane[gi]) ? "not worked out" : Math.round(f.lane[gi]) + (f.scored() ? " · " + Math.round(f.lanePts[gi]) + " pts" : ""); }
+        for (int k = 0; k < 4; k++) { int gi = FAT_LANE_GROUP[k]; m.chip[k] = f == null ? "not worked out" : fatChip(f.lane[gi], f.lanePts[gi], f.scored()); }      // 0.128.0: points with one decimal (fatChip)
         boolean sc = f != null && f.scored();
         m.big = sc ? String.valueOf(f.rounded()) : "—"; m.label = "FATIGUE"; m.sub = sc ? f.level() : "not scored"; m.frac = sc ? Math.max(0.02f, (float) (f.score / 100.0)) : 0f; m.col = DailyViews.RING_FATIGUE;
         m.legend = "The last " + n + " days round the ring, the oldest just right of 12 o'clock, today (now) just left of it; each day is worked out at the same clock time as now, from what "

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026, review fix S2 R1 follow-up): listing and copying the history files (now possibly packed in the archive zips) runs on one
+// background thread; the 2-s tick shows the last count (recounted at most every 10 s); one export at a time; left-out packed files are named as still waiting.
+
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -21,6 +24,8 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** 0.5.15: one screen for the Termux hand-off: prepare Termux once, export the pull, run ALADIN, read the last result. Research use only. */
 public class AladinActivity extends Activity {
@@ -29,6 +34,12 @@ public class AladinActivity extends Activity {
     private TextView status, out;
     private final Handler h = new Handler(Looper.getMainLooper());
     private long shownLast = 0L;
+    // 0.129.0: the history files can now sit packed in the nightly archive zips, so listing and copying them is file work:
+    // it runs on one background thread, never on the screen thread (the 2-s tick only shows the last count).
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private volatile String pendingLine = "Files ready to export: counting...";
+    private volatile boolean counting = false, busy = false;
+    private volatile long countedAt = 0L;
     private final Runnable tick = new Runnable() { @Override public void run() {
         refresh();
         if (TermuxBridge.lastTime(AladinActivity.this) > shownLast) showLast();       // a new report arrived while this screen is open
@@ -70,6 +81,64 @@ public class AladinActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); h.post(tick); }
     @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); }
+    @Override protected void onDestroy() { super.onDestroy(); io.shutdown(); }
+
+    /** Counts the files ready to export on the background thread, at most every 10 s. */
+    private void recount() {
+        if (counting || System.currentTimeMillis() - countedAt < 10000L) return;
+        counting = true;
+        final android.content.Context app = getApplicationContext();
+        try {
+            io.execute(new Runnable() { @Override public void run() {
+                String line;
+                try {
+                    List<File> p = TermuxBridge.pending(app);
+                    line = "Files ready to export: " + p.size() + (p.isEmpty() ? "" : " (newest " + p.get(p.size() - 1).getName() + ")");
+                } catch (Throwable t) { line = "Files ready to export: could not list (" + t + ")"; }
+                pendingLine = line; countedAt = System.currentTimeMillis(); counting = false;
+            } });
+        } catch (Throwable t) { counting = false; }
+    }
+
+    /** What one export did, worked out on the background thread and shown on the screen thread. */
+    private static final class Done { String text, folder; List<File> files; Throwable error; }
+
+    /** Lists and copies the pending files off the screen thread, then hands the result to {@code then} on the screen thread. */
+    private void exportInBackground(final Then then) {
+        if (busy) { out.setText("An export is already running. Wait for it to finish."); return; }
+        busy = true;
+        out.setText("Copying the history files to Download/ecg (packed days are read from the archive and checked)...");
+        final android.content.Context app = getApplicationContext();
+        try {
+            io.execute(new Runnable() { @Override public void run() {
+                final Done d = new Done();
+                try {
+                    d.files = TermuxBridge.pending(app);
+                    if (!d.files.isEmpty()) d.folder = TermuxBridge.export(app, d.files);
+                } catch (Throwable t) { d.error = t; }
+                countedAt = 0L;
+                h.post(new Runnable() { @Override public void run() {
+                    busy = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (d.error != null) out.setText("Failed: " + d.error);
+                    else if (d.files.isEmpty()) out.setText(noFilesText());
+                    else then.run(d.folder, copiedText(d.files, d.folder));
+                    refresh();
+                } });
+            } });
+        } catch (Throwable t) { busy = false; out.setText("Failed: " + t); }
+    }
+
+    private interface Then { void run(String folder, StringBuilder copied); }
+
+    /** The copied-files list; files left out for lack of space are named as still waiting (they go with the next export). */
+    private static StringBuilder copiedText(List<File> files, String folder) {
+        int left = TermuxBridge.lastLeftOut;
+        StringBuilder s = new StringBuilder("Copied " + (files.size() - left) + " file(s) to Download/ecg/" + folder + ":\n");
+        for (File f : files) s.append("  ").append(f.getName()).append('\n');
+        if (left > 0) s.append(left).append(" packed file(s) did not fit in the space allowed now; they stay waiting for the next export.\n");
+        return s;
+    }
 
     private void refresh() {
         StringBuilder s = new StringBuilder();
@@ -80,10 +149,8 @@ public class AladinActivity extends Activity {
             s.append("Termux watcher: ").append(seen > 0 ? "last heard " + ago(seen) : "not heard yet").append('\n');
         }
         else s.append("Permission to run commands in Termux: ").append(TermuxBridge.permissionGranted(this) ? "granted" : "not yet (asked when you tap 2)").append('\n');
-        List<File> p = TermuxBridge.pending(this);
-        s.append("Files ready to export: ").append(p.size());
-        if (!p.isEmpty()) s.append(" (newest ").append(p.get(p.size() - 1).getName()).append(')');
-        s.append('\n');
+        recount();
+        s.append(pendingLine).append('\n');
         long started = TermuxBridge.runStarted(this);
         if (started > 0) s.append("ALADIN running since ").append(clock(started)).append(" (about 1-5 min per 3 min of ECG; a notification appears when done)\n");
         long last = TermuxBridge.lastTime(this);
@@ -117,41 +184,31 @@ public class AladinActivity extends Activity {
                 return;
             }
         }
-        try {
-            List<File> files = TermuxBridge.pending(this);
-            if (files.isEmpty()) { out.setText(noFilesText()); return; }
-            String folder = TermuxBridge.export(this, files);
-            StringBuilder s = new StringBuilder("Copied " + files.size() + " file(s) to Download/ecg/" + folder + ":\n");
-            for (File f : files) s.append("  ").append(f.getName()).append('\n');
-            if (run) {
-                TermuxBridge.run(this, folder);
-                s.append("\nSent to Termux. It runs in the background; a notification appears when the report is ready.\n")
-                 .append("If nothing happens after 2 minutes: in Termux the setup line allow-external-apps=true must be in place and Termux restarted (tap 1 for the steps).");
-            }
-            out.setText(s.toString());
-        } catch (Throwable t) { out.setText("Failed: " + t); }
-        refresh();
+        exportInBackground(new Then() { @Override public void run(String folder, StringBuilder s) {
+            try {
+                if (run) {
+                    TermuxBridge.run(AladinActivity.this, folder);
+                    s.append("\nSent to Termux. It runs in the background; a notification appears when the report is ready.\n")
+                     .append("If nothing happens after 2 minutes: in Termux the setup line allow-external-apps=true must be in place and Termux restarted (tap 1 for the steps).");
+                }
+                out.setText(s.toString());
+            } catch (Throwable t) { out.setText(s + "\nFailed to start Termux: " + t); }
+        } });
     }
 
     /** This Termux build has no run-command permission: export, put the one command on the clipboard, the user pastes it in Termux. */
     private void manualRun() {
-        try {
-            List<File> files = TermuxBridge.pending(this);
-            if (files.isEmpty()) { out.setText(noFilesText()); return; }
-            String folder = TermuxBridge.export(this, files);
-            TermuxBridge.writeRunLatest(this);
+        exportInBackground(new Then() { @Override public void run(String folder, StringBuilder s) { try {
+            TermuxBridge.writeRunLatest(AladinActivity.this);
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("ALADIN command", TermuxBridge.RUN_LATEST_CMD));
-            StringBuilder s = new StringBuilder("Copied " + files.size() + " file(s) to Download/ecg/" + folder + ":\n");
-            for (File f : files) s.append("  ").append(f.getName()).append('\n');
             s.append("\nThe command is on your clipboard:\n  ").append(TermuxBridge.RUN_LATEST_CMD).append("\n\n")
              .append("1. Tap OPEN TERMUX below.\n")
              .append("2. Press and hold on the Termux screen, tap PASTE, then press Enter.\n")
              .append("3. Wait (about 1-5 min per 3 min of ECG). The report prints in Termux and a notification appears here when it is sent back.\n")
              .append("Next time: in Termux press the up arrow, then Enter.");
             out.setText(s.toString());
-        } catch (Throwable t) { out.setText("Failed: " + t); }
-        refresh();
+        } catch (Throwable t) { out.setText(s + "\nFailed: " + t); } } });
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
@@ -191,21 +248,15 @@ public class AladinActivity extends Activity {
     }
 
     private void watchRun() {
-        try {
-            List<File> files = TermuxBridge.pending(this);
-            if (files.isEmpty()) { out.setText(noFilesText()); return; }
-            String folder = TermuxBridge.export(this, files);
-            TermuxBridge.requestRun(this, folder);
-            StringBuilder s = new StringBuilder("Copied " + files.size() + " file(s) to Download/ecg/" + folder + ":\n");
-            for (File f : files) s.append("  ").append(f.getName()).append('\n');
+        exportInBackground(new Then() { @Override public void run(String folder, StringBuilder s) { try {
+            TermuxBridge.requestRun(AladinActivity.this, folder);
             s.append("\nAsked the Termux watcher to run ALADIN. Waiting for it to pick the request up (up to 15 seconds)...");
             out.setText(s.toString());
-            final long t0 = TermuxBridge.runStarted(this);
+            final long t0 = TermuxBridge.runStarted(AladinActivity.this);
             h.postDelayed(new Runnable() { @Override public void run() {
                 if (TermuxBridge.runStarted(AladinActivity.this) == t0 && TermuxBridge.ackTime(AladinActivity.this) < t0) watcherSilent();
             } }, 15000L);
-        } catch (Throwable t) { out.setText("Failed: " + t); }
-        refresh();
+        } catch (Throwable t) { out.setText(s + "\nFailed: " + t); } } });
     }
 
     private void watcherSilent() {

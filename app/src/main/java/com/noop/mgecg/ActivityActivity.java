@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) compaction is gone: no call when a day loads, no 'set up compaction' row, and the settings' STORAGE part keeps only the
+//   database size, 'Reclaim file space' (VACUUM, removes nothing) and 'Export this day for tuning'. Old files are packed by Storage's nightly archive instead.
 // FILE VERSION 0.127.0 (9 Dec 2026, review fixes E2): energy loads are ordered within a generation only (EnergyStore.showLoad: a later load of an older day can no longer block the
 //   newer one), a load whose page has moved on is not started, the estimate runs on its own thread (the 91-day long views no longer wait for it), and its dialogs are closed in onDestroy.
 // FILE VERSION 0.127.0 (9 Dec 2026): (agent E) an ENERGY card under the ring (EnergyViews: the burn-rate ring E2, four chips; a tap opens its detail page). Worked out on the load thread
@@ -208,7 +210,6 @@ public class ActivityActivity extends Activity {
         subtitle.setText("loading\u2026");
         new Thread(new Runnable() {
             @Override public void run() {
-                try { ActivityStore.maybeCompact(app, ss); } catch (Throwable ignored) { }
                 ActivityStore.DayData d = null;
                 try { d = ActivityStore.loadDay(app, ds, pp); } catch (Throwable ignored) { }
                 final ActivityStore.DayData dd = d;
@@ -462,12 +463,6 @@ public class ActivityActivity extends Activity {
                     } });
                     rows.add(t);
                 }
-            }
-            long bytes = ActivityStore.dbBytes(app);
-            if (bytes > 500L * 1024L * 1024L && !settings.autoCompact) {
-                TextView t = tv("The day log is " + ActivityStore.mb(bytes) + " and grows every day.  Tap to set up compaction", 13, TEXT, true);
-                t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showSettings(); } });
-                rows.add(t);
             }
         } catch (Throwable ignored) { }
         if (rows.isEmpty()) return;
@@ -734,8 +729,9 @@ public class ActivityActivity extends Activity {
                 "Load adds up every minute, weighted by how hard your heart was working (Banister's training impulse, men's weighting). Long stretches at a moderate level add up to as much as short hard efforts. "
                         + "It is relative: compare one day with another, and with your own average shown under the ring. It is not a calorie count and not comparable with other people or other apps."), lp(-1, -2, 10));
         content.addView(explain("Storage and old days",
-                "The day log keeps one row for every second, which adds up to about 14 MB a day. With compaction switched on (Settings), days older than the number you choose are first saved whole to a compressed file in the app's archive folder, "
-                        + "and then reduced to one row a minute inside the database. This screen reads both kinds of day the same way, and the numbers do not change. Nothing is deleted before its archive file is complete, and ECG files are never touched."), lp(-1, -2, 10));
+                "The day log keeps one row for every second, which adds up to about 14 MB a day, and nothing is ever removed from it. "
+                        + "Old files (H10 ECG, raw history, logs) are packed every night into checked zips, with a copy outside the app, and a full backup zip is made once a week: You > Data and tools > Storage. "
+                        + "Days that an older version compacted to one row a minute are still read the same way."), lp(-1, -2, 10));
         content.addView(explain("Limits",
                 "The thresholds were set from one evening and a short jog and can be tuned on real work days. Wrist heart rate drifts when the strap is loose or you grip tools hard, and wrist movement can be low when you work with the arm still (for example, holding a heavy load). "
                         + "Research use only. Not a medical device and not advice about your health."), lp(-1, -2, 10));
@@ -818,27 +814,7 @@ public class ActivityActivity extends Activity {
 
         TextView st = caps("STORAGE");
         box.addView(st, lp(-2, -2, 18));
-        box.addView(tv("Day log " + ActivityStore.mb(ActivityStore.dbBytes(app)) + "  \u00b7  archive " + ActivityStore.mb(ActivityStore.archiveBytes(app)), 13, TEXT, false), lp(-1, -2, 4));
-        final CheckBox auto = new CheckBox(this);
-        auto.setText("Compact old days automatically (after archiving them)");
-        auto.setChecked(settings.autoCompact);
-        box.addView(auto, lp(-1, -2, 4));
-        final EditText keep = field("Keep this many days in full detail (at least 14)", String.valueOf(settings.keepDays));
-        box.addView(keep);
-        TextView now = chipButton("Compact old days now");
-        now.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            final int kd = clamp(parse(keep.getText().toString(), 60), 14, 3650);
-            toast("Compacting in the background\u2026");
-            new Thread(new Runnable() { @Override public void run() {
-                final ActivityStore.CompactResult res = ActivityStore.compact(app, kd, 400, null);
-                ui.post(new Runnable() { @Override public void run() {
-                    toast(res.error.isEmpty() ? (res.days == 0 ? "Nothing older than " + kd + " days to compact." : "Compacted " + res.days + " days (" + res.secondsDeleted + " seconds archived, " + res.minuteRows + " minute rows kept).")
-                            : "Stopped: " + res.error);
-                    reload();
-                } });
-            } }, "activity-compact").start();
-        } });
-        box.addView(now, lp(-1, -2, 10));
+        box.addView(tv("Day log " + ActivityStore.mb(ActivityStore.dbBytes(app)) + ". Every second stays; nothing is removed from it. Old files are packed in Storage (You > Data and tools).", 13, TEXT, false), lp(-1, -2, 4));
         TextView vac = chipButton("Reclaim file space (slow, needs free space)");
         vac.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             toast("Working\u2026 this can take a few minutes. Keep the app open.");
@@ -867,8 +843,6 @@ public class ActivityActivity extends Activity {
                         String rr = rest.getText().toString().trim();
                         s.restOverride = rr.isEmpty() ? Double.NaN : clamp(parse(rr, 65), 35, 100);
                         s.activeGoalMin = clamp(parse(goal.getText().toString(), 240), 30, 960);
-                        s.autoCompact = auto.isChecked();
-                        s.keepDays = clamp(parse(keep.getText().toString(), 60), 14, 3650);
                         ActivityStore.save(app, s);
                         reload();
                     }

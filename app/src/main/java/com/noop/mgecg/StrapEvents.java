@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (B129-L) event 63 temperatures named as in R18: body bytes 5-6 = a board sensor near the skin and the charge input (= R18 bytes 71-72), 7-8 = the battery cell (= R18 69-70) (INFERRED post hoc, D3 T2); new pure ev63BoardC / ev63CellC; comment fixed. The decoded text stored in strap_events.dec is unchanged, byte for byte.
 // 0.69.0 (17 Nov 2026): event 124 log text names its parts (phase 1 start / 2 stop / 3 raw data on; state 3 and 4 = ECG pair, 5 = raw-data collection; u16 value, meaning open; decode log 133.3, 225.x, INFERRED); skip(124) unchanged.
 // FILE VERSION 0.39.0 (3 Nov): event 63 (extended battery) now kept for the Strap data screen; raw 118 / 119 bodies read back for the ECG report. 0.13.0 (26 Oct): every strap event kept in the day-log database, and the ECG end-of-reading events decoded as they arrive. Research only.
 
@@ -57,6 +58,14 @@ final class StrapEvents {
     static long u32(byte[] b, int o) { return (b[o] & 0xffL) | ((b[o + 1] & 0xffL) << 8) | ((b[o + 2] & 0xffL) << 16) | ((b[o + 3] & 0xffL) << 24); }
     static float f32(byte[] b, int o) { return Float.intBitsToFloat((int) u32(b, o)); }
 
+    /** 0.129.0: event 63 body offsets of its two temperatures (s16, 0.1 C). 7-8 = the battery cell, the same value as R18 bytes 69-70; 5-6 = a board sensor
+     *  near the skin and the charge input, the same value as R18 bytes 71-72 (named 'ambient' in R18Codec). INFERRED post hoc (D3 T2): at charge start
+     *  (5-6 minus 7-8) widens by 1.9-3.4 C within 31-57 s (7/7 sessions), too fast for the cell to self-heat, and 7-8 warms slowest; worn, 5-6 tracks
+     *  skin closer (7/7 days). Before 0.129.0 the Strap data page read the cell from 5-6. Pure. */
+    static final int EV63_BOARD = 5, EV63_CELL = 7;
+    static double ev63CellC(byte[] in) { return (short) u16(in, EV63_CELL) / 10.0; }
+    static double ev63BoardC(byte[] in) { return (short) u16(in, EV63_BOARD) / 10.0; }
+
     static byte[] inner(byte[] payload) {
         if (payload == null || payload.length < 9) return new byte[0];
         int n = Math.min(u16(payload, 7), payload.length - 9);
@@ -79,12 +88,14 @@ final class StrapEvents {
         if (id == 29 && in.length >= 11)
             return String.format(L, "backlog %d pages (%.1f %%), battery %.1f %%, flash status %d, charging %d, wrist %d", u32(in, 0), u16(in, 4) / 10.0, u16(in, 6) / 10.0, u8(in, 8), u8(in, 9), u8(in, 10));
         // 0.27.1: battery level (OpenStrap control.dart: level u32/10 at 1, millivolts u32 at 5, charger flag at 9), extended battery (checked on 221 events:
-        // currents in 0.01 mA follow a charge taper of 136 to 49 mA; the temperatures equal the per-second cell and ambient temperatures exactly), firmware sub-ids
+        // currents in 0.01 mA follow a charge taper of 136 to 49 mA; the temperatures equal the per-second ones exactly: body 5-6 = R18 bytes 71-72 (board, near
+        // the skin), body 7-8 = R18 bytes 69-70 (battery cell); 0.129.0: this comment had them the other way round), firmware sub-ids
         if (id == 3 && in.length >= 10)
             return String.format(L, "battery %.1f %%, %d mV, charger %d", u32(in, 1) / 10.0, u32(in, 5), u8(in, 9));
+        // 0.129.0: this text is stored (strap_events.dec) and shown as is; kept byte for byte (FREEZE): 'temperatures A and B' = board (5-6), then cell (7-8)
         if (id == 63 && in.length >= 11)
             return String.format(L, "current %.2f mA average, %.2f mA now (positive = charging); temperatures %.1f and %.1f C; remaining %d (x0.1 mAh, inferred)",
-                    (short) u16(in, 1) / 100.0, (short) u16(in, 3) / 100.0, (short) u16(in, 5) / 10.0, (short) u16(in, 7) / 10.0, u16(in, 9));
+                    (short) u16(in, 1) / 100.0, (short) u16(in, 3) / 100.0, ev63BoardC(in), ev63CellC(in), u16(in, 9));
         if (id == 123 && in.length >= 3) {
             int sid = u16(in, 1);
             String nm = sid == 1 ? "Bluetooth link " + (in.length > 4 && u8(in, 4) == 1 ? "up" : "down") : sid == 4 ? "sensor mode change" : sid == 6 ? "power pack detected" : sid == 7 && in.length >= 8 ? String.format(L, "value %.1f", f32(in, 4)) : "";

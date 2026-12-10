@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) Delete on a reading is now "Take off the list": the report moves into files/removed (SafeKeep.setAside), kept and backed up; nothing is deleted.
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): NEW. The Readings page (his pick of mock-ups B1 + B2, 7 Dec 20:38), opened from the ECG tab's 'All readings' card (and the older
 //   screens' 'All readings' button). TOP: three shelves Ordinary / Lead runs / Lab, each with its count and a grade bar (share A-B); the grid of time of day (Morning 04-11, Day 11-17,
 //   Evening 17-22, Night 22-04, phone's clock) x the reading tag (Table, Couch, Lying, Standing, After exercise, No tag), counts show the gaps, a tap on a cell filters.
@@ -420,11 +421,11 @@ public class ReadingsActivity extends Activity {
         } catch (Throwable t) { open(it.file); }
     }
 
-    /** As All reports did: the report file goes; the raw files beside it stay. */
+    /** 0.129.0 (SAFEKEEP): the report leaves the list but is kept (moved into the app's removed folder, backed up like every file); before, the file was deleted. The raw files beside it stay. */
     private void askDelete(final ReadingsIndex.Item it) {
-        new AlertDialog.Builder(this).setTitle("Delete this report?")
-                .setMessage(ReadingsIndex.fmt("EEE d MMM, HH:mm", it.ts * 1000L, TimeZone.getDefault()) + "  ·  " + it.code)
-                .setPositiveButton("Delete", (dd, w) -> { boolean ok = it.file != null && it.file.delete(); Toast.makeText(this, ok ? "Report deleted." : "Could not delete it.", Toast.LENGTH_SHORT).show(); reload(); })
+        new AlertDialog.Builder(this).setTitle("Take this report off the list?")
+                .setMessage(ReadingsIndex.fmt("EEE d MMM, HH:mm", it.ts * 1000L, TimeZone.getDefault()) + "  ·  " + it.code + "\n\nIt is kept in the app's removed folder and in the backups; nothing is deleted.")
+                .setPositiveButton("Take off", (dd, w) -> { boolean ok = SafeKeep.setAside(this, it.file); Toast.makeText(this, ok ? "Report taken off the list (kept in the removed folder)." : "Could not move it.", Toast.LENGTH_SHORT).show(); reload(); })
                 .setNegativeButton("Cancel", null).show();
     }
 

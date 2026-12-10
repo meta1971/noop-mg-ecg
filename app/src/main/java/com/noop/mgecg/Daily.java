@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.128.0 (10 Dec 2026): the morning summary opens the Recovery page (the daily sphere; extra NavRules.EXTRA_RING); the strap-battery note opens Today as before. Request codes and flags unchanged.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): the recovery line counts the nights Recovery v2 needs (TodayModel.recoveryNeeds).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F9) the morning summary waits for the final wake: the night's end (its last 10-min sleep run) and then 20 minutes of
 //   records with no SLEEP second (morningDue); a night already announced that grows by more than 20 minutes (back to sleep) updates the same notification. Was: the first
@@ -141,6 +142,7 @@ final class Daily {
                 nm.createNotificationChannel(ch);
             }
             Intent open = new Intent(c, HealthActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int ring = NavRules.ringForNotice(id); if (ring >= 0) open.putExtra(NavRules.EXTRA_RING, ring);      // 0.128.0: morning summary = the Recovery page; battery = Today
             PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification n = new Notification.Builder(c, CHANNEL)
                     .setSmallIcon(android.R.drawable.ic_menu_info_details)

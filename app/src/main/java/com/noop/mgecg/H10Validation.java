@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP, review fix S 6) findH10 also finds an H10 ECG file the nightly archive packed (unpacked, checked, into the cache).
 // FILE VERSION 0.101.0 (29 Nov 2026): NEW. How well the strap's beats agree with a Polar H10 worn at the same time, over every saved reading that has an H10 recording (h10_ecg_<unix>.csv beside it). For each reading the beats of the
 // saved strip (found only in clean stretches of 5 s or more) are paired with the H10's R peaks (H10Compare: clock offset fitted, a pair is two beats within 40 ms) and the H10 beats that fall inside those clean stretches are counted:
 // FOUND (strap beat paired), MISSED (H10 beat in a clean stretch with no strap beat), EXTRA (strap beat with no H10 beat) and the gap error (strap gap minus H10 gap between beats paired in a row). Results are kept in
@@ -27,7 +28,24 @@ final class H10Validation {
         File best = null; long bs = -1; File[] fs = dir.listFiles(); if (fs == null) return null;
         for (File f : fs) { String n = f.getName(); if (!n.startsWith("h10_ecg_") || !n.endsWith(".csv")) continue;
             try { long s = Long.parseLong(n.substring(8, n.length() - 4)); if (s <= readingStart + 5 && s >= readingStart - 1800 && s > bs) { bs = s; best = f; } } catch (NumberFormatException ignored) { } }
+        if (best == null) best = packedH10(dir, readingStart, readingStart - 1800, readingStart + 5, true);      // 0.129.0: one the nightly archive packed
         return best;
+    }
+
+    /** 0.129.0 (SAFEKEEP): the newest (newest = true) packed h10_ecg_<s>.csv with s in [lo, hi], unpacked (checked) into the cache; null when there is none. */
+    static File packedH10(File dir, double t0, double lo, double hi, boolean newest) {
+        List<File> l = packedH10All(dir, t0, lo, hi); return l.isEmpty() ? null : newest ? l.get(l.size() - 1) : l.get(0);
+    }
+    /** 0.129.0 (SAFEKEEP): every packed h10_ecg_<s>.csv with s in [lo, hi] not also in the folder, unpacked into the cache, oldest first. */
+    static List<File> packedH10All(final File dir, double t0, final double lo, final double hi) {
+        List<File> out = new ArrayList<File>();
+        String[] span = ArchiveRead.daySpan((long) lo, (long) hi, java.util.TimeZone.getDefault());
+        for (ArchiveRead.Entry e : ArchiveRead.find(dir, new ArchiveRead.Want() { @Override public boolean take(String n, long st, long mt) {
+                if (!n.startsWith("h10_ecg_") || !n.endsWith(".csv") || new File(dir, n).exists()) return false;
+                try { long s = Long.parseLong(n.substring(8, n.length() - 4)); return s >= lo && s <= hi; } catch (NumberFormatException x) { return false; } } }, span[0], span[1])) {
+            File f = ArchiveRead.unpackOne(e, ArchiveRead.oneDir("mg_arch_h10"), 8); if (f != null) out.add(f);
+        }
+        return out;
     }
 
     static final class Row {

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.128.0 (10 Dec 2026): number defects from the 0.127.0 audit (NUMBERS 12.1, 12.4, 12.5): usualNights() = the nights behind the Asleep 'usual' chip AND its dotted line
+//   (the newest USUAL_NIGHTS_MAX = 14 nights in the UsualRule.DAYS = 30 days before last night's bed; before this the chip took the OLDEST 14 stored nights and the dotted line every night ever
+//   stored); the Load chip names its unit ('load points'); Z prints Effort with one decimal as every other Effort in the app. Lanes, scores and cut-offs unchanged.
 // FILE VERSION 0.125.0 (8 Dec 2026): NEW. THE DAILY RECOVERY SPHERE (design: claude/mg_design_daily_recovery_sphere.md, Y + Z; Ame 8 Dec 20:16 "I like Y ... definitely Z behind the sphere").
 //   The Rest circle's layout (LaneRingLayout) with a CLOCK axis from 04:00 yesterday to now (24 to 48 hours) in place of the 30 nights. The sphere is split: the left half is Recovery v2 (the night that
 //   ended last), the right half Fatigue v2 (today, at this clock time); bands, cut-offs and scores are the ones already in the app, nothing new is scored and there is NO daytime HRV.
@@ -133,6 +136,27 @@ final class DailySphere {
         return out;
     }
 
+    /**
+     * 0.128.0: which nights make the Asleep 'usual' (the chip's median time asleep and the dotted bed-to-wake line use the SAME nights): the newest USUAL_NIGHTS_MAX (14) nights whose bed is
+     * before refBed (last night's bed, so last night is never its own usual) and no more than USUAL_NIGHT_DAYS (30) days before it. Why 14: the sphere's other usuals (still heart rate by
+     * clock hour, high-stress minutes) rest on up to 14 earlier days (the stress-minute window), so all four chips compare with about the last two weeks; it is also the cap the 0.125.0 code
+     * meant (min(k, 14)), which took the oldest 14 because the night list is sorted oldest first. Why 30 days: the window of 'your usual' everywhere else (UsualRule.DAYS, Recovery v2's
+     * nights 'in the 30 days before'), so with few nights worn nothing older than 30 days counts. Returns the indices into bed[0..n), newest first (equal beds: the later index first).
+     */
+    static int[] usualNights(long[] bed, int n, long refBed) {
+        List<Integer> in = new ArrayList<>();
+        long from = refBed - (long) (USUAL_NIGHT_DAYS * 86400L);
+        for (int i = 0; i < n && i < bed.length; i++) if (bed[i] > 0 && bed[i] < refBed && bed[i] >= from) in.add(i);
+        final long[] b = bed;
+        Collections.sort(in, new Comparator<Integer>() { @Override public int compare(Integer x, Integer y) { int c = Long.compare(b[y], b[x]); return c != 0 ? c : Integer.compare(y, x); } });
+        int k = Math.min(USUAL_NIGHTS_MAX, in.size());
+        int[] out = new int[k];
+        for (int i = 0; i < k; i++) out[i] = in.get(i);
+        return out;
+    }
+    static final int USUAL_NIGHTS_MAX = 14;                    // see usualNights
+    static final double USUAL_NIGHT_DAYS = UsualRule.DAYS;     // 30
+
     /** Your usual bed (seconds after 12:00 local) and time in bed (seconds), the medians over your nights; {-1, -1} with fewer than 3 nights. bed[i], end[i] = unix seconds. */
     static long[] usualSleepWindow(long[] bed, long[] end, int n, TimeZone tz) {
         double[] b = new double[Math.max(0, n)], l = new double[Math.max(0, n)]; int m = 0;
@@ -237,7 +261,7 @@ final class DailySphere {
         String[] c = new String[LANES];
         c[ASLEEP] = Double.isNaN(in.asleepMin) ? "no sleep seen in this window" : hm(in.asleepMin) + " asleep" + (Double.isNaN(in.usualAsleepMin) ? "" : " · usual " + hm(in.usualAsleepMin));
         c[HEART] = Double.isNaN(in.heartNow) ? "not enough still minutes this hour" : Math.round(in.heartNow) + " bpm still" + (Double.isNaN(in.heartUsualNow) ? "" : " · usual " + Math.round(in.heartUsualNow));
-        c[LOAD] = Double.isNaN(in.loadSoFar) ? "no load yet today" : n1(in.loadSoFar) + " so far" + (Double.isNaN(in.loadUsualSoFar) ? "" : " · usual " + n1(in.loadUsualSoFar));
+        c[LOAD] = Double.isNaN(in.loadSoFar) ? "no load yet today" : n1(in.loadSoFar) + " load points so far" + (Double.isNaN(in.loadUsualSoFar) ? "" : " · usual " + n1(in.loadUsualSoFar));      // 0.128.0: the unit (load points, not Effort)
         c[STRESS] = in.stressHighMin < 0 ? "not scored yet today" : in.stressHighMin + " min high" + (Double.isNaN(in.stressHighUsual) ? "" : " · usual " + Math.round(in.stressHighUsual));
         return c;
     }
@@ -255,7 +279,7 @@ final class DailySphere {
         List<String[]> r = new ArrayList<>();
         r.add(new String[] { "", a.label, b.label });
         r.add(new String[] { "Steps", num0(a.steps), num0(b.steps) });
-        r.add(new String[] { "Effort", num0(a.effort), num0(b.effort) });
+        r.add(new String[] { "Effort", n1(a.effort), n1(b.effort) });      // 0.128.0: one decimal, as the Effort ring and page (was a whole number)
         r.add(new String[] { "Stress, mean", num0(a.stress), num0(b.stress) });
         r.add(new String[] { "Still heart rate", Double.isNaN(a.stillHr) ? "—" : Math.round(a.stillHr) + " bpm", Double.isNaN(b.stillHr) ? "—" : Math.round(b.stillHr) + " bpm" });
         r.add(new String[] { "ECG readings", a.ecg < 0 ? "—" : String.valueOf(a.ecg), b.ecg < 0 ? "—" : String.valueOf(b.ecg) });

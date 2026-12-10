@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) the app logs the nightly archive packed are searched too (same 21-day and 300 MB rule, read from their zip); the stored frames come
+//   through ReadingFrames, which reads packed history files. Nothing else changed.
 // FILE VERSION 0.25.1 (30 Oct 2026): readings the strap stored but the app has no live frames for (for example the session that starts right after the 10 minute cap): finds them in the app logs, rebuilds a frame file from the strap's stored 500 Hz records, then makes the Pro PDF and the Full pull. Research only.
 
 import android.app.Activity;
@@ -28,16 +30,27 @@ final class StoredReading {
     private StoredReading() {}
     static final class Sess { long start, stop; }
 
+    /** The STORED_ECG_PULL_BEGIN sessions of 30 s to 50 min in one log, into m by start. */
+    private static void scan(BufferedReader br, Pattern p, Map<Long, Sess> m) throws java.io.IOException {
+        String ln; while ((ln = br.readLine()) != null) { if (ln.indexOf("STORED_ECG_PULL_BEGIN") < 0) continue; Matcher mt = p.matcher(ln); if (!mt.find()) continue;
+            long a = Long.parseLong(mt.group(1)), b = Long.parseLong(mt.group(2)); if (b - a >= 30 && b - a <= 3000) { Sess s = new Sess(); s.start = a; s.stop = b; m.put(a, s); } }
+    }
+
     /** Sessions seen in the logs (STORED_ECG_PULL_BEGIN) of 30 s to 50 min that have no usable live frame file. Newest first. */
     static List<Sess> missing(File dir) {
         Map<Long, Sess> m = new TreeMap<>(); Pattern p = Pattern.compile("STORED_ECG_PULL_BEGIN sessionStart=(\\d+) sessionStop=(\\d+)");
         File[] fs = dir == null ? null : dir.listFiles(); if (fs == null) return new ArrayList<>();
+        final java.util.Set<String> flat = new java.util.HashSet<>();
         for (File f : fs) {
-            String n = f.getName(); if (!n.startsWith("labrador_log_") || !n.endsWith(".txt") || f.length() > 300L * 1024 * 1024 || System.currentTimeMillis() - f.lastModified() > 21L * 86400000L) continue;      // 0.25.3: the strap keeps about 3 weeks
-            try (BufferedReader br = new BufferedReader(new FileReader(f))) {
-                String ln; while ((ln = br.readLine()) != null) { if (ln.indexOf("STORED_ECG_PULL_BEGIN") < 0) continue; Matcher mt = p.matcher(ln); if (!mt.find()) continue;
-                    long a = Long.parseLong(mt.group(1)), b = Long.parseLong(mt.group(2)); if (b - a >= 30 && b - a <= 3000) { Sess s = new Sess(); s.start = a; s.stop = b; m.put(a, s); } }
-            } catch (Exception ignored) { }
+            String n = f.getName(); flat.add(n); if (!n.startsWith("labrador_log_") || !n.endsWith(".txt") || f.length() > 300L * 1024 * 1024 || System.currentTimeMillis() - f.lastModified() > 21L * 86400000L) continue;      // 0.25.3: the strap keeps about 3 weeks
+            try (BufferedReader br = new BufferedReader(new FileReader(f))) { scan(br, p, m); } catch (Exception ignored) { }
+        }
+        // 0.129.0 (SAFEKEEP): app logs the nightly archive packed, by the same rule (written in the last 21 days, at most 300 MB), read from their zip
+        final long now = System.currentTimeMillis();
+        for (ArchiveRead.Entry e : ArchiveRead.find(dir, new ArchiveRead.Want() { @Override public boolean take(String n, long st, long mt) {
+                return !flat.contains(n) && n.startsWith("labrador_log_") && n.endsWith(".txt") && now - mt <= 21L * 86400000L; } }, null, null)) {
+            if (e.bytes > 300L * 1024 * 1024) continue;
+            try (BufferedReader br = ArchiveRead.lines(e)) { scan(br, p, m); } catch (Exception ignored) { }
         }
         List<Sess> out = new ArrayList<>();
         for (Sess s : m.values()) { File bin = ProReportMaker.findBin(dir, s.start); if (bin != null && bin.length() > 60000) continue; out.add(s); }

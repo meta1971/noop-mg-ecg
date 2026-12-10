@@ -1,5 +1,12 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026, review fixes S): finish() says whether MediaStore finished the item (update() == 1); snapshotBefore() also snapshots the
+//   settings (prefs_before_restore_<stamp>.zip, kept for good like the database one) and reads both back (the database gz unpacked: same length and CRC32 as the
+//   copy it came from; the settings zip: every entry whole); either failing = null = no restore.
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) every night's run ends with SafeKeep.nightly (pack files older than 3 days into checked date zips with a checked copy in
+//   Download/MGbackup/archive; once a week a checked full backup zip in Download/MGbackup/zip). The alarm is set and the run starts even when the daily backup is switched
+//   off (then only the safe keeping runs). The files mirror leaves out files/archive/MG_archive_*.zip (each has its own checked copy in Download/MGbackup/archive).
+//   snapshotBefore(): a checked database snapshot taken right before a restore replaces the database. The snapshot rotation (newest N kept) is unchanged.
 // FILE VERSION 0.123.0 (REV123 review, 8 Dec 2026): the copy check counts r18 and reads its first and last second as three sub-queries, as EXPORTFIX did elsewhere (same values;
 //   the one select decoded every row: 283 ms against 102 ms on the 3.95 M-row bench file). It reads the temporary copy, never the live database. Nothing else changed.
 // FILE VERSION 0.16.0 (27 Oct): the daily backup of all app data. Research only.
@@ -69,6 +76,7 @@ final class Backup {
         long bytesCopied;
         int pruned;
         double secs;
+        String keep = "";      // 0.129.0: SafeKeep.nightly's line
     }
 
     // ================================================================ pure parts
@@ -106,6 +114,7 @@ final class Backup {
     static boolean skip(String rel, long mtime, long nowMs) {
         String top = rel.indexOf('/') > 0 ? rel.substring(0, rel.indexOf('/')) : "";
         if (top.equals(ExportCatalog.ROOT) || top.equals(ROOT) || top.equals("export") || top.equals("cache")) return true;
+        if (top.equals(ArchiveRead.DIR) && rel.startsWith(ArchiveRead.DIR + "/" + KeepRules.ZIP_PREFIX) && rel.endsWith(".zip")) return true;      // 0.129.0: own checked copy in <ROOT>/archive (SafeKeep)
         String l = rel.toLowerCase(Locale.UK);
         if (l.endsWith(".tmp") || l.endsWith(".part") || l.endsWith("-journal") || l.endsWith("-wal") || l.endsWith("-shm")) return true;
         return nowMs - mtime < 60000L;
@@ -168,7 +177,7 @@ final class Backup {
             AlarmManager am = (AlarmManager) c.getApplicationContext().getSystemService(Context.ALARM_SERVICE);
             PendingIntent pi = pending(c, PendingIntent.FLAG_UPDATE_CURRENT);
             if (am == null || pi == null) return;
-            if (!enabled(c)) { am.cancel(pi); p(c).edit().putLong("next_ms", 0L).apply(); return; }
+            // 0.129.0: the alarm stays set when the daily backup is off: the night's safe keeping (archive, weekly zip) runs from it
             long at = nextRun(System.currentTimeMillis(), hour(c), minute(c), TimeZone.getDefault());
             try {
                 if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
@@ -185,7 +194,7 @@ final class Backup {
     /** Called whenever the app opens, restarts or is updated: make sure the alarm exists, and run a missed backup. */
     static void ensure(Context c) {
         try {
-            if (!enabled(c)) return;
+            SafeKeep.migrate(c);                                                                     // 0.129.0: the removed options' settings are reset once
             SharedPreferences pr = p(c);
             if (pending(c, PendingIntent.FLAG_NO_CREATE) == null || pr.getLong("next_ms", 0L) < System.currentTimeMillis()) schedule(c);
             if (!running() && due(System.currentTimeMillis(), pr.getLong("ok_ms", 0L), pr.getLong("try_ms", 0L), hour(c), minute(c), TimeZone.getDefault())) startNow(c, "catch-up");
@@ -215,7 +224,10 @@ final class Backup {
         if (!RUNNING.compareAndSet(false, true)) { r.message = "A backup is already running."; return r; }
         long t0 = System.currentTimeMillis();
         p(c).edit().putLong("try_ms", t0).putBoolean("running", true).apply();
+        boolean full = enabled(c) || "manual".equals(why);                                          // 0.129.0: off = only the safe keeping below
         try {
+          try {
+            if (full) {
             String stamp = stamp(t0);
             say(l, "Copying the database\u2026");
             snapshotDb(c, stamp, r);
@@ -225,13 +237,19 @@ final class Backup {
             mirrorFiles(c, r, l);
             say(l, "Tidying old snapshots\u2026");
             r.pruned = prune(c, keep(c));
+            }
             r.ok = true;
-        } catch (Throwable t) {
+          } catch (Throwable t) {
             r.ok = false;
             r.message = "Backup stopped: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+          }
+            say(l, "Safe keeping: packing old files and the weekly zip\u2026");                       // 0.129.0: runs whether the copy above worked or not
+            try { r.keep = SafeKeep.nightly(c, l); } catch (Throwable t) { r.keep = "safe keeping stopped: " + t; }
+            if (!r.ok && r.keep.length() > 0) r.message += "; " + r.keep;
         } finally {
             r.secs = (System.currentTimeMillis() - t0) / 1000.0;
-            if (r.ok) {
+            if (r.ok && !full) r.message = "Daily backup is off; " + r.keep;
+            else if (r.ok) {
                 StringBuilder s = new StringBuilder();
                 s.append("Database ").append(sizeText(r.dbBytes)).append(" (").append(String.format(Locale.UK, "%,d", r.dbSeconds)).append(" seconds of data");
                 if (r.dbFirst > 0) s.append(", ").append(new SimpleDateFormat("d MMM", Locale.UK).format(new Date(r.dbFirst * 1000L))).append(" to ").append(new SimpleDateFormat("d MMM", Locale.UK).format(new Date(r.dbLast * 1000L)));
@@ -239,6 +257,7 @@ final class Backup {
                 s.append(r.filesNew + r.filesUpdated).append(" new or changed files (").append(sizeText(r.bytesCopied)).append("), ").append(r.filesSkipped).append(" already backed up");
                 if (r.fileErrors > 0) s.append(", ").append(r.fileErrors).append(" files could not be copied");
                 s.append(", ").append(String.format(Locale.UK, "%.0f", r.secs)).append(" s");
+                if (r.keep.length() > 0) s.append("; ").append(r.keep);
                 r.message = s.toString();
             }
             SharedPreferences.Editor ed = p(c).edit().putBoolean("running", false).putString("msg", r.message).putBoolean("last_ok", r.ok);
@@ -250,7 +269,9 @@ final class Backup {
         return r;
     }
 
-    private static void snapshotDb(Context c, String stamp, Result r) throws Exception {
+    private static void snapshotDb(Context c, String stamp, Result r) throws Exception { snapshotDb(c, stamp, r, false); }
+    /** check: the gz is read back from MediaStore, unpacked, and must give the same length and CRC32 as the database copy; MediaStore must have finished it. */
+    private static void snapshotDb(Context c, String stamp, Result r, boolean check) throws Exception {
         File tmp = new File(c.getCacheDir(), "bk_daylog.db");
         tmp.delete();
         SQLiteDatabase d = DayLog.db(c);
@@ -274,15 +295,35 @@ final class Backup {
         OutputStream os = new GZIPOutputStream(open(c, u, true), 65536);
         InputStream in = new FileInputStream(tmp);
         try { pump(in, os); } finally { in.close(); os.close(); }
-        finish(c, u);
+        boolean done = finish(c, u);
         r.dbBytes = sizeOf(c, u);
+        if (check) {
+            long want = ArchiveRead.crcOf(tmp), wantLen = tmp.length(), got = -1, gotLen = 0;
+            try { InputStream back = new java.util.zip.GZIPInputStream(SafeKeep.openIn(c, u), 65536); java.util.zip.CRC32 k = new java.util.zip.CRC32(); byte[] b = new byte[65536]; int n;
+                try { while ((n = back.read(b)) > 0) { k.update(b, 0, n); gotLen += n; } } finally { back.close(); } got = k.getValue(); } catch (Throwable ignored) { }
+            if (!done || got != want || gotLen != wantLen) { tmp.delete(); throw new Exception("the database snapshot did not read back the same"); }
+        }
         tmp.delete();
     }
 
-    private static void snapshotPrefs(Context c, String stamp) throws Exception {
+    /** 0.129.0: right before a restore replaces the database: a snapshot of the database on this phone, checked (it opens and counts its seconds), in
+     *  <ROOT>/db/daylog_before_restore_<stamp>.db.gz. Its name, or null when it could not be made (then the restore does not replace the database). */
+    static String snapshotBefore(Context c) {
+        try {
+            String st = "before_restore_" + stamp(System.currentTimeMillis());
+            snapshotDb(c, st, new Result(), true);
+            int[] n = new int[1]; Uri pu = snapshotPrefs(c, st, n);                                        // review S (2): the settings too
+            if (pu != null && !(n[0] > 0 && SafeKeep.countWhole(SafeKeep.openIn(c, pu)) == n[0])) return null;
+            return "daylog_" + st + ".db.gz";
+        } catch (Throwable t) { return null; }
+    }
+
+    private static void snapshotPrefs(Context c, String stamp) throws Exception { snapshotPrefs(c, stamp, null); }
+    /** written[0] = settings files written; returns the zip's address (null when there are no settings), or throws when MediaStore did not finish it. */
+    private static Uri snapshotPrefs(Context c, String stamp, int[] written) throws Exception {
         File dir = new File(c.getApplicationInfo().dataDir, "shared_prefs");
         File[] fs = dir.listFiles();
-        if (fs == null || fs.length == 0) return;
+        if (fs == null || fs.length == 0) return null;
         Uri u = create(c, "prefs", "prefs_" + stamp + ".zip", "application/zip");
         ZipOutputStream z = new ZipOutputStream(open(c, u, true));
         try {
@@ -292,9 +333,11 @@ final class Backup {
                 InputStream in = new FileInputStream(f);
                 try { pump(in, z); } finally { in.close(); }
                 z.closeEntry();
+                if (written != null) written[0]++;
             }
         } finally { z.close(); }
-        finish(c, u);
+        if (!finish(c, u) && written != null) throw new Exception("MediaStore did not finish the settings snapshot");
+        return u;
     }
 
     private static void mirrorFiles(Context c, Result r, Listener l) {
@@ -373,13 +416,15 @@ final class Backup {
                 Cursor q = cr.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[] {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME},
                         MediaStore.MediaColumns.RELATIVE_PATH + "=?", new String[] {"Download/" + ROOT + "/" + sub + "/"}, null);
                 try { while (q != null && q.moveToNext()) ids.put(q.getString(1), q.getLong(0)); } finally { if (q != null) q.close(); }
-                for (String name : toDelete(new ArrayList<String>(ids.keySet()), keep)) {
+                List<String> rotating = new ArrayList<String>(); for (String nm : ids.keySet()) if (!nm.contains("before_restore")) rotating.add(nm);      // 0.129.0: a snapshot taken before a restore is kept for good
+                for (String name : toDelete(rotating, keep)) {
                     deleted += cr.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ids.get(name)), null, null);
                 }
             } else {
                 File dir = new File(c.getExternalFilesDir(null), ROOT + "/" + sub);
                 String[] names = dir.list();
-                if (names != null) for (String name : toDelete(java.util.Arrays.asList(names), keep)) if (new File(dir, name).delete()) deleted++;
+                List<String> rotating = new ArrayList<String>(); if (names != null) for (String nm : names) if (!nm.contains("before_restore")) rotating.add(nm);
+                for (String name : toDelete(rotating, keep)) if (new File(dir, name).delete()) deleted++;
             }
         } catch (Throwable ignored) { }
         return deleted;
@@ -411,11 +456,12 @@ final class Backup {
         return os;
     }
 
-    static void finish(Context c, Uri u) {
-        if (!"content".equals(u.getScheme()) || Build.VERSION.SDK_INT < 29) return;
+    /** Clears IS_PENDING. 0.129.0 (review S 3): true only when MediaStore says it did (update() == 1; a file address needs nothing); a pending item is purged after 7 days. */
+    static boolean finish(Context c, Uri u) {
+        if (!"content".equals(u.getScheme()) || Build.VERSION.SDK_INT < 29) return true;
         ContentValues done = new ContentValues();
         done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-        try { c.getContentResolver().update(u, done, null, null); } catch (Throwable ignored) { }
+        try { return c.getContentResolver().update(u, done, null, null) == 1; } catch (Throwable ignored) { return false; }
     }
 
     static long sizeOf(Context c, Uri u) {
@@ -453,7 +499,7 @@ final class Backup {
         if (msg.length() > 0) s.append(pr.getBoolean("last_ok", true) ? "" : "Last try FAILED: ").append(msg).append('\n');
         long next = pr.getLong("next_ms", 0L);
         if (enabled(c) && next > 0) s.append("Next backup: ").append(f.format(new Date(next))).append('\n');
-        else if (!enabled(c)) s.append("Daily backup is switched off.\n");
+        else if (!enabled(c)) s.append("Daily backup is switched off. The night's safe keeping (old files packed into checked zips, the weekly backup zip) still runs at this time.\n");
         s.append("Folder: Download/").append(ROOT);
         return s.toString();
     }

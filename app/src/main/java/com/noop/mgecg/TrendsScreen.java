@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.129.0 (10 Dec 2026): (MEANING 0.129.0, builder M) the Trends ring page (show(a, d, true)) gets 'WHAT THE NUMBERS MEAN' under the ring card (RingMeaning.trends, refilled with the ring's model on each redraw); nothing else changes.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) usualOf passes the series' decimals: inside / outside judged at the printed precision (UsualRule).
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) ECG cards on Baseline's usual (ecgUsual, used by cardUsual so the Trends ring follows): the newest reading against the middle 80 % of its
 //   comparable earlier readings (same strap, lead, posture, grade A or B, sensor chip working, same method; the same time of day when that holds 8 in 30 days, else 90; then every time
@@ -180,6 +181,7 @@ final class TrendsScreen {
         close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dlg.dismiss(); } });
         top.addView(close); col.addView(top);
         final TrendsRing.BigView[] ringV = { null }; final TextView[] ringTxt = { null };
+        final LinearLayout[] meanV = { null };      // MEANING 0.129.0: the 'what the numbers mean' card under the ring card
         if (ring) {      // 0.110.0: the Trends ring at full width, its measures named round it
             try {
                 LinearLayout rc = card(a);
@@ -191,6 +193,7 @@ final class TrendsScreen {
                 TextView ot = HeartGraph.label(a, "", 13, INK, 400); ot.setLineSpacing(0, 1.25f); rc.addView(ot, HeartGraph.lp(a, -1, -2, 8));
                 TextView lg = HeartGraph.label(a, TrendsRing.LEGEND, 11, MUT, 400); lg.setLineSpacing(0, 1.25f); rc.addView(lg, HeartGraph.lp(a, -1, -2, 8));
                 col.addView(rc, HeartGraph.lp(a, -1, -2, 16)); ringV[0] = bv; ringTxt[0] = ot;
+                try { meanV[0] = RingMeaningView.box(a); col.addView(meanV[0], HeartGraph.lp(a, -1, -2, 12)); } catch (Throwable e) { meanV[0] = null; }      // MEANING 0.129.0
             } catch (Throwable e) { ringV[0] = null; ringTxt[0] = null; }
         }
 
@@ -238,6 +241,7 @@ final class TrendsScreen {
                 try {
                     TrendsRing.Model rm = ecgHolder[0] == null && TrendsRing.peek() != null ? TrendsRing.peek() : TrendsRing.build(all, System.currentTimeMillis() / 86400000.0, ecgHolder[0] == null);
                     ringV[0].set(rm); ringTxt[0].setText(TrendsRing.outsideLine(rm));
+                    try { if (meanV[0] != null) RingMeaningView.fill(meanV[0], RingMeaning.trends(rm)); } catch (Throwable e) { }      // MEANING 0.129.0
                 } catch (Throwable ignored) { }
             }
             try {

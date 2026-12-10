@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) holding a report in the old list takes it off the list: it moves into files/removed (SafeKeep.setAside), never deleted. Nothing else changed.
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): Home's 'All reports' button (older screens) is 'All readings' and opens the Readings page (ReadingsActivity), which has every action the old list had (Send, delete, the lead run's result). Nothing else changes.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the Lead runs page opens from the card on the ECG tab (pendingLeadPage, openLeadPageNow: the ECG page without the 5 s countdown, then the page); read-only
 // views of the armed shared start and of a watched run for the page (leadTriAt, leadTriRun, leadObsRun, leadObsAt). TRI-GO itself is unchanged.
@@ -1770,10 +1771,10 @@ public class NewLookActivity extends Activity {
             row.setOnClickListener(v -> openReport(r.file));
             row.setOnLongClickListener(v -> {
                 new AlertDialog.Builder(this)
-                        .setTitle("Delete this report?")
-                        .setMessage(r.dateText)
-                        .setPositiveButton("Delete", (d, w) -> {
-                            r.file.delete();
+                        .setTitle("Take this report off the list?")
+                        .setMessage(r.dateText + "\n\nIt is kept in the app's removed folder and in the backups; nothing is deleted.")
+                        .setPositiveButton("Take off", (d, w) -> {
+                            SafeKeep.setAside(this, r.file);      // 0.129.0 (SAFEKEEP): kept in files/removed, never deleted
                             fillReports();
                         })
                         .setNegativeButton("Cancel", null)

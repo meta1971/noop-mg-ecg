@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) files the nightly archive packed (files/archive/MG_archive_*.zip) are exported too when their write time is in the range:
+//   each is copied from its zip into the export under its own name and write time, its size and CRC32 checked on the way (a failed check is named in the result).
+//   The manifest says how many came from the archive (only when some did).
 // FILE VERSION 0.108.0 (2 Dec 2026): the export manifest starts with the made_by line (ExportMark).
 
 // FILE VERSION 0.1.0 (24 Oct 2026): one-tap export of everything needed to analyse the ECG readings off the phone.
@@ -73,7 +76,14 @@ final class EcgExport {
             long cutoff = days <= 0 ? 0 : System.currentTimeMillis() - days * 86400000L;
             if (all != null) for (File f : all) if (f.isFile() && wanted(f.getName()) && f.lastModified() >= cutoff) files.add(f);
             Collections.sort(files, new java.util.Comparator<File>() { @Override public int compare(File a, File b) { return a.getName().compareTo(b.getName()); } });
-            if (files.isEmpty()) { res.message = "No ECG files found in the app yet."; return res; }
+            // 0.129.0 (SAFEKEEP): packed files of the range, by name among the folder's (a name in the folder wins)
+            final java.util.Set<String> flat = new java.util.HashSet<String>(); if (all != null) for (File f : all) flat.add(f.getName());
+            final long cut = cutoff;
+            List<ArchiveRead.Entry> packed = ArchiveRead.find(dir, new ArchiveRead.Want() { @Override public boolean take(String n, long st, long mt) { return !flat.contains(n) && wanted(n) && mt >= cut; } }, null, null);
+            java.util.TreeMap<String, Object> items = new java.util.TreeMap<String, Object>();
+            for (File f : files) items.put(f.getName(), f);
+            for (ArchiveRead.Entry e : packed) items.put(e.name, e);
+            if (items.isEmpty()) { res.message = "No ECG files found in the app yet."; return res; }
 
             String stamp = new SimpleDateFormat("yyyyMMdd_HHmm", Locale.UK).format(new Date());
             pw = new PartWriter(c, stamp);
@@ -84,21 +94,22 @@ final class EcgExport {
             pw.addText("readings.csv", readings);
             String hist = c.getSharedPreferences("labrador_ecg_control", Context.MODE_PRIVATE).getString("ecg_history_json", "[]");
             pw.addText("ecg_history.json", hist);
-            pw.addText("manifest.txt", manifest(c, files.size(), days, res));
+            pw.addText("manifest.txt", manifest(c, items.size(), days, res) + (packed.isEmpty() ? "" : "from the archive: " + packed.size() + " files (packed by the nightly archive, read back from their zips and checked)\n"));
 
-            int i = 0;
-            for (File f : files) {
+            int i = 0, bad = 0;
+            for (Object o : items.values()) {
                 i++;
-                if (pr != null && (i % 10 == 1 || i == files.size())) pr.on("Exporting " + i + " of " + files.size() + "\u2026");
+                if (pr != null && (i % 10 == 1 || i == items.size())) pr.on("Exporting " + i + " of " + items.size() + "\u2026");
                 if (pw.compressedBytes() > PART_LIMIT) pw.nextPart();
-                pw.addFile(f);
+                if (o instanceof File) pw.addFile((File) o); else if (!pw.addPacked((ArchiveRead.Entry) o)) bad++;
                 res.files++;
             }
             pw.close();
             res.parts = pw.parts;
             res.bytes = pw.totalBytes;
             res.ok = true;
-            res.message = "Saved " + res.files + " files in " + res.parts + (res.parts == 1 ? " zip" : " zips") + " (" + mb(res.bytes) + ") in Download/" + FOLDER;
+            res.message = "Saved " + res.files + " files in " + res.parts + (res.parts == 1 ? " zip" : " zips") + " (" + mb(res.bytes) + ") in Download/" + FOLDER
+                    + (packed.isEmpty() ? "" : "; " + packed.size() + " of them from the archive" + (bad > 0 ? " (" + bad + " FAILED their check: see Storage)" : ""));
         } catch (Throwable t) {
             res.ok = false;
             res.message = "Export stopped: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
@@ -258,6 +269,17 @@ final class EcgExport {
             zip.putNextEntry(new ZipEntry(name));
             zip.write(text.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
+        }
+
+        /** 0.129.0: a packed file, copied from its zip under its own name and write time; false when its size or CRC32 did not match. */
+        boolean addPacked(ArchiveRead.Entry e) throws IOException {
+            ZipEntry z = new ZipEntry(e.name);
+            if (e.mtimeMs > 0) z.setTime(e.mtimeMs);
+            zip.putNextEntry(z);
+            boolean ok = true;
+            try { ArchiveRead.copy(e, zip); } catch (IOException x) { ok = false; }
+            zip.closeEntry();
+            return ok;
         }
 
         void addFile(File f) throws IOException {

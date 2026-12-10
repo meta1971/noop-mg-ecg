@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) the history ingest no longer calls StorageScreen.autoTrim (removed): nothing deletes H10 ECG files after a pull. Nothing else changed.
 // FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) the two night texts ask MIN(ts) and MAX(ts) of r18 as two sub-queries: "SELECT MIN(ts), MAX(ts)" in one select is a full table scan in SQLite (0.5 s desktop on 3.96 M rows, seconds on a phone, holding the database), each alone is a primary-key lookup. Same values.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): NIGHT_RULE 11: night_stats gains end_ts, first_sleep, low_ts, cover (beat coverage %), deep_min, rem_min, light_min, wake_min (Recovery v2,
 //   Fatigue v2); the stored nights are rebuilt ONCE on the worker thread that first calls nightStats (as 0.122.0's rule 10; no other night number changes). The day-load history
@@ -288,7 +289,7 @@ final class DayLog {
                     }
                     try { IrregularWatch.evaluate(app); } catch (Throwable ignored) { }      // 0.28.0: irregular rhythm watch after every ingest
                     try { PolarH10.ensureAlive("strap history ingest"); } catch (Throwable ignored) { }
-                    try { StorageScreen.autoTrim(app); } catch (Throwable ignored) { }      // 0.36.0: optional nightly trim of old H10 ECG files      // 0.32.0: restart a silent H10 link after every pull
+                    // 0.129.0 (SAFEKEEP): the optional nightly trim of old H10 ECG files (StorageScreen.autoTrim, 0.36.0) is gone: old files are packed by SafeKeep, never deleted
                 } catch (Throwable t) { lastIngestNote = "ingest error: " + t; }
             }
         });

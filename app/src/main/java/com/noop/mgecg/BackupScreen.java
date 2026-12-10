@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) texts only: the mirror keeps every file (a file the nightly archive packed is kept in its checked zip in Download/MGbackup/archive
+//   instead of as a loose copy), the night's safe keeping runs also when the daily backup is off, and restore is Storage > Restore from a backup zip.
 // FILE VERSION 0.16.0 (27 Oct): the Daily backup screen: on or off, time, how long to keep snapshots, back up now, last result. Research only.
 
 import android.app.Activity;
@@ -70,9 +72,10 @@ final class BackupScreen {
         status.setLineSpacing(0, 1.25f);
         body.addView(status, HeartGraph.lp(a, -1, -2, 12));
 
-        TextView note = HeartGraph.label(a, "The files mirror is never pruned, so nothing the app has ever saved is lost from it. Snapshots older than the chosen number of days are deleted. "
-                + "A backup missed because the phone was off runs when the app is next opened. The first one copies everything and can take a few minutes. "
-                + "To restore, send the newest db/daylog file (un-gzip it) and the files folder to Claude; an automatic restore button is not built yet.", 11.5f, MUT, 400);
+        TextView note = HeartGraph.label(a, "The files mirror keeps a copy of every file the app has saved; a file the nightly archive packed is kept in its checked zip in Download/" + Backup.ROOT + "/archive instead of as a loose copy. "
+                + "Database snapshots beyond the chosen number are removed (they are copies; the database itself keeps every second, and the weekly backup zip holds it too). "
+                + "The night's safe keeping (old files packed, the weekly backup zip) runs at this time even when the daily backup is off. "
+                + "A backup missed because the phone was off runs when the app is next opened. The first one copies everything and can take a few minutes. To restore: Storage > Restore from a backup zip.", 11.5f, MUT, 400);
         note.setLineSpacing(0, 1.2f);
         body.addView(note, HeartGraph.lp(a, -1, -2, 14));
 

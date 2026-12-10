@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026, review fix S2 R1): pending() only LISTS raw history the nightly archive packed (Packed: name, size and write time from the zip's
+//   index; nothing is unpacked: it runs on the main thread every 2 s); export() streams each packed one from its zip into Download/ecg (size and CRC32 checked at its
+//   end, no copy in the cache), up to KeepRules.exportBudget of the free space; the rest are left for the next export and named in its result.
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP, review fix S 6) pending() also takes raw history saved since the last export that the nightly archive packed.
+
 import android.app.PendingIntent;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -186,8 +191,14 @@ public final class TermuxBridge {
         if (all == null) return out;
         List<File> bins = new ArrayList<File>();
         for (File f : all) if (f.isFile() && f.getName().startsWith("historical_bin_") && f.getName().endsWith(".bin") && f.length() > 0) bins.add(f);
+        final long last = prefs(c).getLong("last_export_ms", 0L);
+        if (last > 0) {                                                  // 0.129.0 (SAFEKEEP, R1): raw saved since the last export that the nightly archive packed: listed, not unpacked
+            final java.util.Set<String> have = new java.util.HashSet<String>(); for (File f : bins) have.add(f.getName());
+            String[] span = ArchiveRead.daySpan(last / 1000L, last / 1000L, java.util.TimeZone.getDefault());      // a pull written after `last` is named after it (less a day for the zone)
+            for (ArchiveRead.Entry e : ArchiveRead.find(dir, new ArchiveRead.Want() { @Override public boolean take(String n, long st, long mt) { return n.startsWith("historical_bin_") && n.endsWith(".bin") && mt > last && !have.contains(n); } }, span[0], null))
+                if (e.bytes > 0) bins.add(new Packed(dir, e));
+        }
         Collections_sortByModified(bins);
-        long last = prefs(c).getLong("last_export_ms", 0L);
         for (File f : bins) if (f.lastModified() > last) out.add(f);
         if (out.isEmpty()) for (int i = Math.max(0, bins.size() - 2); i < bins.size(); i++) out.add(bins.get(i));
         return out;
@@ -200,14 +211,33 @@ public final class TermuxBridge {
     }
 
     /** Copies the files into Download/ecg/pull_YYYYMMDD_HHMMSS and returns that folder name. */
+    /** 0.129.0 (SAFEKEEP, R1): a raw history file the nightly archive packed, as pending() lists it: its name, size and write time from the zip; nothing unpacked. */
+    static final class Packed extends File {
+        final ArchiveRead.Entry e;
+        Packed(File dir, ArchiveRead.Entry e) { super(dir, e.name); this.e = e; }
+        @Override public long lastModified() { return e.mtimeMs; }
+        @Override public long length() { return e.bytes; }
+    }
+
+    /** 0.129.0 (SAFEKEEP, R1): packed files left out of the last export because they did not fit in KeepRules.exportBudget (they go with the next one). */
+    static volatile int lastLeftOut;
+
     public static String export(Context c, List<File> files) throws Exception {
         if (files.isEmpty()) throw new Exception("No historical_bin files found. Pull the strap's history first.");
         String folder = "pull_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        long newest = 0;
+        long newest = 0, budget = -1L, leftMin = Long.MAX_VALUE; int left = 0;
         for (File f : files) {
-            copyToDownloads(c, "ecg/" + folder, f.getName(), "application/octet-stream", new FileInputStream(f));
+            if (f instanceof Packed) {                                   // streamed from its zip, checked at its end; within a third of the free space above 512 MB
+                if (budget < 0) { File d = c.getExternalFilesDir(null); budget = KeepRules.exportBudget(d == null ? -1L : d.getUsableSpace()); }
+                if (f.length() > budget) { left++; leftMin = Math.min(leftMin, f.lastModified()); continue; }
+                budget -= f.length();
+                copyToDownloads(c, "ecg/" + folder, f.getName(), "application/octet-stream", ArchiveRead.openChecked(((Packed) f).e));
+            } else copyToDownloads(c, "ecg/" + folder, f.getName(), "application/octet-stream", new FileInputStream(f));
             newest = Math.max(newest, f.lastModified());
         }
+        lastLeftOut = left;
+        if (left > 0 && newest == 0) throw new Exception("No room on the phone to hand over the " + left + " packed history files now (a third of the free space above 512 MB is used at most).");
+        if (left > 0) newest = Math.min(newest, leftMin - 1);           // the files left out stay pending for the next export
         prefs(c).edit().putLong("last_export_ms", newest).putString("last_folder", folder).apply();
         return folder;
     }

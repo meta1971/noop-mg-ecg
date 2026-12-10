@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026, review fix S 6): the unknown_frames_ files of the reading's days are read from their zip too when packed (the day window no
+//   longer has to match KeepRules.keepFramesDay).
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) the app logs the nightly archive packed are read from their zip too (same write-time window, name order with the folder's),
+//   so events.txt and app_log_excerpt.txt of an old reading are as before; its stored frames come through ReadingFrames, which reads packed history files.
 // FILE VERSION 0.123.0 (8 Dec 2026, EXPORTFIX): make() deletes its pending zip when the write fails (makeBatch already did); the zip stays pending (IS_PENDING = 1) until complete, as before.
 
 // FILE VERSION 0.116.0 (6 Dec 2026): ecg_500hz_live.csv and ecg_500hz_stored_r16.csv get a LAST column 'counts' (the strap's own signed R16 number, no scale; old parsers keep working);
@@ -131,8 +135,13 @@ final class ReadingPull {
         out.put("ecg_500hz_stored_r16.csv", sb.toString().getBytes("UTF-8"));
         // log lines and events from the app logs
         StringBuilder ev = new StringBuilder(), lg = new StringBuilder();
-        File[] fs = dir.listFiles(); if (fs != null) { Arrays.sort(fs); for (File f : fs) { String n = f.getName(); if (!n.startsWith("labrador_log_") || !n.endsWith(".txt")) continue; long mt = f.lastModified() / 1000; if (mt < t0 - 60 || mt - 86400 > t1) continue;
-            try (BufferedReader br = new BufferedReader(new FileReader(f))) { String ln; while ((ln = br.readLine()) != null) { String[] c = ln.split("\t", 4); if (c.length < 3) continue; long ms; try { ms = Long.parseLong(c[1]); } catch (NumberFormatException e) { continue; } double s = ms / 1000.0; if (s < t0 - 15 || s > t1 + 90) continue; ln = ln.replaceAll("5AM[0-9]{6}", "5AM******"); if (c[2].startsWith("EVENT ")) ev.append(ln).append('\n'); if (c[2].startsWith("RX_GENERIC") || c[2].startsWith("RSSI")) continue; if (lg.length() <= 1500000) lg.append(ln).append('\n'); } } catch (Exception ignored) { } } }
+        File[] fs = dir.listFiles(); if (fs != null) { Arrays.sort(fs);
+            final double w0 = t0, w1 = t1; java.util.TreeMap<String, Object> logs = new java.util.TreeMap<>();      // 0.129.0 (SAFEKEEP): the folder's logs and the packed ones, name order as before
+            for (File f : fs) { String n = f.getName(); if (!n.startsWith("labrador_log_") || !n.endsWith(".txt")) continue; long mt = f.lastModified() / 1000; if (mt < t0 - 60 || mt - 86400 > t1) continue; logs.put(n, f); }
+            for (ArchiveRead.Entry e : ArchiveRead.find(dir, new ArchiveRead.Want() { @Override public boolean take(String n, long st, long mtMs) { long mt = mtMs / 1000; return n.startsWith("labrador_log_") && n.endsWith(".txt") && !(mt < w0 - 60 || mt - 86400 > w1); } }, null, null))
+                if (!logs.containsKey(e.name)) logs.put(e.name, e);
+            for (Object lf : logs.values()) {
+            try (BufferedReader br = lf instanceof File ? new BufferedReader(new FileReader((File) lf)) : ArchiveRead.lines((ArchiveRead.Entry) lf)) { String ln; while ((ln = br.readLine()) != null) { String[] c = ln.split("\t", 4); if (c.length < 3) continue; long ms; try { ms = Long.parseLong(c[1]); } catch (NumberFormatException e) { continue; } double s = ms / 1000.0; if (s < t0 - 15 || s > t1 + 90) continue; ln = ln.replaceAll("5AM[0-9]{6}", "5AM******"); if (c[2].startsWith("EVENT ")) ev.append(ln).append('\n'); if (c[2].startsWith("RX_GENERIC") || c[2].startsWith("RSSI")) continue; if (lg.length() <= 1500000) lg.append(ln).append('\n'); } } catch (Exception ignored) { } } }
         out.put("events.txt", ev.toString().getBytes("UTF-8")); out.put("app_log_excerpt.txt", lg.toString().getBytes("UTF-8"));
         // the report, strip, H10 and unknown-frame captures
         if (html != null && html.exists() && html.length() < 5000000) out.put(html.getName(), Files.readAllBytes(html.toPath()));
@@ -154,9 +163,15 @@ final class ReadingPull {
         } catch (Throwable ignored) { }
         StringBuilder con = new StringBuilder(); int lastC = -1;
         java.text.SimpleDateFormat dayF = new java.text.SimpleDateFormat("yyyyMMdd", Locale.UK); String day0 = dayF.format(new java.util.Date((long) (t0 * 1000))), day1 = dayF.format(new java.util.Date((long) (t1 * 1000 + 600000)));      // 0.25.3: the capture files of the reading's day only
-        if (fs != null) for (File f : fs) { String n = f.getName(); if (n.startsWith("unknown_frames_") && n.endsWith(".hex") && f.length() < 6000000 && (n.contains(day0) || n.contains(day1))) {
-            out.put(n, Files.readAllBytes(f.toPath()));
-            try (BufferedReader br = new BufferedReader(new FileReader(f))) { String ln; while ((ln = br.readLine()) != null) { String[] c = ln.split(" "); if (c.length < 4 || c[3].length() != 152) continue; byte[] b = new byte[76]; for (int i = 0; i < 76; i++) b[i] = (byte) Integer.parseInt(c[3].substring(2 * i, 2 * i + 2), 16); if ((b[8] & 0xFF) != 50) continue;
+        java.util.TreeMap<String, Object> frm = new java.util.TreeMap<>();      // 0.129.0 (review S 6): the folder's day files, and packed ones (ArchiveRead) for the same days, name order
+        if (fs != null) for (File f : fs) { String n = f.getName(); if (n.startsWith("unknown_frames_") && n.endsWith(".hex") && f.length() < 6000000 && (n.contains(day0) || n.contains(day1))) frm.put(n, f); }
+        final String fd0 = day0, fd1 = day1;
+        if (fs != null) for (ArchiveRead.Entry e : ArchiveRead.find(dir, new ArchiveRead.Want() { @Override public boolean take(String n, long st, long mt) { return n.startsWith("unknown_frames_") && n.endsWith(".hex") && (n.contains(fd0) || n.contains(fd1)); } }, null, null))
+            if (!frm.containsKey(e.name) && e.bytes < 6000000) frm.put(e.name, e);
+        for (java.util.Map.Entry<String, Object> fe : frm.entrySet()) { String n = fe.getKey(); {
+            byte[] raw; try { raw = fe.getValue() instanceof File ? Files.readAllBytes(((File) fe.getValue()).toPath()) : ArchiveRead.read((ArchiveRead.Entry) fe.getValue()); } catch (Exception x) { continue; }
+            out.put(n, raw);
+            try (BufferedReader br = new BufferedReader(new java.io.InputStreamReader(new java.io.ByteArrayInputStream(raw)))) { String ln; while ((ln = br.readLine()) != null) { String[] c = ln.split(" "); if (c.length < 4 || c[3].length() != 152) continue; byte[] b = new byte[76]; for (int i = 0; i < 76; i++) b[i] = (byte) Integer.parseInt(c[3].substring(2 * i, 2 * i + 2), 16); if ((b[8] & 0xFF) != 50) continue;
                 int cc = b[9] & 0xFF; if (lastC >= 0 && ((cc - lastC) & 0xFF) != 1) con.append("\n[frames missing]\n"); lastC = cc; int e = 21; while (e < 71 && b[e] != 0) e++; con.append(new String(b, 21, e - 21, "ISO-8859-1")); } } catch (Exception ignored) { } } }
         if (con.length() > 0) out.put("firmware_console.txt", con.toString().replaceAll("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", "XX:XX:XX:XX:XX:XX").replaceAll("5AM[0-9]{6}", "5AM******").replaceAll("(?<![0-9A-Fa-f])[0-9A-Fa-f]{12}(?![0-9A-Fa-f])", "XXXXXXXXXXXX").getBytes("UTF-8"));      // 0.51.0: also the colon-less Bluetooth address of the "NFC COMMS: BT addr" line
         long stNote = (long) t0;      // 0.116.0: the start second the reading's notes use (first data line of reading_notes.txt), for the lines added below

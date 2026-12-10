@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) compaction is REMOVED: compact(), maybeCompact(), the settings autoCompact / keepDays and SQL_DELETE_DAY / SQL_INSERT_MIN are gone,
+//   so nothing can replace per-second r18 rows by minute rows any more (it kept a decoded CSV subset only: lossy). The old prefs auto_compact / keep_days / last_compact
+//   are ignored and reset once (SafeKeep.migrate). Days compacted before (r18_min rows, archive/r18_*.csv.gz files) are still read and kept as they are.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) cache version 4: age from the profile (HrProfile, year of birth), hrMax = HrProfile.maxHr (a measured peak, else Tanaka) in the params and the
 //   fingerprint, the shared step rule (ActivityDetector); an age typed in Activity settings moves the profile's year of birth.
 // FILE VERSION 0.39.0 (3 Nov 2026): cache version 3 (new intensity rule for sustained walking). 0.2.0 (23 Oct 2026): loads days from the day log (per-second rows and, for old days, the one-minute rows kept after compaction),
@@ -44,8 +47,6 @@ final class ActivityStore {
             + "steps0 INTEGER, steps1 INTEGER, act INTEGER, state INTEGER, skin REAL)";
     static final String SQL_DAY_SECONDS = "SELECT ts, hr, steps, act, state, skin, rec FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts";
     static final String SQL_DAY_MINUTES = "SELECT ts, n, hr, hr_min, hr_max, dyn, steps0, steps1, act, state, skin FROM r18_min WHERE ts >= ? AND ts < ? ORDER BY ts";
-    static final String SQL_INSERT_MIN = "INSERT OR REPLACE INTO r18_min (ts, n, hr, hr_min, hr_max, dyn, steps0, steps1, act, state, skin) VALUES (?,?,?,?,?,?,?,?,?,?,?)";
-    static final String SQL_DELETE_DAY = "DELETE FROM r18 WHERE ts >= ? AND ts < ?";
     static final String SQL_OLDEST = "SELECT MIN(ts) FROM r18";
     static final String SQL_OLDEST_MIN = "SELECT MIN(ts) FROM r18_min";
     static final String SQL_NEWEST = "SELECT MAX(ts) FROM r18";
@@ -56,8 +57,6 @@ final class ActivityStore {
         int age = 53;
         double restOverride = Double.NaN;      // NaN = automatic
         int activeGoalMin = 240;
-        boolean autoCompact = false;           // off until you turn it on: compaction deletes per-second rows (after archiving them)
-        int keepDays = 60;
     }
 
     static final class DayData {
@@ -87,8 +86,6 @@ final class ActivityStore {
         float ro = p.getFloat("rest_override", Float.NaN);
         s.restOverride = Float.isNaN(ro) ? Double.NaN : ro;
         s.activeGoalMin = p.getInt("goal_min", 240);
-        s.autoCompact = p.getBoolean("auto_compact", false);
-        s.keepDays = p.getInt("keep_days", 60);
         return s;
     }
 
@@ -98,8 +95,6 @@ final class ActivityStore {
         try { HrProfile.setAge(c, s.age); } catch (Throwable ignored) { }      // 0.122.0: the age typed here moves the profile's year of birth
         e.putFloat("rest_override", Double.isNaN(s.restOverride) ? Float.NaN : (float) s.restOverride);
         e.putInt("goal_min", s.activeGoalMin);
-        e.putBoolean("auto_compact", s.autoCompact);
-        e.putInt("keep_days", s.keepDays);
         e.apply();
     }
 
@@ -434,107 +429,6 @@ final class ActivityStore {
         return d;
     }
 
-    static final class CompactResult {
-        int days, minuteRows;
-        long secondsDeleted, archiveBytes;
-        String error = "";
-    }
-
-    interface Progress { void on(String text); }
-
-    /**
-     * Keeps the last keepDays days at full detail. Older whole days are first written to r18_YYYYMMDD.csv.gz in the app's archive folder
-     * (the app's own CSV layout, readable in Python), and only after that file is complete are the per-second rows replaced by one row a minute.
-     * Does at most maxDays days per call, oldest first, in one small transaction per day. Never touches ECG files or other tables.
-     */
-    static CompactResult compact(Context c, int keepDays, int maxDays, Progress pr) {
-        CompactResult res = new CompactResult();
-        try {
-            SQLiteDatabase d = db(c);
-            long cutoff = shiftDay(TodayModel.dayStartOf(System.currentTimeMillis() / 1000L), -Math.max(14, keepDays));
-            for (int done = 0; done < maxDays; done++) {
-                long oldest = 0;
-                Cursor q = d.rawQuery(SQL_OLDEST, null);
-                if (q.moveToFirst() && !q.isNull(0)) oldest = q.getLong(0);
-                q.close();
-                if (oldest <= 0 || oldest >= cutoff) break;
-                long ds = TodayModel.dayStartOf(oldest);
-                long de = shiftDay(ds, 1);
-                if (de > cutoff) break;                                         // never a partial day inside the kept window
-                if (pr != null) pr.on("Compacting " + new SimpleDateFormat("EEE d MMM yyyy", Locale.UK).format(new Date((ds + 6 * 3600L) * 1000L)) + "\u2026");
-                int n = 0;
-                long[] ts = new long[4096]; int[] hr = new int[4096], st = new int[4096], act = new int[4096], state = new int[4096];
-                double[] dyn = new double[4096], skin = new double[4096];
-                File arch = new File(archiveDir(c), "r18_" + new SimpleDateFormat("yyyyMMdd", Locale.UK).format(new Date((ds + 6 * 3600L) * 1000L)) + ".csv.gz");
-                File tmp = new File(arch.getPath() + ".tmp");
-                Writer w = new OutputStreamWriter(new GZIPOutputStream(new FileOutputStream(tmp), 1 << 16), StandardCharsets.UTF_8);
-                try {
-                    w.write(R18Codec.HEADER);
-                    w.write('\n');
-                    q = d.rawQuery(SQL_DAY_SECONDS, new String[] {String.valueOf(ds), String.valueOf(de)});
-                    while (q.moveToNext()) {
-                        if (n == ts.length) {
-                            int m = n * 2;
-                            ts = Arrays.copyOf(ts, m); hr = Arrays.copyOf(hr, m); st = Arrays.copyOf(st, m); act = Arrays.copyOf(act, m); state = Arrays.copyOf(state, m);
-                            dyn = Arrays.copyOf(dyn, m); skin = Arrays.copyOf(skin, m);
-                        }
-                        ts[n] = q.getLong(0);
-                        hr[n] = q.isNull(1) ? 0 : q.getInt(1);
-                        st[n] = q.isNull(2) ? 0 : q.getInt(2);
-                        act[n] = q.isNull(3) ? 0 : q.getInt(3);
-                        state[n] = q.isNull(4) ? 0 : q.getInt(4);
-                        skin[n] = q.isNull(5) ? Double.NaN : q.getDouble(5);
-                        byte[] rec = q.isNull(6) ? null : q.getBlob(6);
-                        double dv = Double.NaN;
-                        if (rec != null && rec.length == 124) {
-                            dv = R18Codec.f32(rec, 41);
-                            if (Double.isInfinite(dv)) dv = Double.NaN;
-                            w.write(R18Codec.csv(rec));
-                            w.write('\n');
-                        }
-                        dyn[n] = dv;
-                        n++;
-                    }
-                    q.close();
-                } finally {
-                    w.close();
-                }
-                if (n == 0) { tmp.delete(); break; }
-                if (arch.exists()) arch.delete();
-                if (!tmp.renameTo(arch)) { res.error = "could not write the archive file"; tmp.delete(); break; }
-                List<ActivityTrends.MinuteRow> mins = ActivityTrends.decimate(Arrays.copyOf(ts, n), Arrays.copyOf(hr, n), Arrays.copyOf(dyn, n),
-                        Arrays.copyOf(st, n), Arrays.copyOf(act, n), Arrays.copyOf(state, n), Arrays.copyOf(skin, n));
-                d.beginTransaction();
-                try {
-                    for (ActivityTrends.MinuteRow m : mins) {
-                        d.execSQL(SQL_INSERT_MIN, new Object[] {m.ts, m.n, Double.isNaN(m.hr) ? null : (Object) m.hr, m.hrMin, m.hrMax,
-                                Double.isNaN(m.dyn) ? null : (Object) m.dyn, m.steps0, m.steps1, m.act, m.state, Double.isNaN(m.skin) ? null : (Object) m.skin});
-                    }
-                    d.execSQL(SQL_DELETE_DAY, new Object[] {ds, de});
-                    d.setTransactionSuccessful();
-                } finally {
-                    d.endTransaction();
-                }
-                res.days++; res.minuteRows += mins.size(); res.secondsDeleted += n; res.archiveBytes += arch.length();
-                try { Thread.sleep(150); } catch (InterruptedException ignored) { }          // let the logger write between days
-            }
-        } catch (Throwable t) {
-            res.error = t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
-        }
-        if (res.days > 0) sp(c).edit().putLong("last_compact", System.currentTimeMillis()).apply();
-        if (res.secondsDeleted > 0) DayLog.recountSoon();      // 0.113.0 review: the kept row count of the status line is taken again (it only follows inserts)
-        return res;
-    }
-
-    /** Called when the Activity screen opens: compacts a few days at most, at most twice a day, only when you have switched it on. */
-    static void maybeCompact(Context c, Settings s) {
-        if (!s.autoCompact) return;
-        long last = sp(c).getLong("last_compact", 0L);
-        if (System.currentTimeMillis() - last < 12L * 3600L * 1000L) return;
-        compact(c, s.keepDays, 3, null);
-        sp(c).edit().putLong("last_compact", System.currentTimeMillis()).apply();
-    }
-
     /** Hands the freed pages back to the file system. Slow on a large file and needs free space about the size of the database; manual only. */
     static String vacuum(Context c) {
         try {
@@ -543,7 +437,7 @@ final class ActivityStore {
             long after = dbBytes(c);
             return "Database " + mb(before) + " \u2192 " + mb(after);
         } catch (Throwable t) {
-            return "Could not compact the file: " + t.getClass().getSimpleName();
+            return "Could not reclaim file space: " + t.getClass().getSimpleName();
         }
     }
 

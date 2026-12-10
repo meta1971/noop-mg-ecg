@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP, review fix S 10) the night's run holds a PARTIAL_WAKE_LOCK (2 h timeout, released in finally) so the first long
+//   archive night and the weekly zip are not stopped half way when the phone sleeps (WAKE_LOCK is declared already). Nothing else changed.
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -31,6 +34,8 @@ public class BackupService extends Service {
         }
         new Thread(new Runnable() {
             @Override public void run() {
+                android.os.PowerManager.WakeLock wl = null;
+                try { android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE); if (pm != null) { wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "mgecg:backup"); wl.setReferenceCounted(false); wl.acquire(2L * 3600L * 1000L); } } catch (Throwable ignored) { wl = null; }
                 try {
                     final NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
                     Backup.Result r = Backup.run(c, why, new Backup.Listener() {
@@ -41,6 +46,7 @@ public class BackupService extends Service {
                     }
                 } catch (Throwable ignored) {
                 } finally {
+                    try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable ignored) { }
                     stopForeground(true);
                     stopSelf();
                 }
