@@ -1,4 +1,9 @@
 package com.noop.mgecg;
+// FILE VERSION 0.127.0 (9 Dec 2026, review fixes L2): 'Use this K' is offered only when SimLadder.useBlock(result) allows it: never on a rail rung reading (note
+//   cellstep_rung; evidence for the gain only); the weekend runs' tick gets the reading's start (ScaleRunsSheet keeps it at the first tick).
+// FILE VERSION 0.127.0 (9 Dec 2026): the WEEKEND RUNS block at the top of the chooser (ScaleRunsSheet: the held-level run H0-H2 with HoldRun, the R2 ladder L with LadderFit,
+//   the off-skin gate X, the strap corners card); modes 'Y', 'Z', 'X' go to ScaleRunsSheet in tick() and finished(); startScale() is its door. 'B   Cell steps' adds the RAIL
+//   RUNG reading when R2 - OFFSET is 400 ohm or more (RailRung, in SimLadder.analyseB). Nothing else changes.
 // FILE VERSION 0.119.0 (6 Dec 2026): every row carries the badge of what it needs (RunNeeds.lab from its own title: the audio cable and foil, the meter, the divider or the cell; the save rows only save files for those). Nothing else changes.
 // FILE VERSION 0.116.0 (6 Dec 2026): 'B   Cell steps' asks CELL (mV, 2000m range), R1 (ohm, or the kohm the 200k range shows), R2 read in place and the probe OFFSET (ohm);
 //   the seven meter readings are optional (a cross-check of V only). The run is scored by CellStepFit (port of MG_cell124 v1.2) and stored as cellstep_* reading notes.
@@ -58,6 +63,7 @@ final class SimLabSheet {
         TextView in = p.t("Known voltages through the divider give the scale (uV per count), the high-pass corner, linearity and the floor. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3). One run per tap; the results are measurements of this wiring and are not applied.", 12, HealthViews.MUT, 400);
         in.setLineSpacing(0, 1.2f); box.addView(in, new LinearLayout.LayoutParams(-1, -2));
         final Dialog[] d = new Dialog[1];
+        scale().rows(box, d);    // 0.127.0: the weekend runs (held-level run, R2 ladder, off-skin gate, strap corners)
         quickBlock(box, d);      // 0.69.0
         one().rows(box, d);      // 0.105.0: the meter run and the per-strap board
         // 0.64.0: STEP BY STEP, short parts, one action and one number each
@@ -90,7 +96,7 @@ final class SimLabSheet {
         row(box, "G   AF replay", "A real atrial-fibrillation record, 2 minutes: the strap's and the app's verdict against a known rhythm. 2.5 min.", () -> { d[0].dismiss(); startDirect('G'); });
         TextView vh = p.t("DIVIDER RUNS", 11, 0xFF6EC3FF, 600); vh.setLetterSpacing(0.12f); box.addView(vh, p.lp(-1, -2, 18));
         row(box, "A   Audio ladder", "DC steps, 10 Hz levels, tones 0.5-40 Hz. 3 min. Needs a phone output that passes DC (Part 2A).", () -> { d[0].dismiss(); startA(); });
-        row(box, "B   Cell steps", "Cell, switch, R1 and R2 on the strap (strap on the left wrist, clip on the clasp, foil on the left fingertip). Switch ON at 1:00, 3:00, 5:00, OFF at 2:00, 4:00, 6:00, STOP 7:00. Before or after: CELL on the 2000m range, R1, R2 in place and the probe OFFSET. Result: K from the edge heights, ts, gain 120 or 160.", () -> { d[0].dismiss(); start('B', 425_000L); });
+        row(box, "B   Cell steps", "Cell, switch, R1 and R2 on the strap (strap on the left wrist, clip on the clasp, foil on the left fingertip). Switch ON at 1:00, 3:00, 5:00, OFF at 2:00, 4:00, 6:00, STOP 7:00. Before or after: CELL on the 2000m range, R1, R2 in place and the probe OFFSET. Result: K from the edge heights, ts, gain 120 or 160. R2 of 400 ohm or more (about 440) is the RAIL RUNG: the card also reads the rail (gain 160) or the gain-120 height without a rail (gain 120).", () -> { d[0].dismiss(); start('B', 425_000L); });
         row(box, "C   Floor only", "180 s with no source (Part 3).", () -> { d[0].dismiss(); start('C', 180_000L); });
         TextView ex = p.chip("Export the ladder WAV to Download/sim (for the old phone)"); ex.setOnClickListener(v -> exportWav());
         box.addView(ex, p.lp(-1, -2, 14));
@@ -156,6 +162,7 @@ final class SimLabSheet {
         if (!active) return false;
         startMs = readingStartMs;
         int s = (int) (elMs / 1000);
+        if (ScaleRunsSheet.is(mode)) return scale().tick(mode, elMs, planMs, readingStartMs);      // 0.127.0 (L2: the reading's start, kept at its first tick)
         if (mode == LabQuick.ONE) { p.simCue(LabOne.cue(s, planMs)); return elMs >= planMs; }      // 0.105.0
         if (LabQuick.is(mode) && !oldPhone) { p.simCue(LabQuick.cue(mode, s, planMs)); return elMs >= planMs; }      // 0.69.0: gate (silent), isolation 1, C3 lift test
         if (SimDirect.isDirect(mode)) {      // 0.52.1
@@ -220,6 +227,7 @@ final class SimLabSheet {
     void finished(final long startSec, final File dir) {
         if (!active) return; active = false; stopAudio();
         final char m = mode;
+        if (ScaleRunsSheet.is(m)) { scale().finished(m, startSec, dir); return; }      // 0.127.0: the held-level run asks for its meter numbers first
         if (m == LabQuick.ONE) { one().afterRun(startSec, () -> analyseDirect(startSec, dir, m)); return; }      // 0.105.0: the four meter numbers first
         if (SimDirect.isDirect(m)) { analyseDirect(startSec, dir, m); return; }      // 0.52.1
         if (m == 'C') { analyse(startSec, dir, m, null); return; }
@@ -283,7 +291,7 @@ final class SimLabSheet {
                 try {
                     StringBuilder s = new StringBuilder(); if (fe != null) s.append(fe); else for (String l : fr.card) s.append(l).append("\n\n");
                     android.app.AlertDialog.Builder rb = new android.app.AlertDialog.Builder(a).setTitle(m == 'A' ? "Scale lab: ladder" : m == 'B' ? "Scale lab: cell steps" : "Scale lab: floor").setMessage(s.toString().trim() + (fe == null ? (m == 'B' ? "\n\nThe numbers are in this reading's notes (cellstep_*); the Full pull carries them." : "\n\nThe numbers are in this reading's notes (Send includes them).") : "")).setPositiveButton("OK", null);
-                    if (m == 'B' && fe == null && fr.cell != null && CellStepFit.useBlock(fr.cell) == null) { final CellStepFit.Res cs = fr.cell; rb.setNeutralButton("Use this K", (x, y) -> useCellK(cs, dir, startSec)); }      // 0.116.0: offered only when the score allows it
+                    if (m == 'B' && fe == null && fr.cell != null && SimLadder.useBlock(fr) == null) { final CellStepFit.Res cs = fr.cell; rb.setNeutralButton("Use this K", (x, y) -> useCellK(cs, dir, startSec)); }      // 0.116.0: offered only when the score allows it
                     rb.show();
                 } catch (Throwable ignored) { }
             } });
@@ -292,7 +300,7 @@ final class SimLabSheet {
 
     /** 0.116.0: 'Use this K' of a cell step. Asks once; then ScaleSetting.set (its 0.02-0.2 guard) as provisional. Nothing is applied without the confirmation. */
     private void useCellK(final CellStepFit.Res cs, final File dir, final long startSec) {
-        String why = CellStepFit.useBlock(cs); if (why != null) { a.toast("Not offered: " + why + "."); return; }
+        String why = CellStepFit.useBlock(cs); if (why != null) { a.toast("Not offered: " + why + "."); return; }      // (a rail rung never gets here: SimLadder.useBlock blocks it at the card)
         final double K = cs.K, now = ScaleSetting.uv(), Kg = "GAIN 160".equals(cs.verdict) ? CellStepFit.K160 : CellStepFit.K120;
         new android.app.AlertDialog.Builder(a).setTitle("Use this K as the app scale?")
             .setMessage(String.format(Locale.UK, "Cell step: K %.5f \u00b5V per count (95 %% %.5f-%.5f, %d clean edges), verdict %s (that gain's K %.7f: measured %+.2f %%).\n\nThe app now uses %.5f; this changes it by %+.2f %%. Every microvolt figure the app shows moves with the scale. It is set as provisional (not marked verified). You > Settings can change it back.",
@@ -533,6 +541,11 @@ final class SimLabSheet {
     // 0.105.0: the meter run (LabOneSheet)
     private LabOneSheet oneSheet;
     private LabOneSheet one() { if (oneSheet == null) oneSheet = new LabOneSheet(p, a, this); return oneSheet; }
+    // 0.127.0: the weekend runs (ScaleRunsSheet)
+    private ScaleRunsSheet scaleSheet;
+    private ScaleRunsSheet scale() { if (scaleSheet == null) scaleSheet = new ScaleRunsSheet(p, a, this); return scaleSheet; }
+    /** Starts a reading for ScaleRunsSheet (mode 'Y', 'Z' or 'X'); nothing is played by this phone. */
+    void startScale(char m, long ms) { if (p.isRunning()) { a.toast("A reading is running."); return; } oldPhone = false; internalAudio = false; dtrack = null; start(m, ms); }
     /** "PASS" or "CHECK" when the rig gate passed in the last 4 hours, else "". */
     String gateFor(char m) { return gateStateFor(m); }
     void startGate() { startQuickGate(LabQuick.GATE); }

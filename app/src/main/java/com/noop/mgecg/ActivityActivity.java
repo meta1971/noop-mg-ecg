@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.127.0 (9 Dec 2026, review fixes E2): energy loads are ordered within a generation only (EnergyStore.showLoad: a later load of an older day can no longer block the
+//   newer one), a load whose page has moved on is not started, the estimate runs on its own thread (the 91-day long views no longer wait for it), and its dialogs are closed in onDestroy.
+// FILE VERSION 0.127.0 (9 Dec 2026): (agent E) an ENERGY card under the ring (EnergyViews: the burn-rate ring E2, four chips; a tap opens its detail page). Worked out on the load thread
+//   after the day is drawn (EnergyStore.load, no database work on the main thread) and put into its own box, so the rest of the page is not redrawn; the Active ring is untouched.
 // FILE VERSION 0.126.0 (9 Dec 2026): the dial at the top is the Rest circle's layout (LaneRingView with LaneRingLayout.active: moving / still / asleep by the minute, clock ticks), as on the Active ring page; the 0.99.0 dot dial is the fallback if it cannot be built.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the maximum heart rate shown is the one profile's (HrProfile.source: measured peak, else Tanaka from the year of birth).
 // 0.55.0 (14 Nov 2026): YOUR DAY card gets an Expand the day graph button (ActivityDayFullActivity: landscape, pinch to zoom, drag to scroll, tap a minute).
@@ -63,7 +67,7 @@ public class ActivityActivity extends Activity {
     private HealthViews.NavBar nav;
     private FrameLayout shell;
     private long dayStart;
-    private int generation;                         // newer loads win over older ones
+    private volatile int generation;                // newer loads win over older ones (E2: volatile, worker threads read it)
     private ActivityStore.Settings settings;
     private ActivityDetector.Params params;
     private ActivityStore.DayData day;
@@ -77,6 +81,10 @@ public class ActivityActivity extends Activity {
     private TextView callout;
     private final List<View> boutDetails = new ArrayList<View>();
     private boolean touched;                        // you opened something: do not redraw (and collapse it) while older days are still being read
+    private EnergyStore.Out energy;                 // 0.127.0: the energy estimate of the viewed day (null = being worked out)
+    private LinearLayout energyBox;                 // 0.127.0: where its card sits (refilled without redrawing the page)
+    private final java.util.concurrent.atomic.AtomicInteger energyGen = new java.util.concurrent.atomic.AtomicInteger();      // 0.127.0: each energy load's number (two threads can start one)
+    private int shownEg;                            // E2 (UI thread): the number of the energy load on screen; within a generation an older load never replaces a newer one
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -171,6 +179,7 @@ public class ActivityActivity extends Activity {
 
     @Override protected void onDestroy() {
         generation++;
+        EnergyViews.dismissAll(this);               // E2: the energy detail page and the weight / height form (no WindowLeaked on a recreate)
         super.onDestroy();
     }
 
@@ -193,6 +202,7 @@ public class ActivityActivity extends Activity {
         final int gen = ++generation;
         final ActivityDetector.Params pp = params;
         final ActivityStore.Settings ss = settings;
+        if (energy != null && energy.dayStart != ds) energy = null;      // 0.127.0: another day's estimate is not shown while this one is worked out
         dateLabel.setText(dayText(ds));
         nextBtn.setTextColor(ds >= todayStart() ? DIM : TEXT);
         subtitle.setText("loading\u2026");
@@ -211,6 +221,11 @@ public class ActivityActivity extends Activity {
                     day = dd; dayStats = stF; dayTrust = trF; if (ingF != null) trustIngests = ingF;
                     render();
                 } });
+                // 0.127.0: the energy estimate, after the day is on screen; E2: on its own thread, so the long views below do not wait for it
+                if (dd != null && dd.hasData && gen == generation) {
+                    final double restF = dd.r != null ? dd.r.restHr : Double.NaN;
+                    new Thread(new Runnable() { @Override public void run() { loadEnergy(app, ds, stF, restF, gen); } }, "activity-energy").start();
+                }
                 // the long views are read behind the main screen, a few days at a time, and cached as each finished day is done
                 try {
                     long ts = todayStart();
@@ -247,9 +262,47 @@ public class ActivityActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------------------ 0.127.0: energy
+
+    /** Works out the viewed day's energy estimate on the calling (worker) thread and puts it on screen. */
+    private void loadEnergy(Context app, final long ds, ActivityPlus.DayStats st, double rest, final int gen) {
+        if (isFinishing() || gen != generation) return;                     // E2: the page has moved on (another day, or closed): no load
+        final int eg = energyGen.incrementAndGet();
+        EnergyStore.Out eo = null;
+        try { eo = EnergyStore.load(app, ds, st, rest); } catch (Throwable ignored) { eo = null; }
+        final EnergyStore.Out ef = eo;
+        ui.post(new Runnable() { @Override public void run() {
+            if (!EnergyStore.showLoad(isFinishing(), gen, generation, eg, shownEg)) return;      // E2: order within a generation only
+            shownEg = eg;
+            if (ef == null) { energy = new EnergyStore.Out(); energy.dayStart = ds; energy.noData = true; energy.why = "The energy estimate could not be worked out for this day."; }
+            else energy = ef;
+            showEnergy();
+        } });
+    }
+
+    /** After the weight / height form is saved: the estimate again, on its own thread. */
+    private void reloadEnergy() {
+        final Context app = getApplicationContext();
+        final long ds = dayStart; final ActivityPlus.DayStats st = dayStats; final int gen = generation;
+        final double rest = day != null && day.r != null ? day.r.restHr : Double.NaN;
+        energy = null; showEnergy();
+        new Thread(new Runnable() { @Override public void run() { loadEnergy(app, ds, st, rest, gen); } }, "activity-energy").start();
+    }
+
+    private void showEnergy() {
+        if (energyBox == null) return;
+        energyBox.removeAllViews();
+        try {
+            energyBox.addView(EnergyViews.card(this, energy, new Runnable() { @Override public void run() { reloadEnergy(); } }), new LinearLayout.LayoutParams(-1, -2));
+        } catch (Throwable t) {
+            energyBox.addView(tv("The energy card could not be drawn (" + t.getClass().getSimpleName() + ").", 12, MUTED, false));
+        }
+    }
+
     private void renderInner() {
         content.removeAllViews();
         boutDetails.clear();
+        energyBox = null;
         timeline = null;
         callout = null;
         addHealthCard();
@@ -303,6 +356,12 @@ public class ActivityActivity extends Activity {
         sp2.leftMargin = dp(12);
         stats.addView(statCard("LOAD", String.valueOf(Math.round(r.load)), loadCap), sp2);
         content.addView(stats, lp(-1, -2, 16));
+
+        // ---- 0.127.0: energy (the burn-rate ring), in its own box so its result can arrive without redrawing the page
+        energyBox = new LinearLayout(this);
+        energyBox.setOrientation(LinearLayout.VERTICAL);
+        content.addView(energyBox, lp(-1, -2, 12));
+        showEnergy();
 
         // ---- the day
         LinearLayout c = card("YOUR DAY");

@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.127.0 (9 Dec 2026, review fixes L2): addRung() and useBlock(Result): a rail rung reading never offers 'Use this K' (its card line and note
+//   cellstep_use say why); the rung line itself names what the GAIN 120 band also admits (RailRung).
+// FILE VERSION 0.127.0 (9 Dec 2026): analyseB adds the RAIL RUNG reading (RailRung) when R2 - OFFSET is 400 ohm or more: its line after the VERDICT line of the card and the
+//   notes cellstep_rung / cellstep_rung_read / cellstep_rung_h. The cell-step score itself is unchanged.
 // FILE VERSION 0.116.0 (6 Dec 2026): mode B (cell steps) is scored by CellStepFit, the port of the Termux scorer MG_cell124 v1.2: edges found in the data, beats removed,
 //   each edge fitted and taken back to its half-height instant, K = 1000 V / |A| with V from CELL, R1, R2 and the probe OFFSET (the meter readings in each minute are only a
 //   cross-check now), bootstrap 95 % range, verdict GAIN 120 / GAIN 160 / NO VERDICT, ts per edge and ts(ON). analyseB takes the four numbers; cellPull() puts the live R16
@@ -233,7 +237,24 @@ final class SimLadder {
         cs.meter = meterMv; R.cell = cs; R.K = cs.K; R.Kfit = cs.K; R.fc = cs.ts > 0 ? 1 / (2 * Math.PI * cs.ts) : Double.NaN;
         R.notes.putAll(CellStepFit.notes(cs, cellMv, r1Ohm, r2Read, offOhm, meterMv));
         R.card.addAll(CellStepFit.card(cs, cellMv, r1Ohm, r2Read, offOhm, meterMv, design()));
+        addRung(R, cs, r2Read - offOhm, V);      // 0.127.0: the rail rung (R2 - OFFSET >= 400 ohm)
         return R;
+    }
+
+    /** 0.127.0 L2: the rail rung of a cell-step result (r2 = R2 read in place less the OFFSET): its line after the VERDICT line, its notes, and (m3) the card's 'Use this K'
+     *  line replaced: a rail rung reading is evidence for the gain only, never a K to use (note cellstep_use). Nothing when R2 is under 400 ohm. */
+    static void addRung(Result R, CellStepFit.Res cs, double r2, double V) {
+        RailRung.Read rr = RailRung.read(cs, r2, V); if (!rr.applies) return;
+        int at = R.card.size(); for (int i = 0; i < R.card.size(); i++) if (R.card.get(i).startsWith("VERDICT:")) { at = i + 1; break; } R.card.add(at, rr.line); R.notes.putAll(RailRung.notes(rr));
+        for (int i = 0; i < R.card.size(); i++) if (R.card.get(i).startsWith("Use this K is offered") || R.card.get(i).startsWith("Nothing is applied (")) R.card.set(i, "Nothing is applied: " + RUNG_NO_K + ".");
+        R.notes.put("cellstep_use", "not offered: " + RUNG_NO_K);
+    }
+    static final String RUNG_NO_K = "a rail rung reading is evidence for the gain only, never a K to use";
+    /** 0.127.0 L2: why the card's 'Use this K' is not offered (null: offered): never on a reading with a cellstep_rung note, else CellStepFit.useBlock. */
+    static String useBlock(Result R) {
+        if (R == null || R.cell == null) return "no result";
+        if (R.notes.containsKey("cellstep_rung")) return RUNG_NO_K;
+        return CellStepFit.useBlock(R.cell);
     }
 
     /** 0.116.0: the live R16 frames on the 500 Hz grid of the Full pull's ecg_500hz_live.csv (ReadingPull.sampleClock; lead on = bit 7, fast recovery = bit 6, rail = |counts| >= 126,900). */

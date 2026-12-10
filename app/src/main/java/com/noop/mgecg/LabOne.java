@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.127.0 (9 Dec 2026): the two A624 defects. (1) labq_one_r2 was written twice: the upper fitted root, then overwritten by the two slow-block R squared values,
+//   so the stored line lost the root (remeter's secondary K of the upper root was NaN). The R squared values now go to labq_one_slowr2. (2) The start was found up to 0.5 s
+//   late when a heartbeat's 10 Hz content set the lead-in limit above half the lead-in (LabParts.onset walked only forward): now LabParts.onsetEdge (the half-height
+//   crossing). Nothing else changes.
 // FILE VERSION 0.105.0 (1 Dec 2026): NEW. The METER RUN: gain, corner and ladder from ONE reading of about five minutes (file LabQ_ONE.wav, mode LabQuick.ONE = 'o').
 // Pure Java (no Android): the plan, the analysis and the lines of the result card, tested off the phone (tools/LabOneTest.java). Nothing here is applied to the app.
 //
@@ -328,7 +332,7 @@ final class LabOne {
         Out O = new Out(); SimDirect.Result Z = O.Z; Z.notes.put("labq_mode", "ONE"); if (!(appFc > 0)) appFc = 0.40;
         List<LabParts.Part> ps = plan();
         if (R == null || R.c.length < 60 * FS) { Z.card.add("The record is shorter than 60 s: no result. Start the reading, then press PLAY on the old phone within the first 8 seconds."); return O; }
-        O.s0 = LabParts.onset(R.c);
+        O.s0 = LabParts.onsetEdge(R.c);      // 0.127.0 (A624): the half-height crossing; onset() could be 0.5 s late
         if (Double.isNaN(O.s0)) { Z.card.add("No 10 Hz lead-in was found: nothing can be measured from this reading. Was the old phone's media volume at MAXIMUM, the cable plugged in and on the strap (clip on the clasp, foil on the finger), effects off, and PLAY pressed in the first 8 seconds?"); return O; }
         O.found = true; double s0 = O.s0; Z.notes.put("labq_onset_s", f(s0, 2));
         O.clean = clean(R, s0, ps); R = O.clean.R;      // the tones are measured with the wearer's heartbeat taken out (the rail and contact checks read the same flags)
@@ -415,7 +419,7 @@ final class LabOne {
         if (!O.applyCornerWhy.isEmpty()) Z.card.add(O.applyCornerWhy);
         // notes (one stored line)
         Z.notes.put("labq_one_S", f(O.S, 4)); Z.notes.put("labq_one_P", f(O.P, 5)); Z.notes.put("labq_one_res", f(O.res, 2)); Z.notes.put("labq_one_r1", f(O.roots[0], 4)); Z.notes.put("labq_one_r2", f(O.roots[1], 4)); Z.notes.put("labq_one_feq", f(O.fEq, 4)); Z.notes.put("labq_one_dS", f(O.dS, 2)); Z.notes.put("labq_one_dP", f(O.dP, 2)); Z.notes.put("labq_one_nfit", String.valueOf(n));
-        Z.notes.put("labq_one_a1", f(amp[0], 1)); Z.notes.put("labq_one_a2", f(amp[1], 1)); Z.notes.put("labq_one_n1", f(noise[0], 1)); Z.notes.put("labq_one_n2", f(noise[1], 1)); Z.notes.put("labq_one_r2", f(O.slow[0].r2, 3) + " " + f(O.slow[1].r2, 3));
+        Z.notes.put("labq_one_a1", f(amp[0], 1)); Z.notes.put("labq_one_a2", f(amp[1], 1)); Z.notes.put("labq_one_n1", f(noise[0], 1)); Z.notes.put("labq_one_n2", f(noise[1], 1)); Z.notes.put("labq_one_slowr2", f(O.slow[0].r2, 3) + " " + f(O.slow[1].r2, 3));      // 0.127.0 (A624): was a second labq_one_r2, which overwrote the upper root
         Z.notes.put("labq_one_lad", f(O.ladMax, 2)); Z.notes.put("labq_one_span", f(O.ladSpan, 0)); Z.notes.put("labq_one_dev", f(O.dev[0], 2) + " " + f(O.dev[1], 2) + " " + f(O.dev[2], 2) + " " + f(O.dev[3], 2));
         StringBuilder gs = new StringBuilder(); for (double v : O.gainF) gs.append(gs.length() > 0 ? " " : "").append(f(v, 4)); Z.notes.put("labq_one_gains", gs.toString());
         Z.notes.put("labq_one_beats", O.clean == null ? "" : O.clean.beats + " " + O.clean.used + " " + (O.clean.done ? 1 : 0)); Z.notes.put("labq_one_slowfit", f(O.slowVsFit[0], 2) + " " + f(O.slowVsFit[1], 2));

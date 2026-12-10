@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.127.0 (9 Dec 2026): (agent E) the burn-rate ring's needs (EnergyRing, Activity page), all additive and off by default, so every older ring draws operation for operation as before
+//   (RingOpsTest, EnergyRingTest): RADIAL BARS (Model.bars: one bar per stretch, from the inner edge of lane 0 outward, height = value / Model.barMax of the space up to the outer edge of the
+//   last slot; solid, or striped across in rungs where less certain), a DOTTED LINE at the height of each stretch's usual value joined by dotted risers (Model.usual; LINE ops may now carry a
+//   dash, drawn by LaneRingView), and faint scale circles with their numbers in the gap at 12 o'clock (Model.barTicks).
 // FILE VERSION 0.126.0 (9 Dec 2026): active() clamps to the 04:00 day (a finished day = the whole circle, for the Activity screen); the Recovery ring model carries a colour key (Model.keyCol / keyTxt / legendShort) shown instead of the long legend; the level colour is judged on the printed number (RingRules.shown).
 // FILE VERSION 0.125.0 (8 Dec 2026): the daily Recovery sphere's needs, all additive (the Rest ring and every other ring draw operation for operation as before; RingOpsTest): a SPLIT sphere (Model.split: the left half lit to
 //   frac, the right half to frac2, with their own words), dotted 'your usual' hairlines over a lane (Model.hairs), faint spokes (Model.spokes), words that replace a clock tick's hour (Model.tickWord: the weekday at midnight),
@@ -39,6 +43,12 @@ final class LaneRingLayout {
         Blk(double s, double e, int lane, boolean sure, float alpha, int col, float width) { this.s = s; this.e = e; this.lane = lane; this.sure = sure; this.alpha = alpha; this.col = col; this.width = width; }
     }
     static final class Tk { final double at; final String text; final int key; boolean show; Tk(double at, String text, int key) { this.at = at; this.text = text; this.key = key; } }
+    /** 0.127.0: a radial bar over [s, e) in axis units of value v (Model.barMax = the outer edge); col its colour; sure = solid, else striped across. Also one step of the dotted usual line. */
+    static final class Bar {
+        final double s, e, v; final int col; final boolean sure; final float alpha;      // alpha NaN = StageRingLayout.BAND_ALPHA
+        Bar(double s, double e, double v, int col, boolean sure) { this(s, e, v, col, sure, Float.NaN); }
+        Bar(double s, double e, double v, int col, boolean sure, float alpha) { this.s = s; this.e = e; this.v = v; this.col = col; this.sure = sure; this.alpha = alpha; }
+    }
     /** A dot on the tick circle (Fatigue: each day's score). */
     static final class Dot { final double at; final int col; final String name; Dot(double at, int col) { this(at, col, ""); } Dot(double at, int col, String name) { this.at = at; this.col = col; this.name = name == null ? "" : name; } }
 
@@ -61,6 +71,8 @@ final class LaneRingLayout {
         java.util.Map<Long, String> tickWord = new java.util.HashMap<>();      // clock axis: the word that replaces the hour on the tick at this time (the weekday at midnight)
         // 0.126.0 (default off, every older ring unchanged): a colour key shown under the ring instead of the long legend paragraph. keyCol[i] 0 = a heading line, else a swatch of that colour; keyTxt[i] its words.
         int[] keyCol; String[] keyTxt; String legendShort = "";
+        // 0.127.0 (default off, every older ring unchanged): radial bars (the burn-rate ring), a dotted usual line over them, scale circles with numbers at 12 o'clock
+        List<Bar> bars = new ArrayList<>(); List<Bar> usual = new ArrayList<>(); double barMax; double[] barTicks = new double[0];
         int slots() { return Math.max(4, lanes.length); }
         boolean empty() { return blocks.isEmpty(); }
     }
@@ -214,6 +226,32 @@ final class LaneRingLayout {
             if (b.lane < 0 || b.lane >= nl) continue;
             ops.add(arc(cx, cy, g.laneR[b.lane], deg(m, b.s), deg(m, b.e), Math.max(1f, 1.1f * density), DotRing.withA(ink, 0.70f), Math.max(1f, 1.1f * density), 2.4f * density));
         }
+        // 5c. (0.127.0) radial bars and the dotted usual line (the burn-rate ring); no operation at all for a model without them
+        if (hasBars(m)) {
+            float r0 = g.innerEdge(), span = g.outerEdge - r0;
+            ops.add(arc(cx, cy, r0 + span / 2f, g0, g1, span, DotRing.withA(0xFFFFFFFF, 0.035f), 0f, 0f));
+            for (double tv : m.barTicks) if (tv > 0 && tv < m.barMax) ops.add(arc(cx, cy, r0 + (float) (tv / m.barMax) * span, g0, g1, Math.max(0.6f, 0.5f * density), DotRing.withA(0xFFFFFFFF, 0.10f), 0f, 0f));
+            float pad = 0.35f, on = Math.max(1.6f * density, 0.30f * g.pitch), off = Math.max(1.3f * density, 0.22f * g.pitch);
+            for (Bar b : m.bars) {
+                float d0 = deg(m, b.s), d1 = deg(m, b.e);
+                if (d1 - d0 > 3f * pad) { d0 += pad; d1 -= pad; }
+                float ro = r0 + (float) Math.max(0.06, Math.min(1.0, b.v / m.barMax)) * span, w = ro - r0;
+                float a = Float.isNaN(b.alpha) ? StageRingLayout.BAND_ALPHA : b.alpha;
+                if (b.sure) ops.add(arc(cx, cy, r0 + w / 2f, d0, d1, w, DotRing.withA(b.col, a), 0f, 0f));
+                else {                                                                     // striped across: a dim fill and rungs from the inner edge out
+                    ops.add(arc(cx, cy, r0 + w / 2f, d0, d1, w, DotRing.withA(b.col, 0.30f * a / StageRingLayout.BAND_ALPHA), 0f, 0f));
+                    for (float r = r0; r < ro - 0.25f; r += on + off) { float rw = Math.min(on, ro - r); ops.add(arc(cx, cy, r + rw / 2f, d0, d1, rw, DotRing.withA(b.col, StageRingLayout.STRIPE_ALPHA * a / StageRingLayout.BAND_ALPHA), 0f, 0f)); }
+                }
+            }
+            float lw = Math.max(1f, 1.1f * density), don = Math.max(1f, 1.1f * density), doff = 2.4f * density; int lc = DotRing.withA(ink, 0.80f);
+            Bar prev = null; float prevR = 0f;
+            for (Bar u : m.usual) {
+                float r = r0 + (float) Math.max(0.0, Math.min(1.0, u.v / m.barMax)) * span;
+                if (prev != null && prev.e == u.s && Math.abs(r - prevR) > 0.5f) { Op o = radial(cx, cy, deg(m, u.s), prevR, r, lw, lc); o.on = don; o.off = doff; ops.add(o); }
+                ops.add(arc(cx, cy, r, deg(m, u.s), deg(m, u.e), lw, lc, don, doff));
+                prev = u; prevR = r;
+            }
+        }
         // 6. the start and end marks across the lanes either side of the gap
         { float lw = Math.max(1f, 1.2f * density); int lc = DotRing.withA(ink, 0.55f);
           for (float d : new float[] { g0, g1 }) ops.add(radial(cx, cy, d, g.innerEdge(), g.tickOut, lw, lc)); }
@@ -242,6 +280,10 @@ final class LaneRingLayout {
             float gapW = (float) (g.laneR[0] * Math.toRadians(StageRingLayout.GAP_DEG));
             if (ls >= 6.5f * density && ms.width("D", ls, 600, 0f) < 0.7f * gapW)
                 for (int k = 0; k < nl; k++) ops.add(text(m.lanes[k].ini, cx, cy - g.laneR[k] + ls * 0.36f, ls, 600, DotRing.withA(m.lanes[k].col, 0.95f), CENTER, 0f, false));
+            if (hasBars(m)) {                                                              // 0.127.0: the bar scale's numbers in the gap
+                float r0 = g.innerEdge(), span = g.outerEdge - r0, ts = Math.min(ms.sp(8f), 0.8f * labelPx);
+                for (double tv : m.barTicks) if (tv > 0 && tv < m.barMax) ops.add(text(String.valueOf(Math.round(tv)), cx, cy - (r0 + (float) (tv / m.barMax) * span) + ts * 0.36f, ts, 400, mut, CENTER, 0f, false));
+            }
         }
         // 9. the words in the sphere (as UnitRingView)
         if (m.words && m.split) {
@@ -273,6 +315,9 @@ final class LaneRingLayout {
         double a = Math.toRadians(StageRingLayout.android(deg(m, m.dots.get(k).at))); float rr = (g.tickIn + g.tickOut) / 2f;
         return new float[] { half + rr * (float) Math.cos(a), half + rr * (float) Math.sin(a) };
     }
+
+    /** 0.127.0: the model draws radial bars (or their usual line). */
+    static boolean hasBars(Model m) { return m.barMax > 0 && (!m.bars.isEmpty() || !m.usual.isEmpty()); }
 
     /** The sphere's radius at px (for a number drawn over a small ring). */
     static float sphereR(int px, float density, int lanes) { return geom(px / 2f, density, 0f, Math.max(4, lanes)).sphereR; }

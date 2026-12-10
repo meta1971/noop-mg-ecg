@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.127.0 (9 Dec 2026): onsetEdge() (A624 defect 2): the same lead-in test as onset(), then the HALF-HEIGHT crossing of the rising edge, searched back from the
+//   first window over the limit and interpolated between windows. onset() walked only forward from that window, so when the limit (8 x the median before the tone, a
+//   heartbeat's 10 Hz content) lay above half the plateau it returned the first window over the limit: up to 0.5 s late (synthetic meter runs with a 2 mV R wave: +0.3 to
+//   +0.4 s; onsetEdge within 0.05 s). LabOne and HoldRun use onsetEdge; onset() is kept unchanged for the other runs.
 // 0.69.0 (17 Nov 2026): the QUICK TICKS modes a-h, k, p, q (LabQuick) share this generator, title, length and track code; the S, L, H, U parts are unchanged.
 // FILE VERSION 0.64.0 (16 Nov 2026): Lab S split into SHORT PARTS, one action and one number each (decode log addendum 233). Pure Java (no Android): generator, ground truth and analysis, tested off the phone.
 //   N  meter tone: 5 s silence, 100 Hz at -20 dBFS for 15 s, 5 s silence. NEVER into the strap. One meter number (the app uses the 100 Hz number first).
@@ -84,6 +88,25 @@ final class LabParts {
         double[] pl = Arrays.copyOfRange(A, Math.min(nA - 1, i0 + 15), Math.min(nA, i0 + 45)); Arrays.sort(pl); double plateau = pl.length == 0 ? A[i0] : pl[pl.length / 2];
         int j = i0; while (j < nA - 1 && A[j] < 0.5 * plateau) j++;
         return 1.0 + 0.1 * j;      // the 1 s window is half on the tone at this point: its centre is the onset
+    }
+
+    /** 0.127.0: seconds (in the record) at which the first 10 Hz tone starts, as onset() finds it, then the half-height crossing of its rising edge; NaN when none. */
+    static double onsetEdge(double[] c) {
+        int nA = (int) ((c.length / (double) FS - 2.0) / 0.1); if (nA < 70) return Double.NaN;
+        double[] A = new double[nA]; for (int i = 0; i < nA; i++) { double t = 1.0 + 0.1 * i; A[i] = SimDirect.lockIn(c, 10.0, t - 0.5, t + 0.5); }
+        double[] base = Arrays.copyOf(A, 40); Arrays.sort(base); double b0 = base[20]; int i0 = -1;
+        for (int i = 0; i + 30 < nA; i++) {
+            if (!(A[i] > 8 * Math.max(b0, 1e-9) && A[i] > 20)) continue;
+            int hold = 0; for (int k = 1; k <= 30; k++) if (A[i + k] > 8 * Math.max(b0, 1e-9) && A[i + k] > 20) hold++;
+            if (hold >= 25) { i0 = i; break; }
+        }
+        if (i0 < 0) return Double.NaN;
+        double[] pl = Arrays.copyOfRange(A, Math.min(nA - 1, i0 + 15), Math.min(nA, i0 + 45)); Arrays.sort(pl); double half = 0.5 * (pl.length == 0 ? A[i0] : pl[pl.length / 2]);
+        int j = i0; while (j < nA - 1 && A[j] < half) j++;                       // forward to the first window at or over half
+        int lim = Math.max(1, i0 - 8); while (j > lim && A[j - 1] >= half) j--;      // back over windows already over half (the limit lay above half): at most 0.8 s
+        double t = 1.0 + 0.1 * j;
+        if (j > 0 && A[j] > A[j - 1] && A[j - 1] < half) t -= 0.1 * (A[j] - half) / (A[j] - A[j - 1]);      // between the two windows, where the 1 s window is half on the tone
+        return t;
     }
 
     static SimDirect.Result analyse(char m, double[] c, double vfsPkMv) {

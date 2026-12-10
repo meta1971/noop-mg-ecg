@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.127.0 (9 Dec 2026): (agent E) a LINE op with a dash (on > 0: the burn-rate ring's dotted risers) is drawn dashed; every other op is drawn exactly as before (solid lines
+//   never had a dash, and the line paint is left without one after a dashed line).
 // FILE VERSION 0.125.0 (8 Dec 2026): SPHERE ops with half 1 / 2 (the split daily sphere) are drawn clipped to the left / right half of the sphere, each with its own beat trace, and a fine line down the middle; whole
 //   spheres (half 0) are drawn exactly as before.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): NEW. Draws a LaneRingLayout.Model: the Rest circle's layout for every ring (Recovery, Effort, Active, Sleep / Rest, Stress, Fatigue,
@@ -48,6 +50,7 @@ class LaneRingView extends View {
         private final Paint meas = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF oval = new RectF();
         private DashPathEffect dash; private float dashOn = -1f, dashOff = -1f;
+        private DashPathEffect lineDash; private float lineOn = -1f, lineOff = -1f;      // 0.127.0: dashed LINE ops (none before; solid lines draw as before)
 
         Painter(Context c) {
             this.c = c;
@@ -110,7 +113,12 @@ class LaneRingView extends View {
                             band(cv, o.x0, o.y0, o.r, o.d0, o.d1);
                             break;
                         }
-                        case LaneRingLayout.LINE: line.setStrokeWidth(o.w); line.setColor(o.col); cv.drawLine(o.x0, o.y0, o.x1, o.y1, line); break;
+                        case LaneRingLayout.LINE: {
+                            if (o.on > 0f) { if (lineDash == null || lineOn != o.on || lineOff != o.off) { lineDash = new DashPathEffect(new float[] { o.on, o.off }, 0f); lineOn = o.on; lineOff = o.off; } line.setPathEffect(lineDash); }      // 0.127.0: a dotted riser
+                            line.setStrokeWidth(o.w); line.setColor(o.col); cv.drawLine(o.x0, o.y0, o.x1, o.y1, line);
+                            if (o.on > 0f) line.setPathEffect(null);
+                            break;
+                        }
                         case LaneRingLayout.DOT: dot.setColor(o.col); cv.drawCircle(o.x0, o.y0, o.r, dot); break;
                         case LaneRingLayout.TEXT: {
                             if (o.words) { Paint t = paint(o.col); t.setTextAlign(align(o.align)); t.setTypeface(font(c, o.weight)); if (o.ls != 0f) t.setLetterSpacing(o.ls); t.setTextSize(o.size); cv.drawText(o.text, o.x0, o.y0, t); }

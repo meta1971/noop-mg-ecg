@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.127.0 (9 Dec 2026): simCueBig(big, small) for the Scale lab's held-level run: the read number and its countdown in large type over one small line. Nothing else changes.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the Lead runs card under the page's title (LeadPage.card; hidden while a reading runs), openLeadPage() (copy A: the Lead runs page; B and C: the old sheet),
 // speak() (the page's spoken cues through this page's speech engine). Readings, the pill and everything else are unchanged.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the heart-rate ring fills against the app's one maximum (HrProfile.maxHr), not the old 'today' maxhr (167).
@@ -176,6 +177,14 @@ final class EcgPage {
     }
     private void simLiveRawRestore() { if (simLiveRawBefore >= 0) { pr.edit().putInt("ecg_liveraw_mode", simLiveRawBefore).apply(); simLiveRawBefore = -1; } }
     void simCue(String s) { try { if (cueView == null) return; cuePill.setVisibility(View.VISIBLE); fitLines(cueView, s, 15f, cueLines); cueView.setText(s); } catch (Throwable ignored) { } }
+    /** 0.127.0: the held-level run's cue: the first line (READ 5 in 3 s) about twice the size of the second. */
+    void simCueBig(String big, String small) {
+        try {
+            if (cueView == null) return; cuePill.setVisibility(View.VISIBLE); cueView.setMaxLines(6); cueView.setTextSize(15f);
+            android.text.SpannableString sp = new android.text.SpannableString(big + "\n" + small); sp.setSpan(new android.text.style.RelativeSizeSpan(2.0f), 0, big.length(), 0); sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, big.length(), 0);
+            cueView.setText(sp);
+        } catch (Throwable ignored) { }
+    }
     private int cueLines = 2;      // 0.107.0: the cue's own line count for one-line cues (leadBuzz raises it to 3)
     /** 0.107.0: a pill with several lines (a lead run's other copies) gets room for them and a slightly smaller type; a one-line text keeps the pill's own look. */
     private void fitLines(TextView v, String s, float sp, int one) {

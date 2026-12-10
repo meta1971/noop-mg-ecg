@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.127.0 (9 Dec 2026, review fixes L2): the row 'L2   R2 ladder meter numbers' needs only the numbers written down.
+// FILE VERSION 0.127.0 (9 Dec 2026): the Scale lab's new rows: held-level run (the old phone's cable on T-S and the DC meter across it) and its numbers, the R2 ladder
+//   (the cell rig with the 47 + 56 + 220 ohm chain and two jumpers), the off-skin gate (a 1 Mohm resistor, strap off the wrist); the strap corners card is results only.
 // FILE VERSION 0.123.0 (REV123 review, 8 Dec 2026): what-it-needs texts follow the runs' own texts: L1 / LS a dry cloth between the wrist and the ankle, L3 / L8 a folded dry cloth
 //   (TriGo.runHow, POSTURE's protocol), L4 names strap C (it records lead I beside A). Kinds, badges and order unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026): NEW. What a run needs, one helper for every list that offers runs: HANDS ("Hands only": straps, fingertips or bare skin, a cloth where the run says), WIRE ("Needs a wire + foil": a T clip
@@ -87,7 +90,12 @@ final class RunNeeds {
     /** The need of a Scale lab row from its title (the words after any tick mark and number). Every row there uses the rig; the strap board only shows results (NONE). */
     static Need lab(String title) {
         String t = title == null ? "" : title.toLowerCase(Locale.UK);
-        if (t.contains("straps a / b / c")) return UNKNOWN;                                                                            // results of the meter runs, nothing to wire
+        if (t.contains("straps a / b / c") || t.contains("strap corners")) return UNKNOWN;                                             // results only, nothing to wire
+        if (t.contains("held-level") && t.contains("numbers")) return new Need(KIT, "the DC meter's readings of the last held-level run, as written down");      // 0.127.0
+        if (t.contains("held-level")) return new Need(KIT, "the old phone and its cable (tip T on the clasp, sleeve S on the finger foil), the DC meter on 200 mV across T-S");
+        if (t.contains("r2 ladder") && t.contains("numbers")) return new Need(KIT, "the meter numbers of the last ladder run, as written down");      // 0.127.0 L2
+        if (t.contains("r2 ladder")) return new Need(KIT, "the cell, switch, R1, the 47 + 56 + 220 ohm chain with two jumpers, the T clip on the clasp and the foil; the meter for CELL, R1, each section and the OFFSET");
+        if (t.contains("off-skin")) return new Need(KIT, "the strap off the wrist, a 1 Mohm resistor from the clasp contact to foil taped on the back pad");
         if (t.contains("save") || t.contains("export")) return new Need(KIT, "nothing now: this saves the sound files for the cable runs");
         if (t.contains("meter run") || t.startsWith("m1")) return new Need(KIT, "a DC meter on 200 mV across the two lead ends, " + CABLE);
         if (t.contains("meter numbers")) return new Need(KIT, "the DC meter's readings of the last meter run");
