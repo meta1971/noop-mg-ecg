@@ -66,7 +66,8 @@ public final class SourceGuardTest {
 
         // 4. the pure classes (named in their headers as pure Java) stay free of Android
         String[] pure = { "AfScreen", "RecoveryV2", "FatigueV2", "SleepStager", "UsualRule", "LinkState", "BtStuckTracker", "Protocol", "BeatBank",
-                "RrHygiene", "SleepNight", "SleepStagerV3", "TrendStats", "Baseline", "SleepDebt", "SelfTestLogic", "DailySphere", "WakeHold" };
+                "RrHygiene", "SleepNight", "SleepStagerV3", "TrendStats", "Baseline", "SleepDebt", "SelfTestLogic", "DailySphere", "WakeHold",
+                "HoldRun", "LadderFit", "RailRung", "StrapCorners", "OffSkinGate" };      // 0.127.0: the Scale lab's new pure classes
         for (String cls : pure) {
             File f = T.repo("app/src/main/java/com/noop/mgecg/" + cls + ".java");
             if (!f.exists()) { T.ok(cls + " exists", false); continue; }
