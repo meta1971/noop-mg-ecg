@@ -204,11 +204,11 @@ public final class DailySphereTest {
         f.asleepMin = 405; f.usualAsleepMin = 430; f.heartNow = 62.4; f.heartUsualNow = 60.2; f.loadSoFar = 7.25; f.loadUsualSoFar = 9; f.stressHighMin = 35; f.stressHighUsual = 41.6;
         ch = DailySphere.chips(f);
         T.eq("chip asleep", "6 h 45 asleep · usual 7 h 10", ch[0]); T.eq("chip heart", "62 bpm still · usual 60", ch[1]);
-        T.eq("chip load", "7.3 so far · usual 9.0", ch[2]); T.eq("chip stress", "35 min high · usual 42", ch[3]);
+        T.eq("chip load (0.128.0: names its unit)", "7.3 load points so far · usual 9.0", ch[2]); T.eq("chip stress", "35 min high · usual 42", ch[3]);
         T.eq("chips: no sleep", "no sleep seen in this window", DailySphere.chips(base())[0]);
-        DailySphere.DayCol d1 = new DailySphere.DayCol(), d2 = new DailySphere.DayCol(); d1.label = "Yesterday"; d2.label = "Today"; d1.steps = 12034.4; d1.stillHr = 61.5; d1.ecg = 2; d2.steps = 4000;
+        DailySphere.DayCol d1 = new DailySphere.DayCol(), d2 = new DailySphere.DayCol(); d1.label = "Yesterday"; d2.label = "Today"; d1.steps = 12034.4; d1.stillHr = 61.5; d1.ecg = 2; d2.steps = 4000; d1.effort = 9.34;
         List<String[]> td = DailySphere.twoDays(d1, d2);
-        T.eq("two days: 6 rows", 6, td.size()); T.eq("two days: steps", "12034", td.get(1)[1]); T.eq("two days: unknown effort", "—", td.get(2)[2]);
+        T.eq("two days: 6 rows", 6, td.size()); T.eq("two days: steps", "12034", td.get(1)[1]); T.eq("two days: unknown effort", "—", td.get(2)[2]); T.eq("two days: effort with one decimal (0.128.0, as the ring and page)", "9.3", td.get(2)[1]);
         T.eq("two days: still heart rate", "62 bpm", td.get(4)[1]); T.eq("two days: no ECG count", "—", td.get(5)[2]);
         List<String[]> fl = DailySphere.fatLanes(new String[] { "Sleep", "Work load" }, new double[] { 63.4, Double.NaN }, new double[] { 12.44, Double.NaN });
         T.eq("fatigue lane row", "63  ·  12.4 pts", fl.get(0)[1]); T.eq("fatigue lane not worked out", "not worked out", fl.get(1)[1]);
@@ -216,6 +216,26 @@ public final class DailySphereTest {
         List<String> ms = DailySphere.marksSince(mk, T0, UTC);
         T.eq("marks today: 2, in time order", 2, ms.size()); T.eq("marks today: first", "08:00  Caffeine", ms.get(0));
         T.ok("legend says it is an estimate with no ground truth", DailySphere.legend().contains("no ground truth"));
+
+        // ---- 0.128.0: the nights behind the Asleep 'usual' (chip and dotted line): the newest 14 in the 30 days before last night's bed
+        long ref = T0 - 5400L;                                        // last night's bed, 22:30
+        long[] beds = new long[64]; int nb = 0;
+        for (int k = 60; k >= 1; k--) { if (k >= 3 && k <= 5) continue; beds[nb++] = ref - k * 86400L; }       // oldest first, as HealthModel sorts them; a 3-night gap (k = 3, 4, 5)
+        beds[nb++] = ref; beds[nb++] = ref + 86400L;                  // last night itself and a later one: never in its own usual
+        int[] pick = DailySphere.usualNights(beds, nb, ref);
+        T.eq("usual nights: 14 (USUAL_NIGHTS_MAX)", 14, pick.length);
+        T.eq("usual nights: the newest first (1 day before)", ref - 86400L, beds[pick[0]]);
+        T.eq("usual nights: the gap is skipped (2nd = 2 days, 3rd = 6 days before)", ref - 6 * 86400L, beds[pick[2]]);
+        T.eq("usual nights: the 14th is 17 days before (1, 2, 6..17)", ref - 17 * 86400L, beds[pick[13]]);
+        boolean noOld = true, noSelf = true; for (int p : pick) { if (beds[p] < ref - 30 * 86400L) noOld = false; if (beds[p] >= ref) noSelf = false; }
+        T.ok("usual nights: none older than 30 days", noOld); T.ok("usual nights: not last night or later", noSelf);
+        long[] fewN = { ref - 45 * 86400L, ref - 40 * 86400L, ref - 30 * 86400L, ref - 30 * 86400L - 1, ref - 2 * 86400L, ref - 86400L };
+        int[] fp = DailySphere.usualNights(fewN, fewN.length, ref);
+        T.eq("usual nights: only 3 in 30 days -> 3 (no older night tops it up)", 3, fp.length);
+        T.ok("usual nights: exactly 30 days before is in, a second more is out", fp.length == 3 && fewN[fp[2]] == ref - 30 * 86400L);
+        T.eq("usual nights: all older than 30 days -> none", 0, DailySphere.usualNights(new long[] { ref - 31 * 86400L, ref - 50 * 86400L }, 2, ref).length);
+        T.eq("usual nights: n limits the array", 1, DailySphere.usualNights(new long[] { ref - 86400L, ref - 2 * 86400L }, 1, ref).length);
+        T.eq("usual nights: an unknown bed (0) is left out", 1, DailySphere.usualNights(new long[] { 0L, ref - 86400L }, 2, ref).length);
 
 
         // ---- clock changes and half-hour zones (the review of 8 Dec: midnights were taken as a0's midnight + 24 h)

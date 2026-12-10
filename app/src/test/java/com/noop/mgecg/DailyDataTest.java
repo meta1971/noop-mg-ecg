@@ -93,6 +93,44 @@ public final class DailyDataTest {
         T.eq("model: the two raised hours are the bright ones (+12 and +6 bpm)", 4, bright); T.eq("model: load blocks (yesterday 9, 10, 11 and today 9 = 4 hours x 2)", 8, load);
         T.eq("model: stress blocks (yesterday and today 11:00-12:00)", 4, stress);
 
+        // 0.128.0: the Asleep 'usual' rests on the NEWEST 14 nights in the 30 days before last night, oldest-first list (as HealthModel sorts it), a 3-night gap, 30 old nights beyond 30 days
+        HealthModel.Data hd = new HealthModel.Data(); hd.nights = new ArrayList<>();
+        long lastBed = T0 - 5400L;                                                          // last night 22:30-06:30
+        for (int k = 60; k >= 0; k--) {
+            if (k >= 3 && k <= 5) continue;                                                 // the gap
+            if (k >= 21 && k <= 30) continue;                                               // nothing between 21 and 30 days back
+            TodayModel.NightStat s = new TodayModel.NightStat();
+            boolean old = k > 30;
+            s.bed = old ? T0 + 3600L - k * 86400L : lastBed - k * 86400L;                   // old nights: bed 01:00, 9 h in bed; recent: 22:30, 8 h
+            s.end = s.bed + (old ? 9 : 8) * 3600L;
+            s.tstH = k == 0 ? 6.5 : old ? 9.5 : 6.0 + 0.1 * k;                              // recent nights 6.1, 6.2, 6.6 ... 8.0 h, every one different
+            hd.nights.add(s);
+        }
+        TodayModel.NightStat part = new TodayModel.NightStat(); part.bed = lastBed - 86400L + 600L; part.end = part.bed + 3 * 3600L; part.tstH = 2.0; part.partial = true; hd.nights.add(part);      // a partial night: left out
+        DailySphere.In hn = DailyData.fill(hd, A0, NOW, UTC, null, new ArrayList<DailySphere.Mark>());
+        T.near("asleep usual: last night 6.5 h", 390.0, hn.asleepMin, 1e-9);
+        T.near("asleep usual = median of nights 1, 2, 6..17 days back (7.0 and 7.1 h -> 423 min; the oldest 14 gave 570, all 17 recent 432)", 423.0, hn.usualAsleepMin, 1e-6);
+        T.eq("dotted line on the same nights: bed 22:30 (all nights ever stored gave 01:00)", 37800L, hn.usualBedAfterNoon);
+        T.eq("dotted line on the same nights: 8 h in bed (all nights gave 9 h)", 28800L, hn.usualSleepLen);
+        HealthModel.Data od = new HealthModel.Data(); od.nights = new ArrayList<>();
+        for (int k = 45; k >= 0; k -= 1) { if (k > 0 && k < 31) continue; TodayModel.NightStat s = new TodayModel.NightStat(); s.bed = lastBed - k * 86400L; s.end = s.bed + 8 * 3600L; s.tstH = k == 0 ? 6.5 : 9.0; od.nights.add(s); }
+        DailySphere.In on = DailyData.fill(od, A0, NOW, UTC, null, new ArrayList<DailySphere.Mark>());
+        T.ok("only nights older than 30 days: no usual on the chip and no dotted line", Double.isNaN(on.usualAsleepMin) && on.usualBedAfterNoon == -1L && on.asleepMin == 390.0);
+        // review 0.128.0: exactly 3 earlier nights is enough; the 30-day edge counts from last night's bed, not from now; a night over 16 h in bed is not in the chip's usual
+        for (int sc = 0; sc < 3; sc++) {
+            HealthModel.Data ed = new HealthModel.Data(); ed.nights = new ArrayList<>();
+            long xb = sc == 1 ? lastBed - 30 * 86400L + 3600L : lastBed - 4 * 86400L;          // sc 1: inside 30 days of last night's bed, outside 30 days of now
+            long[] eb = { xb, lastBed - 3 * 86400L, lastBed - 2 * 86400L, lastBed - 86400L, lastBed };
+            double[] et = { 9.0, 7.0, 7.2, 7.4, 6.5 };
+            for (int q = 0; q < eb.length; q++) {
+                if (sc == 0 && q == 0) continue;
+                TodayModel.NightStat s = new TodayModel.NightStat(); s.bed = eb[q]; s.end = s.bed + (sc == 2 && q == 0 ? 17 : 8) * 3600L; s.tstH = et[q]; ed.nights.add(s);
+            }
+            DailySphere.In en = DailyData.fill(ed, A0, NOW, UTC, null, new ArrayList<DailySphere.Mark>());
+            T.near(sc == 0 ? "asleep usual: exactly 3 earlier nights is enough (7.2 h)" : sc == 1 ? "asleep usual: 30 days counted from last night's bed (the 9 h night counts: 7.3 h)"
+                    : "asleep usual: a night of 17 h in bed is left out of the chip's usual (7.2 h)", sc == 1 ? 438.0 : 432.0, en.usualAsleepMin, 1e-6);
+        }
+
         // a clock-change day: today's day start is 04:00 LOCAL (25 h after yesterday's 04:00 here), and today's load goes to the hours from there
         TimeZone lon = TimeZone.getTimeZone("Europe/London");
         long ca0 = DailySphereTest.at(lon, 2026, 10, 24, 4, 0), cds = DailySphereTest.at(lon, 2026, 10, 25, 4, 0), cnow = DailySphereTest.at(lon, 2026, 10, 25, 12, 0);
