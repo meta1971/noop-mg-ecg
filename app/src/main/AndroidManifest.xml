@@ -253,6 +253,11 @@
             android:name=".BackupReceiver"
             android:exported="false" />
 
+        <!-- 0.129.0 (SAFEKEEP): the share sheet says which app he picked for this week's backup zip; not exported, no permission -->
+        <receiver
+            android:name=".BackupShareReceiver"
+            android:exported="false" />
+
         <service
             android:name=".BackupService"
             android:exported="false"
