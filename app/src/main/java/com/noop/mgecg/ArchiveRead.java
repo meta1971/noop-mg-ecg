@@ -59,7 +59,8 @@ final class ArchiveRead {
     }
 
     private static final Map<String, List<Entry>> CACHE = new LinkedHashMap<String, List<Entry>>(64, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, List<Entry>> e) { return size() > 600; } };
+        // ArchiveRead.Entry spelled out: inside a LinkedHashMap subclass a bare 'Entry' is java.util.Map.Entry when compiled against android.jar (0.129.0 CI fix)
+        @Override protected boolean removeEldestEntry(Map.Entry<String, List<ArchiveRead.Entry>> e) { return size() > 600; } };
 
     /** The files packed in one zip, name order (never the index itself, a folder or a name with a path). Cached by path, size and write time of the zip. */
     static List<Entry> entries(File zip) throws IOException {
