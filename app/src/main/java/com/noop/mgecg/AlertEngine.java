@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.1 (10 Dec 2026): (SPO2MARK) the Heart Watch SpO2 change reads 'points' (it is a difference of percentages).
+
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): Result.win24 keeps the rhythm windows of the last 24 h (start, nr, n, hr, flags) for the Heart Watch lane ring; no number changes.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) NIGHT SIGNS judge each signal against THE usual (UsualRule): the 25th-75th percentile of the nights of 3 h or more in the 30 days before
 //   (at least 7 for Heart Watch), z = band widths beyond the nearer edge in the worse direction (0 inside). 'Away' (was robust z 2) = more than one band width out (= the Trends ring's
@@ -130,7 +132,7 @@ final class AlertEngine {
             case 1: return String.format(Locale.UK, "%+.0f %%", 100.0 * (now / usual - 1.0));
             case 2: return String.format(Locale.UK, "%+.1f °C", now - usual);
             case 3: return String.format(Locale.UK, "%+.1f per min", now - usual);
-            default: return String.format(Locale.UK, "%+.0f %%", now - usual);
+            default: return String.format(Locale.UK, "%+.0f points", now - usual);      // 0.129.1: SpO2 change in percentage points, not a relative %
         }
     }
 

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.1 (10 Dec 2026): comment only: R20 blocks 1 and 2 hold samples only while an SpO2 window runs (they were noted as never filled).
+
 // FILE VERSION 0.109.0 (3 Dec 2026, X7; round 3 X7d): r21Samples(): an R21 frame holding 99 samples (byte 24, the 100th all zero) is read as 99, for the report's motion trace (EcgAux) only;
 //   motion() (DayLog saving) stays exactly 0.108.2 (100 samples), as do the live LiveMotion / RingGuard.
 /**
@@ -11,8 +13,9 @@ package com.noop.mgecg;
  *      LE gyroscope x,y,z (100 each, 16.384 counts per degree/second). Checked 22 Oct 2026: |a| 1.0014 g on a still wrist.
  * R20: five blocks of 422 bytes from byte 26. Block byte 0 = samples in the block (25 in the first, partial record, otherwise 50);
  *      bytes 1-3 LED A (driver byte, current u16 in units of 0.01 mA); 4-6 LED B; slot A = samples at block+21 and slot B at
- *      block+221, 4-byte LE signed 24-bit. Blocks: 0 green (the pulse), 1 red and 2 spare (configured but no samples on this
- *      strap), 3 infrared (LED current 0), 4 ambient (dark reference).
+ *      block+221, 4-byte LE signed 24-bit. Blocks: 0 green (the pulse), 1 and 2 = the SpO2 pair (driver 3 at 127.5 mA, driver 2 at
+ *      53 mA): they hold samples ONLY while an SpO2 window runs (0.129.1: 93 of 85,686 stored frames, 3 Dec 14:27-14:28 and 6 Nov 22:22,
+ *      A741 / A742; zero in every other frame), 3 (LED current 0) and 4 ambient (dark reference).
  */
 final class AuxSummary {
     private AuxSummary() {}

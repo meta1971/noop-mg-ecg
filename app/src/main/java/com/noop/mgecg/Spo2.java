@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.1 (10 Dec 2026): comment only (value range seen on three straps).
+
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) the per-second gate is the pulse lock (byte 108 above its floor of -128) plus a still wrist (accel step @41 at most 0.05 g in that
 //   second and in the records of the seconds either side) instead of 'byte 108 >= 30': byte 108 is a log pulse power index (SL12, A677), not a signal-to-noise ratio, and among locked
 //   seconds it reads HIGHER while moving. One rule everywhere: SleepNight's night numbers (it had an ungated 70-100 path with a one-second 'lowest') now come from here, over the
@@ -20,7 +22,7 @@ import java.util.Locale;
  *
  * While the wearer sleeps the strap runs a measurement of about 30 s roughly every 20 minutes. During it the
  * AGC words 2 and 3 leave their constants ({@link R18Codec#spo2Window}) and byte 82 carries a percentage-like
- * value (93-100 on this strap), with a few other small codes (2, 8, 16, 32, 128-160) that are flags, not
+ * value (85-100 seen on straps A / B / C), with a few other small codes (2, 8, 16, 32, 128-168) that are flags, not
  * percentages. 0.122.0 rule: a second counts only when byte 82 is 76-99 (flag words and the value 100 are left
  * out), the pulse is locked (byte 108 as int8 above its floor of -128), the wrist is still (accel step @41 at most
  * 0.05 g in that second and in the seconds either side) and it is not one of the first 4 seconds of the window

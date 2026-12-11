@@ -262,7 +262,7 @@ final class StrapData {
             int fit = (R18Codec.u8(f, 81) >> 2) & 3;
             r.add(row(H, "Strap fit check", fit == 0 ? "settled" : "flag " + fit, "byte 81 bits 2-3, the strap's passive fit classifier; non-zero with movement and a lost pulse lock"));
             r.add(row(H, "Heart-rate source", (R18Codec.u8(f, 36) & 0x10) != 0 ? "infrared" : "green", "byte 36 bit 4"));
-            r.add(row(H, "SpO2 channels", R18Codec.spo2Window(f) ? "measuring (red and infrared on)" : "idle", "gain words 2 and 3; they switch on only in the overnight SpO2 windows"));
+            r.add(row(H, "SpO2 channels", R18Codec.spo2Window(f) ? "measuring (red and infrared on)" : "idle", "gain words 2 and 3; they switch on only in the SpO2 windows (strap sleep state, every 20 min; the marker values change with the strap's gain)"));
         }
         r.add(row(H, "Signal-quality value", String.format(L, "%.3f", R18Codec.f32(f, 113)), "bytes 113 to 116 (float); about -5.3 when clean, moves toward -2 with motion"));
         r.add(row(H, "Pulse-search counter", String.valueOf(R18Codec.u8(f, 36) & 15), "byte 36 low nibble: steps about every 5 s while the pulse is not locked, almost never when it is (INFERRED)"));

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.129.1 (10 Dec 2026): (SPO2MARK) Rest SpO2 chart: the scale starts below 90 when a window does (it clamped 85 to 90).
+
 // FILE VERSION 0.119.0 (6 Dec 2026): STAGE is StageRingLayout.COL, the colour-blind-safe stage palette of the new night ring and hypnogram (awake warm white, light sky blue, deep indigo, REM orange;
 //   was amber, lilac, indigo, cyan: light vs deep dE2000 9 and light vs REM 0.6 for deuteranopes), so the Rest page's stage bar, rows, pips and Today's legend dots match the ring. Nothing else changed.
 // FILE VERSION 0.117.0 (6 Dec 2026): NavBar accessibility (plan117 F9): five virtual nodes through an AccessibilityNodeProvider ("Today, tab 1 of 5, selected", role Button, explore by touch), a long press on the ECG button and TalkBack's long-click action "Start ECG reading" (setOnLongTab); pure layout / nearest / tabEdges / tabDescription helpers, the drawing unchanged.
@@ -356,6 +358,7 @@ final class HealthViews {
             for (Spo2.Window x : ws) if (x.median >= 0 && x.valid >= Spo2.MIN_VALID_SECONDS) { use.add(x); t0 = Math.min(t0, x.start); t1 = Math.max(t1, x.end); }
             if (use.size() < 2 || t1 <= t0) return;
             float lo = 90f, hi = 100f;
+            for (Spo2.Window x : use) lo = Math.min(lo, Math.max((float) Spo2.LO, x.median - 1f));      // 0.129.1: the scale goes below 90 when a window does (B / C have 85), so no point is clamped
             Paint dash = new Paint(Paint.ANTI_ALIAS_FLAG), tx = new Paint(Paint.ANTI_ALIAS_FLAG);
             dash.setStyle(Paint.Style.STROKE); dash.setColor(0x96F2B35B); dash.setStrokeWidth(dp(c, 1));
             dash.setPathEffect(new DashPathEffect(new float[] {dp(c, 3), dp(c, 5)}, 0));

@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// 0.129.1 (10 Dec 2026, SPO2MARK): spo2Window = both SpO2 LED current steps active (low nibble of bytes 78 and 80 in 1-11), not the exact 11,114,7 (missed every window from 6 Dec).
 // 0.123.0 (8 Dec 2026, EXPORTFIX): scanFile(file, v, chunk, sel): frames are looked at in place and only the wanted ones copied (export: stored ECG and pulse packets).
 // 0.69.0 (17 Nov 2026): CSV header column 'cadence' renamed 'step_interval' (the field is an interval, about x 5 ms, decode log 205.4); no reader by that name exists in the repo. Exports made before 0.69.0 keep the old name.
 
@@ -13,12 +14,13 @@ import java.util.zip.CRC32;
  * bytes 69-70 = cell temperature and 71-72 = ambient temperature (i16, tenths of a degree C; bytes 70 and 72 are their high bytes, 1 once the value reaches 25.6 C);
  * bytes 73-74 = skin temperature (i16, hundredths of a degree C; -5000 = unavailable); bytes 75/77/79 = packed per-channel AGC state words;
  * byte 81 bits 4-5 = strap sleep state, byte 82 = SpO2 estimate/status; byte 40 = optical quality score (255 clean); bytes 113-116 = a per-second signal-quality float32
- * (byte 116 is only its top byte, so its 192 to 191 changes mean nothing by themselves); bytes 78-80 = 11,114,7 (or 11,98,6) mark the sleep-only byte-82 window;
+ * (byte 116 is only its top byte, so its 192 to 191 changes mean nothing by themselves); bytes 78-80 mark the sleep-only byte-82 window (11,114,7 or 11,98,6 to 4 Dec,
+ * 11,178,7 / 7,178,7 from 6 Dec; 0.129.1: the window is the low nibbles of 78 and 80 both in 1-11, see spo2Window);
  * bytes 38-39 are extra HR estimates that went to zero after 26 Sep 2026.
  * Census of 48,745 records (18 Oct 2026): byte 35 bits 6:5 repeat the sleep state of byte 81 (100%), its bits 3:0 look random (0-15, not a counter), bit 4 never set;
  * byte 34 is a fixed 5.02 s cycle (0.1991 Hz on two runs two days apart; not physiological, not locked to the 1 s record clock); byte 105 is non-zero
  * almost only while pulse SNR (byte 108 as int8) sits at its floor of -128, i.e. pulse lock lost; AGC word 1 (75-76) is the only live one, words 2 and 3
- * (77-78, 79-80) are 3073 and 3074 except in the sleep-only window (78-80 = 11,114,7); constant bytes: 0-9, 14, 18, 21, 38, 39, 60-62, 64-68, 77, 83-104, 110-112, 117-119.
+ * (77-78, 79-80) are 3073 and 3074 except in the sleep-only window (low nibbles of 78 and 80 not 12); constant bytes: 0-9, 14, 18, 21, 38, 39, 60-62, 64-68, 77, 83-104, 110-112, 117-119.
  * Pure Java on purpose, so it can be tested off the phone. RESEARCH ONLY.
  */
 final class R18Codec {
@@ -47,7 +49,10 @@ final class R18Codec {
     static double skinC(byte[] f) { return i16(f, 73) / 100.0; }
     static boolean skinOk(byte[] f) { return i16(f, 73) != -5000; }
     static String activityName(int code) { return code == 0 ? "none" : code == 1 ? "walk" : code == 2 ? "run" : "code" + code; }
-    static boolean spo2Window(byte[] f) { return u8(f, 78) == 11 && u8(f, 79) == 114 && u8(f, 80) == 7; }
+    /** 0.129.1: an SpO2 window second = both red / infrared LED current steps active (low nibble of bytes 78 and 80 in 1-11; 12 = channel idle, the value outside
+     *  every window). Until 0.129.0 this matched only 11,114,7 exactly; from the night of 6 Dec (after strap A's reboot) the strap uses 11,178,7 and 7,178,7, so the app
+     *  saw no SpO2 window on copy A from 6 Dec (A739-A740: 0627 export, 3,532 byte-82 seconds, the nibble rule = byte 82 non-zero second for second, 0 others). */
+    static boolean spo2Window(byte[] f) { int a = u8(f, 78) & 0x0F, b = u8(f, 80) & 0x0F; return a >= 1 && a <= 11 && b >= 1 && b <= 11; }
     static boolean rawActive(byte[] f) { return (u8(f, 10) & 0x80) == 0; }
     /** 0.53.6: byte 10 bit 1 = the battery pack is attached (25,039 s, all inside pack sessions; decode log 169.1). */
     static boolean packAttached(byte[] f) { return (u8(f, 10) & 0x02) != 0; }

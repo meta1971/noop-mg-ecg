@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.129.1 (10 Dec 2026): (SPO2MARK) NIGHT_RULE 12: stored nights are rebuilt once with the corrected SpO2 window rule (R18Codec.spo2Window). The 24-h summary counts SpO2 windows with Spo2.windows (one count; the edge count had no gap test) and drops 'sleep-only'.
 
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) the history ingest no longer calls StorageScreen.autoTrim (removed): nothing deletes H10 ECG files after a pull. Nothing else changed.
 // FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) the two night texts ask MIN(ts) and MAX(ts) of r18 as two sub-queries: "SELECT MIN(ts), MAX(ts)" in one select is a full table scan in SQLite (0.5 s desktop on 3.96 M rows, seconds on a phone, holding the database), each alone is a primary-key lookup. Same values.
@@ -445,7 +446,8 @@ final class DayLog {
      *  9 (0.122.0, B122-N1) = SleepNight night rule 9 (frame bridge, main cluster, gap bridge, doze share, strap-off join) and the n_rec / partial columns.
      *  9 (0.122.0, B122-N2) = the vitals over asleep seconds (SleepNight.vitals) and SpO2 by Spo2's gated rule.
      *  10 (0.122.0, INT122) = both parts together (each part alone bumped 8 -> 9; 10 so a test build of either part also rebuilds its stored nights once). */
-    static final int NIGHT_RULE = 11;      // 0.123.0 (RINGBUILD): 11 = the night's end, first sleep, low time, beat coverage and V3's stage minutes stored (COLS_123); one rebuild
+    static final int NIGHT_RULE = 12;      // 0.129.1 (SPO2MARK): 12 = SpO2 windows by the LED-step rule (R18Codec.spo2Window); stored nights rebuilt once so 6 Dec on get their SpO2
+    // was: NIGHT_RULE = 11;      // 0.123.0 (RINGBUILD): 11 = the night's end, first sleep, low time, beat coverage and V3's stage minutes stored (COLS_123); one rebuild
     /** 0.121.0: one nightStats at a time: a rebuild now runs V3 once per stored night (about a second each), and two threads (Today's load, the daily thread, the ring
      *  pages) must not do it twice; a second caller waits, then reads the stored rows. */
     private static final Object NIGHTS_LOCK = new Object();
@@ -702,8 +704,9 @@ final class DayLog {
                 if (!skin.isEmpty()) { Double[] a = skin.toArray(new Double[0]); Arrays.sort(a); s.append(String.format(Locale.US, "skin temperature median %.2f C (%.1f-%.1f)\n", a[a.length / 2], a[0], a[a.length - 1])); }
                 s.append(String.format(Locale.US, "band state SLEEP %.1f h | activity: still %.1f h, walk %d min, run %d min\n", sleep / 3600.0, still / 3600.0, walk / 60, run / 60));
                 s.append("step counter rose by ").append(stepsSum).append(" (partial coverage counts only what was pulled)\n");
-                s.append("sleep-only byte-82 measurement windows: ").append(bursts).append('\n');      // 0.122.0: the ungated 'median value' (byte 82 70-100) is gone: one SpO2 rule, the line below
-                s.append(Spo2.describe(Spo2.summarize(Spo2.windows(recs)))).append('\n');
+                List<Spo2.Window> spw = Spo2.windows(recs);      // 0.129.1: one count, by Spo2's own window split (the edge count 'bursts' had no gap test)
+                s.append("SpO2 measurement windows (strap sleep state): ").append(spw.size()).append('\n');
+                s.append(Spo2.describe(Spo2.summarize(spw))).append('\n');
                 s.append(String.format(Locale.US, "raw ECG/optical collection was active for %d s\n", raw));
             }
             Cursor e = d.rawQuery("SELECT kind, COUNT(*) FROM events WHERE ms >= ? GROUP BY kind", new String[] {String.valueOf(since * 1000L)});
