@@ -125,7 +125,22 @@ public final class EcgBarTest {
         T.ok("Heart tab: a title without the tag is caught", !htm.replace("heartHead.setTag(HEAD_TAG);", "").contains("heartHead.setTag(HEAD_TAG);"));
         T.ok("onPause stops the bar's 15 s reload", ha.contains("ui.removeCallbacks(liveTick); ui.removeCallbacks(barTick);"));
         String nl = TrendsOffMainTest.code(T.text("app/src/main/java/com/noop/mgecg/NewLookActivity.java"));
-        T.ok("NewLookActivity records the reading start in memory when it first sees it running", nl.contains("static volatile long lastReadingStartMs;") && nl.contains("if (!sawRunning) lastReadingStartMs = System.currentTimeMillis(); sawRunning = true;"));
+        T.ok("NewLookActivity records the reading start in memory when it first sees it running", nl.contains("static volatile long lastReadingStartMs;") && nl.contains("if (!sawRunning || lastRunningState == 0) lastReadingStartMs = System.currentTimeMillis(); sawRunning = true;"));
+        int lv = nl.indexOf("private void leaveToNewApp()"); String lvm = lv < 0 ? "" : nl.substring(lv, TrendsOffMainTest.close(nl, nl.indexOf('{', lv)) + 1);
+        T.ok("leaving the reading page clears sawRunning (the next reading, on any path, stamps its own start)", lvm.contains("boolean ran = sawRunning;") && lvm.contains("sawRunning = false;") && lvm.indexOf("sawRunning = false;") > lvm.indexOf("boolean ran = sawRunning;") && lvm.indexOf("sawRunning = false;") < lvm.indexOf("if (ran) lastReadingEndMs"));
+        T.ok("a stamp that does not re-arm on a stop-to-run flip is caught", !nl.replace(" || lastRunningState == 0", "").contains("lastRunningState == 0) lastReadingStartMs"));
+        T.ok("ReadingsActivity stops its folder poll in onPause", ra.contains("onPause() { super.onPause(); resumed = false; ui.removeCallbacks(pollLand); }"));
+        // a stale start (the first reading of the process, hours back) must not pull the match window back
+        long stale = end - 5 * 3600000L;
+        T.ok("stale start (5 h before the end) is not known", !EcgBar.startKnown(end, stale));
+        T.eq("stale start: the end rule applies", end - 5 * MIN, EcgBar.matchFrom(end, stale));
+        T.eq("stale start: a report 4 h old does not make the bar green", EcgBar.PENDING, EcgBar.state(end, stale, 0L, end + 2 * MIN, end - 4 * 3600000L));
+        T.eq("stale start: the shown time is the end", end, EcgBar.shownMs(end, stale));
+        T.ok("start 25 min before the end is known (a reading plus time on the result page; the end is stamped at LEAVE)", EcgBar.startKnown(end, end - 25 * MIN));
+        T.eq("start 25 min before the end: its report still lands", EcgBar.READY, EcgBar.state(end, end - 25 * MIN, 0L, end + 2 * MIN, end - 25 * MIN));
+        T.ok("start 2 h before the end is still known", EcgBar.startKnown(end, end - 120 * MIN));
+        T.ok("start 2 h + 1 ms before the end is not", !EcgBar.startKnown(end, end - 120 * MIN - 1L));
+        T.ok("ReadingsActivity arms the folder poll only while resumed", ra.contains("if (resumed && pendingNow()) ui.postDelayed(pollLand, 10000L);") && ra.contains("resumed = false; ui.removeCallbacks(pollLand);") && ra.contains("resumed = true; reload();"));
         T.ok("the start is not stored anywhere (no preference, file or database in that line)", !nl.contains("lastReadingStartMs\"") && count(nl, "lastReadingStartMs") == 2);
         // page=true without labels draws exactly what page=false draws (the flag sits on shared cached models)
         LaneRingLayout.Model pm = RingOpsTest.days();
