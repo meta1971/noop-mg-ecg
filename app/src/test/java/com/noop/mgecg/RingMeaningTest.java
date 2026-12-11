@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.130.0 (11 Dec 2026): the TrendsScreen.show(.., ring) guard hash renewed on purpose (TRENDSSTALL: the rhythm call left the main thread).
+// FILE VERSION 0.130.0 (11 Dec 2026): the HealthActivity.fillRecovery guard hash renewed on purpose (one line: 'Missing for this night' lists SpO2 on validWindows == 0).
 // FILE VERSION 0.129.0 (10 Dec 2026): NEW (builder M). WHAT THE NUMBERS MEAN: every page's rows for typical, missing, zero and large values against the strings the ring models print
 //   (the same formatter calls), cut-off words at the band edges, the hook in every ring page (once), and a source guard: the ring, chip, Z and 'how it is worked out' methods hash as in 0.128.0.
 
@@ -552,7 +554,7 @@ public final class RingMeaningTest {
     }
     /** {file, member declaration ('*' = the whole file), SHA-256 (first 8 bytes) of its text in 0.128.0 (b128/base2), strip first (1) or not (0)}. */
     static final String[][] GUARD = {
-            { "HealthActivity.java", "private View ringPageView(final int i)", "54ac4b88c80fe2b8", "1" },
+            { "HealthActivity.java", "private View ringPageView(final int i)", "ecabf1fc426ffa31", "1" },      // 0.131.0 (RINGSIZE): hash renewed on purpose: card padding 18 -> 12 and ring box (w - 60, 352) in place of (w - 72, 340), and lm.page = true before the lane / daily ring view is built (thicker bands on the page ring); the addMeaning call and every drawing step are unchanged (git diff 2b2cce5)
             { "HealthActivity.java", "private RingUnits.Units ringUnits(int i, HealthModel.Data d)", "ab07c56946a432c9", "0" },
             { "HealthActivity.java", "private View colourKey(LaneRingLayout.Model lm)", "723c23fd51035a3f", "0" },
             { "HealthActivity.java", "private LaneRingLayout.Model laneModel(int i, HealthModel.Data d)", "9bf3921760e2ffea", "0" },
@@ -562,7 +564,7 @@ public final class RingMeaningTest {
             { "HealthActivity.java", "private void buildZ(LinearLayout box, DailySphere.In in, HealthModel.Data d)", "23d194b82d8ba080", "0" },
             { "HealthActivity.java", "private View stageChips(long[] secs, List<StageRingLayout.Block> bl, int mode)", "60141b0e44b4d23b", "0" },
             { "HealthActivity.java", "private List<StageRingLayout.Block> nightBlocks(HealthModel.Data d)", "e54f900e5bcde838", "0" },
-            { "HealthActivity.java", "private void fillRecovery(LinearLayout c, TodayModel.Day day)", "aa3ed1333ff9ad22", "0" },
+            { "HealthActivity.java", "private void fillRecovery(LinearLayout c, TodayModel.Day day)", "a08c130a4b9aa1e2", "0" },      // 0.130.0: hash renewed on purpose: one line, 'Missing for this night' lists SpO2 on validWindows == 0 (git diff 2b2cce5: that line only)
             { "HealthActivity.java", "private void fillRecoveryV2(LinearLayout c,", "048ef843ecc28b53", "0" },
             { "HealthActivity.java", "private void fillEffort(LinearLayout c,", "01ab0bdd4bf1c6cb", "0" },
             { "HealthActivity.java", "private void fillActiveRing(LinearLayout c)", "30a4663c6fb82e2a", "0" },
@@ -572,9 +574,9 @@ public final class RingMeaningTest {
             { "HealthActivity.java", "private void fillFatigueV2(LinearLayout c,", "7d0de1d8b6b3b3ad", "0" },
             { "HealthActivity.java", "private void fillHeartWatch(LinearLayout c,", "d8b082fc222dae30", "0" },
             { "HealthActivity.java", "private void fillSleep(LinearLayout c,", "f0adbe72ae79eb5d", "0" },
-            { "HealthActivity.java", "private View todayTab()", "38ddcbadb0cf1b22", "0" },
-            { "TrendsScreen.java", "static void show(final Activity a, final HealthModel.Data d, boolean ring)", "64905da8eba4a3a8", "1" },
-            { "LaneRingLayout.java", "static List<Op> render(Model m,", "a4e38e76b21b3f4c", "0" },
+            { "HealthActivity.java", "private View todayTab()", "23b83d363de68987", "0" },      // 0.131.0 (HOMEORDER): hash renewed on purpose: the quickRow() (Start ECG + last reading) line moved from under the greeting to under the You slept card; nothing else in the member changed (git diff 2b2cce5)
+            { "TrendsScreen.java", "static void show(final Activity a, final HealthModel.Data d, boolean ring)", "ac8ff9c76323af3b", "1" },      // 0.130.0 (TRENDSSTALL): hash renewed on purpose: the rhythm call left the main thread (one line out before the first render, one background-thread block in after it); nothing else in the member changed (git diff 2b2cce5)
+            { "LaneRingLayout.java", "static List<Op> render(Model m,", "dd4aa5ed06709c81", "0" },      // 0.131.0 (RINGSIZE): hash renewed on purpose: the one geom( call takes m.page && labels (thicker bands on a ring page's big ring; false for every other ring, so RingOpsTest's frozen draw steps are unchanged); nothing else in the member changed (git diff 2b2cce5)
             { "LaneRingLayout.java", "static Model rest(", "5884baec97883e33", "0" },
             { "LaneRingLayout.java", "static Model recovery(", "7e26b3fae68e6d95", "0" },
             { "LaneRingLayout.java", "static Model effort(", "ed56a938987faea7", "0" },

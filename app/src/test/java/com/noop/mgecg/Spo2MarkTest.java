@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.130.0 (11 Dec 2026): two checks for the v1 Recovery page 'Missing for this night' SpO2 test (validWindows == 0).
 // FILE VERSION 0.129.1 (10 Dec 2026): (SPO2MARK) SpO2 window seconds by the LED-step rule: the markers seen before and after 6 Dec all count; the idle value never does.
 
 import java.util.ArrayList;
@@ -65,6 +66,12 @@ public final class Spo2MarkTest {
         T.ok("Rest SpO2 chart scale follows a window below 90 (no clamp to 90)", hv.contains("lo = Math.min(lo, Math.max((float) Spo2.LO, x.median - 1f))"));
         T.ok("Heart Watch SpO2 change is printed in points", ae.contains("\"%+.0f points\", now - usual") && !ae.contains("default: return String.format(Locale.UK, \"%+.0f %%\", now - usual)"));
         T.ok("24-h summary counts windows with Spo2.windows and no longer says 'sleep-only'", dl.contains("SpO2 measurement windows (strap sleep state)") && !dl.contains("sleep-only byte-82 measurement windows"));
+        // 0.130.0: 'Missing for this night' (v1 Recovery page) must test validWindows, Spo2.summarize never returns null
+        Spo2.Summary none = Spo2.summarize(new java.util.ArrayList<Spo2.Window>());
+        T.ok("Spo2.summarize of no windows is a Summary with validWindows 0, never null", none != null && none.validWindows == 0);
+        String ha = T.text("app/src/main/java/com/noop/mgecg/HealthActivity.java");
+        T.ok("'Missing for this night' lists SpO2 when validWindows == 0 (the null test alone never fired)",
+            ha.contains("if (day.spo2 == null || day.spo2.validWindows == 0) miss.append(\"SpO2; \");") && !ha.contains("if (day.spo2 == null) miss.append(\"SpO2; \");"));
         System.exit(T.done());
     }
 }

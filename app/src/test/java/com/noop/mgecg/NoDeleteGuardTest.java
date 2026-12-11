@@ -43,7 +43,7 @@ public final class NoDeleteGuardTest {
         { "LeadPull.java", "1", "a failed lead pull's half-written zip" },
         { "LeadStore.java", "7", "atomic writes of a lead packet; packets from the other copies beyond the newest 60 (each copy keeps its own reading files)" },
         { "LiveHr.java", "1", "database cache live_hr after 30 days (the strap's own records stay)" },
-        { "MainActivity.java", "3", "2 x StringBuilder; 1 x pruneLiveImu: live IMU frames that arrive with no ECG capture open, newest 5 files kept (capture code, FROZEN: flagged to the owner)" },
+        { "MainActivity.java", "2", "2 x StringBuilder, not files (pruneLiveImu was removed in 0.130.0: live IMU files stay)" },
         { "NightHrvCard.java", "1", "atomic write: the old file replaced by its new version" },
         { "ReadingPull.java", "2", "a failed Full pull's half-written zip" },
         { "ReadingsTable.java", "1", "StringBuilder, not a file" },
@@ -223,8 +223,9 @@ public final class NoDeleteGuardTest {
         StringBuilder lit = new StringBuilder(); for (File f : fs) if (f.getName().endsWith(".java")) for (String ln : T.lines(SRC + f.getName())) lit.append(literals(ln));
         String texts = lit.toString();
         T.ok("the literal reader works", texts.contains("Archive now") && texts.contains("Put archived files back"));
-        for (String gone : new String[] { "autoTrim(", "maybeCompact(", "ActivityStore.compact(", "CompactResult", "SQL_DELETE_DAY", "SQL_INSERT_MIN", "archApply(", "removeMirror(", "confirmTrim(", "pruneNow(", ".autoCompact", ".keepDays" })
+        for (String gone : new String[] { "autoTrim(", "maybeCompact(", "ActivityStore.compact(", "CompactResult", "SQL_DELETE_DAY", "SQL_INSERT_MIN", "archApply(", "removeMirror(", "confirmTrim(", "pruneNow(", ".autoCompact", ".keepDays", "pruneLiveImu(" })
             T.ok("gone from the code: " + gone, !codeAll.contains(gone) || (gone.equals("pruneNow(") && count(codeAll, gone) == 1));
+        T.ok("live IMU files (0.130.0): the roll to a new file stays, no code lists and deletes them", T.text(SRC + "MainActivity.java").contains("\"live_imu_\" + (System.currentTimeMillis() / 1000L)") && !everything.contains("startsWith(\"live_imu_\")"));
         T.ok("Backup.pruneNow has no caller left", count(codeAll, "pruneNow(") <= 1);
         for (String gone : new String[] { "Trim H10 ECG", "Delete raw history", "Nightly H10 ECG trim", "Compact old days", "set up compaction", "database snapshots (tap for 3)", "Make a compact backup zip", "Archive files older than \" + dd" })
             T.ok("gone from the screens: " + gone, !texts.contains(gone));
