@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.130.0 (11 Dec 2026): (TRENDSSTALL) rhythm_win is created once per open database (ensureTable keeps the connection it last ran on), and sleepScatterNights reads every night's windows in one query (scatterOf is the pure rule); sleepScatter is its one-night form, same numbers (A748.3, A749.3).
 // FILE VERSION 0.128.0 (10 Dec 2026): the 'Irregular pulse pattern' notification opens the Heart Watch page (extra NavRules.EXTRA_RING) instead of the ECG tab; it no longer sets
 //   HealthActivity.pendingTab when it is POSTED (that moved the next Health screen resume to the ECG tab even when the note was never tapped). Request code 4402 and FLAG_IMMUTABLE unchanged.
 //   lastAlertEnd(c): the end of the last irregular run, read from the existing pref (no new key), for the Heart Watch page's ECG button (review fix).
@@ -186,7 +187,13 @@ final class IrregularWatch {
         if (awake || now - pe > 9L * 3600L) { p.edit().putLong("pendEnd", 0L).apply(); notifyUser(c, ps, pe); }
     }
 
-    private static void ensureTable(SQLiteDatabase d) { d.execSQL("CREATE TABLE IF NOT EXISTS rhythm_win (start INTEGER PRIMARY KEY, n INTEGER, nr INTEGER, hr INTEGER, flags INTEGER, snr INTEGER, mot INTEGER, lost INTEGER, sleep INTEGER)"); }
+    private static volatile SQLiteDatabase ensuredFor;      // 0.130.0: the connection object the table was last created on (DayLog.db is one object while open; a reopened database is a new one)
+
+    private static void ensureTable(SQLiteDatabase d) {
+        if (ensuredFor == d) return;      // 0.130.0: CREATE TABLE IF NOT EXISTS is a write that waits for the database lock (12.6 s on 7 Dec, A748.3); once per open database is enough
+        d.execSQL("CREATE TABLE IF NOT EXISTS rhythm_win (start INTEGER PRIMARY KEY, n INTEGER, nr INTEGER, hr INTEGER, flags INTEGER, snr INTEGER, mot INTEGER, lost INTEGER, sleep INTEGER)");
+        ensuredFor = d;
+    }
 
     /** 0.50.0: every window, one row each (nr, motion, lost and sleep shares x1000; snr -999 = none): the Trends row and mg_rhythm_screen.csv read it. */
     static void store(Context c, List<Win> ws) {
@@ -225,15 +232,39 @@ final class IrregularWatch {
 
     /** Trends: the night's pulse scatter while asleep = median nr (x100, percent) over the usable asleep windows that start in [from, to); {value, usable windows, irregular windows}; value NaN under 6 windows. */
     static double[] sleepScatter(Context c, long from, long to) {
-        List<Double> v = new ArrayList<Double>(); int irr = 0;
+        return sleepScatterNights(c, new long[] { from }, new long[] { to })[0];
+    }
+
+    /** 0.130.0: sleepScatter for many nights from ONE read of rhythm_win (start, nr, flags between the first from and the last to); the same numbers as one call per night. */
+    static double[][] sleepScatterNights(Context c, long[] from, long[] to) {
+        int k = Math.min(from.length, to.length);
+        double[][] out = new double[k][];
+        if (k == 0) return out;
+        long lo = Long.MAX_VALUE, hi = Long.MIN_VALUE; for (int i = 0; i < k; i++) { lo = Math.min(lo, from[i]); hi = Math.max(hi, to[i]); }
+        long[] st = new long[0]; int[] nr = new int[0], fl = new int[0]; int n = 0;
         try {
             SQLiteDatabase d = DayLog.db(c); ensureTable(d);
-            Cursor cu = d.rawQuery("SELECT nr, flags FROM rhythm_win WHERE start >= ? AND start < ?", new String[] { String.valueOf(from), String.valueOf(to) });
-            try { while (cu.moveToNext()) { int f = cu.getInt(1); if ((f & 12) != 12) continue; v.add(cu.getInt(0) / 10.0); if ((f & 2) != 0) irr++; } } finally { cu.close(); }
-        } catch (Throwable ignored) { }
+            Cursor cu = d.rawQuery("SELECT start, nr, flags FROM rhythm_win WHERE start >= ? AND start < ? ORDER BY start", new String[] { String.valueOf(lo), String.valueOf(hi) });
+            try {
+                st = new long[Math.max(16, cu.getCount())]; nr = new int[st.length]; fl = new int[st.length];
+                while (cu.moveToNext()) {
+                    if (n == st.length) { st = java.util.Arrays.copyOf(st, n * 2); nr = java.util.Arrays.copyOf(nr, n * 2); fl = java.util.Arrays.copyOf(fl, n * 2); }
+                    st[n] = cu.getLong(0); nr[n] = cu.getInt(1); fl[n] = cu.getInt(2); n++;
+                }
+            } finally { cu.close(); }
+        } catch (Throwable ignored) { n = 0; }
+        for (int i = 0; i < k; i++) out[i] = scatterOf(st, nr, fl, n, from[i], to[i]);
+        return out;
+    }
+
+    /** 0.130.0 (pure): the rule of sleepScatter over rows already read (start ascending): usable asleep windows (flags & 12 == 12) with start in [from, to), value = median of nr / 10 when at least 6, else NaN; {value, usable windows, irregular windows (flags & 2)}. */
+    static double[] scatterOf(long[] start, int[] nr, int[] flags, int n, long from, long to) {
+        int a = 0, b = n; while (a < b) { int m = (a + b) >>> 1; if (start[m] < from) a = m + 1; else b = m; }      // first row with start >= from
+        List<Double> v = new ArrayList<Double>(); int irr = 0;
+        for (int i = a; i < n && start[i] < to; i++) { int f = flags[i]; if ((f & 12) != 12) continue; v.add(nr[i] / 10.0); if ((f & 2) != 0) irr++; }
         if (v.size() < 6) return new double[] { Double.NaN, v.size(), irr };
-        double[] a = new double[v.size()]; for (int i = 0; i < a.length; i++) a[i] = v.get(i);
-        return new double[] { median(a, 0, a.length), v.size(), irr };
+        double[] x = new double[v.size()]; for (int i = 0; i < x.length; i++) x[i] = v.get(i);
+        return new double[] { median(x, 0, x.length), v.size(), irr };
     }
 
     /** Export: mg_rhythm_screen.csv (one row per stored window since the given unix second). */

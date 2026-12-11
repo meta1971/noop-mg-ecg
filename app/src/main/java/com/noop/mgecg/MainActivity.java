@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.130.0 (11 Dec 2026): (keep ALL data) pruneLiveImu removed: live_imu_*.bin files (3 MB each, live IMU frames with no ECG capture open) are no longer deleted past the newest 5. Capture, BLE and stored formats untouched.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the legacy lines follow the report's HRV gate (EcgReport.hrvShown: Regular / Early beats, not the AF regime, 30 NN pairs over 30 s):
 //   the history entry stores hrvShown and its line says 'HRV not shown' when false (older entries without the flag print as before), the STORED 500 Hz log line and the
 //   strip PNG header print RMSSD only when hrvShown. The stored rmssd value is kept. Nothing else changed.
@@ -9076,17 +9077,10 @@ public class MainActivity extends NewLookActivity {
     private void saveLiveImuFragment(byte[] data) {
         try {
             java.io.File dir = getExternalFilesDir(null); if (dir == null) return;
-            if (liveImuFile == null || liveImuFile.length() > 3L * 1024 * 1024) { liveImuFile = new java.io.File(dir, "live_imu_" + (System.currentTimeMillis() / 1000L) + ".bin"); pruneLiveImu(dir); }
+            if (liveImuFile == null || liveImuFile.length() > 3L * 1024 * 1024) { liveImuFile = new java.io.File(dir, "live_imu_" + (System.currentTimeMillis() / 1000L) + ".bin"); }      // 0.130.0: no pruning, every live IMU file stays (keep ALL data)
             try (java.io.FileOutputStream fos = new java.io.FileOutputStream(liveImuFile, true)) { fos.write(data); }
         } catch (Exception ignored) { }
     }
-    private static void pruneLiveImu(java.io.File dir) {                 // keeps the newest 5 files (3 MB each, about 40 minutes of the stream)
-        java.io.File[] fs = dir.listFiles(); if (fs == null) return; java.util.ArrayList<java.io.File> l = new java.util.ArrayList<>();
-        for (java.io.File f : fs) if (f.getName().startsWith("live_imu_") && f.getName().endsWith(".bin")) l.add(f);
-        java.util.Collections.sort(l, new java.util.Comparator<java.io.File>() { @Override public int compare(java.io.File a, java.io.File b) { return a.getName().compareTo(b.getName()); } });
-        for (int i = 0; i < l.size() - 5; i++) l.get(i).delete();
-    }
-
     private void saveRealtimeEcgFragment(byte[] data) {
 
         if (realtimeEcgBinaryFile == null) {

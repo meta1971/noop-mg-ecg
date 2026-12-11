@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.130.0 (11 Dec 2026): (TRENDSSTALL) show() no longer calls TrendSeries.rhythm on the main thread: the Sleep pulse scatter is read on its own thread ("trends-rhythm") and added to the night series before a second render (7 Dec 20:29: 12.6 s main-thread stall in ensureTable, A748.3).
 // FILE VERSION 0.129.0 (10 Dec 2026): (MEANING 0.129.0, builder M) the Trends ring page (show(a, d, true)) gets 'WHAT THE NUMBERS MEAN' under the ring card (RingMeaning.trends, refilled with the ring's model on each redraw); nothing else changes.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) usualOf passes the series' decimals: inside / outside judged at the printed precision (UsualRule).
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) ECG cards on Baseline's usual (ecgUsual, used by cardUsual so the Trends ring follows): the newest reading against the middle 80 % of its
@@ -223,7 +224,6 @@ final class TrendsScreen {
         ft.setLineSpacing(0, 1.25f); foot.addView(ft, HeartGraph.lp(a, -1, -2, 6)); col.addView(foot, HeartGraph.lp(a, -1, -2, 20));
 
         final List<TrendSeries.Series> night = TrendSeries.nights(d);
-        try { TrendSeries.Series rs = TrendSeries.rhythm(a, d); if (rs != null && rs.size() >= 1) night.add(rs); } catch (Throwable ignored) { }      // 0.50.0: Sleep pulse scatter (IrregularWatch windows)
         final List<TrendSeries.Series>[] ecgHolder = new List[] { null };
         final Runnable[] render = new Runnable[1];
         render[0] = new Runnable() { @Override public void run() {
@@ -275,6 +275,16 @@ final class TrendsScreen {
         dlg.setContentView(sv);
         dlg.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
         dlg.show(); render[0].run();
+        new Thread(new Runnable() { @Override public void run() {      // 0.130.0: the Sleep pulse scatter (0.50.0) is read here, off the main thread (it opens daylog.db; on 7 Dec 20:29 the main thread waited 12.6 s for the database, A748.3)
+            TrendSeries.Series rs = null;
+            try { rs = TrendSeries.rhythm(a, d); } catch (Throwable ignored) { }
+            final TrendSeries.Series rsf = rs;
+            if (rsf == null || rsf.size() < 1) return;
+            a.runOnUiThread(new Runnable() { @Override public void run() {
+                try { night.add(rsf); } catch (Throwable ignored) { }
+                try { if (dlg.isShowing()) render[0].run(); } catch (Throwable ignored) { }
+            } });
+        } }, "trends-rhythm").start();
         final List<TrendSeries.EcgPoint>[] lastPts = new List[1];      // 0.101.0: the readings the three own-data cards (EcgCards) are drawn from
         new Thread(new Runnable() { @Override public void run() {
             List<TrendSeries.Series> e = null; EcgSeg.Grid gr = null;

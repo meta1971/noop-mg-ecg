@@ -63,6 +63,7 @@ final class LaneRingLayout {
         String big = "—", label = "", sub = ""; float frac; int col; boolean words = true;
         String[] chip = new String[0];                             // the second line of each lane's chip
         List<Dot> dots = new ArrayList<>();
+        boolean page;                                               // 0.131.0: this ring is the big ring of a ring page (HealthActivity.ringPageView): thicker bands when drawn with labels; default off, every other ring unchanged
         int scoreLanes = -1;                                        // lanes that make the score (Today's small ring draws these only); -1 = all
         Model grid;                                                 // Today's small ring when it is not the first scoreLanes lanes of this one (Fatigue: the day scores)
         // 0.125.0 (all default to 'off', so every older ring is unchanged)
@@ -98,11 +99,13 @@ final class LaneRingLayout {
         float half, sphereR, pitch, band, outerEdge, tickIn, tickOut, labelR; float[] laneR;
         float innerEdge() { return laneR[0] - band / 2f; }
     }
-    static Geom geom(float half, float density, float labelPx, int lanes) {
-        StageRingLayout.Geometry g = StageRingLayout.geometry(half, density, labelPx);
+    static Geom geom(float half, float density, float labelPx, int lanes) { return geom(half, density, labelPx, lanes, false); }
+    /** wide (0.131.0, Model.page with labels): the ring page's big ring, thicker bands (StageRingLayout.PITCH_PAGE / BAND_PAGE). */
+    static Geom geom(float half, float density, float labelPx, int lanes, boolean wide) {
+        StageRingLayout.Geometry g = StageRingLayout.geometry(half, density, labelPx, wide);
         Geom q = new Geom(); q.half = g.half; q.sphereR = g.sphereR; q.outerEdge = g.outerEdge; q.tickIn = g.tickIn; q.tickOut = g.tickOut; q.labelR = g.labelR;
         if (lanes <= 4) { q.pitch = g.pitch; q.band = g.band; q.laneR = g.laneR.clone(); return q; }
-        q.pitch = g.pitch * 4f / lanes; q.band = StageRingLayout.BAND * q.pitch; q.laneR = new float[lanes];
+        q.pitch = g.pitch * 4f / lanes; q.band = (wide ? StageRingLayout.BAND_PAGE : StageRingLayout.BAND) * q.pitch; q.laneR = new float[lanes];
         for (int k = 0; k < lanes; k++) q.laneR[k] = g.outerEdge - q.band / 2f - (lanes - 1 - k) * q.pitch;
         return q;
     }
@@ -183,7 +186,7 @@ final class LaneRingLayout {
         float half = px / 2f, cx = px / 2f, cy = px / 2f;
         float labelPx = labels ? Math.min(ms.sp(10.5f), 0.085f * half) : 0f;
         int nl = m.lanes.length;
-        Geom g = geom(half, density, labelPx, m.slots());
+        Geom g = geom(half, density, labelPx, m.slots(), m.page && labels);
         List<Tk> ticks = layoutTicks(m, g, labels, labelPx, ms);
         float R = g.sphereR;
         // 1. the sphere
@@ -313,7 +316,7 @@ final class LaneRingLayout {
     static float[] dotXY(Model m, int px, float density, boolean labels, Measure ms, int k) {
         if (m == null || k < 0 || k >= m.dots.size()) return null;
         float half = px / 2f, labelPx = labels ? Math.min(ms.sp(10.5f), 0.085f * half) : 0f;
-        Geom g = geom(half, density, labelPx, m.slots());
+        Geom g = geom(half, density, labelPx, m.slots(), m.page && labels);
         double a = Math.toRadians(StageRingLayout.android(deg(m, m.dots.get(k).at))); float rr = (g.tickIn + g.tickOut) / 2f;
         return new float[] { half + rr * (float) Math.cos(a), half + rr * (float) Math.sin(a) };
     }

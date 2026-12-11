@@ -126,6 +126,8 @@ public class NewLookActivity extends Activity {
     private TextView startMsg, startSub, countdownCard;
     /** When the last reading from the new tabs ended (0 when none ran); HealthActivity shows "Preparing your report" for a few minutes after it. */
     static volatile long lastReadingEndMs;
+    /** 0.131.0 (ECGBAR): when that reading began (the first moment this page saw it running); in memory only; the ECG bar matches its report (named by the reading's start) against it. */
+    static volatile long lastReadingStartMs;
     private TextView ecgTips, ecgPrep, ecgStoredView;
     View[] markViews; private View[] detailViews; private EcgPage ecgPage;
     private int lastRunningState = -1;
@@ -1313,7 +1315,7 @@ public class NewLookActivity extends Activity {
             if (running && MainActivity.instance != null && !MainActivity.readingRunning()) { if (staleSinceMs == 0L) staleSinceMs = System.currentTimeMillis(); else if (System.currentTimeMillis() - staleSinceMs >= 3000L) { staleStop("watch", false); running = false; } }
             else staleSinceMs = 0L;
         } catch (Throwable ignored) { }
-        if (running) sawRunning = true;
+        if (running) { if (!sawRunning) lastReadingStartMs = System.currentTimeMillis(); sawRunning = true; }      // 0.131.0 (ECGBAR): the start time, in memory only
         if (!running && ecgPage != null) ecgPage.tickRest();      // 0.43.0: the Next test chip follows the clock
         int rs = running ? 1 : 0;
         if (rs != lastRunningState) {                       // the old code resets the colour whenever it flips the button

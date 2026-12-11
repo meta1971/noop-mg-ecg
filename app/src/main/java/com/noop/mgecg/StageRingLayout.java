@@ -39,6 +39,7 @@ final class StageRingLayout {
     static final float GAP_DEG = 16f;                                         // the ring's gap at 12 o'clock between waking (left of it) and bedtime (right of it)
     static final float PITCH = 0.065f;                                        // ring lane pitch as a share of the view's half size
     static final float BAND = 0.72f;                                          // band width as a share of the pitch (ring and hypnogram rows)
+    static final float PITCH_PAGE = 0.074f, BAND_PAGE = 0.78f;                // 0.131.0: the big ring on a ring page (Model.page): wider pitch and bands, about 28 % thicker bands on screen
 
     static int color(int stage) { return stage >= 0 && stage < COL.length ? COL[stage] : 0; }
     static boolean valid(int stage) { return stage >= 0 && stage <= 3; }
@@ -152,15 +153,18 @@ final class StageRingLayout {
      * The ring in a square view of half size half px. labelPx: the height of the hour labels in px (0: no labels, Today's small card). The awake band ends inside the ticks and labels;
      * lanes PITCH * half apart (at least 4 dp), bands BAND of that; the sphere's limb a little inside the deep band (at least 3 dp clear of it).
      */
-    static Geometry geometry(float half, float density, float labelPx) {
+    static Geometry geometry(float half, float density, float labelPx) { return geometry(half, density, labelPx, false); }
+
+    /** wide (0.131.0): a ring page's big ring, PITCH_PAGE / BAND_PAGE in place of PITCH / BAND; everything else as before. */
+    static Geometry geometry(float half, float density, float labelPx, boolean wide) {
         Geometry g = new Geometry();
         float dp = Math.max(0.5f, density);
         g.half = half;
         float tickLen = Math.max(3f * dp, 0.024f * half), tickGap = Math.max(1.5f * dp, 0.012f * half);
         float room = labelPx > 0f ? labelPx * 1.30f + 2f * dp : 0.04f * half;
         g.outerEdge = half - room - tickLen - tickGap;
-        g.pitch = Math.max(4f * dp, PITCH * half);
-        g.band = BAND * g.pitch;
+        g.pitch = Math.max(4f * dp, (wide ? PITCH_PAGE : PITCH) * half);
+        g.band = (wide ? BAND_PAGE : BAND) * g.pitch;
         for (int k = 0; k < 4; k++) g.laneR[k] = g.outerEdge - g.band / 2f - (3 - k) * g.pitch;
         float clear = Math.max(3f * dp, 0.35f * g.pitch);
         g.sphereR = Math.max(6f, g.innerEdge() - clear);

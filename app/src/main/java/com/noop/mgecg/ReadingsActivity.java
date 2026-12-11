@@ -81,6 +81,10 @@ public class ReadingsActivity extends Activity {
     private TextView[][] cells = new TextView[0][4];
     private final List<TextView> chipV = new ArrayList<TextView>(); private final List<Runnable> chipOn = new ArrayList<Runnable>(); private final List<Object> chipKey = new ArrayList<Object>();
     private NavBar nav; private View scrim;
+    // >>> ECGBAR 0.131.0: the ECG bar on the main app opens this page at the reading that just ended (extra EcgBar.EXTRA_LAND_MS = its end time)
+    private long landMs, landStartMs; private long landTs; private boolean landScrolled, pendingShown; private int landTries;
+    private final Runnable pollLand = new Runnable() { @Override public void run() { if (!isFinishing() && !isDestroyed()) reload(); } };
+    // <<< ECGBAR
 
     @Override protected void attachBaseContext(Context base) { super.attachBaseContext(UxKit.scaled(base)); }
 
@@ -112,6 +116,7 @@ public class ReadingsActivity extends Activity {
         FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(-1, dpi(68), Gravity.BOTTOM); np.setMargins(dpi(14), 0, dpi(14), dpi(18));
         root.addView(nav, np);
         setContentView(root);
+        landMs = getIntent().getLongExtra(EcgBar.EXTRA_LAND_MS, 0L); landStartMs = getIntent().getLongExtra(EcgBar.EXTRA_LAND_START_MS, 0L);      // 0.131.0 (ECGBAR)
         buildFrame();
         col.requestFocus();      // not the search field (its focus hides the bottom bar)
         ReadingsData.Snap s = ReadingsData.held();
@@ -136,6 +141,7 @@ public class ReadingsActivity extends Activity {
                 if (again) { reload(); return; }
                 if (got != null) setData(got);
                 else if (items.isEmpty()) statusView.setText("Could not read your saved readings.");
+                pollIfPending();      // 0.131.0 (ECGBAR)
             } });
         } }, "readings-load").start();
     }
@@ -232,6 +238,7 @@ public class ReadingsActivity extends Activity {
     private void setData(ReadingsData.Snap s) {
         if (s.items == items) return;
         items = s.items;
+        landTs = landTsOf(items);      // 0.131.0 (ECGBAR)
         statusView.setVisibility(View.GONE);
         savedView.setText(ReadingsIndex.savedLine(items, TimeZone.getDefault()));
         rows = ReadingsIndex.gridRows(items);
@@ -239,6 +246,60 @@ public class ReadingsActivity extends Activity {
         buildGrid(); buildChips();
         apply();
     }
+
+    // >>> ECGBAR 0.131.0
+    /** The start (unix seconds) of the saved reading the ECG bar pointed at, 0 when there is none yet. */
+    private long landTsOf(List<ReadingsIndex.Item> its) {
+        if (landMs <= 0L) return 0L;
+        long[] ts = new long[its.size()]; for (int i = 0; i < ts.length; i++) ts[i] = its.get(i).ts;
+        int k = EcgBar.landIndex(ts, landMs, landStartMs);
+        return k < 0 ? 0L : its.get(k).ts;
+    }
+    private boolean pendingNow() { return EcgBar.pendingRow(landMs, System.currentTimeMillis(), landTs > 0L ? 0 : -1); }
+    /** While the report is being made: read the folder again every 10 s (ReadingsData looks at the listing only), until the row appears or the wait (6 min) is over. */
+    private void pollIfPending() {
+        ui.removeCallbacks(pollLand);
+        if (pendingNow()) ui.postDelayed(pollLand, 10000L);
+        else if (pendingShown) apply();      // the wait is over and no report came: take the 'being made' row off
+    }
+    /** The 'report being made' row at the top of the list: a gold outline, NEW badge, no numbers yet. */
+    private void addPendingRow() {
+        LinearLayout dh = hrow();
+        dh.addView(caps("JUST NOW"), new LinearLayout.LayoutParams(0, -2, 1f));
+        dh.addView(tv("1", 13, MUT, 400));
+        listBox.addView(dh, lp(-1, -2, 4));
+        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setBackground(glass(this, 22)); card.setPadding(dpi(14), dpi(2), dpi(14), dpi(2));
+        LinearLayout r = hrow(); r.setPadding(dpi(10), dpi(14), dpi(10), dpi(14)); r.setMinimumHeight(tapMin());
+        r.setBackground(round(alpha(GOLD, 0.09f), 16, GOLD, 1.5f));
+        r.addView(new Dot(this, 0), new LinearLayout.LayoutParams(dpi(10), dpi(10)));
+        LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(dpi(12), 0, dpi(8), 0);
+        LinearLayout l1 = hrow();
+        l1.addView(tv(EcgBar.clock(EcgBar.shownMs(landMs, landStartMs), TimeZone.getDefault()), 16.5f, INK, 600));
+        TextView badge = tv("ECG", 11.5f, GOLD, 600); badge.setPadding(dpi(8), dpi(3), dpi(8), dpi(3)); badge.setBackground(round(alpha(GOLD, 0.10f), 9, alpha(GOLD, 0.55f), 1f));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.leftMargin = dpi(9); l1.addView(badge, bp);
+        l1.addView(newBadge(), newBadgeLp());
+        mid.addView(l1);
+        mid.addView(tv("Report being made \u00b7 about a minute", 12.5f, GOLD, 400), lp(-1, -2, 5));
+        r.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+        r.setContentDescription("Reading at " + EcgBar.clock(EcgBar.shownMs(landMs, landStartMs), TimeZone.getDefault()) + ", new. The report is being made; this list fills in by itself.");
+        card.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        listBox.addView(card, lp(-1, -2, 8));
+    }
+    private TextView newBadge() {
+        TextView nb = tv("NEW", 10, 0xFF05131E, 600); nb.setPadding(dpi(6), dpi(2), dpi(6), dpi(2)); nb.setBackground(round(GOLD, 8, 0)); return nb;
+    }
+    private LinearLayout.LayoutParams newBadgeLp() { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.leftMargin = dpi(9); return p; }
+    /** Once, when the list holds the new reading (or its 'being made' row): scroll so the list starts near the top of the screen. */
+    private void landScroll() {
+        if (landMs <= 0L || landScrolled || (landTs == 0L && !pendingNow())) return;
+        landScrolled = true; landTries = 0;
+        ui.post(new Runnable() { @Override public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            if (listBox.getHeight() <= 0 && ++landTries < 20) { ui.postDelayed(this, 80L); return; }
+            scroll.scrollTo(0, Math.max(0, listBox.getTop() - dpi(44)));
+        } });
+    }
+    // <<< ECGBAR
 
     private void buildGrid() {
         gridBox.removeAllViews();
@@ -328,7 +389,12 @@ public class ReadingsActivity extends Activity {
 
     private void fillList(List<ReadingsIndex.Item> shown) {
         listBox.removeAllViews();
-        if (items.isEmpty()) { listBox.addView(tv("No readings yet. Take an ECG and it appears here a minute or two after you stop.", 14, MUT, 400), lp(-1, -2, 14)); return; }
+        pendingShown = pendingNow();      // 0.131.0 (ECGBAR)
+        if (pendingShown) addPendingRow();
+        landScroll();
+        if (items.isEmpty()) {
+            if (pendingShown) return;      // the 'being made' row is the news; 'No readings yet' under it would contradict it
+ listBox.addView(tv("No readings yet. Take an ECG and it appears here a minute or two after you stop.", 14, MUT, 400), lp(-1, -2, 14)); return; }
         if (shown.isEmpty()) { listBox.addView(tv("No reading matches these filters.", 14, MUT, 400), lp(-1, -2, 14)); return; }
         List<ReadingsIndex.Item> part = shown.size() > limit ? shown.subList(0, limit) : shown;
         for (ReadingsIndex.Day d : ReadingsIndex.byDay(part, System.currentTimeMillis(), TimeZone.getDefault())) {
@@ -353,7 +419,9 @@ public class ReadingsActivity extends Activity {
 
     /** One reading: summary dot, time, type badge, tag, bpm and grade; the numbers under it; the lead run's result line. */
     private View row(final ReadingsIndex.Item it) {
-        LinearLayout r = hrow(); r.setPadding(0, dpi(14), 0, dpi(14)); r.setMinimumHeight(tapMin());
+        final boolean isNew = landTs != 0L && it.ts == landTs;      // 0.131.0 (ECGBAR): the reading the ECG bar pointed at: gold outline and a NEW badge
+        LinearLayout r = hrow(); r.setPadding(isNew ? dpi(10) : 0, dpi(14), isNew ? dpi(10) : 0, dpi(14)); r.setMinimumHeight(tapMin());
+        if (isNew) r.setBackground(round(alpha(GOLD, 0.09f), 16, GOLD, 1.5f));
         r.addView(new Dot(this, it.hollow() ? 0 : ReadingsTable.sumColour(it.sum)), new LinearLayout.LayoutParams(dpi(10), dpi(10)));
         LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(dpi(12), 0, dpi(8), 0);
         LinearLayout l1 = hrow();
@@ -363,6 +431,7 @@ public class ReadingsActivity extends Activity {
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.leftMargin = dpi(9); l1.addView(badge, bp);
         TextView tg = tv(ReadingsIndex.NO_TAG.equals(it.tag) ? "" : it.tag, 15, INK, 400); tg.setSingleLine(true); tg.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f); tp.leftMargin = dpi(9); l1.addView(tg, tp);
+        if (isNew) l1.addView(newBadge(), newBadgeLp());
         mid.addView(l1);
         String nums = ReadingsIndex.numbersLine(it);
         TextView l2 = tv(nums.isEmpty() ? (it.hollow() ? "Older report: open it for its numbers" : "No QTc, R or cuff stored") : keepParts(nums), 12.5f, MUT, 400); l2.setLineSpacing(0, 1.15f);

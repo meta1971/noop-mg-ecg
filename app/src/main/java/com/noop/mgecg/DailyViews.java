@@ -110,7 +110,7 @@ final class DailyViews {
         // 0.54.4: up to 3 rings stay in one row (as before); 4 or more go 4 to a row, bigger than the 5-in-a-row of 0.54.0, and the last row is centred
         static final int GRID_PER_ROW = 4;
         // >>> RINGBUILD 0.123.0: Today's lane rings (MOCK_R R3b): 3 to a row, rings up to 100 dp
-        static final int LANE_PER_ROW = 3; static final float LANE_DIA_DP = 100f;
+        static final int LANE_PER_ROW = 3; static final float LANE_DIA_DP = 112f;      // 0.131.0: 100 -> 112 dp (his 11 Dec 18:25 word: slightly bigger, all eight still on the first screen)
         private LaneRingLayout.Model[] lanes; private LaneRingView.Painter painter; private List<LaneRingLayout.Op>[] laneOps; private int[] laneOpsPx;
         /** Ring i drawn as its lane ring (LaneRingLayout.gridOf: score lanes only, no words round it) where ms[i] is not null; the grid goes 3 to a row. */
         @SuppressWarnings("unchecked")
@@ -123,7 +123,7 @@ final class DailyViews {
         // <<< RINGBUILD
         private boolean grid() { return frac.length > 3; }
         private int perRow() { return grid() ? gridPer() : Math.max(1, frac.length); }
-        private float gridDia(Context c, float w) { return lanes != null ? Math.min(w / LANE_PER_ROW - dp(c, 8), dp(c, LANE_DIA_DP)) : Math.min(w / GRID_PER_ROW - dp(c, 8), dp(c, 92)); }
+        private float gridDia(Context c, float w) { return lanes != null ? Math.min(w / LANE_PER_ROW - dp(c, 4), dp(c, LANE_DIA_DP)) : Math.min(w / GRID_PER_ROW - dp(c, 8), dp(c, 92)); }
         private float rowH(Context c, float w) { return grid() ? dp(c, 4) + gridDia(c, w) + dp(c, 50) : 0f; }
         @Override protected void onMeasure(int wSpec, int hSpec) {
             int w = View.MeasureSpec.getSize(wSpec);

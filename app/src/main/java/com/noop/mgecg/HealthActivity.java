@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.130.0 (11 Dec 2026): (v1 Recovery page) 'Missing for this night' lists SpO2 when the night has no valid SpO2 window (validWindows == 0); the old test day.spo2 == null never fired (Spo2.summarize always returns a Summary).
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) three texts only: the Storage button reads 'Storage: space, archive, weekly backup, restore', its Find label and keywords follow.
 // FILE VERSION 0.129.0 (10 Dec 2026): (MEANING 0.129.0, builder M) every ring page gets 'WHAT THE NUMBERS MEAN' under its ring and chips (addMeaning: RingMeaning rows, RingMeaningView card), and the Recovery page one hook below it for builder X (XrefCard.addTo: X's 'More from your data' card); the rings, chips, Z and the 'how it is worked out' cards are untouched (RingMeaningTest compares them with 0.128.0).
 // FILE VERSION 0.129.0 (10 Dec 2026): (XREF) onDestroy closes a 'More from your data' detail page left open (XrefCard.dismissAll); nothing else in the page's life changes.
@@ -225,7 +226,7 @@ public class HealthActivity extends Activity {
 
     @Override protected void onResume() { super.onResume(); if (pendingTab >= 0) { int pt = pendingTab; pendingTab = -1; tab = Math.max(0, Math.min(4, pt)); nav.setActive(tab); render(); } ui.removeCallbacks(tick); ui.post(tick); ui.removeCallbacks(liveTick); ui.post(liveTick); if (DayLog.enabled(this)) { DayLogService.ensure(this); MainActivity.startLinkHost(this); } followResume(); }
 
-    @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); ui.removeCallbacks(liveTick); followPause(); }
+    @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); ui.removeCallbacks(liveTick); ui.removeCallbacks(barTick); followPause(); }
 
     // ------------------------------------------------------------------ 0.108.0: follower mode (FollowerLink, FollowerCard)
     private boolean followLock;                                   // copy B / C: copy A sets the synced rows (read-only here)
@@ -862,8 +863,39 @@ public class HealthActivity extends Activity {
         return sv;
     }
 
+    // >>> ECGBAR 0.131.0: the slim bar after a reading ends (EcgBar: pure rules); one tap = the Readings page at that reading; the cross hides it for this reading
+    private static final String HEAD_TAG = "pagehead";
+    private static volatile long ecgBarDismissed;
+    private final Runnable barTick = new Runnable() { @Override public void run() { if (!isFinishing() && !isDestroyed()) load(); } };
+    private View ecgBar() {
+        ui.removeCallbacks(barTick);
+        final long lastEnd = NewLookActivity.lastReadingEndMs, lastStart = NewLookActivity.lastReadingStartMs; final long now = System.currentTimeMillis();
+        HealthModel.Data d = data;
+        final HealthModel.Reading r0 = d != null && d.readings != null && !d.readings.isEmpty() ? d.readings.get(0) : null;
+        final int st = EcgBar.state(lastEnd, lastStart, ecgBarDismissed, now, r0 == null ? 0L : r0.timeMs);
+        if (st == EcgBar.NONE) return null;
+        if (st == EcgBar.PENDING) ui.postDelayed(barTick, 15000L);      // the report appears in 1 to 3 minutes: look again every 15 s
+        final int col = st == EcgBar.PENDING ? GOLD : GREEN;
+        LinearLayout bar = hrow(); bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dpi(16), 0, 0, 0);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(alpha(col, 0.12f)); bg.setCornerRadius(dp(this, 23)); bg.setStroke(Math.max(1, dpi(1)), alpha(col, 0.55f)); bar.setBackground(bg);
+        TextView dot = tv("\u25CF", 11, col, 400); bar.addView(dot);
+        TextView msg = tv(EcgBar.text(st, st == EcgBar.PENDING ? EcgBar.shownMs(lastEnd, lastStart) : r0.timeMs, st == EcgBar.READY ? r0.hr : null, st == EcgBar.READY ? r0.rhythm : null, java.util.TimeZone.getDefault()), 13.5f, INK, 500);
+        msg.setSingleLine(true); msg.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1f); mp.leftMargin = dpi(10); bar.addView(msg, mp);
+        bar.addView(tv("Open", 13, col, 600));
+        TextView x = tv("\u2715", 14, MUT, 400); x.setGravity(Gravity.CENTER); x.setContentDescription("Hide this bar");
+        x.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { ecgBarDismissed = lastEnd; renderKeepScroll(); } });
+        bar.addView(x, new LinearLayout.LayoutParams(dpi(48), dpi(46))); asButton(x); asButton(bar);
+        bar.setContentDescription(msg.getText() + ". Opens the Readings page at this reading.");
+        bar.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, ReadingsActivity.class).putExtra(EcgBar.EXTRA_LAND_MS, lastEnd).putExtra(EcgBar.EXTRA_LAND_START_MS, lastStart)); } });
+        return bar;
+    }
+    // <<< ECGBAR
+
     private View head(String greet, String title, View right) {
         LinearLayout r = hrow();
+        r.setTag(HEAD_TAG);      // 0.131.0: render() puts the ECG bar directly under it
         r.setGravity(Gravity.TOP);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -1141,6 +1173,13 @@ public class HealthActivity extends Activity {
         try {                                                                  // 0.61.0: one status strip at the top of every tab
             if (v instanceof ScrollView && ((ScrollView) v).getChildCount() > 0 && ((ScrollView) v).getChildAt(0) instanceof LinearLayout)
                 ((LinearLayout) ((ScrollView) v).getChildAt(0)).addView(statusStrip(), 0, new LinearLayout.LayoutParams(-1, -2));
+        } catch (Throwable ignored) { }
+        try {                                                                  // 0.131.0: the ECG bar under the page title, on every screen, after a reading ends
+            View eb = ecgBar();
+            if (eb != null && v instanceof ScrollView && ((ScrollView) v).getChildCount() > 0 && ((ScrollView) v).getChildAt(0) instanceof LinearLayout) {
+                LinearLayout cl = (LinearLayout) ((ScrollView) v).getChildAt(0);
+                for (int ci = 0; ci < cl.getChildCount(); ci++) if (HEAD_TAG.equals(cl.getChildAt(ci).getTag())) { cl.addView(eb, ci + 1, lp(-1, dpi(46), 12)); break; }
+            }
         } catch (Throwable ignored) { }
         followToday = null;
         try {                                                                  // 0.108.0: copy B / C: its role, at the very top of Today
@@ -1667,8 +1706,8 @@ public class HealthActivity extends Activity {
         col.addView(head("How it is worked out", RING_NAMES[i], null));
         final HealthModel.Data d = data;
         if (d == null || d.day == null) { col.addView(tv("Reading your records\u2026", 14, MUT, 400), lp(-2, -2, 16)); return wrap(col); }
-        LinearLayout top = card(18);      // 0.96.0: the page opens with the ring at full width; 0.99.0: the score is the thin arc, every dot inside is one real unit of your own data (RingUnits)
-        int ow = Math.min(getResources().getDisplayMetrics().widthPixels - dpi(72), dpi(340));
+        LinearLayout top = card(12);      // 0.131.0: card padding 18 -> 12 dp so the big ring can be 12 dp wider (his 11 Dec 18:25 word: a slightly bigger ring on its page); 0.96.0: the page opens with the ring at full width; 0.99.0: the score is the thin arc, every dot inside is one real unit of your own data (RingUnits)
+        int ow = Math.min(getResources().getDisplayMetrics().widthPixels - dpi(60), dpi(352));      // 0.131.0: was - 72 / 340 (321 dp on a 393 dp phone, now 333)
         RingUnits.Units un = null;
         try { un = ringUnits(i, d); } catch (Throwable ignored) { }
         final List<StageRingLayout.Block> nightB = i == 3 ? nightBlocks(d) : null;      // 0.119.0: the Sleep ring page shows the night as on Rest (NightRingView, chips, legend)
@@ -1677,13 +1716,13 @@ public class HealthActivity extends Activity {
                 : new DotRing.UnitRingView(this, ringBig[i] == null ? "\u2014" : ringBig[i], ringLab[i] == null ? RING_NAMES[i].toUpperCase(Locale.UK) : ringLab[i], ringCapT[i] == null ? "" : ringCapT[i], ringFrac[i], ringCol[i] == 0 ? 0xFF8A93A0 : ringCol[i], un);
         // >>> RINGBUILD 0.123.0: rings 0, 1, 2, 4, 5, 6 in the Rest circle's layout (LaneRingView), chips per lane and the ring's legend under it
         LaneRingLayout.Model lm = i == 3 ? null : laneModel(i, d);
-        if (lm != null) bigRing = new LaneRingView(this, lm, true);
+        if (lm != null) { lm.page = true; bigRing = new LaneRingView(this, lm, true); }      // 0.131.0: lm.page = thicker bands on the page's big ring (LaneRingLayout.geom)
         // >>> DAILYSPHERE 0.125.0: ring 0 = the daily sphere once it is loaded (the 30-night ring until then, and when the pill below says so)
         final boolean daily = i == 0 && !RingRules.recoveryV1 && !dailyShow30 && dailyModel != null && dailyIn != null;
         final LinearLayout zBox = daily ? new LinearLayout(this) : null;
         final TextView dotTv = daily ? tv("Tap a dot on the rim for its name; tap the sphere for the numbers behind it.", 12, MUT, 400) : null;
         if (daily) {
-            lm = dailyModel;
+            lm = dailyModel; lm.page = true;      // 0.131.0: thicker bands, as the other ring pages
             bigRing = new DailySphereView(this, lm, new DailySphereView.Tap() {
                 @Override public void onDot(String name) { dotTv.setText(name); }
                 @Override public void onSphere() { zBox.setVisibility(zBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); }
@@ -1934,7 +1973,7 @@ public class HealthActivity extends Activity {
             StringBuilder miss = new StringBuilder();      // 0.74.0: inputs this night did not have
             if (Double.isNaN(n.brMedian)) miss.append("breathing; ");
             if (Double.isNaN(n.skinMedian)) miss.append("skin temperature; ");
-            if (day.spo2 == null) miss.append("SpO2; ");
+            if (day.spo2 == null || day.spo2.validWindows == 0) miss.append("SpO2; ");      // 0.130.0: Spo2.summarize never returns null, the old null test never fired
             if (Double.isNaN(n.hrLow5)) miss.append("resting rate; ");
             if (Double.isNaN(n.rmssd)) miss.append("overnight HRV; ");
             if (miss.length() > 0) kv(c, "Missing for this night", miss.substring(0, miss.length() - 2));
@@ -2365,7 +2404,6 @@ public class HealthActivity extends Activity {
         long age = System.currentTimeMillis() / 1000L - day.newestTs;
         final int slot = UxLogic.slot(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));      // 0.61.0: morning, daytime, evening
         col.addView(head("Hi, " + name(), slot == 0 ? "Good morning" : slot == 2 ? "Good evening" : "Today", null));      // 0.99.0: the rings come first (board 20); how long you slept is its own card below the sync row
-        try { col.addView(quickRow(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.117.0 (F5): Start ECG and the last reading, one tap each, under the greeting
         // ---- the three rings and the day's plan (0.12.0)
         double rec = day.recovery;
         float[] rf = {Double.isNaN(rec) ? 0f : (float) (rec / 100.0), (float) (day.effort / 21.0), Double.isNaN(day.sleepPct) ? 0f : (float) Math.min(1.0, day.sleepPct / 100.0)};
@@ -2435,6 +2473,7 @@ public class HealthActivity extends Activity {
         col.addView(ringHint, lp(-1, -2, 0));
         col.addView(syncStrip(day), lp(-1, -2, 10));              // 0.20.0: when it last synced and a Sync now button; 0.99.0: directly under the rings, with Full pull beside it
         try { View sl = sleepCard(d, n, day); if (sl != null) col.addView(sl, lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.99.0: how long you slept, under the sync row
+        try { col.addView(quickRow(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.117.0 (F5): Start ECG and the last reading, one tap each; 0.131.0: moved from under the greeting to directly under the 'You slept' card (his 11 Dec 18:25 word; under the sync row when there is no night yet)
         // ---- everything else, as it was
         View banner = loggerBanner(age);                       // 0.13.2: say so when the all-day log is not running
         if (banner != null) col.addView(banner, lp(-1, -2, 12));
@@ -2638,7 +2677,8 @@ public class HealthActivity extends Activity {
             return wrap(col);
         }
         TodayModel.Day day = d.day;
-        col.addView(tv("Heart", 13, MUT, 400));
+        TextView heartHead = tv("Heart", 13, MUT, 400); heartHead.setTag(HEAD_TAG);      // 0.131.0 (ECGBAR): this tab has no head(); the bar goes under its title
+        col.addView(heartHead);
         LinearLayout big = hrow();
         big.setGravity(Gravity.BOTTOM);
         TextView num = tv(shownHr(d) > 0 ? String.valueOf(shownHr(d)) : "\u2014", 64, INK, 200);
