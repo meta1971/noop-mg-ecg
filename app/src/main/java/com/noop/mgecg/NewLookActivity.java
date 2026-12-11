@@ -972,6 +972,7 @@ public class NewLookActivity extends Activity {
     private void leaveToNewApp() {
         maybeStopH10();
         boolean ran = sawRunning;
+        sawRunning = false;      // 0.131.0 (ECGBAR): the next reading, started on any path (Lead runs, TRI-GO, autostart off), stamps its own start
         fromNew = false;
         counting = false;
         waitingConnect = false;
@@ -1315,7 +1316,7 @@ public class NewLookActivity extends Activity {
             if (running && MainActivity.instance != null && !MainActivity.readingRunning()) { if (staleSinceMs == 0L) staleSinceMs = System.currentTimeMillis(); else if (System.currentTimeMillis() - staleSinceMs >= 3000L) { staleStop("watch", false); running = false; } }
             else staleSinceMs = 0L;
         } catch (Throwable ignored) { }
-        if (running) { if (!sawRunning) lastReadingStartMs = System.currentTimeMillis(); sawRunning = true; }      // 0.131.0 (ECGBAR): the start time, in memory only
+        if (running) { if (!sawRunning || lastRunningState == 0) lastReadingStartMs = System.currentTimeMillis(); sawRunning = true; }      // 0.131.0 (ECGBAR): the start time, in memory only; a stop-to-run flip on the same page (second START) stamps again
         if (!running && ecgPage != null) ecgPage.tickRest();      // 0.43.0: the Next test chip follows the clock
         int rs = running ? 1 : 0;
         if (rs != lastRunningState) {                       // the old code resets the colour whenever it flips the button

@@ -17,6 +17,8 @@ final class EcgBar {
     static final long MATCH_BEFORE_MS = 300000L;
     /** Start known: a report belongs to the reading when it starts at or after (reading start - this). A reading lasts at least 150 s, so the report of the one before can not start this late. */
     static final long START_TOL_MS = 120000L;
+    /** A start further than this before the end is not this reading's start (a stale stamp from an earlier reading): the end rule applies. The end is stamped when the page is LEFT, so a reading plus time on the result page can be long: 2 h. */
+    static final long START_MAX_AGE_MS = 2 * 3600000L;
     /** The bar waits this long for a report (as 'Preparing your report' did), then goes: no report came, there is nothing to open. */
     static final long WAIT_MS = 6 * 60000L;
     /** A ready bar stays this long, then goes by itself. */
@@ -24,11 +26,14 @@ final class EcgBar {
 
     /** The earliest report start (ms) that counts as this reading's report. lastStartMs: when the reading began (0 = not known). Pure. */
     static long matchFrom(long lastEndMs, long lastStartMs) {
-        return lastStartMs > 0L && lastStartMs <= lastEndMs ? lastStartMs - START_TOL_MS : lastEndMs - MATCH_BEFORE_MS;
+        return startKnown(lastEndMs, lastStartMs) ? lastStartMs - START_TOL_MS : lastEndMs - MATCH_BEFORE_MS;
     }
 
     /** The time the bar and the pending row show: the reading's start when known (the listed report carries its start too), else its end. */
-    static long shownMs(long lastEndMs, long lastStartMs) { return lastStartMs > 0L && lastStartMs <= lastEndMs ? lastStartMs : lastEndMs; }
+    static long shownMs(long lastEndMs, long lastStartMs) { return startKnown(lastEndMs, lastStartMs) ? lastStartMs : lastEndMs; }
+
+    /** The start is used only when it is set, not after the end, and within 2 h of it. */
+    static boolean startKnown(long lastEndMs, long lastStartMs) { return lastStartMs > 0L && lastStartMs <= lastEndMs && lastEndMs - lastStartMs <= START_MAX_AGE_MS; }
 
     /**
      * NONE / PENDING / READY. lastEndMs: when the last reading ended (0 = none ran in this process); lastStartMs: when it began (0 = not known); dismissedFor: the lastEndMs the cross was tapped for

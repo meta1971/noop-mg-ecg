@@ -82,6 +82,7 @@ public class ReadingsActivity extends Activity {
     private final List<TextView> chipV = new ArrayList<TextView>(); private final List<Runnable> chipOn = new ArrayList<Runnable>(); private final List<Object> chipKey = new ArrayList<Object>();
     private NavBar nav; private View scrim;
     // >>> ECGBAR 0.131.0: the ECG bar on the main app opens this page at the reading that just ended (extra EcgBar.EXTRA_LAND_MS = its end time)
+    private boolean resumed;      // 0.131.1 (ECGBAR): a reload that was already running when the page paused must not arm the folder poll again
     private long landMs, landStartMs; private long landTs; private boolean landScrolled, pendingShown; private int landTries;
     private final Runnable pollLand = new Runnable() { @Override public void run() { if (!isFinishing() && !isDestroyed()) reload(); } };
     // <<< ECGBAR
@@ -123,7 +124,8 @@ public class ReadingsActivity extends Activity {
         if (s != null) setData(s);
     }
 
-    @Override protected void onResume() { super.onResume(); reload(); }
+    @Override protected void onResume() { super.onResume(); resumed = true; reload(); }
+    @Override protected void onPause() { super.onPause(); resumed = false; ui.removeCallbacks(pollLand); }      // 0.131.0 (ECGBAR): no folder poll while another screen is on top; onResume's reload() arms it again
 
     @Override protected void onDestroy() { ui.removeCallbacksAndMessages(null); super.onDestroy(); }
 
@@ -259,7 +261,7 @@ public class ReadingsActivity extends Activity {
     /** While the report is being made: read the folder again every 10 s (ReadingsData looks at the listing only), until the row appears or the wait (6 min) is over. */
     private void pollIfPending() {
         ui.removeCallbacks(pollLand);
-        if (pendingNow()) ui.postDelayed(pollLand, 10000L);
+        if (resumed && pendingNow()) ui.postDelayed(pollLand, 10000L);
         else if (pendingShown) apply();      // the wait is over and no report came: take the 'being made' row off
     }
     /** The 'report being made' row at the top of the list: a gold outline, NEW badge, no numbers yet. */
@@ -394,7 +396,7 @@ public class ReadingsActivity extends Activity {
         landScroll();
         if (items.isEmpty()) {
             if (pendingShown) return;      // the 'being made' row is the news; 'No readings yet' under it would contradict it
- listBox.addView(tv("No readings yet. Take an ECG and it appears here a minute or two after you stop.", 14, MUT, 400), lp(-1, -2, 14)); return; }
+            listBox.addView(tv("No readings yet. Take an ECG and it appears here a minute or two after you stop.", 14, MUT, 400), lp(-1, -2, 14)); return; }
         if (shown.isEmpty()) { listBox.addView(tv("No reading matches these filters.", 14, MUT, 400), lp(-1, -2, 14)); return; }
         List<ReadingsIndex.Item> part = shown.size() > limit ? shown.subList(0, limit) : shown;
         for (ReadingsIndex.Day d : ReadingsIndex.byDay(part, System.currentTimeMillis(), TimeZone.getDefault())) {
