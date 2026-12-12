@@ -856,7 +856,6 @@ public class MainActivity extends NewLookActivity {
 
                 line("GATT DISCONNECTED");
                 logRaw("GATT_DISCONNECTED");
-                mainH.post(() -> { try { endLiveTailPull("link_lost"); } catch (Throwable ignored) { } });      // 0.132.0 (review): else the old pull blocks arming live HR on the new link for ~3.5 min
                 try {      // 0.115.0: the strap acting on a restart; with the day logger off nothing else reconnects, so one reconnect at +30 s
                     double ds = StrapRestart.dropped(System.currentTimeMillis());
                     if (ds >= 0) {
@@ -6685,7 +6684,7 @@ public class MainActivity extends NewLookActivity {
     private long lastAckedEndMs = 0L;
     private static final int MAX_HISTORY_AUTO_CONTINUES = 30;
     /** Normal pulls stop re-requesting after 30 continuations; while an ECG reading runs in near-live mode there is no cap. */
-    private int maxAutoContinues() { boolean live = liveTailGen == pullGeneration; return (live ? liveTailActive() : ecgTailActive()) ? Integer.MAX_VALUE : MAX_HISTORY_AUTO_CONTINUES; }      // 0.132.0: the live page's tail too (each pull kept only by its owner)
+    private int maxAutoContinues() { return ecgTailActive() ? Integer.MAX_VALUE : MAX_HISTORY_AUTO_CONTINUES; }
     private static final long BLIND_ACK_FALLBACK_AFTER_MS = 15000L;
     private final java.util.Map<Integer, Integer> histTypeCensus =
             new java.util.TreeMap<>();
@@ -6857,26 +6856,22 @@ public class MainActivity extends NewLookActivity {
                 endsAckedSinceKick = 0;
                 line("Auto-continuing offload (" + historyAutoContinues +
                         "/" + MAX_HISTORY_AUTO_CONTINUES + ")");
-                if (liveTailGen == pullGeneration) liveTailNote(); else logRaw("HISTORY_AUTO_CONTINUE n=" + historyAutoContinues);      // 0.132.0: the live tail logs once a minute
-                final int acGen = pullGeneration;      // 0.132.0 (review): a request posted for one pull never goes out in another
+                logRaw("HISTORY_AUTO_CONTINUE n=" + historyAutoContinues);
                 mainH.postDelayed(() -> {
-                    if (pullAckActive && acGen == pullGeneration) {
+                    if (pullAckActive) {
                         sendZeroArg(0x16, "SEND_HISTORICAL_DATA (auto-continue)");
                     }
                 }, 800);
                 return;
             }
 
-            boolean liveOwned = liveTailGen == pullGeneration;      // 0.132.0 (review): a live-tail pull is never adopted by a reading's tail (its stored ECG would be acked uncaptured)
-            if (liveOwned ? liveTailActive() : ecgTailActive()) {
-                // Nothing new this instant but the reading is still running (or the live page is open, 0.132.0): keep the pull open and ask again.
+            if (ecgTailActive()) {
+                // Nothing new this instant but the reading is still running: keep the pull open and ask again.
                 endsAckedSinceKick = 0;
-                if (!liveOwned) logRaw("ECG_TAIL_REKICK (HISTORY_COMPLETE with nothing new while the reading runs)");
-                else liveTailNote();
-                final int tkGen = pullGeneration;      // 0.132.0 (review): a request posted for one pull never goes out in another
+                logRaw("ECG_TAIL_REKICK (HISTORY_COMPLETE with nothing new while the reading runs)");
                 mainH.postDelayed(() -> {
                     // also after the reading has stopped: one more request lets the normal logic drain and finish the pull
-                    if (pullAckActive && tkGen == pullGeneration) {
+                    if (pullAckActive) {
                         sendZeroArg(0x16, "SEND_HISTORICAL_DATA (tail)");
                     }
                 }, 1200);
@@ -11584,7 +11579,7 @@ public class MainActivity extends NewLookActivity {
                 final long stopTs = Protocol.u32le(payload, 1);
                 mainH.post(() -> onStrapEcgSessionStopEvent(stopTs));
             }
-            if (id == 14 && (!pullAckActive || (payload.length >= 5 && Math.abs(System.currentTimeMillis() / 1000L - Protocol.u32le(payload, 1)) <= 15L))) mainH.post(() -> EcgReminder.onStrapTap(MainActivity.this));      // 0.43.7: a live double-tap on the strap ends the alarm buzz; 0.132.0 (review): also during a pull when the tap is fresh (strap time within 15 s)
+            if (id == 14 && !pullAckActive) mainH.post(() -> EcgReminder.onStrapTap(MainActivity.this));      // 0.43.7: a live double-tap on the strap ends the alarm buzz
             StringBuilder sb = new StringBuilder("EVENT id=").append(id)
                     .append(" name=").append(eventName(id))
                     .append(" seq=").append(v[9] & 0xff)
@@ -11680,7 +11675,6 @@ public class MainActivity extends NewLookActivity {
 
     private void startEcgScreenSession() {
 
-        try { endLiveTailPull("reading_start"); } catch (Throwable ignored) { }      // 0.132.0 (review): the reading's own tail starts at +8 s as before; a live-tail pull is never adopted
         ecgSessionRunning = true; ecgStopSent = false;      // 0.108.1
         synchronized (frameCensus) { frameCensus.clear(); }
         resetEcgSessionRules();
@@ -11795,7 +11789,6 @@ public class MainActivity extends NewLookActivity {
     private void stopEcgBecauseScreenClosed() {
         if (!ecgSessionRunning) return;
         ecgSessionRunning = false; ecgStopSent = true;      // 0.108.1
-        liveTailBlockUntilMs = System.currentTimeMillis() + 20000L;      // 0.132.0 (review): the stored-ECG fetch after a stop goes first
         try { QuietPhone.end(this); } catch (Throwable ignored) { }
         try { if (ecgElapsedTicker != null) ecgUiHandler.removeCallbacks(ecgElapsedTicker); } catch (Throwable ignored) { }
         logRaw("ECG_STOP_SCREEN_CLOSED elapsedS=" + (System.currentTimeMillis() - ecgSessionStartMs) / 1000 + " (no screen; auto-restart would have kept it running)");
@@ -11809,7 +11802,6 @@ public class MainActivity extends NewLookActivity {
     private void stopEcgScreenSession() {
 
         ecgSessionRunning = false; ecgStopSent = true;      // 0.108.1
-        liveTailBlockUntilMs = System.currentTimeMillis() + 20000L;      // 0.132.0 (review): the stored-ECG fetch after a stop goes first
         try { String qe = QuietPhone.end(this); if (!qe.isEmpty()) logRaw("QUIET_PHONE end " + qe); } catch (Throwable ignored) { }
         logCensus("stop");
         logRaw("ECG_SESSION_BATTERY phase=stop pct=" + lastBatteryPct
@@ -12547,48 +12539,6 @@ public class MainActivity extends NewLookActivity {
     private final java.util.Set<Long> pulledSeq = new java.util.HashSet<>();   // stored-record index already kept, guarded by pulledR16
 
     private boolean ecgTailActive() { return ecgTailMode && ecgSessionRunning && !ecgOfficialMode; }
-
-    // >>> LIVETAIL 0.132.0 (his word 12 Dec 10:28: "sync every few seconds whilst it's live"): while the live heart-rate page is on screen it calls liveTailKeep()
-    //   every 2 s. That starts the near-live tail pull a reading uses (startRealHistoricalPull(true): GET_DATA_RANGE + SEND_HISTORICAL_DATA + the usual acks, no
-    //   SET_CLOCK / GET_CLOCK) and keeps it open, asking again 1.2 s after each 'nothing new', so the per-second records arrive a few seconds old (one history file
-    //   per open page). No new command or opcode. It never starts while a pull, a reading or a stored-ECG fetch runs, and stops being kept as soon as a reading starts
-    //   or 8 s after the page was last on screen; the pull then ends at the strap's next HISTORY_COMPLETE as any pull does.
-    private static volatile long liveTailUntilMs = 0L, liveTailBlockUntilMs = 0L;
-    private volatile int liveTailGen = Integer.MIN_VALUE;      // pullGeneration of the pull the live page started (review: never adopted by a reading)
-    private long liveTailRekicks = 0L, liveTailNoteMs = 0L;
-    /** Kept while the page was shown in the last 8 s, no reading / stored-ECG fetch runs, none ended in the last 20 s, and live heart-rate frames came in the
-     *  last 2 min (review: otherwise the open pull would stop the day-log tick re-arming the live heart rate). */
-    private boolean liveTailActive() {
-        long now = System.currentTimeMillis();
-        return now < liveTailUntilMs && now >= liveTailBlockUntilMs && !ecgSessionRunning && !pendingEcgStoredAnalysis && now - LiveHr.lastLiveMs() < 120000L;
-    }
-    private void liveTailNote() {
-        liveTailRekicks++;
-        long now = System.currentTimeMillis();
-        if (now - liveTailNoteMs >= 60000L) { liveTailNoteMs = now; logRaw("LIVE_TAIL_REKICK n=" + liveTailRekicks + " (live page open; re-asks and continues logged once a minute)"); }
-    }
-    /** Ends the live page's pull now (a reading starts, the link drops): the same end as a stalled pull (pullWatchdog). Unacked records stay on the strap. */
-    private void endLiveTailPull(String why) {
-        liveTailUntilMs = 0L;
-        if (!pullAckActive || liveTailGen != pullGeneration) return;
-        logRaw("LIVE_TAIL_PULL_END " + why);
-        pullAckActive = false; pullGeneration++;
-        try { recordPullOutcomeAndSummarize(); } catch (Throwable t) { logRaw("LIVE_TAIL_PULL_END summary failed " + t); }
-    }
-    /** Called by the live page every 2 s while it is on screen. */
-    static void liveTailKeep() {
-        liveTailUntilMs = System.currentTimeMillis() + 8000L;
-        final MainActivity m = instance != null ? instance : headless;
-        if (m != null) m.mainH.post(new Runnable() { @Override public void run() { try { m.liveTailStart(); } catch (Throwable ignored) { } } });
-    }
-    private void liveTailStart() {
-        if (gatt == null || cmdWrite == null || pullAckActive || !liveTailActive()) return;
-        if (gatt != realtimeGatt) return;      // the live heart rate is armed first on a new link (the day-log tick does it only while no pull runs)
-        logRaw("LIVE_TAIL_PULL_BEGIN (live page open: near-live tail pull, no clock set)");      // lastPullMs is left alone (r2 review): the 30-min pull with the clock set runs at the next tick after the live pull ends
-        dayLogQuiet = true;
-        startRealHistoricalPull(true);
-        if (pullAckActive) liveTailGen = pullGeneration;
-    }
 
     private void startEcgTailPull() {
         if (!ecgTailActive() || gatt == null || cmdWrite == null) return;

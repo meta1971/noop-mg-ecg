@@ -431,7 +431,7 @@ public class HealthActivity extends Activity {
                     if (gen == loadGen) loading = false;
                     if (gen < shownGen) return;                           // review: a replaced (stuck) load that ends late must not put older data back on screen
                     shownGen = gen;
-                    loadedOnce = true; StartupClock.healthLoaded(); if (!isFinishing()) { data = dd; if (!(tab == 0 && ringPage == LIVE_PAGE)) renderKeepScroll(); } } });      // 0.132.0: the live page is not rebuilt by the 60 s refresh      // 0.122.0 (B122S): every tab keeps its place (0.121.0: Rest and ring pages only; You, Today, Heart and ECG went to the top at each 60 s refresh)
+                    loadedOnce = true; StartupClock.healthLoaded(); if (!isFinishing()) { data = dd; renderKeepScroll(); } } });      // 0.122.0 (B122S): every tab keeps its place (0.121.0: Rest and ring pages only; You, Today, Heart and ECG went to the top at each 60 s refresh)
             }
         }, "health-load").start();
     }
@@ -1168,7 +1168,7 @@ public class HealthActivity extends Activity {
             case 2: v = ecgTab(); break;
             case 3: v = restTab(); break;
             case 4: v = youTab(); break;
-            default: v = ringPage == LIVE_PAGE ? liveView() : ringPage >= 0 ? ringPageView(ringPage) : todayTab();      // 0.132.0: the live heart-rate page
+            default: v = ringPage >= 0 ? ringPageView(ringPage) : todayTab();
         }
         try {                                                                  // 0.61.0: one status strip at the top of every tab
             if (v instanceof ScrollView && ((ScrollView) v).getChildCount() > 0 && ((ScrollView) v).getChildAt(0) instanceof LinearLayout)
@@ -1694,91 +1694,6 @@ public class HealthActivity extends Activity {
         render();
         final int y = ringBackY;
         content.post(new Runnable() { @Override public void run() { try { View c0 = content.getChildAt(0); if (c0 instanceof ScrollView) c0.scrollTo(0, y); } catch (Throwable ignored) { } } });
-    }
-
-    // >>> LIVEPAGE 0.132.0 (his pick 12 Dec 10:28: screen 4 of the mock-ups, A778; faster sync his word "sync every few seconds whilst it's live")
-    static final int LIVE_PAGE = 7;      // ringPage value of the live heart-rate page (0-6 are the rings); drawn on Today, Back returns where it was opened from
-
-    /** Opens the live heart-rate page from Today's Live chip or the Heart tab (Back returns to that tab, at the same scroll). */
-    private void showLive() {
-        try { View c0 = content.getChildAt(0); ringBackY = c0 instanceof ScrollView ? c0.getScrollY() : 0; } catch (Throwable e) { ringBackY = 0; }
-        ringFrom = tab == 0 ? NavRules.TODAY : NavRules.ringSource(tab);
-        tab = 0; if (nav != null) nav.setActive(0);
-        ringPage = LIVE_PAGE;
-        render();
-    }
-
-    /** Today's head, right side: the strap link chip as before, and under it a small rose 'Live HR' chip that opens the live page (review: a second green
-     *  'Live' beside the link chip's green 'LIVE' read as one thing, and two chips side by side squeezed the title on a 360 dp phone). */
-    private View liveAndLink() {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.VERTICAL);
-        r.setGravity(Gravity.END);
-        r.addView(linkChip(), new LinearLayout.LayoutParams(-2, -2));
-        TextView lc = smallChip("\u2665  Live HR");
-        lc.setTextColor(ROSE);
-        lc.setContentDescription("Live heart rate");
-        lc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { showLive(); } });
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, -2); gp.topMargin = dpi(4); gp.gravity = Gravity.END;
-        r.addView(lc, gp);
-        return r;
-    }
-
-    private TextView smallChip(String s) {
-        TextView t = tv(s, 11.5f, INK, 400);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dpi(10), dpi(5), dpi(10), dpi(5));
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(0x0EFFFFFF); g.setCornerRadius(dp(this, 12)); g.setStroke(dpi(1), 0x22FFFFFF);
-        t.setBackground(g);
-        return t;
-    }
-
-    /** The live heart-rate page: status line (render), back, the live line, title, two chips, then LiveUi's Live | Calm body (ring, six tiles with strips, the 5-minute graph, strap tiles), how it is worked out. */
-    private View liveView() {
-        LinearLayout col = screen();
-        LiveScreen.Views lv = new LiveScreen.Views();
-        TextView back = tv("\u2039  " + NavRules.backWord(ringFrom), 15, BLUE, 400);
-        back.setPadding(0, dpi(4), dpi(24), dpi(12));
-        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { closeRingPage(); } });
-        col.addView(back, lp(-2, -2, 0));
-        LinearLayout ll = hrow();
-        lv.liveDot = tv("\u25CF", 11, GREEN, 400);
-        ll.addView(lv.liveDot);
-        lv.liveLine = tv("Live from the strap  \u00b7  every beat", 13, MUT, 400);
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, -2, 1f); lp1.leftMargin = dpi(6);
-        ll.addView(lv.liveLine, lp1);
-        col.addView(ll);
-        TextView title = tv("Live heart rate", 28, INK, 400);
-        title.setTag(HEAD_TAG);      // render() puts the ECG bar under it
-        col.addView(title, lp(-1, -2, 6));
-        LinearLayout chips = hrow();
-        lv.wristChip = smallChip("\u25CF  On wrist"); lv.wristChip.setTextColor(GREEN);
-        lv.battChip = smallChip("Battery \u2014");
-        chips.addView(lv.wristChip);
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2); cp.leftMargin = dpi(6);
-        chips.addView(lv.battChip, cp);
-        col.addView(chips, lp(-1, -2, 10));
-        LiveUi.addBody(this, col, lv);      // 0.133.0: the Live | Calm switch, the ring with its state line, six tiles with strips, the 5-minute graph, the strap tiles (LiveUi)
-        LinearLayout how = card(16);
-        how.addView(caps("HOW IT IS WORKED OUT"));
-        String[] hw = {
-                "Ring bands, inside out, over the last 60 s (the colour of each band is the colour of its tile's dot; the letters H R B V S M also sit on the ring where the screen is wide enough): HEART RATE (each second's rate in its zone colour, brighter = faster), RHYTHM (a tick per beat; amber = a beat more than 20 % early or late), BREATHING (bright = the rate rising = breathing in), HRV (brighter = a bigger change from the beat before), SIGNAL (bright = the strap sent that second's beat time; dark = heart rate only, for example while the arm moves), MOVEMENT (the strap's movement each second, a few seconds behind).",
-                "Tiles: the six numbers of the bands, in the same order, with a small line under each value: the heart rate's lowest to highest in the last 5 minutes, the early beats in 5 minutes, the breathing's range, HRV against its first reading in the last 5 minutes (at least a minute old), the signal's 5-minute average, the movement spells. RHYTHM counts only beats more than 20 % early; a late beat shows amber on the ring but is not in the count, and a count of 0 does not mean the rhythm is regular. The strip in each tile is the last 5 minutes: heart-rate range with its average, early beats, the breathing, HRV and signal lines, and the spells the arm moved. Tap a tile to light its band on the ring; tap it again to light all.",
-                "The line under the ring: the zone's word (Resting, Light activity, Moderate, Hard, Maximum; Raised, arm still when the rate is moderate but the arm is not moving), then rising, falling or steady (the last 10 s against the 55 to 65 s before, 5 bpm or more), then the change against a minute ago.",
-                "Heart rate graph: the 5-second average of the live rate for the last 5 minutes, with the average as a thin line, early beats as gold ticks and arm movement shaded orange. The 5-minute strips and graph fill from the beats held in memory when you open the page; breathing history starts when the page opens.",
-                "Calm: a ball that grows over 4 s and shrinks over 6 s (6 breaths a minute), with your HRV, heart rate and breathing beside it and your HRV since you tapped Calm. The change in HRV is against the value when you started. Nothing is sent to or stored on the strap.",
-                "HRV: RMSSD of the last minute's beat-to-beat times from the pulse sensor (differences over 12 % and early or late beats left out). The pulse sensor reads HRV higher than an ECG (often 1.5 to 2 times): compare it only with itself.",
-                "Breathing: from the rise and fall of your heart rate with each breath; it needs about a minute in which most beats are timed and a clear breathing rhythm, and shows \u2014 while you move or when many beats are untimed.",
-                "Gold dots on the outer circle: a double tap on the strap. The ball swells once per beat at your current beat interval.",
-                "Skin temperature, arm angle (the strap's tilt from flat), steps today and movement come from the strap's per-second records. Strap steps = the strap's own step counter since today's first record (Today's step estimate is corrected for walking pace, so it differs). Battery temperature uses the strap's own bands: cool at 20.1 \u00b0C or less, hot at 39.6 \u00b0C or more. During an ECG reading the faster sync stops and the reading's own fetch runs." };
-        for (String h0 : hw) { TextView t = tv(h0, 12.5f, MUT, 400); t.setLineSpacing(0f, 1.25f); how.addView(t, lp(-1, -2, 8)); }
-        col.addView(how, lp(-1, -2, 12));
-        LiveScreen.Controller ctl = new LiveScreen.Controller(this, lv, maxHr());
-        LiveScreen.Root sv = new LiveScreen.Root(this, ctl);
-        lastScroll = sv;
-        sv.addView(col, new ViewGroup.LayoutParams(-1, -2));
-        return sv;
     }
 
     /** The page of one ring: back arrow, the ring's number and caption as Today showed them, then the same "how it is worked out" content the drop-down used to hold. */
@@ -2488,7 +2403,7 @@ public class HealthActivity extends Activity {
         SleepNight.Night n = day.night;
         long age = System.currentTimeMillis() / 1000L - day.newestTs;
         final int slot = UxLogic.slot(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));      // 0.61.0: morning, daytime, evening
-        col.addView(head("Hi, " + name(), slot == 0 ? "Good morning" : slot == 2 ? "Good evening" : "Today", liveAndLink()));      // 0.132.0: Live chip beside the link chip; 0.99.0: the rings come first (board 20); how long you slept is its own card below the sync row
+        col.addView(head("Hi, " + name(), slot == 0 ? "Good morning" : slot == 2 ? "Good evening" : "Today", null));      // 0.99.0: the rings come first (board 20); how long you slept is its own card below the sync row
         // ---- the three rings and the day's plan (0.12.0)
         double rec = day.recovery;
         float[] rf = {Double.isNaN(rec) ? 0f : (float) (rec / 100.0), (float) (day.effort / 21.0), Double.isNaN(day.sleepPct) ? 0f : (float) Math.min(1.0, day.sleepPct / 100.0)};
@@ -2784,8 +2699,6 @@ public class HealthActivity extends Activity {
         rt.addView(tv(hrv, 24, INK, 300));
         big.addView(rt);
         col.addView(big, lp(-1, -2, 8));
-        col.addView(rowCard("Live heart rate ›", "The big pulsing ring: heart rate, rhythm, breathing, HRV, signal and movement, every beat",      // 0.132.0
-                new View.OnClickListener() { @Override public void onClick(View v) { showLive(); } }), lp(-1, -2, 10));
         col.addView(tv(shownHr(d) > 0 && !Double.isNaN(day.restingHr) ? (shownHr(d) > day.restingHr + 8 ? "Above your lowest 5-minute rate of " : "Close to your lowest 5-minute rate of ") + Math.round(day.restingHr) + ". " + hrvSrc + "." : hrvSrc + ".", 12, MUT, 400), lp(-2, -2, 6));
 
         try {                                                                  // 0.61.0: the answer first, against the person's own earlier nights
