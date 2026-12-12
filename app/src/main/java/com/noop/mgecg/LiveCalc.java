@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.133.0 (12 Dec 2026): Out also carries the heart-rate zone and the mean rate of the last 10 s and of 55-65 s earlier (the live page's state line, LiveHist). Nothing else changed.
 // FILE VERSION 0.132.0 (12 Dec 2026): NEW. Pure Java (no Android). The numbers and the ring of the live heart-rate screen (his pick 12 Dec 10:28: screen 4 of the
 //   mock-ups, A778): six bands in the Rest-ring layout over the last 60 s, inside out HEART RATE, RHYTHM, BREATHING, HRV, SIGNAL, MOVEMENT, each band's word and live
 //   number, double taps as dots on the ring. Input = the live heart-rate frames the app already gets (type 40: heart rate + 0-4 beat intervals in ms, LiveHr), the
@@ -249,6 +250,7 @@ final class LiveCalc {
         LaneRingLayout.Model m;
         String[] words = WORDS.clone(), vals = new String[WORDS.length];
         boolean live; long lastFrameMs, lastBeatMs; int hr; int rrNow; int lo, hi, early, sigPct = -1; double rmssd = Double.NaN, br = Double.NaN; String move = "—";
+        int zone = -1; double hrNow10 = Double.NaN, hrAgo = Double.NaN;      // 0.133.0: zone of hr (-1 unknown); mean rate of the frames in the last 10 s and of those 55-65 s before now (NaN when either has none)
     }
 
     static String hm(long ms, TimeZone tz) {
@@ -323,6 +325,12 @@ final class LiveCalc {
         o.early = earlyBeats(bw); o.rmssd = rmssd(bw); o.sigPct = signalPct(win);
         if (o.live) o.br = breathUpdate(all); else resetBreath();      // review: no old number after a gap or on reopen
         o.hr = last == null ? 0 : last.hr;
+        if (o.live && zone != null && o.hr > 0) o.zone = zone.of(o.hr);
+        if (o.live) {
+            double s1 = 0, s2 = 0; int n1 = 0, n2 = 0;
+            for (Frame f : fr) { long age = nowMs - f.ms; if (age >= 0L && age <= 10000L) { s1 += f.hr; n1++; } else if (age >= 55000L && age <= 65000L) { s2 += f.hr; n2++; } }
+            if (n1 > 0 && n2 > 0) { o.hrNow10 = s1 / n1; o.hrAgo = s2 / n2; }
+        }
         Beat lb = all.isEmpty() ? null : all.get(all.size() - 1);
         o.rrNow = lb != null && nowMs - lb.endMs < 5000L ? lb.rr : o.hr > 0 ? (int) Math.round(60000.0 / o.hr) : 0;
         o.lastBeatMs = lb == null ? 0L : lb.endMs;

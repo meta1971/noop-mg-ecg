@@ -1734,7 +1734,7 @@ public class HealthActivity extends Activity {
         return t;
     }
 
-    /** The live heart-rate page: status line (render), back, the live line, title, three chips, the big ring with six named bands, four tiles, how it is worked out. */
+    /** The live heart-rate page: status line (render), back, the live line, title, two chips, then LiveUi's Live | Calm body (ring, six tiles with strips, the 5-minute graph, strap tiles), how it is worked out. */
     private View liveView() {
         LinearLayout col = screen();
         LiveScreen.Views lv = new LiveScreen.Views();
@@ -1759,40 +1759,15 @@ public class HealthActivity extends Activity {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2); cp.leftMargin = dpi(6);
         chips.addView(lv.battChip, cp);
         col.addView(chips, lp(-1, -2, 10));
-        LinearLayout top = card(12);
-        int ow = Math.min(getResources().getDisplayMetrics().widthPixels - dpi(60), dpi(352));      // as a ring page's big ring (333 dp on a 393 dp phone)
-        lv.ring = new LiveHrRing(this);
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ow, ow); rp.gravity = Gravity.CENTER_HORIZONTAL;
-        top.addView(lv.ring, rp);
-        String[] lab = { "SKIN", "ARM ANGLE", "STRAP STEPS", "MOVEMENT" };
-        int[] tc = { GOLD, BLUE, GREEN, 0xFFFF9F43 };
-        for (int r0 = 0; r0 < 2; r0++) {
-            LinearLayout row = hrow();
-            for (int c0 = 0; c0 < 2; c0++) {
-                int k = r0 * 2 + c0;
-                LinearLayout t = new LinearLayout(this); t.setOrientation(LinearLayout.VERTICAL);
-                android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-                g.setColor(0x0DFFFFFF); g.setCornerRadius(dp(this, 12)); g.setStroke(dpi(1), (tc[k] & 0x00FFFFFF) | 0x66000000);
-                t.setBackground(g); t.setPadding(dpi(10), dpi(8), dpi(10), dpi(8));
-                TextView tl = tv(lab[k], 10.5f, MUT, 500); tl.setLetterSpacing(0.12f);
-                t.addView(tl, new LinearLayout.LayoutParams(-1, -2));
-                lv.tileVal[k] = tv("\u2014", 20, INK, 300);
-                t.addView(lv.tileVal[k], lp(-2, -2, 3));
-                lv.tileAge[k] = tv("waiting", 10.5f, MUT, 400);      // review: under the value (beside the label it did not fit a 360 dp phone)
-                t.addView(lv.tileAge[k], lp(-2, -2, 2));
-                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f);
-                if (c0 == 1) tp.leftMargin = dpi(6);
-                row.addView(t, tp);
-            }
-            top.addView(row, lp(-1, -2, r0 == 0 ? 10 : 6));
-        }
-        TextView fs = tv("Faster sync is on while this screen is open: the strap's per-second records arrive a few seconds old.", 11, GOLD, 400);
-        top.addView(fs, lp(-1, -2, 8));
-        col.addView(top, lp(-1, -2, 12));
+        LiveUi.addBody(this, col, lv);      // 0.133.0: the Live | Calm switch, the ring with its state line, six tiles with strips, the 5-minute graph, the strap tiles (LiveUi)
         LinearLayout how = card(16);
         how.addView(caps("HOW IT IS WORKED OUT"));
         String[] hw = {
-                "Bands, inside out, over the last 60 s: HEART RATE (each second's rate in its zone colour, brighter = faster), RHYTHM (a tick per beat; amber = a beat more than 20 % early or late), BREATHING (bright = the rate rising = breathing in), HRV (brighter = a bigger change from the beat before), SIGNAL (bright = the strap sent that second's beat time; dark = heart rate only, for example while the arm moves), MOVEMENT (the strap's movement each second, a few seconds behind).",
+                "Ring bands, inside out, over the last 60 s (the colour of each band is the colour of its tile's dot; the letters H R B V S M also sit on the ring where the screen is wide enough): HEART RATE (each second's rate in its zone colour, brighter = faster), RHYTHM (a tick per beat; amber = a beat more than 20 % early or late), BREATHING (bright = the rate rising = breathing in), HRV (brighter = a bigger change from the beat before), SIGNAL (bright = the strap sent that second's beat time; dark = heart rate only, for example while the arm moves), MOVEMENT (the strap's movement each second, a few seconds behind).",
+                "Tiles: the six numbers of the bands, in the same order, with a small line under each value: the heart rate's lowest to highest in the last 5 minutes, the early beats in 5 minutes, the breathing's range, HRV against its first reading in the last 5 minutes (at least a minute old), the signal's 5-minute average, the movement spells. RHYTHM counts only beats more than 20 % early; a late beat shows amber on the ring but is not in the count, and a count of 0 does not mean the rhythm is regular. The strip in each tile is the last 5 minutes: heart-rate range with its average, early beats, the breathing, HRV and signal lines, and the spells the arm moved. Tap a tile to light its band on the ring; tap it again to light all.",
+                "The line under the ring: the zone's word (Resting, Light activity, Moderate, Hard, Maximum; Raised, arm still when the rate is moderate but the arm is not moving), then rising, falling or steady (the last 10 s against the 55 to 65 s before, 5 bpm or more), then the change against a minute ago.",
+                "Heart rate graph: the 5-second average of the live rate for the last 5 minutes, with the average as a thin line, early beats as gold ticks and arm movement shaded orange. The 5-minute strips and graph fill from the beats held in memory when you open the page; breathing history starts when the page opens.",
+                "Calm: a ball that grows over 4 s and shrinks over 6 s (6 breaths a minute), with your HRV, heart rate and breathing beside it and your HRV since you tapped Calm. The change in HRV is against the value when you started. Nothing is sent to or stored on the strap.",
                 "HRV: RMSSD of the last minute's beat-to-beat times from the pulse sensor (differences over 12 % and early or late beats left out). The pulse sensor reads HRV higher than an ECG (often 1.5 to 2 times): compare it only with itself.",
                 "Breathing: from the rise and fall of your heart rate with each breath; it needs about a minute in which most beats are timed and a clear breathing rhythm, and shows \u2014 while you move or when many beats are untimed.",
                 "Gold dots on the outer circle: a double tap on the strap. The ball swells once per beat at your current beat interval.",

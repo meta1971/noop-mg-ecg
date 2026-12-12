@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.133.0 (12 Dec 2026): the band words and numbers written along the bands are gone (about 5 sp on a dark strip: he could not read them, 12 Dec 12:30); the numbers are the tiles under
+//   the ring now (LiveUi). The ring keeps its lane letters. New setLit(lane): a tapped tile lights its band (the other bands keep a fifth of their alpha, the lit one is ringed in its colour).
 // FILE VERSION 0.132.0 (12 Dec 2026): NEW. The big ring of the live heart-rate screen. The ring itself is drawn by the same code as every ring page (LaneRingView.Painter:
 //   LaneRingLayout.render + SphereRing), so it looks like the Rest ring; this view adds two things: (1) the ball swells about 5.5 % on each beat (the canvas is scaled
 //   round the ball's centre, so the sphere's cached bitmaps are reused; no other ring draws through here) and (2) each band's word and live number are written along the
@@ -10,9 +12,6 @@ package com.noop.mgecg;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.View;
 
@@ -23,28 +22,28 @@ import static com.noop.mgecg.HealthViews.*;
 
 final class LiveHrRing extends View {
     private LaneRingLayout.Model m;
-    private String[] words = new String[0], vals = new String[0];
     private final LaneRingView.Painter pn;
     private List<LaneRingLayout.Op> ball = new ArrayList<>(), rest = new ArrayList<>();
     private int kPx = -1; private boolean dirty = true;
     private android.graphics.Bitmap cache; private Canvas cacheCv;
     private long pulseAt = 0L; private int pulseMs = 800;
-    private final Paint back = new Paint(Paint.ANTI_ALIAS_FLAG), word = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path = new Path(); private final RectF oval = new RectF(); private final Rect tb = new Rect();
+    private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int lit = -1;      // the band lit by a tapped tile (-1 = all)
 
     LiveHrRing(Context c) {
         super(c);
         pn = new LaneRingView.Painter(c);
-        back.setStyle(Paint.Style.STROKE); back.setStrokeCap(Paint.Cap.ROUND); back.setColor(0xDE0B0E13);
-        word.setTypeface(font(c, 600)); word.setLetterSpacing(0.10f); word.setTextAlign(Paint.Align.LEFT);
     }
 
-    /** A new model and band words / numbers (same order as the model's lanes). */
-    void setModel(LaneRingLayout.Model model, String[] w, String[] v) {
-        m = model; words = w == null ? new String[0] : w; vals = v == null ? new String[0] : v; dirty = true;
+    /** A new model (the six bands, the ball's number). */
+    void setModel(LaneRingLayout.Model model) {
+        m = model; dirty = true;
         if (m != null && m.desc.length() > 0) setContentDescription(m.desc);
         invalidate();
     }
+
+    /** Lights one band (0-5, inside out) and dims the others; -1 lights all again. */
+    void setLit(int lane) { if (lane == lit) return; lit = lane; dirty = true; invalidate(); }
 
     /** Start one swell of the ball lasting one beat interval (ms). */
     void pulse(int rrMs) {
@@ -60,13 +59,14 @@ final class LiveHrRing extends View {
             List<LaneRingLayout.Op> ops = pn.render(m, px, true);
             ball = new ArrayList<>(); rest = new ArrayList<>();
             for (LaneRingLayout.Op o : ops) (o.kind == LaneRingLayout.SPHERE ? ball : rest).add(o);
+            try { lightBand(null, rest, px, false); } catch (Throwable ignored) { }
             if (cache == null || cache.getWidth() != px) {
                 if (cache != null) cache.recycle();
                 cache = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888); cacheCv = new Canvas(cache);
             }
             cache.eraseColor(0);
             pn.draw(cacheCv, rest, 0f, 0f);
-            try { bandWords(cacheCv, px); } catch (Throwable ignored) { }
+            try { lightBand(cacheCv, rest, px, true); } catch (Throwable ignored) { }
             kPx = px; dirty = false;
         }
         long el = SystemClock.uptimeMillis() - pulseAt;
@@ -84,37 +84,27 @@ final class LiveHrRing extends View {
 
     @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); if (cache != null) { cache.recycle(); cache = null; cacheCv = null; } }
 
-    /** The band words: lane radii and pitch from LaneRingLayout.geom with the same arguments render used (page ring, labels on). */
-    private void bandWords(Canvas cv, int px) {
-        int nl = m.lanes.length; if (nl == 0) return;
-        float density = getResources().getDisplayMetrics().density, half = px / 2f, cx = half, cy = half;
+    /** Dims every band but the lit one (ARC / LINE ops of the other lanes keep a fifth of their alpha) and rings the lit band; lane = nearest lane radius (LaneRingLayout.geom, as render used it). */
+    private void lightBand(Canvas cv, List<LaneRingLayout.Op> ops, int px, boolean outline) {
+        int nl = m.lanes.length; if (lit < 0 || lit >= nl) return;
+        float density = getResources().getDisplayMetrics().density, half = px / 2f;
         float labelPx = Math.min(pn.sp(10.5f), 0.085f * half);
         LaneRingLayout.Geom g = LaneRingLayout.geom(half, density, labelPx, m.slots(), m.page);
-        float pitch = g.pitch, size = Math.min(0.64f * pitch, pn.sp(8.5f));
-        if (size < 4f * density * 0.9f) return;      // too small to read: leave the bands bare
-        word.setTextSize(size);
-        word.getTextBounds("H", 0, 1, tb);
-        float capH = tb.height();
-        back.setStrokeWidth(0.90f * pitch);
-        float start = StageRingLayout.GAP_DEG / 2f + 4f;
-        for (int k = 0; k < nl && k < g.laneR.length; k++) {
-            float r = g.laneR[k];
-            oval.set(cx - r, cy - r, cx + r, cy + r);
-            int col = m.lanes[k].col;
-            if (k < words.length && words[k] != null && words[k].length() > 0) text(cv, words[k], r, pitch, capH, start, true, col);
-            if (k < vals.length && vals[k] != null && vals[k].length() > 0) text(cv, vals[k], r, pitch, capH, 180f, false, INK);
+        if (g.laneR.length < nl) return;
+        if (!outline) {
+            for (LaneRingLayout.Op o : ops) {
+                float r;
+                if (o.kind == LaneRingLayout.ARC) r = o.r;
+                else if (o.kind == LaneRingLayout.LINE) r = (float) Math.hypot((o.x0 + o.x1) / 2f - half, (o.y0 + o.y1) / 2f - half);
+                else continue;
+                int k = -1; float best = 0.6f * g.pitch;
+                for (int i = 0; i < nl; i++) { float dd = Math.abs(g.laneR[i] - r); if (dd < best) { best = dd; k = i; } }
+                if (k < 0 || k == lit) continue;
+                int a = (o.col >>> 24) & 0xFF; o.col = (Math.round(a * 0.2f) << 24) | (o.col & 0x00FFFFFF);
+            }
+            return;
         }
-    }
-
-    /** top: starts at ring degree at and reads clockwise; else centred on ring degree at (the bottom) and reads left to right (anticlockwise). */
-    private void text(Canvas cv, String s, float r, float pitch, float capH, float at, boolean top, int col) {
-        float tw = word.measureText(s), span = (float) Math.toDegrees(tw / r), pad = (float) Math.toDegrees(0.55f * pitch / r);
-        float d0 = top ? at : at - span / 2f, d1 = d0 + span;
-        cv.drawArc(oval, StageRingLayout.android(d0 - pad), span + 2f * pad, false, back);
-        path.reset();
-        if (top) path.addArc(oval, StageRingLayout.android(d0), span);
-        else path.addArc(oval, StageRingLayout.android(d1), -span);
-        word.setColor(col);
-        cv.drawTextOnPath(s, path, 0f, capH / 2f, word);
+        ring.setStyle(Paint.Style.STROKE); ring.setStrokeWidth(Math.max(1f, 1.6f * density)); ring.setColor((0xE6 << 24) | (m.lanes[lit].col & 0x00FFFFFF));
+        cv.drawCircle(half, half, g.laneR[lit] + 0.62f * g.pitch, ring); cv.drawCircle(half, half, g.laneR[lit] - 0.62f * g.pitch, ring);
     }
 }
