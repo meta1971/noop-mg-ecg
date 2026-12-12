@@ -69,7 +69,7 @@ public final class SourceGuardTest {
                 "RrHygiene", "SleepNight", "SleepStagerV3", "TrendStats", "Baseline", "SleepDebt", "SelfTestLogic", "DailySphere", "WakeHold",
                 "HoldRun", "LadderFit", "RailRung", "StrapCorners", "OffSkinGate",      // 0.127.0: the Scale lab's new pure classes
                 "NavRules",      // 0.128.0: Back and notification targets
-                "LiveCalc", "LiveSecs" };      // 0.132.0: the live heart-rate page's numbers and the in-memory per-second records
+                "LiveCalc", "LiveSecs", "LiveHist" };      // 0.132.0: the live heart-rate page's numbers and the in-memory per-second records
         for (String cls : pure) {
             File f = T.repo("app/src/main/java/com/noop/mgecg/" + cls + ".java");
             if (!f.exists()) { T.ok(cls + " exists", false); continue; }
