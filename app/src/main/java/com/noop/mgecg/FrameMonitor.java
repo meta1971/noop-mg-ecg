@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// 0.132.0 (12 Dec 2026): note() hands every type-47 notification to LiveSecs (in-memory copy of the newest R18 records for the live page); nothing else changes.
 // FILE VERSION 0.107.0 (2 Dec 2026): cmdName tags 29 REBOOT_STRAP, 96 ENTER_HIGH_FREQ_SYNC and 140 SET_ADVERTISING_NAME "[destructive]" like the other blocked opcodes (all three are refused by MainActivity.isForbiddenOpcode). Names only.
 // 0.51.0 (10 Nov 2026): console frames also feed ConsoleCatalog (AfeDecode); lastLive16(). FILE VERSION 0.20.0 (27 Oct 2026): what the strap is sending, live. Pure Java (no Android), tested off the phone on real frames.
 
@@ -95,6 +96,7 @@ final class FrameMonitor {
         if (capDir != null && ch != null) { int ty = key >>> 24; if (ty == 50 && nowMs <= capUntil) { capture(nowMs, ch, f, 1); try { ConsoleCatalog.feed(capDir, f, nowMs); } catch (Throwable ignored) { } } /* 0.51.0: console catalogue and register lines */ else if (ty == 53 || ty == 54 || ty == 55) capture(nowMs, ch, f, 2); else if (imuCapture && ty != 40 && ty != 43 && ty != 48 && ty != 50) capture(nowMs, ch, f, 3); }
         Entry e = new Entry(nowMs, ch, f.length, Arrays.copyOf(f, Math.min(f.length, HEAD)));
         int type = key >>> 24;
+        if (type == 47) LiveSecs.feed(nowMs, f);      // 0.132.0: the live heart-rate page reads the newest per-second records from memory (LiveSecs never throws)
         synchronized (LOCK) {
             Row r = rows.get(key);
             if (r == null) { r = new Row(key); rows.put(key, r); }

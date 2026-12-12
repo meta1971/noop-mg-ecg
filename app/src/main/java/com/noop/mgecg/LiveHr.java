@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// 0.132.0 (12 Dec 2026): every sample is also kept in a small in-memory list (the newest 480, about 8 min; nothing stored, nothing sent) so the live heart-rate page sees every frame, bursts included (since()).
 // 0.66.0 (16 Nov 2026): comment only, the strap sends at most 4 interval words in its fixed 32-byte live frame.
 // FILE VERSION 0.11.0 (25 Oct): continuous live heart rate from the strap's standard Heart Rate service (0x2A37). Research only.
 
@@ -23,6 +24,7 @@ final class LiveHr {
     private LiveHr() {}
 
     static final class Sample {
+        long seq;      // 0.132.0: arrival number (two frames can arrive in the same millisecond)
         long ms;
         int hr;
         int flags;
@@ -110,11 +112,24 @@ final class LiveHr {
         } catch (Throwable ignored) { }
     }
 
+    private static final java.util.ArrayDeque<Sample> RECENT = new java.util.ArrayDeque<>();
+    static final int RECENT_N = 480;
+
+    private static long seqN = 0L;
+
+    /** 0.132.0: the samples with an arrival number above seq, oldest first (at most the newest 480). since(0) = all of them. */
+    static List<Sample> since(long seq) {
+        List<Sample> out = new ArrayList<>();
+        synchronized (RECENT) { for (Sample s : RECENT) if (s.seq > seq) out.add(s); }
+        return out;
+    }
+
     private static void keep(final Context c, Sample s) {
         if (s == null || s.hr <= 0 || s.hr > 250) return;
         long now = s.ms;
         latest = s;
         lastLiveMs = now;
+        synchronized (RECENT) { s.seq = ++seqN; RECENT.addLast(s); while (RECENT.size() > RECENT_N) RECENT.pollFirst(); }      // 0.132.0: memory only
         synchronized (pending) {
             if (now - lastKeptMs < 450L) return;
             lastKeptMs = now;
