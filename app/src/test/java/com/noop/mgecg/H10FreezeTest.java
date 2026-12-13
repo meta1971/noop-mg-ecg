@@ -1,0 +1,172 @@
+package com.noop.mgecg;
+
+// FILE VERSION 0.136.0 (12 Dec 2026, H10): NEW. FREEZE guard of the H10 build: the Bluetooth / H10 recorder file DayLogActivity.java and every other file that talks Bluetooth GATT
+// or Polar's PMD are byte-identical to 0.135.0 (b135); every file that builds or sends a strap command (Protocol, its users, the read probes, the restart) is byte-identical to 0.135.0
+// and no other file starts doing so; the new H10 classes call only existing PolarH10 statics and write none of its fields; no INTERNET permission; the golden test is unchanged.
+// A hash below may be renewed only on purpose, with a comment saying why (as RingMeaningTest does).
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class H10FreezeTest {
+    private H10FreezeTest() {}
+
+    static final String SRC = "app/src/main/java/com/noop/mgecg/";
+    /** SHA-256 of DayLogActivity.java in 0.135.0 (b135): PolarPmd, PolarH10, TraceMath and the Day logger screen. */
+    static final String DAYLOG_SHA = "a9c055a268759ed717d04b96e3fa7c736383009e3e4af37c9da08c2af7e84016";
+    /** Every main-source file of 0.135.0 whose text contains BluetoothGatt, writeCharacteristic or PolarPmd, with its SHA-256 there. */
+    static final String[][] BLE = {
+        { "DayLogActivity.java", DAYLOG_SHA },
+        { "MainActivity.java", "5dfd16e868056a9c77a6c3bde0178f90f5b8eff2c5e62856b66544c64bcab051" },
+    };
+    /** The files that build or send strap commands in 0.135.0 (Protocol, its users, the read probes, the restart), with their SHA-256 there. MainActivity is pinned above. */
+    static final String[][] STRAP_CMD = {
+        { "Protocol.java", "f4852f0b62dd395af0dbe65259b7a6073612088407d30157451a7e578293ea5f" },
+        { "StrapLock.java", "0917e3b1b14671f955d920155d98dc0738ac33da6368a5cdbb011628269b646c" },
+        { "AfeReadProbe.java", "d6373b9bf5f2f5426c521d399d66a6dbd1d5beab9bae1b1e5b89afb56ebcfcc8" },
+        { "InReadingProbe.java", "1c1b617089d6073cc126568eb1593f253efbe886a91ec78ce74c7031bea3aa7e" },
+        { "OpcodeReadProbe.java", "75ca4cc3d4c3a4291f58e46f195f23a6136d8c5a1aae5cb3c5d03449edab54ef" },
+        { "StrapConfigScan.java", "df1740bcdd3a7a17fc793b68d8985a77942f845212eeaf9eb00aa96357aeaf6f" },
+        { "StrapRestart.java", "f36d4fc2d17cba849fdfd3004ef9fc8359edd7bdafbd568326d05f8c5741178b" },
+    };
+    /** Review 136H (F4): the other files that use the Android Bluetooth API (BluetoothAdapter.enable / isEnabled), with their SHA-256 in 0.135.0 (b135; the same in 0.136.0). */
+    static final String[][] BT_API = {
+        { "BtRecovery.java", "558dfd3d211aa645e4e1d926f1121828c4f016238cc32b3b6e24d1e0e7fcef34" },
+        { "StrapData.java", "8624c7259f8de5538ee2ad4cad81f3ceb3aa6fdf0b742b153d48cf1c8a2827ef" },
+    };
+    /** Review 136H (F4): in 0.135.0 exactly these main files name android.bluetooth / BluetoothAdapter / BluetoothDevice / BluetoothManager in their code (strings left out); every one is pinned here. */
+    static final String[] BT_USERS = { "BtRecovery.java", "DayLogActivity.java", "MainActivity.java", "StrapData.java", "StrapLock.java" };
+    /** In 0.135.0 exactly these files use Protocol's builders / UUIDs, and exactly these declare a strap send(int cmd, ...). */
+    static final String[] PROTOCOL_USERS = { "MainActivity.java", "StrapLock.java" };
+    static final String[] CMD_SENDERS = { "AfeReadProbe.java", "InReadingProbe.java", "MainActivity.java", "OpcodeReadProbe.java", "StrapConfigScan.java" };
+    /** The 0.136.0 (H10) files: none may hold strap-command or Bluetooth material. */
+    static final String[] H10_FILES = { "H10Control.java", "H10Panel.java", "H10Slice.java", "H10Clock.java", "LeadRun.java", "LeadPull.java" };
+    /** The PolarH10 members the new H10 classes may use (all existed in 0.135.0; the fields are only read). */
+    static final String[] POLAR_OK = { "wanted", "recordToFile", "readingsOnly", "ecgUntilMs", "start", "stop", "beginRecording", "status", "lastDataAgeMs", "missingPermissions" };
+    static final String GOLDEN_TEST_SHA = "1196d4bbc80c08354968c7cc5717d5f2e92527fc79da11480d25a119480c5a8d", GOLDEN_TXT_SHA = "b06b47048ccb92416673c693a4aa4258cfd2503820d675d48c084d8308004493";
+
+    static String sha(File f) throws Exception {
+        byte[] d = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(f.toPath())); StringBuilder b = new StringBuilder();
+        for (byte x : d) b.append(String.format("%02x", x & 255)); return b.toString();
+    }
+
+    public static void main(String[] a) throws Exception {
+        T.suite("H10FreezeTest");
+        File dir = T.repo(SRC);
+        File[] fs = dir.listFiles(); java.util.Arrays.sort(fs);
+        Map<String, String> text = new TreeMap<>();
+        for (File f : fs) if (f.getName().endsWith(".java")) text.put(f.getName(), new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+
+        // 1. the H10 recorder and the Day logger: byte-identical to 0.135.0
+        T.eq("DayLogActivity.java byte-identical to 0.135.0 (SHA-256)", DAYLOG_SHA, sha(new File(dir, "DayLogActivity.java")));
+
+        // 2. every file that talks Bluetooth GATT or Polar PMD: the same set as 0.135.0, each byte-identical
+        Set<String> ble = new TreeSet<>();
+        for (Map.Entry<String, String> e : text.entrySet()) { String s = e.getValue(); if (s.contains("BluetoothGatt") || s.contains("writeCharacteristic") || s.contains("PolarPmd")) ble.add(e.getKey()); }
+        Set<String> bleWant = new TreeSet<>(); for (String[] r : BLE) bleWant.add(r[0]);
+        T.eq("the files with BluetoothGatt / writeCharacteristic / PolarPmd are 0.135.0's", bleWant, ble);
+        for (String[] r : BLE) T.eq(r[0] + " byte-identical to 0.135.0 (SHA-256)", r[1], new File(dir, r[0]).isFile() ? sha(new File(dir, r[0])) : "missing");
+        // review 136H (F4): the Android Bluetooth API users: the same set as 0.135.0, each pinned
+        for (String[] r : BT_API) T.eq(r[0] + " byte-identical to 0.135.0 (SHA-256)", r[1], new File(dir, r[0]).isFile() ? sha(new File(dir, r[0])) : "missing");
+        Set<String> btu = new TreeSet<>(); Pattern btp = Pattern.compile("android\\.bluetooth\\.|Bluetooth(Adapter|Device|Manager)");
+        for (Map.Entry<String, String> e : text.entrySet()) if (btp.matcher(codeOf(e.getValue())).find()) btu.add(e.getKey());
+        T.eq("the files that use the Android Bluetooth API are 0.135.0's", new TreeSet<>(java.util.Arrays.asList(BT_USERS)), btu);
+        Set<String> pinned = new TreeSet<>(); for (String[][] g : new String[][][] { BLE, STRAP_CMD, BT_API }) for (String[] r : g) pinned.add(r[0]);
+        T.ok("every Android Bluetooth API file is pinned by SHA-256", pinned.containsAll(btu));
+
+        // 3. no new opcode bytes: every strap-command file byte-identical, and no other file builds or sends a strap command
+        for (String[] r : STRAP_CMD) T.eq(r[0] + " byte-identical to 0.135.0 (SHA-256)", r[1], new File(dir, r[0]).isFile() ? sha(new File(dir, r[0])) : "missing");
+        Set<String> pu = new TreeSet<>(), cs = new TreeSet<>();
+        Pattern send = Pattern.compile("void\\s+send\\s*\\(\\s*int\\s+cmd");
+        for (Map.Entry<String, String> e : text.entrySet()) {
+            String code = codeOf(e.getValue());
+            if (!e.getKey().equals("Protocol.java") && Pattern.compile("(^|[^A-Za-z0-9_])Protocol\\.").matcher(code).find()) pu.add(e.getKey());
+            if (send.matcher(code).find()) cs.add(e.getKey());
+        }
+        T.eq("the files that use Protocol are 0.135.0's", new TreeSet<>(java.util.Arrays.asList(PROTOCOL_USERS)), pu);
+        T.eq("the files that declare a strap send(int cmd, ...) are 0.135.0's", new TreeSet<>(java.util.Arrays.asList(CMD_SENDERS)), cs);
+        for (String n : H10_FILES) {
+            String s = text.get(n);
+            T.ok(n + " exists", s != null);
+            if (s == null) continue;
+            for (String bad : new String[] { "Protocol.", "PolarPmd", "START_ECG", "STOP_ECG", "writeCp", "BluetoothGatt", "writeCharacteristic", "BluetoothAdapter", "connectGatt", "puffinFrame", "(byte)" })
+                T.ok(n + ": no '" + bad + "'", !s.contains(bad));
+        }
+
+        // 4. the new classes: only existing PolarH10 statics, its fields only read, PolarH10.start only through H10Control (copy A)
+        Set<String> ok = new TreeSet<>(java.util.Arrays.asList(POLAR_OK));
+        Pattern use = Pattern.compile("PolarH10\\.([A-Za-z_]+)");
+        for (String n : new String[] { "H10Control.java", "H10Panel.java", "LeadRun.java", "LeadPull.java" }) {
+            String code = codeOf(text.get(n));
+            Matcher m = use.matcher(code); Set<String> got = new TreeSet<>();
+            while (m.find()) got.add(m.group(1));
+            got.removeAll(ok);
+            T.ok(n + ": only existing PolarH10 members " + got, got.isEmpty());
+        }
+        Pattern assign = Pattern.compile("PolarH10\\.[A-Za-z_]+\\s*(=[^=]|\\+=|-=|\\+\\+|--)");
+        for (Map.Entry<String, String> e : text.entrySet()) {
+            if (e.getKey().equals("DayLogActivity.java")) continue;
+            T.ok(e.getKey() + ": writes no PolarH10 field", !assign.matcher(codeOf(e.getValue())).find());
+        }
+        T.eq("H10Panel starts the H10 only through H10Control", 0, count(codeOf(text.get("H10Panel.java")), "PolarH10.start"));
+        String ctl = codeOf(text.get("H10Control.java"));
+        T.eq("H10Control: one PolarH10.start call", 1, count(ctl, "PolarH10.start("));
+        int gate = ctl.indexOf("if (CopyB.B) {"), onm = ctl.indexOf("onMain(new Runnable()"), st = ctl.indexOf("PolarH10.start(app);");
+        T.ok("H10Control.start: copy B / C return before anything is started (log line only)", gate > 0 && onm > gate && st > onm && ctl.substring(gate, onm).contains("return;"));
+        T.ok("H10Control.start: no start while the Bluetooth permission is missing", ctl.indexOf("essentialMissing(app)", onm) > 0 && ctl.indexOf("essentialMissing(app)", onm) < st);
+        T.ok("H10Panel: the Day logger's permissions and request code (PolarH10.missingPermissions, 51)", text.get("H10Panel.java").contains("a.requestPermissions(PolarH10.missingPermissions(a), PERM_REQ);") && text.get("H10Panel.java").contains("static final int PERM_REQ = 51;"));
+        T.ok("H10Panel: the tick is removed when the card leaves the screen", text.get("H10Panel.java").contains("@Override public void onViewDetachedFromWindow(View v) { h.removeCallbacks(tick[0]); }"));
+
+        // 5. the pure classes stay pure and write no file
+        for (String n : new String[] { "H10Slice.java", "H10Clock.java" }) {
+            String s = text.get(n);
+            T.ok(n + " has no android. reference", !Pattern.compile("(^|[^A-Za-z0-9_.\"/])android\\.[a-z]+\\.[A-Z*]", Pattern.MULTILINE).matcher(s).find());
+            T.ok(n + " writes no file (no FileOutputStream / FileWriter / Files.write / delete / renameTo)", !s.contains("FileOutputStream") && !s.contains("FileWriter") && !s.contains("Files.write") && !s.contains(".delete(") && !s.contains(".renameTo("));
+        }
+
+        // 6. LeadRun and LeadPull keep what they did
+        String lr = text.get("LeadRun.java"), lp = text.get("LeadPull.java");
+        T.ok("LeadRun: a run still turns 'H10 with each reading' off (forceSettings)", lr.contains("e.putInt(\"ecg_liveraw_mode\", 1).putBoolean(\"ecg_tail\", true).putBoolean(\"ecg_view500\", true).putBoolean(\"h10_with_reading\", false).putLong(SAVED_MS, now);"));
+        int g = lr.indexOf("if (!CopyB.B) {      // 0.136.0 (H10)"), n1 = lr.indexOf("\"lead_h10_recording\""), n2 = lr.indexOf("\"lead_h10_status\""), n3 = lr.indexOf("\"lead_h10_file\"");
+        T.ok("LeadRun: the three H10 notes, in copy A only, on their own thread", g > 0 && n1 > g && n2 > g && n3 > g && lr.indexOf("\"lead-h10\"", g) > n3);
+        T.ok("LeadPull: the copies' zips are still copied unchanged", lp.contains("z.putNextEntry(new ZipEntry(l + \"/\" + zn));") && lp.contains("int r; while ((r = in.read(buf)) > 0) { z.write(buf, 0, r); n += r; }"));
+        int hp = lp.indexOf("if (!CopyB.B) { String hl = h10Part(z, k);"), rb = lp.indexOf("z.putNextEntry(new ZipEntry(\"run_bundle.txt\"));"), loop = lp.indexOf("z.putNextEntry(new ZipEntry(l + \"/\" + zn));");
+        T.ok("LeadPull: H10/ only in copy A, after the copies' zips, before run_bundle.txt", hp > loop && rb > hp && loop > 0);
+        T.ok("LeadPull: the stored (no compression) level is put back after H10/", lp.contains("} finally { z.setLevel(Deflater.NO_COMPRESSION); }"));
+        // review 136H: the H10 glue of LeadPull and the permission gate (mutations that survived the first version)
+        int hpd = lp.indexOf("private static String h10Part(");
+        T.ok("LeadPull.h10Part: the slice window runs from the shared start to the run end (t0 = k.triAt, t1)", hpd > 0 && lp.indexOf("H10Slice.sliceDir(k.app.getExternalFilesDir(null), k.triAt, t1, bo, true);", hpd) > hpd);
+        int tr = lp.indexOf("        try {\n            java.io.ByteArrayOutputStream bo", hpd), ca = tr < 0 ? -1 : lp.indexOf("} catch (Throwable t) {", tr), lv = lp.indexOf("z.setLevel(Deflater.DEFAULT_COMPRESSION);", hpd);
+        T.ok("LeadPull.h10Part: slice and fit inside try / catch (Throwable), before the zip writes", tr > hpd && ca > tr && lv > ca);
+        T.ok("LeadPull.after: the home copy keeps its stop time for the H10 slice", lp.contains("o.state = LeadCue.WAIT; o.endMs = System.currentTimeMillis(); }"));
+        String ctlRaw = text.get("H10Control.java"); int onr = ctlRaw.indexOf("onMain(new Runnable()"), str = ctlRaw.indexOf("PolarH10.start(app);"), gr = ctlRaw.indexOf("if (!miss.isEmpty()) {", onr);
+        T.ok("H10Control.start: returns while the Bluetooth permission is missing", onr > 0 && gr > onr && gr < str && ctlRaw.substring(gr, str).contains("return; }"));
+        // review 136H (F5): stop is copy A only (B / C: a log line and return before anything is stopped)
+        int sd = ctlRaw.indexOf("static void stop(Context c) {"), sg = sd < 0 ? -1 : ctlRaw.indexOf("if (CopyB.B) {", sd), som = sd < 0 ? -1 : ctlRaw.indexOf("onMain(new Runnable()", sd), sps = sd < 0 ? -1 : ctlRaw.indexOf("PolarH10.stop();", sd);
+        T.ok("H10Control.stop: copy B / C return before anything is stopped (log line only)", sd > 0 && sg > sd && som > sg && sps > som && ctlRaw.substring(sg, som).contains("H10_CONTROL stop ignored") && ctlRaw.substring(sg, som).contains("return; }"));
+        // review 136H (F6, F1): the slice buffer sized up front and written without a copy; the fit over the wide window with the lateness over the slice window
+        T.ok("LeadPull.h10Part: the slice buffer is sized for the window and written out without a copy", lp.contains("new java.io.ByteArrayOutputStream(H10Slice.bytesHint(k.triAt, t1));") && lp.contains("slice.writeTo(z);") && !lp.contains("bo.toByteArray()"));
+        T.ok("LeadPull.h10Part: the clock fit's lateness over the slice window", lp.contains("H10Clock.fit(r.phone, r.ns, r.n, r.lo, r.hi)"));
+
+        // 7. project rules
+        T.ok("no INTERNET permission", !T.text("app/src/main/AndroidManifest.xml").contains("android.permission.INTERNET"));
+        T.eq("GoldenTest.java unchanged", GOLDEN_TEST_SHA, sha(T.repo("app/src/test/java/com/noop/mgecg/GoldenTest.java")));
+        T.eq("golden.txt unchanged", GOLDEN_TXT_SHA, sha(T.repo("app/src/test/java/com/noop/mgecg/golden.txt")));
+        System.exit(T.done());
+    }
+
+    /** The code of a file: comment lines and // tails dropped, string literals emptied (as NoDeleteGuardTest.code, line by line). */
+    static String codeOf(String s) {
+        if (s == null) return "";
+        StringBuilder o = new StringBuilder(); for (String ln : s.split("\n", -1)) o.append(NoDeleteGuardTest.code(ln)).append('\n'); return o.toString();
+    }
+    static int count(String s, String sub) { int n = 0, i = 0; while ((i = s.indexOf(sub, i)) >= 0) { n++; i += sub.length(); } return n; }
+}

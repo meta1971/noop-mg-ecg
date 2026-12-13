@@ -27,7 +27,7 @@ public final class NoDeleteGuardTest {
         { "XrefData.java", "2", "atomic write of its own cache file xref_cache.bin: the temporary file after a failed write or a failed rename (no data file)" },
         { "ArchiveRead.java", "1", "dropTemp: an export's unpacked copy, an unfinished .part, a new zip that failed its check while every original is still in place" },
         { "StorageScreen.java", "3", "replaceDb: the live database's journal files (-wal, -shm, -journal), only after Backup.snapshotBefore saved a checked copy of the database and the settings; the zip's database is then renamed over the database in one step" },
-        { "Backup.java", "6", "4 x the temporary database copy of a snapshot (also when a before-restore snapshot did not read back the same); 2 x snapshot rotation (copies of a database that keeps every row; the newest N stay; a before-restore snapshot is never rotated)" },
+        { "Backup.java", "6", "copyLiveDb (0.135.0): the cache copy's own -wal / -shm via SafeKeep.dropTemp (pinned below); 4 x the temporary database copy of a snapshot (also when a before-restore snapshot did not read back the same); 2 x snapshot rotation (copies of a database that keeps every row; the newest N stay; a before-restore snapshot is never rotated)" },
         { "ActivityStore.java", "1", "exportDay replaces its own earlier export file of the same name in Download/MGactivity (a copy)" },
         { "AnrTrace.java", "2", "app diagnostics: a half-copied ANR trace, and rotation of the traces" },
         { "BaselineStore.java", "3", "atomic write: the old file replaced by its new version, or its temporary file" },
@@ -92,7 +92,8 @@ public final class NoDeleteGuardTest {
         { "PooledSegments.java", "1", "seeds its own file once, when it is missing" },
         { "ReportRebuild.java", "1", "atomic write: its temporary report" },
         { "Rockport.java", "1", "rockport_<start>.csv: a walk test's own record, written once at its end" },
-        { "SafeKeep.java", "1", "the temporary database copy in the cache" },
+        // 0.135.0 (STABILITY): entry removed on purpose: SafeKeep's own copy(File, File) is gone; its one caller (the database copy where VACUUM INTO fails) now uses
+        //   Backup.copyLiveDb, whose writes go through Backup's copy (the 'temporary database copy' of the Backup.java entry: the copy and, new, its -wal beside it)
         { "StorageScreen.java", "5", "restore: the zip's database and settings into the cache, a .part beside a file that is never overwritten, the database / settings .restore.tmp (after the checked snapshot), an added archive zip's .part" },
         { "StoredReading.java", "1", "realtime_ecg_bin_<start>.bin rebuilt from the strap's stored frames, only for a session whose live file is missing or under 60 KB (FLAGGED: such a small live file is replaced)" },
         { "StrapConfigScan.java", "1", "its scan result file, written whole from the scan (derived)" },
@@ -196,6 +197,9 @@ public final class NoDeleteGuardTest {
         for (String h : deleteHomes(T.lines(SRC + "StorageScreen.java"))) T.eq("StorageScreen deletes only in replaceDb", "replaceDb", h);
         for (String h : deleteHomes(T.lines(SRC + "Backup.java"))) T.ok("Backup deletes only in the snapshot and its rotation (found in " + h + ")", h.equals("snapshotDb") || h.equals("pruneSub"));
         String sk = T.text(SRC + "SafeKeep.java"), ss = T.text(SRC + "StorageScreen.java"), bk = T.text(SRC + "Backup.java"), ar = T.text(SRC + "ArchiveRead.java");
+        // 0.135.0 (review FIX 1): Backup.copyLiveDb may drop only the cache copy's own -wal / -shm (SafeKeep.dropTemp is invisible to the .delete( inventory)
+        T.eq("Backup: SafeKeep.dropTemp only on the copy's own -wal/-shm", 4, count(codeOf(bk), "SafeKeep.dropTemp("));
+        T.eq("Backup: those calls are only the tmpWal/tmpShm pair", 2, count(codeOf(bk), "SafeKeep.dropTemp(tmpWal); SafeKeep.dropTemp(tmpShm);"));
         T.eq("dropVerified: defined once, called once", 2, count(sk, "dropVerified("));
         T.ok("dropVerified is called only on a name the two checks passed", sk.contains("for (String n : pk.removable) { File f = byName.get(n); if (f != null && dropVerified(f))"));
         T.ok("removable comes only from KeepRules.verifiedBoth", ar.contains("r.removable.addAll(KeepRules.verifiedBoth(want, r.inApp, r.outside, now));") && count(ar, "removable.add") == 1);
