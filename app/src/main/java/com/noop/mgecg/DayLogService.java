@@ -94,8 +94,17 @@ public class DayLogService extends Service {
         // 0.113.0: startForeground first, with the last notification text (no database call on the main thread; a wait for the database here also
         // delayed startForeground). The intake notification and the full text follow on the daylog-bg thread, the exit-reason check on its own thread.
         Notification n = build(this, cachedText(this));
-        if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
-        else startForeground(ID, n);
+        // 0.135.0 (STABILITY): as BackupService: a start Android does not allow (a background restart of this START_STICKY service, a missing BLUETOOTH_CONNECT for the
+        // connectedDevice type on target 34: ForegroundServiceStartNotAllowedException / SecurityException) no longer crashes the app on the main thread; it is logged
+        // and the service stops (not sticky, so Android does not restart it into the same failure; the 15-minute alarm and the next app start bring the logger back)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
+            else startForeground(ID, n);
+        } catch (Throwable t) {
+            try { DayLog.addEventAsync(this, "logger", "startForeground failed: " + t); } catch (Throwable ignored) { }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         final Context app = getApplicationContext();
         try { IntakeNotifier.refresh(app); } catch (Throwable ignored) { }      // 0.38.0: the intake buttons come back after a restart (0.113.0: refresh runs on daylog-bg)
         refresh(app);

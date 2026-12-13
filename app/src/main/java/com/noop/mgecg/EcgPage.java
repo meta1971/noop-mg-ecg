@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, part L): leadStart("LB") asks where strap B is taped (TriGo.lbWhere) and starts LBV1 .. LBV6 through the same cuff question and TRI-GO; the strap position picker gains
+//   Chest V1, Chest V3 and Thigh L (the positions the Bridge runs set; the pos note is a free name: no format change). Nothing else changes.
 // FILE VERSION 0.127.0 (9 Dec 2026): simCueBig(big, small) for the Scale lab's held-level run: the read number and its countdown in large type over one small line. Nothing else changes.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the Lead runs card under the page's title (LeadPage.card; hidden while a reading runs), openLeadPage() (copy A: the Lead runs page; B and C: the old sheet),
 // speak() (the page's spoken cues through this page's speech engine). Readings, the pill and everything else are unchanged.
@@ -971,7 +973,7 @@ final class EcgPage {
     }
 
     private static final String[] POSTURE = { "No tag", "Table", "Couch", "Lying", "Standing", "After exercise" };
-    private static final String[] POSITION = { "Wrist", "Chest V2", "Chest V4", "Chest V5", "Chest V6", "Bicep L", "Bicep R", "Ankle R", "Ankle L", "H10 in hands" };      // 0.75.0: Ankle R and Ankle L (strap B on the ankle, addendum 354)
+    private static final String[] POSITION = { "Wrist", "Chest V1", "Chest V2", "Chest V3", "Chest V4", "Chest V5", "Chest V6", "Bicep L", "Bicep R", "Ankle R", "Ankle L", "Thigh L", "H10 in hands" };      // 0.75.0: Ankle R and Ankle L (strap B on the ankle, addendum 354); 0.136.0: Chest V1, Chest V3, Thigh L (the Bridge runs; the picker stores the name, never an index)
     private static final String[] WHERE = { "Not set", "Home", "Work", "Truck", "Outside", "Other" };
     private static final String[] AUTO = { "Off", "3 uV", "4 uV", "5 uV" };
     private static final String[] LIVE_OPTS = { "New: ring, cards, 6 s strip", "Classic: rings and the 500 Hz graph" };      // 0.93.0
@@ -1106,6 +1108,12 @@ final class EcgPage {
 
     /** 0.98.0: a lead run from the Lab. L6 asks for the chest site first (V1 to V6); every run asks for a cuff reading first when there is none from the last 20 minutes. 0.119.0: L12 asks for the chest pair. */
     void leadStart(final String lrun) {
+        if ("LB".equals(lrun)) {      // 0.136.0: the Bridge, lying down: where B is taped (LBV1 .. LBV6); "LB" alone is never a run
+            final String[] items = new String[TriGo.LB_RUNS.length];
+            for (int i = 0; i < items.length; i++) items[i] = TriGo.lbWhere("V" + (i + 1));
+            new android.app.AlertDialog.Builder(a).setTitle("Where is strap B taped?").setItems(items, (dlg, which) -> cuffThen(() -> a.triGo(TriGo.LB_RUNS[which]))).setNegativeButton("Cancel", null).show();
+            return;
+        }
         if ("L12".equals(lrun)) {
             final String[] items = new String[TriGo.PAIRS.length];
             for (int i = 0; i < items.length; i++) items[i] = TriGo.pairText(TriGo.PAIRS[i]) + ": strap C (left index) at " + TriGo.pairC(TriGo.PAIRS[i]) + ", strap B (right index) at " + TriGo.pairB(TriGo.PAIRS[i]);
@@ -1249,8 +1257,18 @@ final class EcgPage {
                 if (scrollRef != null) scrollRef.post(new Runnable() { @Override public void run() { try { scrollRef.scrollTo(0, 0); } catch (Throwable ignored) { } } });
                 ReadingNotes.put(dir(), startMs / 1000L, "app", appVer());
                 try {                                                                          // 0.53.6: the battery pack (PackWatch): a warning, never a gate, and a note with every reading
-                    long[] pk = PackWatch.lastRecord(a); ReadingNotes.put(dir(), startMs / 1000L, "pack_last_record", pk == null ? "unknown" : pk[0] + "@" + pk[1] + "s");
-                    String pw = PackWatch.warning(pk); if (pw != null) { a.toast(pw); if (stSub != null) stSub.setText(pw); }
+                    // 0.135.0 (STABILITY): PackWatch.lastRecord reads the day log (it waited for the database on the main thread at every reading start): it runs on the
+                    // daylog-bg thread and the note, the toast and the status line come back to the main thread as before (the status line only while this reading runs)
+                    final android.content.Context pkApp = a.getApplicationContext(); final java.io.File pkDir = dir(); final long pkStart = startMs;
+                    DayLog.bg(new Runnable() { @Override public void run() {
+                        final long[] pk = PackWatch.lastRecord(pkApp);
+                        h.post(new Runnable() { @Override public void run() {
+                            try {
+                                ReadingNotes.put(pkDir, pkStart / 1000L, "pack_last_record", pk == null ? "unknown" : pk[0] + "@" + pk[1] + "s");
+                                String pw = PackWatch.warning(pk); if (pw != null) { a.toast(pw); if (stSub != null && running && startMs == pkStart) stSub.setText(pw); }
+                            } catch (Throwable ignored) { }
+                        } });
+                    } });
                 } catch (Throwable ignored) { }
                 try { String lr = a.takeLeadRun(); if (!lr.isEmpty()) {                          // 0.88.0: lead runs L1 / L2 / L3 (TRI-GO with a tag)
                     String letter = TriGo.suffix(a.getPackageName());

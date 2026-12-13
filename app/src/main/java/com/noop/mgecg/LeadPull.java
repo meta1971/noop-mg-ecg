@@ -26,6 +26,16 @@ import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, H10): copy A's bundle zip also holds H10/: the Polar H10 rows of the run window (H10Slice: frame arrival in [shared start - 30 s, run end + 15 s], copied
+//  byte for byte from copy A's h10_ecg files, split files joined) as H10/h10_ecg_slice_<shared start ms>.csv, and H10/h10_run.txt (source files, row counts, window, the H10Clock fits: fs on the H10
+//  and the phone clock, frame lateness median / p90 / max); with no H10 rows only h10_run.txt, saying so. The run's end = the latest of this copy's own stop (after()) and the other copies' newest
+//  status time (LeadLink.peer), else the run's cap. run_bundle.txt gains one 'H10: ...' line (no reader of that file in the app; free text). The copies' pull zips are copied exactly as before
+//  (unchanged bytes); copies B and C make their bundle exactly as before. Log line LEAD_BUNDLE_H10. NOT RUN ON A DEVICE.
+//  Review 136H: the clock fit takes the frames of the slice window +- 10 min (H10Slice, F1; the slice itself is unchanged); the slice buffer is sized up front and written out without a copy (F6).
+//  Integration fix M1 (13 Dec, integration run v8: one copy's failed pull lost the whole run's zip and the scorer's picker took the next run): once every pull is in (saved or failed) and A's and C's
+//  are saved, the one zip is made with the saved copies only (LeadCue.bundleLetters, Collect.zipL) and run_bundle.txt says "<L>: pull failed, not in this zip" in each left-out copy's place; log
+//  LEAD_BUNDLE part=<L> left_out=pull_failed and left_out=<L> on the LEAD_BUNDLE line. Every pull saved: exactly as before (same entries, order and lines). A or C failed, or a pull not in yet: no zip
+//  (as before). One zip per shared start (BUNDLED): a pull that turns up after the zip was begun cannot make a second zip of the same name. NOT RUN ON A DEVICE.
 // FILE VERSION 0.108.0 (2 Dec 2026): NEW. One tap for the Full pulls of a lead run.
 //  after()    every copy of a run (LeadRun.end) makes its OWN Full pull of the run's reading by itself, through the same path as the Send / Full pull button (SendFlow.findReport / pseudoReport, ReadingPull.make,
 //             send_state "sent"; same zip, same name, same Download folder). It waits, as SendFlow.autoSend does, until the reading's preparation is over (at most 7 minutes), and never starts while a reading runs
@@ -60,7 +70,7 @@ public class LeadPull extends ContentProvider {
 
     // ------------------------------------------------------------------ the own pull of one copy
     /** The home copy's own pull of a shared start (the collector reads it). */
-    static final class Own { int state = LeadCue.WAIT; String name = "", why = ""; Uri uri; long bytes; }
+    static final class Own { int state = LeadCue.WAIT; String name = "", why = ""; Uri uri; long bytes; long endMs; }      // 0.136.0 (H10): endMs = when this copy's reading of the run stopped (after())
     private static final Map<Long, Own> OWN = new HashMap<>();
     private static Own own(long triAt) { synchronized (OWN) { Own o = OWN.get(triAt); if (o == null) { if (OWN.size() > 8) OWN.clear(); o = new Own(); OWN.put(triAt, o); } return o; } }
 
@@ -70,7 +80,7 @@ public class LeadPull extends ContentProvider {
         try {
             final Context app = a.getApplicationContext();
             final boolean home = homePkg == null || homePkg.isEmpty() || homePkg.equals(app.getPackageName());
-            if (home && triAt > 0L) { Own o = own(triAt); synchronized (OWN) { o.state = LeadCue.WAIT; } }      // review B: written under the same lock as Job.result
+            if (home && triAt > 0L) { Own o = own(triAt); synchronized (OWN) { o.state = LeadCue.WAIT; o.endMs = System.currentTimeMillis(); } }      // review B: written under the same lock as Job.result; 0.136.0 (H10): the stop time for the H10 slice
             LeadLink.log(app, "LEAD_PULL_WAIT run=" + run + " copy=" + letter + " start_s=" + startSec + " tri_at=" + triAt + " home=" + (home ? letter : TriGo.suffix(homePkg)));
             ui().postDelayed(new Job(a, app, dir, startSec, run, letter, homePkg, triAt, home), POLL_MS);
         } catch (Throwable ignored) { }
@@ -139,10 +149,12 @@ public class LeadPull extends ContentProvider {
     }
 
     private static final Map<Long, Collect> RUNNING = new HashMap<>();      // main thread only: one collector per shared start (an earlier run's one finishes by itself)
+    private static final java.util.LinkedHashSet<Long> BUNDLED = new java.util.LinkedHashSet<>();      // integration M1, main thread only: the shared starts whose one zip was begun (one zip per shared start, newest 16)
     /** Starts (or restarts) the home copy's line for one shared start. letters = expected(); launched = the copies this copy launched (a pull that arrives from one of them later is added). Never throws. */
     static void collect(NewLookActivity a, String run, long triAt, String letters, String launched) {
         if (!AUTO || a == null || triAt <= 0L || letters == null || letters.isEmpty()) return;
         try {
+            if (BUNDLED.contains(triAt)) return;      // integration M1: its one zip was begun already (a pull that turns up later cannot make a second zip of the same name)
             Collect old = RUNNING.get(triAt); if (old != null) { if (old.bundling) return; old.over = true; ui().removeCallbacks(old); }
             Collect k = new Collect(); k.ref = new WeakReference<>(a); k.app = a.getApplicationContext(); k.run = run; k.triAt = triAt; k.letters = TriGo.sorted(letters); k.launched = launched == null ? "" : launched; k.me = TriGo.suffix(k.app.getPackageName()); k.t0 = System.currentTimeMillis();
             for (java.util.Iterator<Map.Entry<Long, Collect>> it = RUNNING.entrySet().iterator(); it.hasNext(); ) if (it.next().getValue().over) it.remove();
@@ -153,28 +165,28 @@ public class LeadPull extends ContentProvider {
     }
 
     private static final class Collect implements Runnable {
-        WeakReference<NewLookActivity> ref; Context app; String run, letters, launched, me, last = "", lastHead = "", bundleText = ""; long triAt, t0; boolean bundling, bundleShown, over;
+        WeakReference<NewLookActivity> ref; Context app; String run, letters, launched, me, last = "", lastHead = "", bundleText = "", zipL = ""; long triAt, t0; boolean bundling, bundleShown, over;      // zipL: the letters in the one zip, fixed when it is begun (integration M1)
         @Override public void run() {
             if (over || RUNNING.get(triAt) != this) return;
             try {
                 long now = System.currentTimeMillis();
                 String straps = TriGo.straps(run);
                 for (int i = 0; i < launched.length(); i++) { String l = String.valueOf(launched.charAt(i)); if (!letters.contains(l) && (straps.isEmpty() || straps.contains(l)) && LeadLink.pulled(l, triAt) != null) letters = TriGo.sorted(letters + l); }
-                int n = letters.length(); int[] st = new int[n]; boolean allOk = true, allFinal = true, anyFinal = false; StringBuilder failed = new StringBuilder(), logSt = new StringBuilder();
+                int n = letters.length(); int[] st = new int[n]; boolean allFinal = true, anyFinal = false; StringBuilder failed = new StringBuilder(), logSt = new StringBuilder();
                 boolean late = now - t0 > COLLECT_MS;
                 for (int i = 0; i < n; i++) {
                     String l = String.valueOf(letters.charAt(i));
                     if (l.equals(me)) { synchronized (OWN) { Own o = OWN.get(triAt); st[i] = o == null ? LeadCue.WAIT : o.state; } }
                     else { LeadLink.Pull p = LeadLink.pulled(l, triAt); st[i] = p == null ? LeadCue.WAIT : p.ok ? LeadCue.OK : LeadCue.FAILED; }
                     if (st[i] == LeadCue.WAIT && late) st[i] = LeadCue.FAILED;      // no answer in 25 minutes
-                    if (st[i] != LeadCue.OK) allOk = false;
                     if (st[i] == LeadCue.WAIT) allFinal = false; else anyFinal = true;
                     if (st[i] == LeadCue.FAILED) failed.append(l);
                     logSt.append(' ').append(l).append('=').append(st[i] == LeadCue.OK ? "ok" : st[i] == LeadCue.FAILED ? "failed" : "wait");
                 }
                 String line = LeadCue.pullsLine(letters, st);
                 if (failed.length() > 0) line += "\n" + LeadCue.byHand(failed.toString());
-                if (allOk && n >= 2 && BUNDLE) line += "\n" + (bundleText.isEmpty() ? "Putting them into one zip…" : bundleText);
+                String inZip = BUNDLE ? LeadCue.bundleLetters(letters, st) : "";      // integration M1: every pull saved (all letters, as before), or every pull final with A's and C's saved (the saved ones)
+                if (!inZip.isEmpty()) line += "\n" + (bundleText.isEmpty() ? "Putting them into one zip…" : bundleText);
                 if (!line.equals(last)) {
                     String head = line.split("\n", 2)[0];
                     boolean toast = (anyFinal && !head.equals(lastHead)) || (!bundleText.isEmpty() && !bundleShown);      // a toast for a changed tick or cross and for the one-zip line, not for "Putting them…"
@@ -182,7 +194,10 @@ public class LeadPull extends ContentProvider {
                     if (!head.equals(lastHead)) LeadLink.log(app, "LEAD_PULLS run=" + run + " tri_at=" + triAt + logSt + (late ? " late=1" : ""));
                     last = line; lastHead = head; show(line, toast);
                 }
-                if (allOk && n >= 2 && BUNDLE) { if (!bundling) { bundling = true; bundle(this); } return; }      // bundled() ends it
+                if (!inZip.isEmpty()) {      // bundled() ends it
+                    if (!bundling) { bundling = true; zipL = inZip; if (BUNDLED.size() >= 16) { java.util.Iterator<Long> it = BUNDLED.iterator(); it.next(); it.remove(); } BUNDLED.add(triAt); bundle(this); }      // integration M1: one zip per shared start
+                    return;
+                }
                 if (allFinal) { over = true; return; }
                 ui().postDelayed(this, POLL_MS);
             } catch (Throwable t) { over = true; }
@@ -217,6 +232,7 @@ public class LeadPull extends ContentProvider {
                     byte[] buf = new byte[65536];
                     for (int i = 0; i < k.letters.length(); i++) {
                         String l = String.valueOf(k.letters.charAt(i)); Uri src; String zn; long said;
+                        if (k.zipL.indexOf(l) < 0) { idx.append(LeadCue.leftOutLine(l)).append('\n'); LeadLink.log(k.app, "LEAD_BUNDLE part=" + l + " left_out=pull_failed"); continue; }      // integration M1: its pull failed; the line in its letter's place
                         if (l.equals(k.me)) { synchronized (OWN) { Own o = OWN.get(k.triAt); src = o == null ? null : o.uri; zn = o == null ? "" : o.name; said = o == null ? 0L : o.bytes; } if (src == null) throw new IllegalStateException("own_zip_missing"); }
                         else { LeadLink.Pull p = LeadLink.pulled(l, k.triAt); if (p == null || !p.ok || !LeadCue.pullName(p.name)) throw new IllegalStateException("zip_of_" + l + "_missing"); src = shareUri(l, p.name); zn = p.name; said = p.bytes; }
                         long n = 0L;
@@ -230,6 +246,7 @@ public class LeadPull extends ContentProvider {
                         idx.append(l).append(": ").append(l).append('/').append(zn).append("  ").append(n).append(" bytes").append(said > 0L && said != n ? "  (the copy said " + said + ")" : "").append('\n');
                         LeadLink.log(k.app, "LEAD_BUNDLE part=" + l + " name=" + zn + " bytes=" + n + " said=" + said);
                     }
+                    if (!CopyB.B) { String hl = h10Part(z, k); if (!hl.isEmpty()) idx.append(hl).append('\n'); }      // 0.136.0 (H10): copy A's Polar H10 of the run window (H10/), after the copies' zips
                     z.putNextEntry(new ZipEntry("run_bundle.txt")); z.write(idx.toString().getBytes("UTF-8")); z.closeEntry();
                 }
                 ContentValues done = new ContentValues(); done.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(out, done, null, null);
@@ -238,10 +255,47 @@ public class LeadPull extends ContentProvider {
                 why = t instanceof IllegalStateException && t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
                 try { if (out != null) cr.delete(out, null, null); } catch (Throwable ignored) { }
             }
-            LeadLink.log(k.app, "LEAD_BUNDLE ok=" + (ok ? 1 : 0) + " name=" + name + " letters=" + k.letters + " bytes=" + total + " run=" + k.run + " tri_at=" + k.triAt + (ok ? "" : " why=" + clean(why)));
+            LeadLink.log(k.app, "LEAD_BUNDLE ok=" + (ok ? 1 : 0) + " name=" + name + " letters=" + k.zipL + (k.zipL.equals(k.letters) ? "" : " left_out=" + LeadCue.leftOut(k.letters, k.zipL)) + " bytes=" + total + " run=" + k.run + " tri_at=" + k.triAt + (ok ? "" : " why=" + clean(why)));
             final boolean fOk = ok; final long fTotal = total; final String fWhy = clean(why), fName = name;
             ui().post(new Runnable() { @Override public void run() { try { k.bundled(fOk, fName, fTotal, fWhy); } catch (Throwable ignored) { } } });
         } }, "lead-bundle").start();
+    }
+
+    // ------------------------------------------------------------------ 0.136.0 (H10): copy A's Polar H10 of the run, beside the copies' zips
+    /** Writes H10/h10_ecg_slice_<triAt>.csv (when there are rows) and H10/h10_run.txt into the bundle; returns the run_bundle.txt line. Only a zip write can throw (as for every other part). */
+    private static String h10Part(ZipOutputStream z, Collect k) throws java.io.IOException {
+        long own = 0L; synchronized (OWN) { Own o = OWN.get(k.triAt); if (o != null) own = o.endMs; }
+        int nl = k.letters.length(); long[] pm = new long[nl]; String[] pw = new String[nl];
+        for (int i = 0; i < nl; i++) {
+            String l = String.valueOf(k.letters.charAt(i)); pw[i] = "copy " + l;
+            if (l.equals(k.me)) continue;
+            LeadText.Peer p = LeadLink.peer(l, k.triAt);
+            if (p != null && ("recording".equals(p.state) || "contact_lost".equals(p.state) || "done".equals(p.state))) { pm[i] = p.tMs > 0L ? p.tMs : p.rxMs; pw[i] = "copy " + l + " " + p.state; }
+        }
+        long cap = 240000L; try { cap = LeadRun.watchMs(); } catch (Throwable ignored) { }
+        Object[] e = H10Slice.runEnd(own, pm, pw, k.triAt, cap);
+        long t1 = (Long) e[0]; String why = (String) e[1];
+        String name = "h10_ecg_slice_" + k.triAt + ".csv", status = "?", text; java.io.ByteArrayOutputStream slice = null; long rows = 0L;
+        try { status = H10Control.status(k.app); } catch (Throwable ignored) { }
+        try {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(H10Slice.bytesHint(k.triAt, t1));      // review 136H (F6): sized for the window up front (no doubling); written out below without a copy
+            H10Slice.Result r = H10Slice.sliceDir(k.app.getExternalFilesDir(null), k.triAt, t1, bo, true);
+            H10Clock.Fit f = r.rows > 0L ? H10Clock.fit(r.phone, r.ns, r.n, r.lo, r.hi) : null;      // review 136H (F1): fitted over the slice window +- 10 min, lateness over the slice window
+            text = H10Slice.runText(r, f, k.run, k.triAt, why, "H10/" + name, status, k.me);
+            rows = r.rows; if (rows > 0L) slice = bo;
+            LeadLink.log(k.app, "LEAD_BUNDLE_H10 rows=" + rows + " files=" + r.sources.size() + " lo=" + r.lo + " hi=" + r.hi + " end_from=" + why.replace(' ', '_')
+                    + (f != null && f.ok ? String.format(Locale.US, " fs_h10=%.4f fs_phone=%.4f late_med_ms=%.1f late_max_ms=%.1f gaps=%d", f.fsH10, f.fsPhone, f.lateMedMs, f.lateMaxMs, f.gaps) : f == null ? "" : " fit=" + f.why.replace(' ', '_')) + " run=" + k.run + " tri_at=" + k.triAt);
+        } catch (Throwable t) {
+            text = "Polar H10 of one lead run: the slice could not be cut (" + t + ").\nrun: " + k.run + "\nshared start (phone clock, ms): " + k.triAt + "\nH10 when bundled: " + status + "\n";
+            slice = null; rows = 0L;
+            LeadLink.log(k.app, "LEAD_BUNDLE_H10 rows=0 why=error_" + t.getClass().getSimpleName() + " run=" + k.run + " tri_at=" + k.triAt);
+        }
+        z.setLevel(Deflater.DEFAULT_COMPRESSION);      // text compresses (the pull zips before it stay stored as they were)
+        try {
+            if (slice != null) { z.putNextEntry(new ZipEntry("H10/" + name)); slice.writeTo(z); z.closeEntry(); }
+            z.putNextEntry(new ZipEntry("H10/h10_run.txt")); z.write(text.getBytes("UTF-8")); z.closeEntry();
+        } finally { z.setLevel(Deflater.NO_COMPRESSION); }
+        return slice != null ? "H10: H10/" + name + "  " + slice.size() + " bytes, " + rows + " rows (copy A's Polar H10, the run window; see H10/h10_run.txt)" : "H10: no H10 rows for this run (see H10/h10_run.txt)";
     }
 
     // ------------------------------------------------------------------ the provider: another copy reads a pull zip of this copy

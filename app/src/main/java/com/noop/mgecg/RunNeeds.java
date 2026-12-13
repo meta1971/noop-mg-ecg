@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, part L): the Bridge runs LBV1 .. LBV6 and the menu code LB: HANDS (no wire), with the H10, the bed, towels, tape and water; pillLine names the chest site ("LB V2  ·  Hands only").
 // FILE VERSION 0.127.0 (9 Dec 2026, review fixes L2): the row 'L2   R2 ladder meter numbers' needs only the numbers written down.
 // FILE VERSION 0.127.0 (9 Dec 2026): the Scale lab's new rows: held-level run (the old phone's cable on T-S and the DC meter across it) and its numbers, the R2 ladder
 //   (the cell rig with the 47 + 56 + 220 ohm chain and two jumpers), the off-skin gate (a 1 Mohm resistor, strap off the wrist); the strap corners card is results only.
@@ -37,6 +38,8 @@ final class RunNeeds {
         String c = code.trim();
         if (!TriGo.site(c).isEmpty()) return new Need(WIRE, "strap A's T clip, a wire and a foil on the left big toe; strap B with its pod on the chest at " + TriGo.site(c));
         if (!TriGo.pair(c).isEmpty()) return of("L12");
+        if (!TriGo.lbSite(c).isEmpty() || "LB".equals(c)) return new Need(HANDS, "all three straps and the Polar H10; a bed, one pillow, shorts, a dry towel with a hole for B's clasp, a cloth, a second towel, tape (plaster or micropore) for B and C, and water; the skin at "
+                + (TriGo.lbSite(c).isEmpty() ? "the chest site" : TriGo.lbSite(c)) + " wet, hair clipped");      // 0.136.0
         switch (c) {
             case "L1": return new Need(HANDS, "straps A and C; sit with the left ankle on the right knee; a dry cloth between the wrist and the ankle");
             case "L2": return new Need(HANDS, "straps B and C on the left ankle");
@@ -69,7 +72,7 @@ final class RunNeeds {
         if (run == null || run.isEmpty()) return "";
         Need n = of(run);
         if (!n.shown()) return "";
-        return TriGo.base(run) + (TriGo.site(run).isEmpty() ? "" : " " + TriGo.site(run)) + (TriGo.pair(run).isEmpty() ? "" : " " + TriGo.pairText(run)) + "  ·  " + n.label;
+        return TriGo.base(run) + (TriGo.site(run).isEmpty() ? "" : " " + TriGo.site(run)) + (TriGo.pair(run).isEmpty() ? "" : " " + TriGo.pairText(run)) + (TriGo.lbSite(run).isEmpty() ? "" : " " + TriGo.lbSite(run)) + "  ·  " + n.label;
     }
 
     /** The codes with HANDS first, then WIRE, then KIT, then the rest; the order inside a group is kept. */

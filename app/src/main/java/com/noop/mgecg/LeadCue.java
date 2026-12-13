@@ -5,6 +5,7 @@ import java.util.TimeZone;
 
 // FILE VERSION 0.108.0 (2 Dec 2026): NEW. The words of the contact-timed lead run (LeadRun.CONTACT_TIMED: a strap stops when it has recorded the run length WITH contact, at the latest at the cap, or after a first
 // minute without any contact) and of the automatic Full pulls of a run (LeadPull: "Full pulls: A ✓ C ✓", the one-zip line). Pure Java, no Android classes (tested off the phone). Nothing here is a diagnosis.
+// 0.136.0 integration fix M1 (13 Dec): bundleLetters (which copies' pulls go into the one zip: all saved as before, or every pull final with A's and C's saved), leftOutLine, leftOut.
 final class LeadCue {
     private LeadCue() { }
 
@@ -87,4 +88,28 @@ final class LeadCue {
     }
     /** True for the name of a Full pull zip as ReadingPull writes it ("MG_full_pull_1764712345.zip"): the only names the copies pass to each other and serve. */
     static boolean pullName(String n) { return n != null && n.matches("MG_full_pull_[0-9]{1,12}\\.zip"); }
+
+    // 0.136.0 integration fix M1 (13 Dec, integration run v8): one failed pull no longer loses the run's one zip.
+    /** The letters LeadPull's one zip holds, or "" = no zip (yet). Every pull saved, two copies or more: all of them (exactly as before). Every pull final (saved or failed) with A's and C's saved: the saved
+     *  ones only (the six limb leads come from A and C; run_bundle.txt names each copy left out, leftOutLine). A pull not in yet, A's or C's failed, or fewer than two saved: "". states[i] belongs to
+     *  letters.charAt(i) (WAIT / OK / FAILED; a missing state is WAIT). */
+    static String bundleLetters(String letters, int[] states) {
+        if (letters == null || letters.isEmpty()) return "";
+        StringBuilder ok = new StringBuilder(); boolean allFinal = true;
+        for (int i = 0; i < letters.length(); i++) {
+            int s = states != null && i < states.length ? states[i] : WAIT;
+            if (s == OK) ok.append(letters.charAt(i)); else if (s != FAILED) allFinal = false;
+        }
+        if (ok.length() == letters.length()) return letters.length() >= 2 ? letters : "";      // every pull saved: as before
+        String okL = ok.toString();
+        return allFinal && okL.indexOf('A') >= 0 && okL.indexOf('C') >= 0 && okL.length() >= 2 ? okL : "";
+    }
+    /** run_bundle.txt's line for a copy whose pull is not in the one zip: "B: pull failed, not in this zip". */
+    static String leftOutLine(String letter) { return letter + ": pull failed, not in this zip"; }
+    /** The letters of all that are not in part, in their order ("ABC", "AC" -> "B"). */
+    static String leftOut(String all, String part) {
+        StringBuilder sb = new StringBuilder();
+        if (all != null) for (int i = 0; i < all.length(); i++) if (part == null || part.indexOf(all.charAt(i)) < 0) sb.append(all.charAt(i));
+        return sb.toString();
+    }
 }

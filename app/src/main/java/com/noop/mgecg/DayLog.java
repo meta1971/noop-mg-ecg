@@ -92,7 +92,13 @@ final class DayLog {
     private static long lastR26PruneMs = 0L;
 
     private static final class Helper extends SQLiteOpenHelper {
-        Helper(Context c) { super(c.getApplicationContext(), "daylog.db", null, 4); }
+        Helper(Context c) {
+            super(c.getApplicationContext(), "daylog.db", null, 4);
+            // 0.135.0 (STABILITY): write-ahead logging, set before the first getWritableDatabase: readers get their own connections (pool of up to about 4) and no longer
+            // queue behind an ingest, a backup copy or another reader (the 7 Dec stall: the main thread in SQLiteConnectionPool.waitForConnection behind the one connection).
+            // Writes still go one at a time through the primary connection. Adds the files daylog.db-wal / daylog.db-shm next to daylog.db; tables and rows are unchanged.
+            setWriteAheadLoggingEnabled(true);
+        }
         @Override public void onCreate(SQLiteDatabase db) {
             db.execSQL("CREATE TABLE r18 (ts INTEGER PRIMARY KEY, hr INTEGER, state INTEGER, skin REAL, b82 INTEGER, steps INTEGER, act INTEGER, rec BLOB)");
             db.execSQL("CREATE TABLE other_rec (ts INTEGER, ver INTEGER, len INTEGER, PRIMARY KEY (ts, ver))");
@@ -190,7 +196,49 @@ final class DayLog {
 
     static synchronized SQLiteDatabase db(Context c) {
         if (helper == null) helper = new Helper(c);
-        return helper.getWritableDatabase();
+        SQLiteDatabase d = helper.getWritableDatabase();
+        if (!sleepIndexAsked) ensureSleepIndex(c);                         // 0.135.0 (STABILITY): only queues the one-time index build on EXEC (never builds here)
+        return d;
+    }
+
+    // ------------------------------------------------------------------ 0.135.0 (STABILITY): the sleep-seconds index
+    /** 0.135.0 (STABILITY): a partial index over the SLEEP seconds of r18 (an index, not a column: the r18 table and its rows are unchanged). nightStats, sleepReport,
+     *  sleepSeries ('SELECT ts FROM r18 WHERE state = 2 ORDER BY ts'), Daily and AlertWatch ('SELECT MAX(ts) FROM r18 WHERE state = 2') and the other 'state = 2'
+     *  queries then read the index instead of every row of r18 (a full scan of about 4 M rows every minute while Today is open). SQLite uses a partial index only
+     *  when the query's WHERE has the same term written as a literal ('state = 2', not 'state = ?'); every such query does. Same rows, same order, same MAX. */
+    static final String SQL_SLEEP_INDEX = "CREATE INDEX IF NOT EXISTS r18_sleep ON r18(ts) WHERE state = 2";
+    static final String SLEEP_INDEX_PREF = "r18_sleep_idx";
+    /** One attempt per process (set when the build is queued); the prefs flag (SLEEP_INDEX_PREF) makes it once per install: a failed build leaves the flag unset and
+     *  is tried again at the next start. */
+    private static volatile boolean sleepIndexAsked = false;
+
+    /** 0.135.0 (STABILITY): queues the one-time build of r18_sleep on the EXEC worker (the ingest thread), never on the calling thread, never in onCreate / onOpen. */
+    static void ensureSleepIndex(Context c) {
+        if (sleepIndexAsked) return;
+        sleepIndexAsked = true;
+        final Context app = c.getApplicationContext();
+        try { EXEC.execute(new Runnable() { @Override public void run() { buildSleepIndex(app); } }); } catch (Throwable t) { sleepIndexAsked = false; }
+    }
+
+    /** 0.135.0 (STABILITY): EXEC worker only. Builds the index unless the prefs flag says it was built and the index is there (a restored older file gets it again). */
+    private static void buildSleepIndex(Context app) {
+        SharedPreferences pr = p(app);
+        try {
+            SQLiteDatabase d = db(app);
+            if (pr.getInt(SLEEP_INDEX_PREF, 0) >= 1 && hasIndex(d, "r18_sleep")) return;
+            long t0 = System.currentTimeMillis();
+            d.execSQL(SQL_SLEEP_INDEX);
+            long ms = System.currentTimeMillis() - t0;
+            pr.edit().putInt(SLEEP_INDEX_PREF, 1).apply();
+            addEvent(app, "logger", "sleep-seconds index r18_sleep ready (" + ms + " ms)");
+        } catch (Throwable t) {
+            try { addEvent(app, "logger", "sleep-seconds index r18_sleep not built (tried again at the next start): " + t); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static boolean hasIndex(SQLiteDatabase d, String name) {
+        Cursor q = d.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", new String[] {name});
+        try { return q.moveToFirst(); } finally { q.close(); }
     }
 
     // ------------------------------------------------------------------ events
@@ -221,7 +269,7 @@ final class DayLog {
         if (pct == lastBatteryPct && now - lastBatteryMs < 600000L) return;
         lastBatteryPct = pct;
         lastBatteryMs = now;
-        addEvent(c, "battery", String.valueOf(pct));
+        addEventAsync(c, "battery", String.valueOf(pct));      // 0.135.0 (STABILITY): called on the GATT binder thread (MainActivity.noteBattery): the insert goes to daylog-bg, so a held database never blocks the GATT callbacks (the time is still taken now)
     }
 
     // ------------------------------------------------------------------ phone sensors (light, pressure)
@@ -296,6 +344,13 @@ final class DayLog {
         });
     }
 
+    /** 0.135.0 (STABILITY): ingest() lets a waiting writer in (yieldIfContendedSafely) every this many frames instead of holding the database for the whole file.
+     *  A partial commit is safe, checked in this file: (1) every insert is keyed and ignores a row that is there (r18 by ts, other_rec by (ts, ver), r26 by (ts, idx),
+     *  CONFLICT_IGNORE; aux_sec insert-or-ignore then an update with the same values), so ingesting the same frames again adds nothing twice; (2) scanNewFiles writes
+     *  the file's 'ing_' mark only after ingest() returned, so a file whose ingest stopped (an error, the process ended) is ingested again whole at the next scan;
+     *  (3) the F7 new-rows range is noted right after each partial commit (a re-ingest would find those rows there and not count them). */
+    static final int YIELD_FRAMES = 2000;
+
     static int[] ingest(Context c, File f) throws Exception {
         final SQLiteDatabase db = db(c);
         byte[] data = Files.readAllBytes(f.toPath());
@@ -303,10 +358,15 @@ final class DayLog {
         final int[] dropped = {0};            // 0.122.0 (F4): records dropped by the clock gate (lastDropped; the returned array keeps its 3 counts)
         final long nowMs = nowMs();
         final long[] rng = {0L, 0L};          // 0.122.0 (F7): strap seconds of the new r18 rows
+        final int[] seen = {0};               // 0.135.0 (STABILITY): frames looked at, for the yield every YIELD_FRAMES
+        final boolean[] part = {false};       // 0.135.0 (STABILITY): a partial commit happened (the cached row count is taken again if the rest then fails)
         db.beginTransaction();
         try {
             R18Codec.scan(data, new R18Codec.Visitor() {
                 @Override public void frame(byte[] fr) {
+                    // 0.135.0 (STABILITY): every YIELD_FRAMES frames a writer waiting for the database gets it (the rows so far are committed, a new transaction
+                    // goes on). Safe: see YIELD_FRAMES. The new-rows range is noted at once after such a commit, so nightStats (F7) still sees those rows as new.
+                    if (++seen[0] % YIELD_FRAMES == 0 && db.yieldIfContendedSafely()) { part[0] = true; if (cnt[0] > 0) addNewRange(c, rng[0], rng[1]); }
                     if (R18Codec.u8(fr, 8) != 47) return;
                     long ts = R18Codec.ts(fr);
                     if (!tsOk(ts, nowMs)) { dropped[0]++; return; }           // 0.122.0 (F4): the clock gate
@@ -333,7 +393,8 @@ final class DayLog {
                 }
             });
             db.setTransactionSuccessful();
-        } finally { db.endTransaction(); }
+        } catch (Throwable e) { if (part[0]) recountSoon(); throw e; }       // 0.135.0 (STABILITY): rows committed before the failure are in r18: count again
+        finally { db.endTransaction(); }
         synchronized (DayLog.class) { if (cntN >= 0) cntN += cnt[0]; }          // 0.113.0: the cached row count follows ingest (same EXEC thread as the count, so nothing is counted twice)
         if (cnt[0] > 0) addNewRange(c, rng[0], rng[1]);                       // 0.122.0 (F7): nightStats re-derives stored nights whose window gained records
         lastDropped = dropped[0];

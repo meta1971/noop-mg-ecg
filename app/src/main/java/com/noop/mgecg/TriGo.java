@@ -1,5 +1,12 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, part L): run family LB, "Bridge, lying down" (leadmatrix/recommendation.md; the 4-device evening): codes LBV1 .. LBV6 (lbSite(), LB_RUNS; base() "LB"; isRun; isBridgeRun),
+//   PLACEMENT OF 13 DEC (decided; clasp on the pod, the wire-free "drawn-in bridge", ergo2/solution.md section 3): A = lead I from the left upper arm (band level with the nipple, pod turned toward the
+//   breastbone; right INDEX on the clasp; at V2 the band slides up to just below the armpit fold and the right MIDDLE finger takes it), B = V<k> minus RA (pod taped at V<k>, clasp up through a towel with a
+//   hole; right THUMB), C = lead III (band closed, pod skin side DOWN, taped on the bare front of the left thigh where the left fingertips land, clasp up; LEFT INDEX + MIDDLE); the Polar H10 module turned to
+//   the back (or off) for these runs. V3 is the wire-free site, V2 a stretch; V1 and V4 to V6 wait for the wired layout. runTitle / runHow / role for them; "LB" alone is a menu code only (generic texts,
+//   never a run: isRun("LB") is false). positionFor: "left upper arm" -> "Bicep L" (EcgPage.POSITION), "pod taped at V<k>" (or the 12 Dec "pod taped on the chest at V<k>") -> "Chest V<k>", "left thigh" ->
+//   "Thigh L" (new values of the existing pos note; no new column). Every older code, text, role and position is unchanged.
 // FILE VERSION 0.123.0 (REV123 review, 8 Dec 2026): wearing texts only (runHow, what the Lead runs page, the Lab sheet and the old sheet show; never recorded or sent): POSTURE's
 //   protocol (7 Dec, items 3-5) names a dry cloth where bare skin of two limbs would touch. L1 and LS now say 'a dry cloth between the left wrist and the ankle' as L7 and L9 do
 //   (so the page draws it and its checklist asks for it); L3 and L8 say 'a folded dry cloth between the forearms where they cross'. Roles, leads, timing and commands unchanged.
@@ -37,8 +44,32 @@ final class TriGo {
     static final String STILL = "Keep still until " + lenText(STOP_S) + " of contact are recorded; the run stops by itself.";      // 0.108.0 merge: contact-timed runs
     /** The chest site of a run code "L6V1" .. "L6V6" as "V1" .. "V6"; "" for any other code. */
     static String site(String r) { return r != null && r.length() == 4 && r.startsWith("L6V") && r.charAt(3) >= '1' && r.charAt(3) <= '6' ? "V" + r.charAt(3) : ""; }
-    /** The run without its site: "L6V3" -> "L6"; 0.119.0: "L12b" -> "L12". */
-    static String base(String r) { return !site(r).isEmpty() ? "L6" : !pair(r).isEmpty() ? "L12" : r; }
+    /** The run without its site: "L6V3" -> "L6"; 0.119.0: "L12b" -> "L12"; 0.136.0: "LBV2" -> "LB". */
+    static String base(String r) { return !site(r).isEmpty() ? "L6" : !pair(r).isEmpty() ? "L12" : !lbSite(r).isEmpty() ? "LB" : r; }
+    /** 0.136.0: the chest site of a Bridge run "LBV1" .. "LBV6" as "V1" .. "V6"; "" for any other code (also for "LB" alone). */
+    static String lbSite(String r) { return r != null && r.length() == 4 && r.startsWith("LBV") && r.charAt(3) >= '1' && r.charAt(3) <= '6' ? "V" + r.charAt(3) : ""; }
+    /** 0.136.0: the Bridge runs in site order. */
+    static final String[] LB_RUNS = { "LBV1", "LBV2", "LBV3", "LBV4", "LBV5", "LBV6" };
+    /** 0.136.0: true for the Bridge runs LBV1 .. LBV6 (their own result card, LeadBridge). */
+    static boolean isBridgeRun(String r) { return !lbSite(r).isEmpty(); }
+    /** 0.136.0: where B's pod goes for a Bridge run (the decided landmarks of 13 Dec; at V5 and V6 the H10 belt is in the way: B goes just above it). */
+    static final String LB_COUNT = "the gap just below the 2nd rib (the bump at the top of the breastbone) is the 2nd space; count two more gaps";
+    static String lbWhere(String v) {
+        if ("V1".equals(v)) return "V1: the 4th intercostal space (the gap below the 4th rib) at the RIGHT edge of the breastbone; " + LB_COUNT;
+        if ("V2".equals(v)) return "V2: the 4th intercostal space (the gap below the 4th rib) at the LEFT edge of the breastbone; " + LB_COUNT;
+        if ("V3".equals(v)) return "V3: halfway between V2 (the 4th intercostal space = the gap below the 4th rib, at the left edge of the breastbone) and V4 (the 5th space, in line with the middle of the collarbone); " + LB_COUNT;
+        if ("V4".equals(v)) return "V4: the 5th intercostal space (the gap below the 5th rib), in line with the middle of the collarbone";
+        if ("V5".equals(v)) return "V5: the same horizontal level as V4, in line with the front of the armpit; the H10 belt is in the way here, so B goes just above the belt";
+        if ("V6".equals(v)) return "V6: the same horizontal level as V4, in line with the middle of the armpit; the H10 belt is in the way here, so B goes just above the belt";
+        return "";
+    }
+    /** 13 Dec: V3 and V2 are reached without a wire; the other sites wait for the wired layout. */
+    static boolean lbWireFree(String v) { return "V3".equals(v) || "V2".equals(v); }
+    static final String LB_WIRED = "V1, V4-V6: wired layout, when the croc leads and gel tabs arrive";
+    /** 13 Dec: the posture of every Bridge run (the decided words). */
+    static final String LB_POSTURE = "On your back, one pillow. Left upper arm drawn in on a cloth, elbow on your lower ribs; left index + middle on C's clasp. Right elbow on a towel; right thumb on B's clasp, right index on A's clasp (slide A's band until its clasp is under your index). No other skin on any clasp or pod.";
+    /** 13 Dec: what changes at V2 (R3; the decided words). */
+    static final String LB_V2 = "Move only B to V2; slide A's band up to just below the armpit fold; right MIDDLE finger on A; skip if it strains.";
     /** 0.119.0: the chest pair of a no-wire chest run "L12a" .. "L12c" as "V1+V4" (C's medial site + B's lateral site); "" for any other code. */
     static String pair(String r) { int i = pairIndex(r); return i < 0 ? "" : "V" + (i + 1) + "+V" + (i + 4); }
     private static int pairIndex(String r) { return r != null && r.length() == 4 && r.startsWith("L12") && r.charAt(3) >= 'a' && r.charAt(3) <= 'c' ? r.charAt(3) - 'a' : -1; }
@@ -61,6 +92,8 @@ final class TriGo {
         return "";
     }
     static String runTitle(String r) {
+        if (!lbSite(r).isEmpty()) return "LB   Bridge lying down, chest " + lbSite(r) + " (3 straps + H10)";      // 0.136.0
+        if ("LB".equals(r)) return "LB   Bridge lying down, chest V1 to V6 (3 straps + H10)";
         if (!site(r).isEmpty()) return "L6   Seven leads, chest at " + site(r);
         if ("L4".equals(r)) return "L4   Six leads, wrist only";
         if ("L5".equals(r)) return "L5   Six leads + closure";
@@ -80,6 +113,8 @@ final class TriGo {
     }
     static final String L4_HOW = "Strap A on the left wrist, its wire (T clip on the clasp) to a foil on the left big toe, as in the 22 Nov toe reading, no tone playing. Strap C on the same wrist beside A, RIGHT fingertip on C's clasp. Sit. " + STILL + " A records minus lead III, C lead I; II, aVR, aVL and aVF follow from the two.";
     static String runHow(String r) {
+        if (!lbSite(r).isEmpty()) return lbHow(lbSite(r));      // 0.136.0
+        if ("LB".equals(r)) return lbHow("");
         if (!site(r).isEmpty()) return L4_HOW + " Strap B with its pod on the chest at " + siteWhere(site(r)) + ", LEFT fingertip on B's clasp. Keep the left wrist and the foil off bare chest skin (cloth between). B records the chest against the left arm; the chest lead V follows from all three.";
         if ("L4".equals(r)) return L4_HOW;
         if ("L5".equals(r)) return L4_HOW + " Strap B on the left ankle, ankle resting on the right knee, cloth between wrist and ankle, RIGHT fingertip on B's clasp: lead II, so I + III can be set against II (closure). B's finger contact has failed before.";
@@ -97,6 +132,16 @@ final class TriGo {
         if ("L12".equals(r)) return l12How("V1, V2 or V3", "V4, V5 or V6 (the pair you pick: V1 + V4, V2 + V5, V3 + V6)");
         return "";
     }
+    /** 0.136.0: the wearing text of a Bridge run at chest site v ("V1" .. "V6"; "" = the site you pick, the menu's generic text). 13 Dec: the decided drawn-in bridge (clasp on the pod). */
+    static String lbHow(String v) {
+        String at = v.isEmpty() ? "the site you pick (V3, or V2 as a stretch; " + LB_WIRED + ")" : lbWhere(v), k = v.isEmpty() ? "Vk" : v;
+        return "Lie on your back on a bed, one pillow, legs straight, shorts on. The Polar H10 keeps recording from copy A: for these runs its belt is turned so the module sits at the BACK just left of the spine (or it is off). "
+                + (v.isEmpty() || lbWireFree(v) ? "" : LB_WIRED + "; tonight's drawn-in bridge is set up for V3 and V2. ")
+                + ("V2".equals(v) ? "Strap A on the left upper arm, band slid up to just below the armpit fold, pod turned toward your breastbone. " : "Strap A on the left upper arm, band level with your nipple, pod turned toward your breastbone. ") + "Strap C off the ankle, band closed: its pod skin side DOWN, taped on the bare front of the left thigh where your left fingertips land, clasp up. "
+                + "Strap B taped at " + at + ": skin wet, hair clipped, plaster or micropore over the pod, clasp up through a dry towel with a hole for the clasp; before the first LB run wait 4 minutes after taping. "
+                + LB_POSTURE + " " + ("V2".equals(v) ? LB_V2 + " " : "") + "In the first 10 s press all fingertips firmly for 2 s (the clock marker), then relax. "
+                + STILL + " A records lead I, C lead III, B the chest at " + k + " against the right arm (not Wilson): the phone shows I, II, III, aVR, aVL and aVF from A and C; lbscore.py makes the Wilson lead " + k + " = B - (2 A + C) / 3.";
+    }
     // 0.119.0: the hands-only runs. No wire, no foil: a clasp reads whatever skin touches it (a fingertip, or any bare skin of a limb: a limb carries the potential of its shoulder or hip). Bare skin of two limbs must
     // touch only where a run says (a clasp touched by both hands sits between them on purpose, L9); everywhere else a dry cloth or a sleeve keeps limbs apart.
     static final String L9_HOW = "Strap A on the left wrist; straps B and C side by side on the left ankle. Sit, left ankle resting on the right knee, a dry cloth between the left wrist and the ankle (the wrist's bare skin must not touch the leg). RIGHT hand: one fingertip on A's clasp, the next fingertip on C's clasp. LEFT hand: one fingertip on B's clasp, the next fingertip on C's clasp, so C's clasp carries a RIGHT and a LEFT fingertip at once (one on each half of the clasp). Fingertips on the clasps only, never on the ankle skin. " + STILL + " A records lead I, B lead III, C aVF: its clasp sits between the two arms, so C = III + w x I with w the right hand's share of the clasp (0.5 = Goldberger's aVF); the card sets C against I / 2 + III.";
@@ -109,6 +154,14 @@ final class TriGo {
     }
     /** What the copy with this letter records in a run; "" for an unknown run. */
     static String role(String r, String letter) {
+        if ("LB".equals(base(r))) {      // 0.136.0: the Bridge, lying down (A = LA - RA = I, B = Vk - RA, C = LL - LA = III); "LB" alone: the menu's generic texts. 13 Dec: the decided drawn-in bridge
+            String v = lbSite(r);
+            if ("A".equals(letter)) return "V2".equals(v) ? "I: left upper arm, band slid up to just below the armpit fold, pod turned toward your breastbone; right MIDDLE on the clasp"      // R3 (LB_V2)
+                    : "I: left upper arm, band level with your nipple, pod turned toward your breastbone; right INDEX on the clasp";
+            if ("B".equals(letter)) return (v.isEmpty() ? "Vk" : v) + " minus RA: pod taped at " + (v.isEmpty() ? "the site you pick" : v) + ", clasp up (towel with a hole for the clasp); right THUMB on the clasp";
+            if ("C".equals(letter)) return "III: band closed, pod skin side DOWN, taped on the bare front of the left thigh where your left fingertips land, clasp up; LEFT INDEX + MIDDLE on the clasp";
+            return "not used";
+        }
         if ("L4".equals(r) || "L5".equals(r) || "L6".equals(base(r))) {
             if ("A".equals(letter)) return "minus III: left wrist, wire to the left big toe";
             if ("C".equals(letter)) return "I: left wrist beside A, right fingertip on the clasp";
@@ -164,7 +217,7 @@ final class TriGo {
     }
     /** 0.114.0: true for a run whose straps all record the same lead (L8; 0.119.0: L11): the home copy shows the gain match (SixLead.sameLead) in place of the six-lead join. */
     static boolean sameLead(String r) { String b = base(r); return "L8".equals(b) || "L11".equals(b); }
-    static boolean isRun(String r) { if (r == null) return false; for (String k : RUNS) if (k.equals(r)) return true; return !site(r).isEmpty() || !pair(r).isEmpty(); }
+    static boolean isRun(String r) { if (r == null) return false; for (String k : RUNS) if (k.equals(r)) return true; return !site(r).isEmpty() || !pair(r).isEmpty() || !lbSite(r).isEmpty(); }      // 0.136.0: LBV1 .. LBV6
     /** 0.119.0: true for the hands-only runs L9 to L12 (their own result cards, HandLeads). */
     static boolean isHandRun(String r) { String b = base(r); return "L9".equals(b) || "L10".equals(b) || "L11".equals(b) || "L12".equals(b); }
     static final long LEAD_MS = 30000L;        // from the tap to the shared start: time to put both hands on the clasps
@@ -295,12 +348,19 @@ final class TriGo {
         if (straps(r).isEmpty()) return true;
         return uses(r, letter) || (letter != null && letter.equals(homeLetter));
     }
-    /** The strap position a run sets for the copy with this role: "Ankle L", "Ankle R", "Wrist"; "" = leave it as it is (the chest, or an unknown role). The names are EcgPage.POSITION's. */
+    /** The strap position a run sets for the copy with this role: "Ankle L", "Ankle R", "Wrist"; "" = leave it as it is (the chest, or an unknown role). The names are EcgPage.POSITION's.
+     *  0.136.0 (the Bridge roles only): "Bicep L" (left upper arm), "Chest V1" .. "Chest V6" (a pod taped at a chest site), "Thigh L" (left thigh). */
     static String positionFor(String role) {
         if (role == null) return "";
         String r = role.toLowerCase(Locale.UK);
         if (r.contains("left ankle")) return "Ankle L";
         if (r.contains("right ankle")) return "Ankle R";
+        final String taped = "pod taped on the chest at v", taped13 = "pod taped at v";      // 0.136.0: only the Bridge role of B says "taped" (13 Dec: "pod taped at V<k>")
+        int kt = r.indexOf(taped), kt13 = r.indexOf(taped13);
+        if (kt >= 0) { int k = kt + taped.length(); char c = k < r.length() ? r.charAt(k) : ' '; return c >= '1' && c <= '6' ? "Chest V" + c : ""; }
+        if (kt13 >= 0) { int k = kt13 + taped13.length(); char c = k < r.length() ? r.charAt(k) : ' '; return c >= '1' && c <= '6' ? "Chest V" + c : ""; }
+        if (r.contains("left upper arm")) return "Bicep L";
+        if (r.contains("left thigh")) return "Thigh L";
         if (r.contains("chest")) return "";
         if (r.contains("wrist")) return "Wrist";
         return "";

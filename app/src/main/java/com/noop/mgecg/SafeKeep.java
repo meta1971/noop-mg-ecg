@@ -350,7 +350,7 @@ final class SafeKeep {
             say(l, "Copying the database for the backup zip…");
             SQLiteDatabase d = DayLog.db(c);
             try { d.execSQL("VACUUM INTO '" + tmp.getAbsolutePath().replace("'", "''") + "'"); }
-            catch (Throwable t) { try { Cursor q = d.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null); q.moveToFirst(); q.close(); } catch (Throwable ignored) { } copy(c.getDatabasePath("daylog.db"), tmp); }
+            catch (Throwable t) { Backup.copyLiveDb(c, d, tmp); }      // 0.135.0 (STABILITY): older SQLite: the checkpoint, then daylog.db AND a non-empty daylog.db-wal, folded into one file (Backup.copyLiveDb)
             r.name = prefix + Backup.stamp(System.currentTimeMillis()) + ".zip";
             u = Backup.create(c, "zip", r.name, "application/zip"); OutputStream os = Backup.open(c, u, true);
             String manifest = "MG Heart backup zip\napp " + versionName(c) + "\ncreated " + new Date() + "\nfull: the database, the settings and every file of the app folder (the archive zips too)\n"
@@ -388,7 +388,7 @@ final class SafeKeep {
     }
 
     private static String versionName(Context c) { try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Throwable t) { return "?"; } }
-    private static void copy(File from, File to) throws IOException { InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(to); try { byte[] b = new byte[65536]; int k; while ((k = in.read(b)) > 0) out.write(b, 0, k); } finally { in.close(); out.close(); } }
+    // 0.135.0 (STABILITY): copy(File, File) is gone: its one caller, the database copy where VACUUM INTO fails, now uses Backup.copyLiveDb (which also copies daylog.db-wal)
 
     // ================================================================ share: the Android share sheet, and what he picked
 

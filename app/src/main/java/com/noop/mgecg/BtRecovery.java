@@ -36,7 +36,7 @@ final class BtRecovery {
         String msg = "BT_WATCHDOG " + who + ": Bluetooth stack unusable for " + secs + " s with the switch off, enable() "
                 + (accepted ? "accepted - Bluetooth is being switched on" : "refused") + err;
         try { if (sink != null) sink.log(msg); } catch (Throwable ignored) { }
-        try { DayLog.addEvent(ctx, "bluetooth", msg); } catch (Throwable ignored) { }
+        try { DayLog.addEventAsync(ctx, "bluetooth", msg); } catch (Throwable ignored) { }      // 0.135.0 (STABILITY): the caller may be the main thread (MainActivity): the insert goes to daylog-bg
         return accepted;
     }
 }

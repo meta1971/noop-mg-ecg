@@ -447,7 +447,9 @@ public class ActivityActivity extends Activity {
         List<View> rows = new ArrayList<View>();
         try {
             if (DayLog.enabled(app)) {
-                long m = ActivityStore.staleMinutes(app);
+                // 0.135.0 (STABILITY): the newest second the "activity-load" worker read with the day (ActivityStore.loadDay: out.newest), not a SELECT MAX(ts) on the
+                // main thread at every render; before the first load is in, no banner (it comes with that load's render)
+                long m = day == null ? -1 : ActivityStore.staleMinutesOf(day.newest);
                 if (m >= KeepAlive.STALE_MIN) {
                     TextView t = tv("No strap data for " + (m >= 120 ? (m / 60) + " h" : m + " min") + ". The logger may have stopped.  Tap to reconnect", 13, AMBER, true);
                     t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {

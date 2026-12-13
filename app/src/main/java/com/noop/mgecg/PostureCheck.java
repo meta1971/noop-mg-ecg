@@ -3,6 +3,11 @@ package com.noop.mgecg;
 import java.util.Arrays;
 import java.util.Locale;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, part L): two site keys for the Bridge runs LBV1 .. LBV6 (lying on the back): UARM_L (strap A on the left upper arm: stillness only, the wrist's limits) and THIGH_L (strap C,
+//   13 Dec: pod skin side DOWN, taped on the bare front of the left thigh: stillness with the ankle's limits and FLATNESS EITHER WAY UP: min(angle to (0, 0, +1), angle to (0, 0, -1)) at most THIGH_TILT_MAX). Review L (H1): the strap
+//   frame is INFERRED, not calibrated, and Ame's held ankle reads (+z) fit both 'outer face up' and 'pod on the outer ankle, facing down', so the sign is not known; a pod lying the wrong way up (outer face on the
+//   skin) has no ECG contact, which the contact check and the clean-beat count already catch, so the gate needs only flatness (on its edge = about 90 degrees = TILT). The chest pod of B stays OTHER. Every
+//   older key, threshold, word and verdict is unchanged.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): NEW. The posture check of a lead run, ported from the POSTURE agent's posture_check.txt (7 Dec 2026; thresholds from Ame's 7 held runs, 19 strap pulls).
 // One vector a second per strap: the per-axis MEAN of the second's 100 R21 accelerometer samples (= the strap's R18 gravity, in g) and the second's step (the largest | |a_k| - |a_(k-1)| |), both from
 // LiveMotion, i.e. from the IMU frames the reading already receives (they come about 16 s after the ECG starts, when the IMU is on for the buzz guard as in every reading). NO command is sent for it.
@@ -22,6 +27,9 @@ final class PostureCheck {
     static final long FROM_MS = 16000L, TO_MS = 26000L, LATE_MS = 30000L;
     static final int OK = 0, NO_DATA = 1, MOVING = 2, TILT = 3, OFF_REF = 4, SAME_ANKLE = 5, PENDING = -1;
     static final String ANKLE_L = "ANKLE_L", WRIST_L = "WRIST_L", WRIST_R = "WRIST_R", OTHER = "OTHER";
+    /** 0.136.0: the Bridge runs (lying on the back): A on the left upper arm (stillness only), C taped on top of the left thigh, pod skin side down (13 Dec; stillness and flatness either way up). */
+    static final String UARM_L = "UARM_L", THIGH_L = "THIGH_L";
+    static final double THIGH_TILT_MAX = 25;
 
     /** One second of one strap. ok = a gravity value arrived for that second. */
     static final class Sec { double gx, gy, gz, stepG; boolean ok; Sec(double x, double y, double z, double st) { gx = x; gy = y; gz = z; stepG = st; ok = true; } Sec() { } }
@@ -45,6 +53,8 @@ final class PostureCheck {
         if (s.site == LeadPlace.LA && p.posture == LeadPlace.KNEE) return ANKLE_L;
         if (s.site == LeadPlace.LW) return WRIST_L;
         if (s.site == LeadPlace.RW) return WRIST_R;
+        if (s.site == LeadPlace.LUA) return UARM_L;      // 0.136.0
+        if (s.site == LeadPlace.LTH) return THIGH_L;
         return OTHER;
     }
 
@@ -63,27 +73,31 @@ final class PostureCheck {
         double[] mean = { sx / n, sy / n, sz / n }; v.g = mean;
         double wob = 0;
         for (Sec s : last) if (s != null && s.ok) { double a = angDeg(new double[] { s.gx, s.gy, s.gz }, mean); if (a == a) wob = Math.max(wob, a); }
-        v.wobble = wob; v.stepP90 = pct(steps, n, 90); v.tilt = angDeg(mean, new double[] { 0, 0, 1 });
-        boolean ankle = ANKLE_L.equals(site);
-        if (wob > (ankle ? ANKLE_WOBBLE_MAX : WRIST_WOBBLE_MAX) || v.stepP90 > (ankle ? ANKLE_STEP_P90_MAX : WRIST_STEP_P90_MAX)) {
+        boolean ankle = ANKLE_L.equals(site), thigh = THIGH_L.equals(site);      // 0.136.0: thigh = the ankle's limits; review L (H1): its tilt = flatness either way up
+        v.wobble = wob; v.stepP90 = pct(steps, n, 90); v.tilt = thigh ? Math.min(angDeg(mean, new double[] { 0, 0, 1 }), angDeg(mean, new double[] { 0, 0, -1 })) : angDeg(mean, new double[] { 0, 0, 1 });      // review L (H1): THIGH_L = flat either way up (the frame's sign is INFERRED)
+        boolean still = ankle || thigh;
+        if (wob > (still ? ANKLE_WOBBLE_MAX : WRIST_WOBBLE_MAX) || v.stepP90 > (still ? ANKLE_STEP_P90_MAX : WRIST_STEP_P90_MAX)) {
             v.state = MOVING; v.msg = msgFor(strap, site, MOVING, v.tilt, Double.NaN); return v;
         }
-        if (ankle && v.tilt > ANKLE_TILT_MAX) {
+        if ((ankle && v.tilt > ANKLE_TILT_MAX) || (thigh && v.tilt > THIGH_TILT_MAX)) {
             v.state = TILT; v.msg = msgFor(strap, site, TILT, v.tilt, Double.NaN); return v;
         }
         v.refDeg = ref == null ? Double.NaN : angDeg(mean, ref);
-        if (ref != null && v.refDeg > (ankle ? REF_ANKLE_MAX : REF_WRIST_MAX)) { v.state = OFF_REF; v.msg = msgFor(strap, site, OFF_REF, v.tilt, v.refDeg); return v; }
+        if (ref != null && v.refDeg > (still ? REF_ANKLE_MAX : REF_WRIST_MAX)) { v.state = OFF_REF; v.msg = msgFor(strap, site, OFF_REF, v.tilt, v.refDeg); return v; }
         v.state = OK; v.msg = "OK"; return v;
     }
 
     /** The words of a state (the page, the voice, the notes' log): one place, so copy A words another copy's verdict the same way. */
     static String msgFor(String strap, String site, int state, double tilt, double refDeg) {
         boolean ankle = ANKLE_L.equals(site), wrist = WRIST_L.equals(site) || WRIST_R.equals(site);
+        boolean thigh = THIGH_L.equals(site), uarm = UARM_L.equals(site);      // 0.136.0
         switch (state) {
-            case OK: return ankle && tilt == tilt ? String.format(Locale.UK, "still, shin level (tilt %.0f°)", tilt) : "still";
+            case OK: return ankle && tilt == tilt ? String.format(Locale.UK, "still, shin level (tilt %.0f°)", tilt) : thigh && tilt == tilt ? String.format(Locale.UK, "still, pod flat on the thigh (tilt %.0f°)", tilt) : "still";
             case NO_DATA: return "Strap " + strap + ": no motion data, posture not checked";
-            case MOVING: return ankle ? "Ankle strap " + strap + " moves: keep the left leg still" : wrist ? "Wrist strap " + strap + " moves: rest the forearm on the cloth and keep it still" : "Strap " + strap + " moves: keep it still";
-            case TILT: return String.format(Locale.UK, "Ankle strap %s is tilted (%.0f°): rest the shin level across the right knee, strap face up", strap, tilt);
+            case MOVING: return ankle ? "Ankle strap " + strap + " moves: keep the left leg still" : wrist ? "Wrist strap " + strap + " moves: rest the forearm on the cloth and keep it still"
+                    : thigh ? "Thigh strap " + strap + " moves: let the left leg rest still on the bed" : uarm ? "Upper-arm strap " + strap + " moves: rest the drawn-in left arm on the cloth and keep it still" : "Strap " + strap + " moves: keep it still";
+            case TILT: if (thigh) return String.format(Locale.UK, "Thigh strap %s is tilted (%.0f°): pod skin side down, taped flat on the front of the thigh, clasp up", strap, tilt);      // 13 Dec placement
+                return String.format(Locale.UK, "Ankle strap %s is tilted (%.0f°): rest the shin level across the right knee, strap face up", strap, tilt);
             case OFF_REF: return refDeg == refDeg ? String.format(Locale.UK, "Strap %s is not as in your saved posture (%.0f° off)", strap, refDeg) : "Strap " + strap + " is not as in your saved posture";
             case SAME_ANKLE: return "Straps B and C do not lie the same way on the ankle";
             default: return "checked at seconds 16 to 26 of the run";

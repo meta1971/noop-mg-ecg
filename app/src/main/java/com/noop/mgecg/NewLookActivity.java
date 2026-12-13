@@ -1576,12 +1576,17 @@ public class NewLookActivity extends Activity {
         startActivity(new android.content.Intent(this, DayLogActivity.class));
     }
 
+    /** 0.135.0 (STABILITY): single flight for refreshDayLogLine (every 5 s on home): set before the thread starts, cleared in its finally (as refreshGlance's glanceLoading). */
+    private volatile boolean dayLogLineBusy;
+
     private void refreshDayLogLine() {
         if (dayLogStatus == null) return;
+        if (dayLogLineBusy) return;      // 0.135.0 (STABILITY): the last read is still running (waiting on the database): no second thread; the line keeps its last text
+        dayLogLineBusy = true;
         final android.content.Context app = getApplicationContext();
         new Thread(() -> {      // 0.67.0: database reads off the main thread
             String t;
-            try { t = (DayLog.enabled(app) ? "Logger ON  \u00b7  " : "Logger OFF  \u00b7  ") + DayLog.statusLine(app); } catch (Throwable e) { t = ""; }
+            try { t = (DayLog.enabled(app) ? "Logger ON  \u00b7  " : "Logger OFF  \u00b7  ") + DayLog.statusLine(app); } catch (Throwable e) { t = ""; } finally { dayLogLineBusy = false; }
             final String tt = t;
             ui.post(() -> { if (dayLogStatus != null) dayLogStatus.setText(tt); });
         }, "home-daylog").start();

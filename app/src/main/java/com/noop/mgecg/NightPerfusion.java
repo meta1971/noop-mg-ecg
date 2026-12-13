@@ -162,17 +162,29 @@ final class NightPerfusion {
             parent.addView(card, lc);
             final Context app = a.getApplicationContext();
             final Handler h = new Handler(Looper.getMainLooper());
-            new Thread(new Runnable() { @Override public void run() {
-                Result r = null;
-                try { r = load(app, bedTs, endTs); } catch (Throwable ignored) { }
-                final Result fr = r; final String s = line(r);
-                if (s == null) return;
-                h.post(new Runnable() { @Override public void run() {
-                    try { ln.setText(s); nt.setText(note(fr)); ch.set(fr); card.setVisibility(View.VISIBLE); } catch (Throwable ignored) { }
-                } });
-            } }, "night-pulse").start();
+            // 0.135.0 (STABILITY): single flight (a night of pulse-wave snapshots per load, at every Rest render in Research mode): a render while one runs leaves its
+            // load as pulseNext, run on the main thread when the running one ends (so the newest card is still filled; it stays hidden until then, as before a load)
+            final Runnable go = new Runnable() { @Override public void run() {
+                pulseBusy = true;
+                new Thread(new Runnable() { @Override public void run() {
+                    Result r = null;
+                    try { r = load(app, bedTs, endTs); } catch (Throwable ignored) { } finally { pulseBusy = false; }
+                    final Result fr = r; final String s = line(r);
+                    h.post(new Runnable() { @Override public void run() {
+                        if (pulseNext != null && !pulseBusy) { Runnable nx = pulseNext; pulseNext = null; nx.run(); }      // 0.135.0 (STABILITY): the newest card's load
+                        if (s == null) return;
+                        try { ln.setText(s); nt.setText(note(fr)); ch.set(fr); card.setVisibility(View.VISIBLE); } catch (Throwable ignored) { }
+                    } });
+                } }, "night-pulse").start();
+            } };
+            if (pulseBusy) pulseNext = go; else go.run();
         } catch (Throwable ignored) { }
     }
+
+    /** 0.135.0 (STABILITY): single-flight state of the "night-pulse" loader: busy set on the main thread before the thread starts, cleared in its finally;
+     *  pulseNext = the newest card's load asked while one ran (main thread only). */
+    private static volatile boolean pulseBusy;
+    private static Runnable pulseNext;
 
     private static TextView text(Context c, String s, float sp, int color, int weight) {
         TextView t = new TextView(c);

@@ -3,6 +3,13 @@ package com.noop.mgecg;
 import java.util.ArrayList;
 import java.util.List;
 
+// FILE VERSION 0.136.0 (13 Dec 2026, placement decided): the Bridge pictures show the drawn-in bridge: the left upper arm drawn in on a cloth (elbow on the lower ribs) with A on it at nipple level, the left
+//   fingertips on C taped on top of the left thigh, the right elbow on a towel with the hand at B and A, B at its site (V3 for the evening), and the H10 module turned to the BACK (dashed: hidden; its belt line
+//   dashed too) in both pictures.
+// FILE VERSION 0.136.0 (12 Dec 2026, part L): the Bridge runs LBV1 .. LBV6 (LeadPlace.SUPINE): body() draws the bed seen from above with a pillow and the figure on its back, legs straight, the left arm at the
+//   side on a folded towel with its fingertip at C's clasp, the right forearm across the chest, A on the left mid-biceps, B at its chest site (V4 .. V6 just above the belt), C at the outer left mid-thigh (its pod
+//   under the thigh), the H10 belt line just under the nipples and its module mark at the front edge of the left armpit; clasp() the left upper arm, the left thigh and the chest with B's pod, the belt and the
+//   module, R marks on A (thumb) and B (index), the L mark on C. Every older run's steps are unchanged (the new branches run only for SUPINE).
 // FILE VERSION 0.123.0 (REV123 review, 8 Dec 2026): the forearms-crossed runs (L3, L8) draw the cloth between the forearms when their text names it, in both pictures.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): NEW. The two pictures of a lead run on the Lead runs page, as a list of drawing steps (paths, rounded boxes, circles, words, hatched cloth) in dp:
 //  body()   a seated body map: the posture of the run (left ankle on the right knee, forearms crossed on a table, arms folded, legs crossed at the ankles, chest held, sitting with a toe wire)
@@ -55,6 +62,7 @@ final class LeadDraw {
         b.rrect(0, 0, 100, 190, 14, PANEL, 0, 0);
         if (p.straps.isEmpty()) return b.ops;
         int pos = p.posture;
+        if (pos == LeadPlace.SUPINE) { supineBody(b, p); return b.ops; }      // 0.136.0
         // furniture
         if (pos == LeadPlace.TABLE || pos == LeadPlace.FOLDED) { b.line(1.2f, FURN, false, 10, 101, 10, 182); b.line(1.2f, FURN, false, 90, 101, 90, 182); }
         b.rrect(24, 96, 52, 5, 2.5f, FURN, 0, 0);
@@ -145,6 +153,43 @@ final class LeadDraw {
         }
         b.text(LeadPlace.postureText(p), 50, 187, 7.2f, 400, MUT, 1);
         return b.ops;
+    }
+
+    /** 0.136.0: the H10 colour on both pictures. */
+    static final int H10 = HealthViews.ROSE;
+
+    /** 0.136.0: the Bridge body map: the bed from above, the figure on its back (frontal view: its left on the viewer's right). */
+    private static void supineBody(B b, LeadPlace.Plan p) {
+        b.rrect(6, 3, 88, 180, 8, FURN, 0, 0);                         // the bed
+        b.rrect(34, 6, 32, 15, 5, 0xFF222932, 0, 0);                   // one pillow
+        b.line(LW_, LIMB, false, 44, 93, 42, 135, 41, 176);            // right leg, straight
+        b.line(LW_, LIMB2, false, 56, 93, 58, 135, 59, 176);           // left leg, straight
+        b.poly(LIMB, 37, 37, 63, 37, 66, 44, 62, 93, 38, 93, 34, 44);
+        b.line(6, LIMB, false, 50, 29, 50, 37);
+        b.circle(50, 20, 10.5f, LIMB, 0, 0);
+        if (p.towel) b.hatch(37, 46, 26, 21, 4, 3.2f);                 // dry towel over the chest (B's clasp through its hole)
+        b.line(1.2f, H10, true, 34.6f, 71, 64.6f, 71);                 // 13 Dec: the H10 belt under the nipples, turned: dashed
+        b.line(1.2f, H10, true, 51, 68, 56, 68, 56, 74, 51, 74, 51, 68);      // its module at the BACK just left of the spine (hidden from the front: dashed)
+        b.text("H10 at the back", 50, 80, 5.6f, 400, H10, 1);
+        b.hatch(63, 44, 9, 42, 3, 2.6f);                               // cloth under the drawn-in left upper arm
+        b.hatch(15, 60, 15, 18, 3, 2.6f);                              // towel under the right elbow
+        b.line(LW_, LIMB2, false, 63, 42, 66, 62, 64, 84, 58, 106);    // left arm drawn in: upper arm on the cloth, elbow on the lower ribs, index + middle on C (front of the thigh)
+        b.line(LW_, LIMB, false, 37, 42, 23, 70, 56, 64);              // right arm: elbow on the towel, thumb on B, index on A
+        for (LeadPlace.Strap s : p.straps) {
+            float[] at;
+            if (s.site == LeadPlace.LUA) at = new float[] { 67, 62 };      // 13 Dec: on the drawn-in upper arm, level with the nipple
+            else if (s.site == LeadPlace.LTH) at = new float[] { 58, 108 };      // 13 Dec: taped on top of the left thigh, where the fingertips land
+            else if (s.site == LeadPlace.CHEST) {
+                String v = s.chest.length() >= 2 && s.chest.charAt(0) == 'V' && Character.isDigit(s.chest.charAt(1)) ? s.chest.substring(0, 2) : "";
+                float[][] xy = { { 46, 61 }, { 53, 61 }, { 56, 62 }, { 59, 63 }, { 63, 63 }, { 67, 63 } };      // V4 .. V6 just above the belt
+                int i = v.isEmpty() ? 2 : v.charAt(1) - '1';
+                at = xy[Math.max(0, Math.min(5, i))];
+            } else continue;
+            b.circle(at[0], at[1], 4.4f, colour(s.letter), PANEL, 1.2f);
+            float[] lab = s.site == LeadPlace.CHEST ? new float[] { at[0] - 9, at[1] - 5 } : new float[] { at[0] + 9, at[1] + 3 };
+            b.text(s.letter, lab[0], lab[1], 9.5f, 600, colour(s.letter), 1);
+        }
+        b.text(LeadPlace.postureText(p), 50, 189, 7.2f, 400, MUT, 1);
     }
 
     /** Where a strap sits on the body map. */
@@ -257,6 +302,16 @@ final class LeadDraw {
                 caption = "B's clasp on the left shin  ·  C's clasp on the right calf";
                 break;
             }
+            case LeadPlace.SUPINE: {      // 0.136.0: the Bridge runs
+                chest = new float[] { 58, 42, 128, 48 };
+                Bar ua = new Bar(126, 18, 110, 200); ua.label = "left upper arm, drawn in"; ua.lx = 104; ua.ly = 129; ua.la = 2;      // 13 Dec
+                Bar th = new Bar(172, 20, -10, 200); th.label = "front of the left thigh, C's pod on top"; th.lx = 186; th.ly = 157; th.la = 2;      // 13 Dec
+                bars.add(ua); bars.add(th);
+                if (sa != null) at.add(new At("A", ua, 170, true));      // clear of the H10 module mark
+                if (sc != null) at.add(new At("C", th, 60, true));       // the LEFT hand's line passes left of the upper arm
+                caption = "";
+                break;
+            }
             case LeadPlace.CHESTHOLD: {
                 chest = new float[] { 58, 42, 128, 92 };
                 Bar wr = new Bar(160, 18, 70, 200); wr.label = "left wrist, on the towel"; wr.lx = 186; wr.ly = 184; wr.la = 2;
@@ -281,6 +336,11 @@ final class LeadDraw {
             float[][] v = vSites(chest);
             for (int i = 0; i < 6; i++) { b.circle(v[i][0], v[i][1], 1.6f, 0x55FFFFFF, 0, 0); b.text("V" + (i + 1), v[i][0], v[i][1] + 9, 6.2f, 400, 0x88FFFFFF, 1); }
             if (p.towel) b.hatch(chest[0], chest[1], chest[2], chest[3], 18, 4f);
+            if (p.posture == LeadPlace.SUPINE) {      // 0.136.0: the H10 belt under the nipples; 13 Dec: its module turned to the back (dashed: hidden); B at V5 / V6 would sit just above the belt
+                float by = chest[1] + chest[3] * 0.86f;
+                b.line(1.4f, H10, true, chest[0] + 4, by, chest[0] + chest[2] - 4, by);
+                b.text("H10 module at the back", chest[0] + chest[2] - 6, by + 13, 6.5f, 400, H10, 2);
+            }
         }
         // cloth
         if (p.posture == LeadPlace.KNEE && p.clothWristAnkle && bars.size() == 2) { b.hatch(56, 101, 144, 15, 3, 4.2f); clothLabel(b, 186, 112); }

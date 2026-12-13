@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, part L): the Bridge runs LBV1 .. LBV6 (TriGo): MENU gets "LB" (after L12; the sheet's Start asks the chest site, EcgPage.leadStart), menuTitle / menuWhy for "LB" and
+//   each LBV<k>; hand() reads the Bridge roles' fingers as RIGHT / LEFT; touchOn / backOn name the finger (13 Dec placement: "RIGHT index fingertip" on A, "RIGHT thumb" on B, "RIGHT middle fingertip" on A at
+//   V2, "LEFT index + middle fingertips" on C). Every older role, run and line reads as before.
 // FILE VERSION 0.119.0 (6 Dec 2026): hands-only runs L9 to L12. MENU grouped by what a run needs (RunNeeds: hands only first, then wire + foil), with L9, L10, L11 and L12 (the chest pairs); menuTitle, menuWhy for them;
 // the clasp words of the new roles: hand() "BOTH" (a RIGHT and a LEFT fingertip on one clasp, L9 C) and "SKIN" (the clasp rests on bare skin of a body part, L10 B / C, L11), touchOn / backOn / lostCue / fingersLine
 // say them ("RIGHT and LEFT fingertips on C's clasp", "C's clasp on bare right calf skin"); leadName for the new leads (aVF, the floor, the chest against the right or left arm). Every older role and run reads as before.
@@ -63,9 +66,11 @@ final class LeadText {
     }
 
     /** The runs of the main-screen sheet, in its order. "12" stands for the chest runs (the 12-lead screen). */
-    static final String[] MENU = { "L1", "L7", "L8", "L3", "LS", "L9", "L10", "L11", "L12", "L5", "12" };      // 0.114.0: L7, L8 after L5; 0.119.0: grouped by RunNeeds (hands only first, then the wired L5 and 12-lead), L9 to L12 added
+    static final String[] MENU = { "L1", "L7", "L8", "L3", "LS", "L9", "L10", "L11", "L12", "LB", "L5", "12" };      // 0.136.0: LB (the Bridge, lying down) after L12      // 0.114.0: L7, L8 after L5; 0.119.0: grouped by RunNeeds (hands only first, then the wired L5 and 12-lead), L9 to L12 added
 
     static String menuTitle(String code) {
+        if ("LB".equals(code)) return "Bridge lying down: 3 straps + H10 (chest V1 to V6)";      // 0.136.0
+        if (!TriGo.lbSite(code).isEmpty()) return "Bridge lying down, chest " + TriGo.lbSite(code) + " (3 straps + H10)";
         if ("L1".equals(code)) return "Six leads: wrist + ankle";
         if ("L5".equals(code)) return "Six leads + closure test (three straps)";
         if ("L3".equals(code)) return "Twin test: two straps on one lead";
@@ -81,6 +86,7 @@ final class LeadText {
     }
 
     static String menuWhy(String code) {
+        if ("LB".equals(code) || !TriGo.lbSite(code).isEmpty()) return LB_WHY;      // 0.136.0
         if ("L1".equals(code)) return "Two straps measure leads I and III; II, aVR, aVL and aVF are worked out from them.";
         if ("L5".equals(code)) return "Three straps measure I, II and III together, so I + III can be set against II and the straps against each other.";
         if ("L3".equals(code)) return "Both straps measure lead I at once (one of them upside down): shows how well two straps agree.";
@@ -94,6 +100,10 @@ final class LeadText {
         if ("L12".equals(code)) return "Two chest straps held by a fingertip each, strap A on lead I; with lead III from your newest L1 / L7 / L9 run of the day the Wilson chest leads follow. Three runs cover V1 to V6.";
         return "";
     }
+
+    /** 0.136.0: why the Bridge runs (leadmatrix/recommendation.md, the decided 4-device combination). */
+    static final String LB_WHY = "Lying on your back, no wires: strap A on the drawn-in left upper arm gives lead I, strap C taped on top of the left thigh lead III and strap B, taped at a chest site, the chest against the right arm, all on one heartbeat; each clasp sits on its pod, under a fingertip. The H10 (its module at the back, or off) gives the rhythm. "
+            + "The phone shows the six limb leads from A and C; lbscore.py makes the Wilson chest lead. V3 with the limb leads on every beat is the best wire-free run; V1-V6 come with the wired layout.";      // 13 Dec
 
     /** One line per strap of a run: "Strap A  ·  lead I  ·  left wrist, right fingertip on the clasp". 0.107.0: only the straps the run uses (a strap that is not used gets no row). */
     static List<String> straps(String run) {
@@ -112,6 +122,8 @@ final class LeadText {
         if (role == null) return "";
         if (role.contains("right and left fingertips")) return "BOTH";      // 0.119.0: L9 C
         if (role.contains("clasp on bare ")) return "SKIN";                 // 0.119.0: L10 B / C, L11
+        if (role.contains("right INDEX") || role.contains("right THUMB") || role.contains("right MIDDLE")) return "RIGHT";      // 0.136.0 (13 Dec placement): the Bridge roles of A and B
+        if (role.contains("LEFT INDEX + MIDDLE")) return "LEFT";      // C
         if (role.contains("right fingertip")) return "RIGHT";
         if (role.contains("left fingertip")) return "LEFT";
         if (role.contains("toe")) return "TOE";
@@ -123,6 +135,7 @@ final class LeadText {
         if ("BOTH".equals(h)) return "RIGHT and LEFT fingertips on " + letter + "'s clasp";      // 0.119.0
         if ("SKIN".equals(h)) return letter + "'s clasp on bare " + skinPart(role) + " skin";
         if ("TOE".equals(h)) return "toe foil on, its wire on " + letter + "'s clasp";
+        String bf = bridgeFinger(role); if (!bf.isEmpty()) return bf + " on " + letter + "'s clasp";      // 0.136.0 (13 Dec placement)
         return (h.isEmpty() ? "fingertip" : h + " fingertip") + " on " + letter + "'s clasp";
     }
     /** "LEFT fingertip back on C's clasp", "toe foil back on, its wire on A's clasp". */
@@ -131,7 +144,17 @@ final class LeadText {
         if ("BOTH".equals(h)) return "RIGHT and LEFT fingertips back on " + letter + "'s clasp";      // 0.119.0
         if ("SKIN".equals(h)) return letter + "'s clasp back on bare " + skinPart(role) + " skin";
         if ("TOE".equals(h)) return "toe foil back on, its wire on " + letter + "'s clasp";
+        String bf = bridgeFinger(role); if (!bf.isEmpty()) return bf + " back on " + letter + "'s clasp";      // 0.136.0 (13 Dec placement)
         return (h.isEmpty() ? "fingertip" : h + " fingertip") + " back on " + letter + "'s clasp";
+    }
+    /** 0.136.0 (13 Dec placement): the finger of a Bridge role ("RIGHT thumb", "RIGHT index fingertip", "RIGHT middle fingertip", "LEFT index + middle fingertips"); "" for every other role. */
+    static String bridgeFinger(String role) {
+        if (role == null) return "";
+        if (role.contains("right THUMB")) return "RIGHT thumb";
+        if (role.contains("right INDEX")) return "RIGHT index fingertip";
+        if (role.contains("right MIDDLE")) return "RIGHT middle fingertip";
+        if (role.contains("LEFT INDEX + MIDDLE")) return "LEFT index + middle fingertips";
+        return "";
     }
     /** The cue of this copy when its own contact is lost: "Contact lost on A: RIGHT fingertip back on A's clasp". */
     /** 0.119.0: the body part a clasp rests on ("clasp on bare left shin skin" -> "left shin"); "" when the role names none. */

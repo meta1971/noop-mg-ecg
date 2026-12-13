@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, H10): begin() in copy A (the copy that runs the Polar H10) notes the H10's state at the run's start: lead_h10_recording (yes | no), lead_h10_status
+// (H10Control.status, one line; its commas become ';' as in every note), lead_h10_file (the h10_ecg file being written, or none); worked out and written on a thread of its own (lead-h10),
+// log line LEAD_H10. Nothing else changes: the run still turns 'H10 with each reading' off for its 2 minutes (forceSettings), and an H10 started from the H10 card keeps recording through it.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): tick() also sends the home copy this copy's live contact once a second (LeadLink.sendLive: frames arriving, lead-on, lead-off seconds, clean beats, contact
 // seconds, the strap's gravity vector; the values the run already reads); runNow / triAtNow / contactSecs for the Lead runs page; the strap's posture at the start of the run in the reading's notes
 // (POSTURE's check on seconds 16 to 26 of the run: posture_* notes, LEAD_POSTURE; the home copy also lead_posture_straps). The run, its timing, its stop rules, its packet and its pulls are unchanged.
@@ -154,6 +157,18 @@ final class LeadRun {
                 ReadingNotes.put(d, ss, "lead_armed", armAt > 0L ? "1" : "0"); ReadingNotes.put(d, ss, "lead_arm_ms", String.valueOf(armedMs)); ReadingNotes.put(d, ss, "lead_straps", TriGo.straps(lr));
                 if (isHome(a)) ReadingNotes.put(d, ss, "lead_launch", launched.isEmpty() ? "none" : launched);
             } catch (Throwable ignored) { }
+            if (!CopyB.B) {      // 0.136.0 (H10): the Polar H10's state at the run's start, in copy A; off the main thread (it may list the files folder once)
+                try {
+                    final android.content.Context hc = a.getApplicationContext(); final String hRun = lr;
+                    new Thread(new Runnable() { @Override public void run() {
+                        try {
+                            boolean rec = H10Control.recording(hc); String hs = H10Control.status(hc), hf = H10Control.file(hc);
+                            ReadingNotes.put(d, ss, "lead_h10_recording", rec ? "yes" : "no"); ReadingNotes.put(d, ss, "lead_h10_status", hs); ReadingNotes.put(d, ss, "lead_h10_file", hf.isEmpty() ? "none" : hf);
+                            LeadLink.log(hc, "LEAD_H10 run=" + hRun + " recording=" + (rec ? "yes" : "no") + " file=" + (hf.isEmpty() ? "none" : hf) + " status=\"" + hs + "\"");
+                        } catch (Throwable ignored) { }
+                    } }, "lead-h10").start();
+                } catch (Throwable ignored) { }
+            }
             if (stopper != null) ui().removeCallbacks(stopper);
             stopper = new Runnable() { @Override public void run() { try { EcgPage pg = pageRef.get(); if (pg != null && st.stopDue(pg.readingStartMs(), System.currentTimeMillis(), true)) stopFor(pg, CONTACT_TIMED ? "cap" : "fixed", true); } catch (Throwable ignored) { } } };      // only the page of this run's own reading, held weakly; 0.108.0: contact-timed, this is the hard cap
             ui().postDelayed(stopper, Math.max(1000L, stopAtMs - now));

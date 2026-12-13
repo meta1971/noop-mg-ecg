@@ -9,6 +9,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, part L): the Bridge runs LBV1 .. LBV6 are never picked or put in a set (they need tape, a bed and the H10: the 4-device evening runs them, LeadEvening); keyOf keeps each
+//   LB code as its own candidate (like the chest pairs); LB (the page's chips), LB_EVENING (R2 LBV1, R3 LBV2, R4 LBV1 again) and LB_MORE (LBV3 .. LBV6, optional), lbTonight (the LB runs of the last 6 hours in
+//   time order), lbNext and lbHint (the next run of the evening and its one-line hint). The pick, the set and every older line are unchanged.
+//   13 Dec (placement decided): LB_EVENING = R2 LBV3, R3 LBV2 (skip it if it strains), R4 LBV3 again; lbDone counts R4 when R3 was skipped; LB_MORE is empty (V1 and V4 to V6 wait for the wired layout).
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): NEW. The most useful next lead run, from the packets this copy holds (LeadStore): most data for the least effort.
 //  1. a run never done in this copy (hands-only runs before the runs that need a wire and a foil), in ORDER;
 //  2. then a run whose newest result had a problem: a strap's packet never arrived, too few clean beats on a strap (under ReadingEnd.CLEAN_BEATS, the app's own end rule), the contact quality flag
@@ -27,7 +31,7 @@ final class LeadNext {
     static final int NEVER = 1, PROBLEM = 2, OLDEST = 3;
 
     /** The candidate code of a run code: the pair itself for L12a .. L12c, L6 for L6V1 .. L6V6, else the code. */
-    static String keyOf(String run) { if (run == null) return ""; if (!TriGo.pair(run).isEmpty()) return run; return TriGo.base(run); }
+    static String keyOf(String run) { if (run == null) return ""; if (!TriGo.pair(run).isEmpty() || TriGo.isBridgeRun(run)) return run; return TriGo.base(run); }      // 0.136.0: each LB code is its own candidate
     static boolean hands(String key) { for (String k : HANDS) if (k.equals(key)) return true; return false; }
 
     /** The newest run of one candidate in this copy. */
@@ -150,6 +154,52 @@ final class LeadNext {
         String code = !TriGo.pair(p.code).isEmpty() ? "L12 " + TriGo.pairText(p.code) : p.code;
         return code + "  ·  " + title(p.code) + "  ·  " + p.why;
     }
+    // ------------------------------------------------------------------ 0.136.0: the Bridge runs of the evening
+    /** The chips of the Lead runs page (site order). */
+    static final String[] LB = TriGo.LB_RUNS;
+    /** The evening's runs after R1 (L1), 13 Dec: R2 LBV3, R3 LBV2 (B to V2, A's band up; skip it if it strains), R4 LBV3 again within 30 minutes of R2. */
+    static final String[] LB_EVENING = { "LBV3", "LBV2", "LBV3" };
+    /** Optional afterwards: none since 13 Dec (V1 and V4 to V6 wait for the wired layout). */
+    static final String[] LB_MORE = { };
+    static final long LB_WINDOW_MS = 6L * 3600L * 1000L;
+
+    /** The LB runs started in the last 6 hours, oldest first, one entry per run (its packets of every copy count once). */
+    static List<String> lbTonight(List<LeadPacket> all, long now) {
+        Map<String, Long> at = new LinkedHashMap<>(); Map<String, String> run = new LinkedHashMap<>();
+        if (all != null) for (LeadPacket p : all) {
+            if (p == null || !TriGo.isBridgeRun(p.run)) continue;
+            long ms = p.triAt > 0L ? p.triAt : p.startMs;
+            if (ms <= 0L || ms > now + 60000L || now - ms > LB_WINDOW_MS) continue;
+            Long was = at.get(p.key()); if (was == null || ms < was) at.put(p.key(), ms); run.put(p.key(), p.run);
+        }
+        List<Map.Entry<String, Long>> l = new ArrayList<>(at.entrySet());
+        java.util.Collections.sort(l, new java.util.Comparator<Map.Entry<String, Long>>() { @Override public int compare(Map.Entry<String, Long> a, Map.Entry<String, Long> b) { return Long.compare(a.getValue(), b.getValue()); } });
+        List<String> out = new ArrayList<>(); for (Map.Entry<String, Long> e : l) out.add(run.get(e.getKey()));
+        return out;
+    }
+
+    /** How far the evening has gone: the number of LB_EVENING then LB_MORE steps matched, in order, by the runs of tonight (a run out of order is skipped over). 13 Dec: R3 may be skipped, so R2's run
+     *  again right after R2 counts as R4 (R2 R4 = 3 steps done). */
+    static int lbDone(List<String> tonight) {
+        String[] seq = lbSeq(); int i = 0;
+        if (tonight != null) for (String r : tonight) { if (i == 1 && seq.length > 2 && r.equals(seq[2])) i = 3; else if (i < seq.length && seq[i].equals(r)) i++; }
+        return i;
+    }
+    private static String[] lbSeq() { String[] s = new String[LB_EVENING.length + LB_MORE.length]; System.arraycopy(LB_EVENING, 0, s, 0, LB_EVENING.length); System.arraycopy(LB_MORE, 0, s, LB_EVENING.length, LB_MORE.length); return s; }
+
+    /** The next LB run of the evening ("" = all done): LBV3, LBV2 (or skipped), LBV3 again (the repeat). */
+    static String lbNext(List<String> tonight) { String[] seq = lbSeq(); int i = lbDone(tonight); return i < seq.length ? seq[i] : ""; }
+
+    /** The one-line hint of the next LB run. */
+    static String lbHint(List<String> tonight) {
+        int i = lbDone(tonight); String[] seq = lbSeq();
+        if (i == 0) return "Next tonight: LBV3 (R2), strap B taped at V3";
+        if (i == 1) return "Next tonight: LBV2 (R3): move only strap B to V2, A's band up to just below the armpit fold (skip it if it strains)";
+        if (i == 2) return "Next tonight: LBV3 again (R4), within 30 minutes of R2: strap B back to V3, A's band back level with your nipple";
+        if (i < seq.length) return "Optional, for the 12-lead: " + seq[i] + " (only strap B moves; the H10 stays as it is)";
+        return "Tonight's LB runs are done: bundle and send (4-device evening, step 7)";
+    }
+
     /** The short code shown on a chip or spoken ("L12 V1 + V4"). */
     static String shortCode(String key) { return !TriGo.pair(key).isEmpty() ? "L12 " + TriGo.pairText(key) : key; }
 }

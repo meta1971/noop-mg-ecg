@@ -27,6 +27,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, part L): the row "4-device evening (procedure)" above the chips (LeadEveningPage; its line says the next step), a chip group LYING DOWN · 3 STRAPS + H10 with the Bridge
+//   runs LBV1 .. LBV6 (pictures, rows, checklist "LIE LIKE THIS", the evening's next-run hint LeadNext.lbHint under the run's why), startFromProcedure (the procedure's Start buttons: pick the run here and start
+//   it with this page's own Start), eveningWanted (the Bridge result card's way back: the procedure opens over this page), flying(). The spoken run name says the chest site ("L B, chest V2"). Nothing else
+//   changes: every older chip, row, start and voice line is as before. Review L: eveningWantedMs (honoured within 15 s, cleared at the next open); a flight started by the procedure carries its step id
+//   (procStep) and stamps the procedure's R2 / R4 time with its shared start when it is ARMED (LeadEveningPage.armed); startFromProcedure says whether the start was taken.
 // FILE VERSION 0.123.0 (REV123 review, 8 Dec 2026): one line under SIT LIKE THIS says the posture check is an estimate on inferred, uncalibrated strap axes, with no ground truth.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): NEW. The Lead runs card and page (the D2 layout of the MOCK_E mock-ups, with D1's live contact rows).
 //  card()   the card at the top of the ECG tab (HealthActivity) and of the ECG page (EcgPage), REST only. Copy A: each copy's state (linked / ready, version, strap battery when known), the most useful next
@@ -87,6 +92,7 @@ final class LeadPage {
     static final class Snap {
         long ms, sumsMs, dirSig = -1L; boolean[] inst = new boolean[3]; String[] ver = { "", "", "" }; int ownBatt = -1; long ownBattAge = -1L;
         Map<String, LeadNext.Summary> sums; LeadNext.Pick pick; List<String> set = new ArrayList<>();
+        List<String> lbTonight = new ArrayList<>();      // 0.136.0: the Bridge runs of the last 6 hours, time order (LeadNext.lbTonight)
     }
     private static volatile Snap snap;
     private static volatile boolean gathering;
@@ -109,8 +115,8 @@ final class LeadPage {
                 try { if (FollowerLink.isA(app)) FollowerLink.pingIfDue(app); } catch (Throwable ignored) { }
                 if (!CopyB.B) {
                     File dir = LeadLink.dir(app); long sig = dirSig(dir);
-                    if (!force && old != null && old.sums != null && old.dirSig == sig && now - old.sumsMs < 300000L) { s.sums = old.sums; s.sumsMs = old.sumsMs; }
-                    else { s.sums = LeadNext.summarise(LeadStore.all(dir)); s.sumsMs = now; }
+                    if (!force && old != null && old.sums != null && old.dirSig == sig && now - old.sumsMs < 300000L) { s.sums = old.sums; s.sumsMs = old.sumsMs; s.lbTonight = old.lbTonight; }
+                    else { List<LeadPacket> all = LeadStore.all(dir); s.sums = LeadNext.summarise(all); s.sumsMs = now; s.lbTonight = LeadNext.lbTonight(all, now); }      // 0.136.0: the same read gives tonight's Bridge runs
                     s.dirSig = sig;
                     s.pick = LeadNext.pick(s.sums, now, tz); s.set = LeadNext.set(s.sums, now, tz);
                 }
@@ -226,7 +232,7 @@ final class LeadPage {
     static final int TAPPED = 0, ARMED = 1, RUN = 2, DONE = 3;
     /** The run started from the page: what the ticker watches and speaks for. Main thread. */
     static final class Flight {
-        String code = "", run = "", letters = ""; long tapMs, triAt, doneMs; int phase = TAPPED; boolean sawOwn, observe, introSaid, placeSaid;
+        String code = "", run = "", letters = "", procStep = ""; long tapMs, triAt, doneMs; int phase = TAPPED; boolean sawOwn, observe, introSaid, placeSaid;      // review L: procStep = the procedure step that started it ("" = none)
         final LeadLive.Voice voice = new LeadLive.Voice();
         final Map<String, LeadLive.Row> rows = new HashMap<>();
         final Map<String, double[]> post = new HashMap<>();      // each strap's posture { state, tilt, ref } (PostureCheck, seconds 16 to 26)
@@ -249,7 +255,7 @@ final class LeadPage {
     private static void schedule(long ms) { h().removeCallbacks(TICK); ticking = true; h().postDelayed(TICK, ms); }
 
     private static boolean matches(String code, String run) { return run != null && (run.equals(code) || ("L6".equals(code) && "L6".equals(TriGo.base(run)))); }
-    private static String spoken(String code) { return !TriGo.pair(code).isEmpty() ? "L12, " + TriGo.pairText(code).replace(" + ", " and ") : TriGo.base(code); }
+    private static String spoken(String code) { return !TriGo.pair(code).isEmpty() ? "L12, " + TriGo.pairText(code).replace(" + ", " and ") : !TriGo.lbSite(code).isEmpty() ? "L B, chest " + TriGo.lbSite(code) : TriGo.base(code); }      // 0.136.0: LB
 
     private static void say(Flight f, String s, boolean flush) {
         try { EcgPage p = f.p.get(); NewLookActivity a = f.a.get(); if (p == null || a == null || s == null || s.isEmpty() || !voiceOn(a)) return; p.speak(s, flush); } catch (Throwable ignored) { }
@@ -267,6 +273,7 @@ final class LeadPage {
                     long at = a.leadTriAt(); String r = a.leadTriRun();
                     if (at > 0L && at >= f.tapMs && matches(f.code, r)) {
                         f.triAt = at; f.run = r; f.phase = ARMED; f.letters = TriGo.straps(r); f.observe = !TriGo.uses(r, me(a));
+                        if (!f.procStep.isEmpty()) LeadEveningPage.armed(a, f.procStep, at);      // review L (low L1): the procedure's R2 / R4 time = this armed shared start
                         say(f, "Run " + spoken(r) + ". Hands on the clasps. Starting in " + Math.max(1L, (at - now + 999L) / 1000L) + " seconds.", true);
                     } else if (now - f.tapMs > 600000L) { fl = null; f = null; }
                 }
@@ -349,13 +356,44 @@ final class LeadPage {
     static void open(EcgPage p, NewLookActivity a) {
         try {
             Page old = cur;
-            if (old != null && old.d.isShowing() && old.a == a) { old.refreshAll(); return; }
+            if (old != null && old.d.isShowing() && old.a == a) { old.refreshAll(); eveningIfWanted(p, a); return; }
             final Page pg = new Page(a, p);
             cur = pg;
             pg.d.show();
             gather(a.getApplicationContext(), true, PAGE_FILL);
             schedule(50L);
+            eveningIfWanted(p, a);
         } catch (Throwable e) { a.toast(UxKit.research(a) ? "Could not open the lead runs: " + e : "The lead runs page could not open; the rest works."); }
+    }
+
+    // ------------------------------------------------------------------ 0.136.0: the 4-device evening (LeadEveningPage)
+    /** Set by a Bridge result card's "Back to the 4-device evening": the procedure opens over the page once the page is up. Review L (low L5): a time, honoured only within 15 s and cleared at the
+     *  page's next open whatever it was, so a page that could not open then (a reading ran) does not pop the procedure up later. */
+    static volatile long eveningWantedMs;
+    static final long EVENING_WANTED_MS = 15000L;
+    static void wantEvening() { eveningWantedMs = System.currentTimeMillis(); }
+    private static void eveningIfWanted(EcgPage p, NewLookActivity a) {
+        long w = eveningWantedMs, now = System.currentTimeMillis(); eveningWantedMs = 0L;
+        if (w <= 0L || now < w || now - w > EVENING_WANTED_MS) return;
+        try { LeadEveningPage.open(p, a); } catch (Throwable ignored) { }
+    }
+    /** True while a run started from this page is tapped, armed or recording (or its last 20 s after the end). */
+    static boolean flying() { return fl != null; }
+    /** The procedure's Start: the page (opened if needed) picks the run and starts it with its own Start (startTap: the same checks, EcgPage.leadStart, the flight, the voice). Review L: the new flight
+     *  carries the procedure's step id, so the step's time is stamped only when the start is armed (tick); true = startTap took the start (a flight for this run exists now). */
+    static boolean startFromProcedure(EcgPage p, NewLookActivity a, String code, String stepId) {
+        try {
+            if (fl != null) { a.toast("A run is on: start the next one when it has ended."); return false; }
+            open(p, a);
+            Page pg = cur;
+            if (pg == null || pg.a != a || !pg.d.isShowing()) return false;
+            pg.pick(code);
+            pg.startTap();
+            Flight f = fl;
+            if (f == null || f.phase != TAPPED || !code.equals(f.code)) return false;
+            f.procStep = stepId == null ? "" : stepId;
+            return true;
+        } catch (Throwable e) { try { a.toast(UxKit.research(a) ? "Could not start " + code + ": " + e : "The run could not start; the rest works."); } catch (Throwable ignored) { } return false; }
     }
 
     /** The result card's button: the page (on top), then the card closes (its "Cuff reading now?" comes as before). */
@@ -374,6 +412,7 @@ final class LeadPage {
         String code = "L7";
         final TextView[] cw = new TextView[3], cd = new TextView[3];
         TextView nextLine, nextWhy, setLine, runCode, runTitle, runBadge, runWhy, runNeed, posture, howText, howBtn, moveHead, moveText, contactHead, voicePill, startBtn, startSub, setBtn, pickBtn;
+        TextView eveLine;      // 0.136.0: the procedure row's line
         LinearLayout setBox, moveBox, rowsBox, diagRow, setEnd, sitBox;
         LeadDiagram body, clasp;
         final Map<String, TextView> chips = new HashMap<>();
@@ -443,11 +482,25 @@ final class LeadPage {
             setBox.addView(setEnd, lp(a, -1, -2, 8));
             nc.addView(setBox);
             col.addView(nc, lp(a, -1, -2, 12));
+            // 0.136.0: the 4-device evening (the procedure)
+            LinearLayout ev = glass(a, 18, 14); LinearLayout er = hrow(a);
+            LinearLayout et = new LinearLayout(a); et.setOrientation(LinearLayout.VERTICAL);
+            et.addView(t(a, LeadEvening.TITLE, 15, INK, 600));
+            eveLine = t(a, "", 12, TEAL, 500); et.addView(eveLine, lp(a, -1, -2, 4));
+            et.addView(t(a, "A, B, C and the H10: L1 seated, then the Bridge lying down (LBV3, LBV2, LBV3), step by step.", 11.5f, MUT, 400), lp(a, -1, -2, 3));
+            er.addView(et, new LinearLayout.LayoutParams(0, -2, 1f));
+            er.addView(t(a, "›", 24, BLUE, 400));
+            ev.addView(er, new LinearLayout.LayoutParams(-1, -2));
+            ev.setContentDescription(LeadEvening.TITLE + ". Double-tap to open.");
+            ev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LeadEveningPage.open(p, a); } });
+            col.addView(ev, lp(a, -1, -2, 12));
             // the chips
             col.addView(caps(a, RunNeeds.groupHead(RunNeeds.HANDS), TEAL), lp(a, -2, -2, 18));
             col.addView(chipRow(LeadNext.HANDS), lp(a, -1, -2, 8));
             col.addView(caps(a, RunNeeds.groupHead(RunNeeds.WIRE), GOLD), lp(a, -2, -2, 14));
             col.addView(chipRow(WIRE_CHIPS), lp(a, -1, -2, 8));
+            col.addView(caps(a, "LYING DOWN  ·  3 STRAPS + H10", HealthViews.ROSE), lp(a, -2, -2, 14));      // 0.136.0: the Bridge runs
+            col.addView(chipRow(LeadNext.LB), lp(a, -1, -2, 8));
             // the run
             LinearLayout rc = glass(a, 22, 16);
             moveBox = new LinearLayout(a); moveBox.setOrientation(LinearLayout.VERTICAL); moveBox.setVisibility(View.GONE); moveBox.setBackground(round(a, HealthViews.alpha(GOLD, 0.10f), 14, HealthViews.alpha(GOLD, 0.45f))); moveBox.setPadding(dp(a, 12), dp(a, 10), dp(a, 12), dp(a, 10));
@@ -578,7 +631,9 @@ final class LeadPage {
                 runBadge.setText(need.label.replace("Needs a ", "").replace("wire + foil", "Wire + foil")); int bc = need.kind == RunNeeds.HANDS ? TEAL : GOLD;
                 runBadge.setTextColor(bc); runBadge.setBackground(round(a, HealthViews.alpha(bc, 0.10f), 14, HealthViews.alpha(bc, 0.5f)));
                 String why = LeadText.menuWhy(twelve ? "12" : b); if (why.isEmpty()) why = whyOf(b);
+                if (TriGo.isBridgeRun(code) && s != null) why = why + "\n" + LeadNext.lbHint(s.lbTonight);      // 0.136.0: the evening's next run
                 runWhy.setText(why);
+                if (eveLine != null) eveLine.setText(LeadEveningPage.progress(a));
                 runNeed.setText(need.need.isEmpty() ? "" : "you need: " + need.need); runNeed.setTextColor(bc);
                 diagRow.setVisibility(twelve ? View.GONE : View.VISIBLE);
                 body.setRun(twelve ? "" : code); clasp.setRun(twelve ? "" : code);
@@ -588,8 +643,8 @@ final class LeadPage {
                 if (!code.equals(rowsFor)) {
                     buildRows(); rowsFor = code;
                     sitBox.removeAllViews();      // the protocol posture as a checklist (POSTURE's report): before the Start, not a gate
-                    List<String> items = LeadPlace.checklist(twelve ? "" : code);
-                    if (!items.isEmpty()) { sitBox.addView(caps(a, "SIT LIKE THIS", TEAL)); for (String it : items) sitBox.addView(t(a, "•  " + it, 12.5f, INK, 400), lp(a, -1, -2, 6)); sitBox.addView(t(a, POSTURE_NOTE, 11.5f, MUT, 400), lp(a, -1, -2, 8)); }      // REV123: the posture check is an estimate
+                    List<String> items = LeadPlace.checklist(twelve ? "" : code);      // 0.136.0: a Bridge run's checklist is headed LIE LIKE THIS
+                    if (!items.isEmpty()) { sitBox.addView(caps(a, plan.posture == LeadPlace.SUPINE ? "LIE LIKE THIS" : "SIT LIKE THIS", TEAL)); for (String it : items) sitBox.addView(t(a, "•  " + it, 12.5f, INK, 400), lp(a, -1, -2, 6)); sitBox.addView(t(a, POSTURE_NOTE, 11.5f, MUT, 400), lp(a, -1, -2, 8)); }      // REV123: the posture check is an estimate
                 }
                 boolean setHere = !sn.isEmpty() && sn.equals(code);
                 if (setHere) {

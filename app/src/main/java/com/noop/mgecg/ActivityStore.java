@@ -186,7 +186,11 @@ final class ActivityStore {
 
     /** Minutes since the newest logged second, or -1 when nothing has been logged. */
     static long staleMinutes(Context c) {
-        long n = newestTs(c);
+        return staleMinutesOf(newestTs(c));      // 0.135.0 (STABILITY): the arithmetic moved to staleMinutesOf (same result)
+    }
+
+    /** 0.135.0 (STABILITY): staleMinutes from a newest second already read on a worker thread (DayData.newest): no database call, safe on the main thread. */
+    static long staleMinutesOf(long n) {
         return n <= 0 ? -1 : Math.max(0, (System.currentTimeMillis() / 1000L - n) / 60L);
     }
 

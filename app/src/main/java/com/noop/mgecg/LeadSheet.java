@@ -26,6 +26,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.136.0 (12 Dec 2026, part L): the Bridge runs LBV1 .. LBV6: their own result card (LeadBridge: the six limb leads from A + C only through SixLead.join, B's raw beat labelled "V<k> minus RA,
+//   not Wilson", B's beats against A's, clean beats and posture per strap, the H10 line from H10Control.status, the lbscore.py line; log LEAD_BRIDGE), NEXT TONIGHT (LeadNext.lbHint) with a way back to the
+//   4-device evening in place of NEXT RUN; titles name the chest site; the sheet gets the row "4-device evening (procedure)" (copy A opens it, B and C say it runs in copy A). Every older card is unchanged.
+//   Review L: the waiting card of an LB run says it needs 0.136.0 in every copy (LB_NEW_RUN_NOTE); the card's H10 line is copy A's note lead_h10_status from the run's start when there is one, else the status
+//   now (LeadBridge.h10Line); B / C posture from the home copy's note lead_posture_straps when their live message is gone; the LB card of the sheet says "How to lie".
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the pill opens the Lead runs page in copy A (LeadPage; B and C keep this sheet); the result card, once every packet of the run is in, ends with NEXT RUN
 // (LeadNext: the most useful next run and why, or the set's next run) and a button to the page. Every result, line, log and panel is unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026): hands-only runs L9 to L12 and what every run needs. The sheet groups its runs by RunNeeds (HANDS ONLY first, then NEEDS A WIRE + FOIL) and every run card carries its badge
@@ -90,6 +95,17 @@ final class LeadSheet {
             String others = TriGo.without("ABC", LeadLink.letter(a)); others = others.length() == 2 ? others.charAt(0) + " or " + others.charAt(1) : TriGo.names(others);      // 0.107.0
             box.addView(t(a, (CopyB.B ? "Start runs from copy A: it shows every strap's state. Starting here also works. " : "Start every run here. ") + "The other copies open, start and stop by themselves and take this run's settings until it ends (2 minutes of contact): nothing to switch in " + others + ". Research, not a diagnosis.", 12, MUT, 400), new LinearLayout.LayoutParams(-1, -2));
             final Dialog[] dd = new Dialog[1];
+            {      // 0.136.0: the 4-device evening (copy A runs it; B and C say so)
+                LinearLayout ev = card(a);
+                ev.addView(t(a, LeadEvening.TITLE, 15, INK, 500));
+                ev.addView(t(a, CopyB.B ? LeadEvening.ONLY_A : LeadEvening.WHY, 12, MUT, 400), lp(a, -1, -2, 4));
+                if (!CopyB.B) {
+                    TextView go = button(a, "Open", true); go.setContentDescription("Open the " + LeadEvening.TITLE);
+                    go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (dd[0] != null) dd[0].dismiss(); LeadEveningPage.open(p, a); } });
+                    LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, dp(a, 42)); gl.topMargin = dp(a, 8); gl.gravity = Gravity.END; ev.addView(go, gl);
+                }
+                box.addView(ev, lp(a, -1, -2, 12));
+            }
             int group = Integer.MIN_VALUE;
             for (final String code : RunNeeds.grouped(LeadText.MENU)) {
                 RunNeeds.Need need = RunNeeds.of(code);      // 0.119.0: the group heading, the badge and what to have ready
@@ -98,13 +114,15 @@ final class LeadSheet {
                 c.addView(t(a, LeadText.menuTitle(code), 15, INK, 500));
                 if (need.shown()) c.addView(t(a, need.line(), 12, need.kind == RunNeeds.HANDS ? TEAL : GOLD, 600), lp(a, -1, -2, 3));
                 c.addView(t(a, LeadText.menuWhy(code), 12, MUT, 400), lp(a, -1, -2, 4));
+                if ("LB".equals(code) && CopyB.B) { c.addView(t(a, "Started from copy A (MG Heart): its Lead runs page or the 4-device evening, with the H10 it records.", 12.5f, INK, 400), lp(a, -1, -2, 6)); box.addView(c, lp(a, -1, -2, 8)); continue; }      // 0.136.0: the Bridge runs are launched from A
                 final boolean chest = "12".equals(code);
                 if (!chest) {
                     for (String s : LeadText.straps(code)) c.addView(t(a, s, 12.5f, INK, 400), lp(a, -1, -2, 6));      // 0.107.0: only the run's own straps
                     final TextView more = t(a, TriGo.runHow(code), 12, MUT, 400); more.setVisibility(View.GONE); c.addView(more, lp(a, -1, -2, 8));
                     LinearLayout row = new LinearLayout(a); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
-                    final TextView how = t(a, "How to sit  ▾", 12.5f, BLUE, 500); how.setPadding(0, dp(a, 10), dp(a, 10), dp(a, 10));
-                    how.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { boolean open = more.getVisibility() == View.VISIBLE; more.setVisibility(open ? View.GONE : View.VISIBLE); how.setText(open ? "How to sit  ▾" : "How to sit  ▴"); } });
+                    final String howWord = "LB".equals(code) ? "How to lie" : "How to sit";      // review L: the Bridge is run lying down
+                    final TextView how = t(a, howWord + "  ▾", 12.5f, BLUE, 500); how.setPadding(0, dp(a, 10), dp(a, 10), dp(a, 10));
+                    how.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { boolean open = more.getVisibility() == View.VISIBLE; more.setVisibility(open ? View.GONE : View.VISIBLE); how.setText(howWord + (open ? "  ▾" : "  ▴")); } });
                     row.addView(how, new LinearLayout.LayoutParams(0, -2, 1f));
                     TextView go = button(a, "Start", true); go.setContentDescription("Start " + LeadText.menuTitle(code));
                     go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (dd[0] != null) dd[0].dismiss(); p.leadStart(code); } });
@@ -162,7 +180,7 @@ final class LeadSheet {
             for (int i = 0; i < own.size(); i++) {
                 final LeadPacket q = own.get(i);
                 LinearLayout c = card(a);
-                c.addView(t(a, TriGo.base(q.run) + (TriGo.site(q.run).isEmpty() ? "" : " " + TriGo.site(q.run)) + "  ·  " + new SimpleDateFormat("d MMM HH:mm", Locale.UK).format(new Date(q.startMs)) + "  ·  " + LeadText.leadName(q.role), 14, INK, 500));
+                c.addView(t(a, TriGo.base(q.run) + (TriGo.site(q.run).isEmpty() ? "" : " " + TriGo.site(q.run)) + (TriGo.lbSite(q.run).isEmpty() ? "" : " " + TriGo.lbSite(q.run)) + "  ·  " + new SimpleDateFormat("d MMM HH:mm", Locale.UK).format(new Date(q.startMs)) + "  ·  " + LeadText.leadName(q.role), 14, INK, 500));
                 String wait = waits.get(i);
                 c.addView(t(a, q.cleanBeats + " clean beats here  ·  " + (wait.isEmpty() ? "all straps are in" : wait), 12, wait.isEmpty() ? TEAL : GOLD, 400), lp(a, -1, -2, 4));
                 String head = i < heads.size() ? heads.get(i) : ""; if (!head.isEmpty()) c.addView(t(a, head, 12.5f, INK, 500), lp(a, -1, -2, 4));      // 0.108.0
@@ -217,9 +235,10 @@ final class LeadSheet {
         // 0.119.0: the hands-only runs (null for every other run)
         HandLeads.Gold gold; HandLeads.Floor floor; HandLeads.Chest chest; HandLeads.Arms arms; List<String> armLines; String handLog;
         LeadNext.Pick next;      // 0.123.0 (LEADUX): the most useful next run once this run's packets are all in (null = none worked out)
+        LeadBridge.Result bridge; String lbHint = "";      // 0.136.0: a Bridge run's card and the next run of the evening (null / "" for every other run)
     }
 
-    private static Loaded load(File dir, String key, String me) {
+    private static Loaded load(File dir, String key, String me, File ext, Context app) {
         Loaded l = new Loaded();
         l.all = LeadStore.all(dir);      // 0.108.0: read once
         l.have = LeadStore.keyOf(l.all, key);
@@ -238,6 +257,28 @@ final class LeadSheet {
             if ("L9".equals(b)) { l.gold = HandLeads.goldberger(arr, LeadStore.latestGains(dir)); l.lines = HandText.goldLines(l.gold, ScaleSetting.tag()); l.handLog = HandText.goldLog(key, l.gold); }
             else if ("L10".equals(b)) { l.floor = HandLeads.floor(arr); l.lines = HandText.floorLines(l.floor, ScaleSetting.tag()); l.handLog = HandText.floorLog(key, l.floor); }
             else { l.chest = HandLeads.chest(arr, l.all, java.util.TimeZone.getDefault()); l.lines = HandText.chestLines(l.chest, ScaleSetting.tag()); l.handLog = HandText.chestLog(key, l.chest); }
+        } else if (l.have.size() >= 2 && TriGo.isBridgeRun(run0)) {      // 0.136.0: the Bridge, lying down: limb leads from A + C only, B raw (LeadBridge)
+            l.ps = arr;
+            l.bridge = LeadBridge.of(arr);
+            String[] post = new String[3];
+            Map<String, String> mine = null;      // review L: this copy's own notes of the run's reading (copy A: posture_*, lead_posture_straps, lead_h10_status)
+            if (ext != null) for (LeadPacket x : arr) if (x.letter.equals(me)) { try { mine = ReadingNotes.forReading(ext, x.startMs / 1000L); } catch (Throwable ignored) { } }
+            for (int i = 0; i < 3; i++) {
+                String lt = TriGo.LETTERS[i]; LeadPacket q = null; for (LeadPacket x : arr) if (lt.equals(x.letter)) q = x;
+                if (q == null) continue;
+                String site = PostureCheck.siteOf(q.run, lt);
+                try {
+                    if (lt.equals(me) && ext != null) post[i] = LeadBridge.postureFromNotes(mine);
+                    else {
+                        LeadLive.Msg m = LeadLink.live(lt, q.triAt); if (m != null) post[i] = LeadBridge.postureWord(m.pState, site);
+                        if ((m == null || m.pState == PostureCheck.PENDING) && mine != null) { String w = LeadBridge.postureFromStraps(mine.get("lead_posture_straps"), lt, site); if (!w.isEmpty()) post[i] = w; }      // review L (low L4): after a restart, the home copy's note
+                    }
+                } catch (Throwable ignored) { }
+            }
+            String live = ""; try { live = app == null ? "" : H10Control.status(app); } catch (Throwable e) { live = ""; }
+            String h10 = LeadBridge.h10Line(CopyB.B || mine == null ? "" : mine.get("lead_h10_status"), live);      // review L (low L3): copy A's note at the run's start before the status now
+            l.lines = LeadBridge.lines(l.bridge, post, h10, ScaleSetting.tag());
+            l.handLog = LeadBridge.log(key, l.bridge, h10);
         } else if (l.have.size() >= 2) {
             l.ps = arr;
             l.r = SixLead.join(l.ps);
@@ -259,7 +300,8 @@ final class LeadSheet {
             else l.gainsNote = "Stored strap gains (" + LeadGains.line(stored) + ") do not cover every strap of this run.";
         }
         l.rows = LeadHistory.earlier(l.all, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.MAX_ROWS, stored);
-        try { if (LeadStore.waiting(run0, l.have).isEmpty()) l.next = LeadNext.pick(LeadNext.summarise(l.all), System.currentTimeMillis(), java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX)
+        if (TriGo.isBridgeRun(run0)) { try { l.lbHint = LeadNext.lbHint(LeadNext.lbTonight(l.all, System.currentTimeMillis())); } catch (Throwable ignored) { } }      // 0.136.0: the evening's next run, not the seated pick
+        else try { if (LeadStore.waiting(run0, l.have).isEmpty()) l.next = LeadNext.pick(LeadNext.summarise(l.all), System.currentTimeMillis(), java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX)
         return l;
     }
 
@@ -304,7 +346,7 @@ final class LeadSheet {
             col.addView(t(a, "Working out the result…", 13, MUT, 400));
             final boolean[] logged = { false }; final int[] seen = { -1 }; final int[] gen = { 0 };
             final WeakReference<Activity> actRef = new WeakReference<>(a); final WeakReference<Dialog> dlgRef = new WeakReference<>(d); final WeakReference<LinearLayout> colRef = new WeakReference<>(col);
-            final Context app = a.getApplicationContext(); final File dir = LeadLink.dir(a); final String me = LeadLink.letter(a);
+            final Context app = a.getApplicationContext(); final File dir = LeadLink.dir(a); final String me = LeadLink.letter(a); final File ext = a.getExternalFilesDir(null);      // 0.136.0: ext for a Bridge run's posture notes
             final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
             // review fix: the files and the join off the main thread; the drawing back on it, only for the newest request, a showing dialog and a living activity. Nothing here holds the activity strongly.
             final Runnable fill = new Runnable() { @Override public void run() {
@@ -312,7 +354,7 @@ final class LeadSheet {
                 new Thread(new Runnable() { @Override public void run() {
                     Loaded got;
                     try {
-                        got = load(dir, key, me);
+                        got = load(dir, key, me, ext, app);
                         if (got.same != null) synchronized (logged) { if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, LeadText.sameLog(key, got.same)); if (got.handLog != null) LeadLink.log(app, got.handLog); } }      // 0.114.0; 0.119.0: L11's LEAD_ARMS
                         else if (got.handLog != null && got.ps != null) synchronized (logged) { if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, got.handLog); } }      // 0.119.0: L9, L10, L12
                         if (got.r != null) synchronized (logged) {
@@ -347,6 +389,8 @@ final class LeadSheet {
 
     /** Review fix (0.114.0): runs L7 and L8 are new in 0.114.0. A copy on an older version does not know them: launched for one, it records a plain reading and sends no packet (and passes the chain on without the run), and it refuses their packets. */
     static final String NEW_RUN_NOTE = "Runs L7 and L8 need MG Heart 0.114.0 in every copy (A, B and C). A copy on an older version records a plain reading, sends no packet for this run and refuses the packets of these runs; Send again cannot fix that. Update every copy to 0.114.0 and run it again.";
+    /** Review L: runs LBV1 .. LBV6 are new in 0.136.0 (same behaviour of an older copy as for L7 / L8). */
+    static final String LB_NEW_RUN_NOTE = "Runs LBV1 to LBV6 need MG Heart 0.136.0 in every copy (A, B and C). A copy on an older version records a plain reading, sends no packet for this run, passes the chain on without the run and refuses the packets of these runs; Send again cannot fix that. Update every copy to 0.136.0 and run it again.";
     private static boolean newRun(String run) { String b = TriGo.base(run); return "L7".equals(b) || "L8".equals(b); }
 
     /** Draws what load() found (main thread). */
@@ -356,18 +400,19 @@ final class LeadSheet {
         if (have.isEmpty()) {
             String kr = key == null || key.indexOf('|') < 0 ? "" : key.substring(0, key.indexOf('|'));      // 0.107.0: the copy that only watched a run has no packet of its own: it waits for the run's straps
             if (!TriGo.isRun(kr)) { col.addView(t(a, "No packet of this run is stored in this copy.", 13, MUT, 400)); return; }
-            String tt = LeadText.menuTitle(TriGo.base(kr)); if (tt.isEmpty()) tt = TriGo.runTitle(kr);
+            String tt = LeadText.menuTitle(TriGo.isBridgeRun(kr) ? kr : TriGo.base(kr)); if (tt.isEmpty()) tt = TriGo.runTitle(kr);      // 0.136.0: a Bridge run's title names its site
             col.addView(t(a, tt + (TriGo.site(kr).isEmpty() ? "" : ", chest at " + TriGo.site(kr)) + (TriGo.pair(kr).isEmpty() ? "" : ", chest at " + TriGo.pairText(kr)) + "  ·  straps " + TriGo.names(TriGo.straps(kr)), 15, INK, 500));
             LinearLayout c = card(a);
             c.addView(t(a, LeadStore.waiting(kr, have), 14, GOLD, 600));
             c.addView(t(a, "Each strap's packet arrives a few seconds after its copy has stopped. This card fills in by itself.", 12, MUT, 400), lp(a, -1, -2, 4));
             if (newRun(kr)) c.addView(t(a, NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // review fix
             else if (TriGo.isHandRun(kr)) c.addView(t(a, HandText.NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // 0.119.0
+            else if (TriGo.isBridgeRun(kr)) c.addView(t(a, LB_NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // review L
             col.addView(c, lp(a, -1, -2, 10));
             return;
         }
         LeadPacket first = have.get(0); String run = first.run;
-        String title = LeadText.menuTitle(TriGo.base(run)); if (title.isEmpty()) title = TriGo.runTitle(run);
+        String title = LeadText.menuTitle(TriGo.isBridgeRun(run) ? run : TriGo.base(run)); if (title.isEmpty()) title = TriGo.runTitle(run);      // 0.136.0
         col.addView(t(a, title + (TriGo.site(run).isEmpty() ? "" : ", chest at " + TriGo.site(run)) + (TriGo.pair(run).isEmpty() ? "" : ", chest at " + TriGo.pairText(run)), 15, INK, 500));
         String straps = TriGo.straps(run);      // 0.107.0: the straps of this run only
         col.addView(t(a, new SimpleDateFormat("EEE d MMM, HH:mm:ss", Locale.UK).format(new Date(first.triAt > 0L ? first.triAt : first.startMs)) + "  ·  run " + run + (straps.isEmpty() ? "" : "  ·  strap" + (straps.length() > 1 ? "s " : " ") + TriGo.names(straps)), 12, MUT, 400), lp(a, -1, -2, 3));
@@ -378,6 +423,7 @@ final class LeadSheet {
             c.addView(t(a, "A strap's packet arrives when its copy has stopped and worked out its beats, a few seconds after the stop. If it stays away, open that copy, tap the Lead runs card on its ECG page, then Send again in the row of this run.", 12, MUT, 400), lp(a, -1, -2, 4));
             if (newRun(run)) c.addView(t(a, NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // review fix
             else if (TriGo.isHandRun(run)) c.addView(t(a, HandText.NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // 0.119.0
+            else if (TriGo.isBridgeRun(run)) c.addView(t(a, LB_NEW_RUN_NOTE, 12, INK, 400), lp(a, -1, -2, 6));      // review L
             col.addView(c, lp(a, -1, -2, 10));
         }
         for (LeadPacket p : have) col.addView(t(a, HandLeads.isFloor(p.role) ? HandText.floorPacketLine(p) : LeadText.packetLine(p), 12.5f, INK, 400), lp(a, -1, -2, 8));      // 0.119.0: a floor packet has no lead
@@ -388,6 +434,7 @@ final class LeadSheet {
         }
         if (l.same != null) drawSame(a, col, l);      // 0.114.0: run L8
         if (l.gold != null || l.floor != null || l.chest != null) drawHand(a, col, l);      // 0.119.0: L9, L10, L12
+        if (l.bridge != null) drawBridge(a, col, l);      // 0.136.0: LBV1 .. LBV6
         if (l.r != null) {
             SixLead.Result r = l.r;
             // 0.108.0 (I7): with stored strap gains the card holds two results, as recorded (r) and gain-corrected (rc); a tap on the gain card swaps which one is big, the panels and lines follow it
@@ -461,7 +508,41 @@ final class LeadSheet {
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, dp(a, 42)); gl.topMargin = dp(a, 10); c.addView(go, gl);
             col.addView(c, lp(a, -1, -2, 12));
         }
+        if (!l.lbHint.isEmpty() && !CopyB.B) {      // 0.136.0: a Bridge run: the evening's next run and the way back to the procedure
+            LinearLayout c = card(a);
+            TextView cap = t(a, "NEXT TONIGHT", 11, TEAL, 600); cap.setLetterSpacing(0.12f); c.addView(cap);
+            c.addView(t(a, l.lbHint, 13.5f, INK, 500), lp(a, -1, -2, 6));
+            TextView go = button(a, "Back to the 4-device evening  ›", true);
+            go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LeadPage.wantEvening(); LeadPage.fromResult(a); } });
+            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, dp(a, 42)); gl.topMargin = dp(a, 10); c.addView(go, gl);
+            col.addView(c, lp(a, -1, -2, 12));
+        }
         col.addView(t(a, "Research display from wrist straps, not a 12-lead ECG and not a diagnosis.", 11, MUT, 400), lp(a, -1, -2, 12));
+    }
+
+    /** 0.136.0: the card of a Bridge run (main thread): the limb ratio and axis big, the panels (A + C limb leads, B raw), the lines, the CHECK card. */
+    private static void drawBridge(Activity a, LinearLayout col, Loaded l) {
+        LeadBridge.Result r = l.bridge; String k = r.site.isEmpty() ? "V" : r.site;
+        LinearLayout hc = card(a);
+        TextView cap = t(a, "BRIDGE, LYING DOWN: LIMB LEADS FROM A + C, CHEST " + k + " FROM B (RAW)", 11, MUT, 400); cap.setLetterSpacing(0.12f); hc.addView(cap);
+        String head = LeadBridge.headline(r);
+        hc.addView(t(a, head.isEmpty() ? "No limb result: see CHECK" : head, 22, INK, 500), lp(a, -1, -2, 4));
+        hc.addView(t(a, "B is shown raw: " + k + " minus RA (" + LeadBridge.NOT_WILSON + ").", 12.5f, GOLD, 500), lp(a, -1, -2, 6));
+        col.addView(hc, lp(a, -1, -2, 12));
+        if (!r.leads.isEmpty()) {
+            List<String> names = new ArrayList<>(); List<float[]> beats = new ArrayList<>(); List<Boolean> measured = new ArrayList<>();
+            for (Map.Entry<String, float[]> e : r.leads.entrySet()) { names.add(e.getKey()); beats.add(e.getValue()); measured.add(!"derived".equals(r.kind.get(e.getKey()))); }
+            Panels pv = new Panels(a, names, beats, measured, r.pre);
+            col.addView(pv, lp(a, -1, dp(a, 26 + 118 * ((names.size() + 2) / 3)), 12));
+            col.addView(t(a, "Averaged beats, one scale for all panels" + ScaleSetting.tag() + ". Solid: measured (I by A, III by C, " + r.bName + " by B). Dotted: worked out (II, aVR, aVL, aVF). B's beat is laid at its own beat mark, not time-aligned: the straps' clocks differ; lbscore.py aligns them from the shared-contact noise and the 2 s press.", 11, MUT, 400), lp(a, -1, -2, 4));
+        }
+        if (l.lines != null) for (String x : l.lines) { TextView tv = t(a, x, 13, INK, 400); if (x.startsWith(LeadBridge.LBSCORE_LINE.substring(0, 20))) tv.setTextIsSelectable(true); col.addView(tv, lp(a, -1, -2, 8)); }
+        if (!r.problems.isEmpty()) {
+            LinearLayout c = card(a);
+            TextView ck = t(a, "CHECK", 11, GOLD, 600); ck.setLetterSpacing(0.12f); c.addView(ck);
+            for (String x : r.problems) c.addView(t(a, x, 12.5f, INK, 400), lp(a, -1, -2, 6));
+            col.addView(c, lp(a, -1, -2, 12));
+        }
     }
 
     /** 0.114.0: the gain match card of run L8 (main thread): the ratios big, the 2 % line, the aligned averaged beats, the lines, the CHECK card. Ratios only: no microvolt figure without ScaleSetting.tag(). */

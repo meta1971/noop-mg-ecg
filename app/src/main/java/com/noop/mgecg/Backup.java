@@ -187,7 +187,7 @@ final class Backup {
             }
             p(c).edit().putLong("next_ms", at).apply();
         } catch (Throwable t) {
-            try { DayLog.addEvent(c, "backup", "schedule failed: " + t); } catch (Throwable ignored) { }
+            try { DayLog.addEventAsync(c, "backup", "schedule failed: " + t); } catch (Throwable ignored) { }      // 0.135.0 (STABILITY): reachable from the main thread (onResume > DayLogService > Backup.ensure, receivers): the insert goes to daylog-bg
         }
     }
 
@@ -210,7 +210,7 @@ final class Backup {
             Intent i = new Intent(a, BackupService.class).putExtra("why", why);
             if (Build.VERSION.SDK_INT >= 26) a.startForegroundService(i); else a.startService(i);
         } catch (Throwable t) {
-            try { DayLog.addEvent(c, "backup", "could not start: " + t); } catch (Throwable ignored) { }
+            try { DayLog.addEventAsync(c, "backup", "could not start: " + t); } catch (Throwable ignored) { }      // 0.135.0 (STABILITY): reachable from the main thread (catch-up start from onResume, receivers): the insert goes to daylog-bg
         }
     }
 
@@ -278,8 +278,7 @@ final class Backup {
         try {
             d.execSQL("VACUUM INTO '" + tmp.getAbsolutePath().replace("'", "''") + "'");
         } catch (Throwable t) {                                          // older SQLite: fold the journal in and copy the file
-            try { Cursor q = d.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null); q.moveToFirst(); q.close(); } catch (Throwable ignored) { }
-            copy(c.getDatabasePath("daylog.db"), tmp);
+            copyLiveDb(c, d, tmp);                                       // 0.135.0 (STABILITY): the checkpoint, then daylog.db AND a non-empty daylog.db-wal, folded into one file
         }
         try {                                                            // prove the copy opens, and say what is in it
             SQLiteDatabase s = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
@@ -471,6 +470,29 @@ final class Backup {
             try { if (q != null && q.moveToFirst()) return q.getLong(0); } finally { if (q != null) q.close(); }
         } catch (Throwable ignored) { }
         return 0L;
+    }
+
+    /** 0.135.0 (STABILITY): the copy of the live database where VACUUM INTO fails (SQLite older than 3.27: Android 10 and older; used by snapshotDb here and by
+     *  SafeKeep.makeFullZip). The database is in WAL mode now, so a checkpoint that could not finish (a reader still open) leaves commits in daylog.db-wal that a copy
+     *  of daylog.db alone would miss. Steps: (1) PRAGMA wal_checkpoint(TRUNCATE), as before; (2) a stale tmp + "-wal" / "-shm" of a stopped earlier run is removed
+     *  (SQLite would read it as the copy's journal); (3) holding the primary connection (BEGIN IMMEDIATE: every commit and checkpoint of the app runs on it, so neither
+     *  file can change while the two are copied; readers go on), daylog.db is copied to tmp and, when daylog.db-wal is there and not empty, it is copied next to it
+     *  as tmp + "-wal"; (4) the copy is opened alone and checkpointed, so tmp is one complete file (what the gz / zip carries); its journal must come out empty,
+     *  else this throws (no incomplete snapshot is kept). The live database is only read. */
+    static void copyLiveDb(Context c, SQLiteDatabase d, File tmp) throws Exception {
+        try { Cursor q = d.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null); q.moveToFirst(); q.close(); } catch (Throwable ignored) { }
+        File live = c.getDatabasePath("daylog.db"), wal = new File(live.getPath() + "-wal");
+        File tmpWal = new File(tmp.getPath() + "-wal"), tmpShm = new File(tmp.getPath() + "-shm");
+        SafeKeep.dropTemp(tmpWal); SafeKeep.dropTemp(tmpShm);
+        d.beginTransactionNonExclusive();
+        try {
+            copy(live, tmp);
+            if (wal.isFile() && wal.length() > 0) copy(wal, tmpWal);
+        } finally { d.endTransaction(); }
+        SQLiteDatabase s = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE);      // the copy alone: nothing else has it open
+        try { Cursor q = s.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null); try { q.moveToFirst(); } finally { q.close(); } } finally { s.close(); }
+        if (tmpWal.isFile() && tmpWal.length() > 0) throw new Exception("the database copy's journal could not be folded in");
+        SafeKeep.dropTemp(tmpWal); SafeKeep.dropTemp(tmpShm);
     }
 
     private static void copy(File from, File to) throws Exception {

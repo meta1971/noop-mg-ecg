@@ -942,24 +942,38 @@ public class HealthActivity extends Activity {
             @Override public void onClick(View v) { try { startActivity(new Intent(HealthActivity.this, WellbeingActivity.class).putExtra("focus_evening", slot == 2)); } catch (Throwable ignored) { } }
         });
         final Context app = getApplicationContext();
-        Thread th = new Thread(new Runnable() {
-            @Override public void run() {
-                final WellbeingModel.Out o = WellbeingActivity.load(app);
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        if (isFinishing()) return;
-                        if (o == null) { head.setText("Your morning page"); sub.setText("Tap to open"); return; }
-                        head.setText(o.headline);
-                        word.setText(o.enough && !"Gathering".equals(o.word) ? o.word : "");
-                        sub.setText(o.enough ? (slot != 2 && o.planOn && o.planChecked ? o.planHead : dflt) : o.body);
-                    }
-                });
-            }
-        });
-        th.setDaemon(true);
-        th.start();
+        // 0.135.0 (STABILITY): single flight (as LeadPage.gather / HeartGraph doLoad): one wellbeing load at a time. A render while one runs does not start another
+        // thread (each waited on the database behind the last); its load waits as wbNext and runs when the running one ends, so the newest card is still filled.
+        final Runnable wbLoad = new Runnable() { @Override public void run() {
+            wbBusy = true;
+            Thread th = new Thread(new Runnable() {
+                @Override public void run() {
+                    WellbeingModel.Out o0;
+                    try { o0 = WellbeingActivity.load(app); } finally { wbBusy = false; }
+                    final WellbeingModel.Out o = o0;
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (isFinishing()) return;
+                            if (wbNext != null && !wbBusy) { Runnable nx = wbNext; wbNext = null; nx.run(); }      // 0.135.0 (STABILITY): the newest card's load
+                            if (o == null) { head.setText("Your morning page"); sub.setText("Tap to open"); return; }
+                            head.setText(o.headline);
+                            word.setText(o.enough && !"Gathering".equals(o.word) ? o.word : "");
+                            sub.setText(o.enough ? (slot != 2 && o.planOn && o.planChecked ? o.planHead : dflt) : o.body);
+                        }
+                    });
+                }
+            });
+            th.setDaemon(true);
+            th.start();
+        } };
+        if (wbBusy) wbNext = wbLoad; else wbLoad.run();
         return c;
     }
+
+    /** 0.135.0 (STABILITY): single-flight state of the per-render loader threads (wellbeing card, ECG tab's 24-h heart rate, Rest tab's night-rr and sleep-reg).
+     *  busy: set on the main thread before the thread starts, cleared in the thread's finally. next: the newest render's load asked while one ran (main thread only). */
+    private volatile boolean wbBusy, hr24Busy, rrBusy, sriBusy;
+    private Runnable wbNext, hr24Next, rrNext, sriNext;
 
     private View pillButton(String text, int color, int fg, View.OnClickListener l) {
         TextView t = tv(text, 14, fg, 600);
@@ -1163,12 +1177,21 @@ public class HealthActivity extends Activity {
         if (tab != 0) ringPage = -1;
         content.removeAllViews();
         View v;
-        switch (tab) {
-            case 1: v = heartTab(); break;
-            case 2: v = ecgTab(); break;
-            case 3: v = restTab(); break;
-            case 4: v = youTab(); break;
-            default: v = ringPage >= 0 ? ringPageView(ringPage) : todayTab();
+        try {                                                                  // 0.135.0 (STABILITY): a tab that throws while it is built (it runs from onCreate and the 60-s refresh) no longer ends the app: a fallback card, logged
+            switch (tab) {
+                case 1: v = heartTab(); break;
+                case 2: v = ecgTab(); break;
+                case 3: v = restTab(); break;
+                case 4: v = youTab(); break;
+                default: v = ringPage >= 0 ? ringPageView(ringPage) : todayTab();
+            }
+        } catch (Throwable t) {
+            LinearLayout col = screen();
+            LinearLayout fc = card(16);
+            fc.addView(tv("This page could not be drawn (" + t.getClass().getSimpleName() + "). Switch tab to retry; it is tried again within a minute.", 14, INK, 400));
+            col.addView(fc, lp(-1, -2, 12));
+            v = wrap(col);
+            try { StackTraceElement[] st = t.getStackTrace(); DayLog.addEventAsync(this, "ui", "tab " + tab + " could not be drawn: " + t + (st.length > 0 ? " at " + st[0] : "")); } catch (Throwable ignored) { }
         }
         try {                                                                  // 0.61.0: one status strip at the top of every tab
             if (v instanceof ScrollView && ((ScrollView) v).getChildCount() > 0 && ((ScrollView) v).getChildAt(0) instanceof LinearLayout)
@@ -3448,15 +3471,28 @@ public class HealthActivity extends Activity {
         hc.addView(lgd, lp(-1, -2, 4));
         col.addView(hc, lp(-1, -2, 12));
         final long[] ecgS = ecgSecs();
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    long now = System.currentTimeMillis() / 1000L;
-                    final HeartGraph.Data hd = HeartGraph.load(HealthActivity.this, now - 86400L, now, 96);
-                    runOnUiThread(new Runnable() { @Override public void run() { if (!isFinishing()) hv.setData(hd, ecgS); } });
-                } catch (Throwable ignored) { }
-            }
-        }, "ecg-hr24").start();
+        // 0.135.0 (STABILITY): single flight (24 h of r18 per load): a render while one runs leaves its load as hr24Next, run when the running one ends
+        final Runnable hr24Load = new Runnable() { @Override public void run() {
+            hr24Busy = true;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    HeartGraph.Data hd0 = null; boolean ok = false;
+                    try {
+                        long now = System.currentTimeMillis() / 1000L;
+                        hd0 = HeartGraph.load(HealthActivity.this, now - 86400L, now, 96); ok = true;
+                    } catch (Throwable ignored) { } finally { hr24Busy = false; }
+                    final HeartGraph.Data hd = hd0; final boolean okF = ok;
+                    try {
+                        runOnUiThread(new Runnable() { @Override public void run() {
+                            if (isFinishing()) return;
+                            if (hr24Next != null && !hr24Busy) { Runnable nx = hr24Next; hr24Next = null; nx.run(); }      // 0.135.0 (STABILITY): the newest graph's load
+                            if (okF) hv.setData(hd, ecgS);
+                        } });
+                    } catch (Throwable ignored) { }
+                }
+            }, "ecg-hr24").start();
+        } };
+        if (hr24Busy) hr24Next = hr24Load; else hr24Load.run();
         // the latest saved readings
         HealthModel.Data d = data;
         if (d != null && d.readings != null && d.readings.size() > 1) {
@@ -3872,17 +3908,25 @@ public class HealthActivity extends Activity {
             rrc.addView(rrBody, lp(-2, -2, 8));
             col.addView(rrc, lp(-1, -2, 12));
             final long bedF = n.bedTs, endF = n.endTs; final double storedRm = n.rmssd, allRm = n.rmssdAll, keptPct = n.rrKeptPct; final Context appc = getApplicationContext();
-            new Thread(new Runnable() { @Override public void run() {
-                final RrHygiene.Result rr = TrustData.nightRr(appc, bedF, endF);
-                runOnUiThread(new Runnable() { @Override public void run() {
-                    if (isFinishing()) return;
-                    rrBadge.setText(rr.badge()); rrBadge.setTextColor(rr.grade == 1 ? GREEN : rr.grade == 2 ? BLUE : rr.grade == 3 ? GOLD : MUT);
-                    rrBody.setText(rr.line() + "\nOvernight RMSSD (optical): stored figure " + (Double.isNaN(storedRm) ? "-" : Math.round(storedRm) + " ms")
-                            + ", from seconds the strap does not mark as degraded or pulse-lock-lost" + (Double.isNaN(keptPct) ? "" : " (" + Math.round(keptPct) + " % of the intervals)")
-                            + (Double.isNaN(allRm) ? "" : "; with every second " + Math.round(allRm) + " ms")
-                            + ". The 500 ms filler does not change the stored figure (checked on 23 sleeps of this strap). Recovery uses the stored figure.");
-                } });
-            } }, "night-rr").start();
+            // 0.135.0 (STABILITY): single flight (a whole night of r18 per load): a render while one runs leaves its load as rrNext, run when the running one ends
+            final Runnable rrLoad = new Runnable() { @Override public void run() {
+                rrBusy = true;
+                new Thread(new Runnable() { @Override public void run() {
+                    RrHygiene.Result rr0;
+                    try { rr0 = TrustData.nightRr(appc, bedF, endF); } finally { rrBusy = false; }
+                    final RrHygiene.Result rr = rr0;
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                        if (isFinishing()) return;
+                        if (rrNext != null && !rrBusy) { Runnable nx = rrNext; rrNext = null; nx.run(); }      // 0.135.0 (STABILITY): the newest card's load
+                        rrBadge.setText(rr.badge()); rrBadge.setTextColor(rr.grade == 1 ? GREEN : rr.grade == 2 ? BLUE : rr.grade == 3 ? GOLD : MUT);
+                        rrBody.setText(rr.line() + "\nOvernight RMSSD (optical): stored figure " + (Double.isNaN(storedRm) ? "-" : Math.round(storedRm) + " ms")
+                                + ", from seconds the strap does not mark as degraded or pulse-lock-lost" + (Double.isNaN(keptPct) ? "" : " (" + Math.round(keptPct) + " % of the intervals)")
+                                + (Double.isNaN(allRm) ? "" : "; with every second " + Math.round(allRm) + " ms")
+                                + ". The 500 ms filler does not change the stored figure (checked on 23 sleeps of this strap). Recovery uses the stored figure.");
+                    } });
+                } }, "night-rr").start();
+            } };
+            if (rrBusy) rrNext = rrLoad; else rrLoad.run();
             rrc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { scrollRestTo(srHead[0]); } });      // 0.71.0: the research is on this page
 
             final LinearLayout src = card(16);
@@ -3898,15 +3942,23 @@ public class HealthActivity extends Activity {
             src.addView(tv("Tap to jump to the sleep research at the bottom of this page", 12, BLUE, 400), lp(-2, -2, 8));
             col.addView(src, lp(-1, -2, 12));
             src.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { scrollRestTo(srHead[0]); } });
-            new Thread(new Runnable() { @Override public void run() {
-                final RhythmData.Bundle bb = RhythmData.bundleCached(appc);
-                runOnUiThread(new Runnable() { @Override public void run() {
-                    if (isFinishing()) return;
-                    if (bb == null || bb.sri == null || Double.isNaN(bb.sri.sri)) { srVal.setText("\u2014"); srBody.setText("Needs two days with minutes logged a day apart. " + (bb == null || bb.sri == null ? 0 : bb.sri.validMinutes) + " minutes logged in the last 14 days."); return; }
-                    srVal.setText(String.format(Locale.UK, "%.0f", bb.sri.sri));
-                    srBody.setText(SleepRegularity.describe(bb.sri.sri) + (Double.isNaN(bb.sri.midSd) ? "" : ". Mid-sleep moves by " + Math.round(bb.sri.midSd) + " min (SD) over " + bb.sri.nights.size() + " nights") + ". UK Biobank: 5th percentile 41, median 60, 95th percentile 75.");
-                } });
-            } }, "sleep-reg").start();
+            // 0.135.0 (STABILITY): single flight (RhythmData.bundleCached is synchronized: each extra thread only queued behind it): a render while one runs leaves its load as sriNext
+            final Runnable sriLoad = new Runnable() { @Override public void run() {
+                sriBusy = true;
+                new Thread(new Runnable() { @Override public void run() {
+                    RhythmData.Bundle bb0;
+                    try { bb0 = RhythmData.bundleCached(appc); } finally { sriBusy = false; }
+                    final RhythmData.Bundle bb = bb0;
+                    runOnUiThread(new Runnable() { @Override public void run() {
+                        if (isFinishing()) return;
+                        if (sriNext != null && !sriBusy) { Runnable nx = sriNext; sriNext = null; nx.run(); }      // 0.135.0 (STABILITY): the newest card's load
+                        if (bb == null || bb.sri == null || Double.isNaN(bb.sri.sri)) { srVal.setText("\u2014"); srBody.setText("Needs two days with minutes logged a day apart. " + (bb == null || bb.sri == null ? 0 : bb.sri.validMinutes) + " minutes logged in the last 14 days."); return; }
+                        srVal.setText(String.format(Locale.UK, "%.0f", bb.sri.sri));
+                        srBody.setText(SleepRegularity.describe(bb.sri.sri) + (Double.isNaN(bb.sri.midSd) ? "" : ". Mid-sleep moves by " + Math.round(bb.sri.midSd) + " min (SD) over " + bb.sri.nights.size() + " nights") + ". UK Biobank: 5th percentile 41, median 60, 95th percentile 75.");
+                    } });
+                } }, "sleep-reg").start();
+            } };
+            if (sriBusy) sriNext = sriLoad; else sriLoad.run();
         }
         col.addView(rowCard("The ring is " + Math.round(100 * need) + "% closed. See what the night was made of", "Stages are estimates from heart rate and movement", null), lp(-1, -2, 14));
         LinearLayout ringc = explainerCard("ABOUT THE RING", "What it fills towards and how the stages are estimated");
