@@ -1,5 +1,13 @@
 package com.noop.mgecg;
 
+// 0.137.0 ACC begin (file header). The 0.137.0 change is insertions only: every line tagged '0.137.0 ACC' after '//' and every block between the begin / end lines (H10AccTest strips them and gets 0.135.0's file back byte for byte).
+// FILE VERSION 0.137.0 (13 Dec 2026): POLAR H10 ACCELEROMETER beside the ECG, the owner's request of 13 Dec 15:09. Setting 'H10 accelerometer' in this screen's H10 section (prefs h10 / acc, default ON,
+//   read at START; OFF = the 0.135.0 recorder exactly: every inserted line in an old path is gated by accSession or does nothing without an ACC file). After every accepted ECG start the recorder asks
+//   the H10's ACC settings (01 02), starts ACC (02 02 ...) at the lowest offered rate at or above 25 Hz, 16 bit, the largest range up to 8 G (H10Acc decides; 25 Hz / 16 bit / 8 G without a readable reply),
+//   one control-point write at a time (each waits for the previous write's callback, at most 2 s), and writes x, y, z in mG to h10_acc_<s>.csv beside the open h10_ecg_<s>.csv (same second; opened
+//   with the first ACC frame after the ECG file opened, closed whenever the ECG file closes: 30-min roll, readings-only gate, reconnect, STOP, failure). STOP sends 03 02 after the ECG stop's write.
+//   A refused, failed, unanswered or silent ACC is one log line: the ECG goes on as before (no failStop, no reconnect; the watchdog and the wake lock look at ECG frames only).
+// 0.137.0 ACC end
 // FILE VERSION 0.125.0 (8 Dec 2026): the H10 recorder holds a PARTIAL wake lock (with a 10-minute timeout, renewed every 4 minutes by its 2 s watchdog) while a recording is wanted, and gives it
 //   back at STOP / failure, so the watchdog and the reconnect keep ticking in deep sleep (31 Oct 22:22: 4 h lost with no log line). WakeHold decides; log lines WAKELOCK taken / renewed / released / error.
 //   The one deliberate change to this BLE layer since 0.113.0; the benefit is INFERRED, not measured.
@@ -86,6 +94,7 @@ public class DayLogActivity extends Activity {
     private Button h10Toggle;
     private Button h10Mode;
     private Button h10Preview;
+    private Button h10Acc;      // 0.137.0 ACC: the 'H10 accelerometer' setting
     private H10TraceView h10Trace;
     private boolean pendingPreview = false;
     private EditText sys, dia, pulse, note;
@@ -119,6 +128,8 @@ public class DayLogActivity extends Activity {
         col.addView(h10Toggle);
         h10Mode = btn("", new View.OnClickListener() { @Override public void onClick(View v) { PolarH10.setReadingsOnly(DayLogActivity.this, !PolarH10.readingsOnlyPref(DayLogActivity.this)); refresh(); } });
         col.addView(h10Mode);
+        h10Acc = btn("", new View.OnClickListener() { @Override public void onClick(View v) { PolarH10.setAcc(DayLogActivity.this, !PolarH10.accPref(DayLogActivity.this)); refresh(); } });      // 0.137.0 ACC
+        col.addView(h10Acc);      // 0.137.0 ACC
         col.addView(btn("OVERNIGHT: BATTERY SETTINGS", new View.OnClickListener() { @Override public void onClick(View v) {
             toast("Tap Battery, then choose Unrestricted");
             try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Throwable t) { toast("Open Settings > Apps > this app > Battery"); }
@@ -353,6 +364,7 @@ public class DayLogActivity extends Activity {
         boolean prev = PolarH10.wanted && !PolarH10.recordToFile;
         h10Toggle.setText(PolarH10.wanted ? (prev ? "START RECORDING (preview is on)" : "H10 IS RECORDING (tap to stop)") : "START H10 RECORDING");
         h10Mode.setText(PolarH10.readingsOnlyPref(this) ? "H10 ECG FILES: ONLY DURING READINGS, R-R all day (tap for always)" : "H10 ECG FILES: ALWAYS, about 390 MB a day (tap for readings only)");
+        h10Acc.setText(PolarH10.accPref(this) ? "H10 ACCELEROMETER: ON, x/y/z at 25 Hz beside the ECG files, about 4 MB an hour (tap for off; from the next START)" : "H10 ACCELEROMETER: OFF (tap for on; from the next START)");      // 0.137.0 ACC
         h10Preview.setText(prev ? "STOP PREVIEW" : (PolarH10.wanted ? "(recording)" : "H10 LIVE PREVIEW (nothing is saved)"));
         h10Preview.setEnabled(!(PolarH10.wanted && PolarH10.recordToFile));
         String hs = PolarH10.status();
@@ -529,6 +541,7 @@ final class PolarPmd {
  * Files (all in the same folder as the MG logs):
  *   h10_ecg_<unix s>.csv     phone_ms,sample_time_ns,uV     one per unbroken stretch (a new file starts after a reconnect)
  *   h10_rr_<session>.csv     phone_ms,bpm,rr_ms             the strap's own beat-to-beat intervals
+ *   h10_acc_<unix s>.csv     phone_ms,sample_time_ns,x_mg,y_mg,z_mg   the accelerometer, beside the ECG file of the same second (setting 'H10 accelerometer')      // 0.137.0 ACC
  *   h10_events_<session>.csv phone_ms,label                 the MARK buttons
  *   h10_log_<session>.txt    what the Bluetooth link did, for fault-finding
  */
@@ -573,6 +586,19 @@ final class PolarH10 {
     private static boolean kickPending = false;          // a watchdog restart is in flight: ignore its reply instead of treating a refusal as fatal
     private static String ecgPath = "";
     private static BufferedWriter ecgW, rrW, evW, logW;
+    // 0.137.0 ACC begin: the accelerometer's state (H10Acc decides the steps; all of it is used only while accSession is true)
+    static volatile boolean accOn = true;                  // the setting 'H10 accelerometer' (prefs h10 / acc, default ON)
+    static boolean accPref(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("acc", true); }
+    static void setAcc(Context c, boolean v) { c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("acc", v).apply(); accOn = v; }
+    private static boolean accSession = false;             // the setting as it was at START (a tap during a recording counts from the next START): false = the old recorder exactly
+    private static int accStep = H10Acc.IDLE, accTries = 0, accBadLogged = 0;
+    private static int[] accCfg = H10Acc.choose(null);     // {Hz, bit, G} asked for on this link
+    private static boolean cpOpen = false;                 // a control-point write has not called back yet (set by writeCp, cleared in onCharacteristicWrite): the ACC writes wait for it
+    private static boolean accWriteOpen = false, accStopPending = false, accRestart = false, accDead = false;
+    private static long accSamples = 0L, accFrames = 0L, accUnwritten = 0L, accLastMs = 0L;
+    private static String accWhy = "", accPath = "";
+    private static BufferedWriter accW;
+    // 0.137.0 ACC end
 
     // ------------------------------------------------------------------ public controls (call from the UI thread)
 
@@ -615,6 +641,7 @@ final class PolarH10 {
         if (wanted) return;
         app = c.getApplicationContext();
         readingsOnly = readingsOnlyPref(app);
+        accOn = accPref(app); accSession = accOn; accStep = H10Acc.IDLE; accSamples = 0L; accFrames = 0L; accUnwritten = 0L; accLastMs = 0L; accBadLogged = 0; accDead = false; accWhy = "";      // 0.137.0 ACC
         recordToFile = record; ringCount = 0L;
         wanted = true; everConnected = false; attempts = 0; samples = 0L; frames = 0L; lastHr = 0; lastP2p = 0; unknownLogged = 0; recording = false;
         sessionStamp = System.currentTimeMillis() / 1000L; cpOkMs = 0L; lastKickMs = 0L; kickPending = false;
@@ -622,6 +649,7 @@ final class PolarH10 {
         addr = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("addr", null);
         openLog();
         log("START pressed (" + (recordToFile ? "recording" : "preview only") + "), Android " + Build.VERSION.SDK_INT + ", saved address " + addr);
+        if (accSession) log("ACC on (setting 'H10 accelerometer'): asked for after each accepted ECG start, written beside the ECG files");      // 0.137.0 ACC
         wakeFailed = false; wakeTick();
         DayLogService.start(app);
         try { if (!btReceiverOn) { app.registerReceiver(btReceiver, new android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)); btReceiverOn = true; } } catch (Throwable ignored) { }
@@ -640,6 +668,7 @@ final class PolarH10 {
         stopScan();
         if (gatt != null && cpChar != null && recording) {
             try { writeCp(PolarPmd.STOP_ECG); log("TX stop ECG"); } catch (Throwable t) { log("stop write failed " + t); }
+            if (accSession) accStopAfterEcg();      // 0.137.0 ACC: STOP ACC (03 02) once the ECG stop's write has called back
             set("stopping");
             H.postDelayed(new Runnable() { @Override public void run() { finishStop(); } }, 600L);
         } else {
@@ -683,6 +712,7 @@ final class PolarH10 {
                     default: sb.append("\nchecking the signal ...");
                 }
             }
+            if (accSession) sb.append('\n').append(H10Acc.statusLine(accStep, accCfg[0], accSamples, accW != null, accWhy));      // 0.137.0 ACC (before the 'file' line, which H10Control.fileOf reads)
             if (recordToFile) sb.append("\nfile ").append(ecgPath);
         }
         return sb.toString();
@@ -902,6 +932,7 @@ final class PolarH10 {
 
     private static void closeGatt() {
         steps.clear(); cpChar = null; linkUp = false;
+        if (accSession) accLinkGone();      // 0.137.0 ACC: every ACC step starts again on the next link
         if (gatt != null) { try { gatt.disconnect(); } catch (Throwable ignored) { } try { gatt.close(); } catch (Throwable ignored) { } gatt = null; }
     }
 
@@ -975,6 +1006,7 @@ final class PolarH10 {
             synchronized (PolarH10.class) {
                 log("WRITE " + c.getUuid().toString().substring(4, 8) + " status " + status);
                 if (status != BluetoothGatt.GATT_SUCCESS && wanted && g == gatt && !recording) failStop("ECG start was refused by the strap (write status " + status + ")");
+                if (accSession && g == gatt && PMD_CP.equals(c.getUuid())) accWritten(status);      // 0.137.0 ACC: the control point is free again
             }
         }
 
@@ -1016,6 +1048,7 @@ final class PolarH10 {
         try {
             cpChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
             cpChar.setValue(cmd);
+            cpOpen = true;      // 0.137.0 ACC: read only by the ACC steps (accPump)
             return gatt.writeCharacteristic(cpChar);
         } catch (Throwable t) { log("writeCp failed " + t); return false; }
     }
@@ -1026,14 +1059,17 @@ final class PolarH10 {
         log("CP " + PolarPmd.hex(v, 24));
         int[] r = PolarPmd.parseCp(v);
         if (r == null) return;
+        if (accSession && r[1] == H10Acc.TYPE) { onAccCp(v, r); return; }      // 0.137.0 ACC: replies for ACC (type 2) never reach the ECG branch
         if (r[0] == 2 && r[1] == 0) {
             if (kickPending) {                                   // reply to the watchdog's restart: log it, never stop the recording over it
                 kickPending = false; log("watchdog restart reply: code " + r[2] + (r[2] == 0 ? " (stream restarted)" : " (" + PolarPmd.statusText(r[2]) + ")"));
                 if (r[2] == 0) cpOkMs = System.currentTimeMillis();
+                if (r[2] == 0 && accSession) accAfterKick();      // 0.137.0 ACC: ACC too, when it has sent nothing for 8 s
                 return;
             }
             if (r[2] == 0) { recording = true; attempts = 0; everConnected = true; cpOkMs = System.currentTimeMillis(); set(recordToFile ? "RECORDING ECG" : "PREVIEW (live trace only, nothing saved)"); }
             else failStop("ECG start refused, code " + r[2] + ": " + PolarPmd.statusText(r[2]));
+            if (r[2] == 0 && accSession) accBegin();      // 0.137.0 ACC: the ECG runs: ask the ACC settings (once per link)
         }
     }
 
@@ -1054,6 +1090,7 @@ final class PolarH10 {
     }
 
     private static void onData(byte[] v) {
+        if (accSession && v != null && v.length > 0 && (v[0] & 0xFF) == H10Acc.TYPE) { onAcc(v); return; }      // 0.137.0 ACC: type 2 frames go to the ACC file, never the ECG path
         PolarPmd.Ecg e = PolarPmd.parseEcg(v);
         if (e == null) {
             if (unknownLogged++ < 3) log("DATA not an ECG frame: " + PolarPmd.hex(v, 24));
@@ -1088,6 +1125,153 @@ final class PolarH10 {
         } catch (Throwable t) { failStop("could not write the ECG file: " + t); }
     }
 
+    // 0.137.0 ACC begin: the accelerometer's steps. All run inside the class lock (callbacks, the Handler runnables below, stop()); none of them stops, restarts or reconnects
+    // the ECG, changes recording / lastFrameMs / cpOkMs / kickPending, or calls failStop / onLost / closeGatt / closeEcgFile: a refused, failed or silent ACC is a log line.
+    private static final Runnable accTimeout = new Runnable() { @Override public void run() { synchronized (PolarH10.class) { accOverdue(); } } };
+    private static final Runnable accRetry = new Runnable() { @Override public void run() { synchronized (PolarH10.class) { accPump(); } } };
+
+    /** The ECG start was accepted: ask the H10's ACC settings (once per link). */
+    private static void accBegin() {
+        if (!accSession || accStep != H10Acc.IDLE) return;
+        accStep = H10Acc.ASK; accTries = 0;
+        accPump();
+    }
+
+    /** Sends the ACC write that is due (stop, settings request, start) once the previous control-point write has called back (else again in 0.5 s; after 2 s it is tried anyway;
+     *  a write Android does not take is tried again every 0.5 s, 10 times, then ACC is given up for this link). */
+    private static void accPump() {
+        H.removeCallbacks(accRetry);
+        if (!accSession || gatt == null || cpChar == null) return;
+        boolean stop = accStopPending;
+        if (!stop && (!wanted || (accStep != H10Acc.ASK && accStep != H10Acc.START))) return;
+        if (cpOpen && accTries < 4) { accTries++; H.postDelayed(accRetry, 500L); return; }
+        byte[] cmd = stop ? H10Acc.STOP : accStep == H10Acc.ASK ? H10Acc.GET_SETTINGS : H10Acc.start(accCfg[0], accCfg[1], accCfg[2]);
+        if (!writeCp(cmd)) {
+            cpOpen = false;
+            if (++accTries <= 14) { H.postDelayed(accRetry, 500L); return; }
+            if (stop) { accStopPending = false; log("ACC stop not sent (Bluetooth busy): the H10 ends ACC when the link closes"); }
+            else accGiveUp((accStep == H10Acc.ASK ? "settings request" : "start") + " not sent (Bluetooth busy)");
+            return;
+        }
+        accTries = 0; accWriteOpen = true;
+        if (stop) {
+            accStopPending = false; accStep = H10Acc.STOPPED;
+            log("TX stop ACC " + PolarPmd.hex(cmd, 20) + " (" + accFrames + " ACC frames since START, " + accUnwritten + " samples not written: no ECG file open)");
+            return;
+        }
+        if (accStep == H10Acc.ASK) { accStep = H10Acc.ASKED; log("TX ACC settings request " + PolarPmd.hex(cmd, 20)); }
+        else { accStep = H10Acc.SENT; log("TX start ACC " + H10Acc.cfgText(accCfg) + ": " + PolarPmd.hex(cmd, 20)); }
+        H.removeCallbacks(accTimeout); H.postDelayed(accTimeout, H10Acc.REPLY_MS);
+    }
+
+    /** A control-point write called back: the control point is free; a failed ACC write ends ACC for this link (one log line); the next ACC write, if one is due, goes out. */
+    private static void accWritten(int status) {
+        cpOpen = false;
+        if (accWriteOpen) {
+            accWriteOpen = false;
+            if (status != BluetoothGatt.GATT_SUCCESS && accStep != H10Acc.STOPPED) { accGiveUp("write status " + status); return; }
+        }
+        accPump();
+    }
+
+    /** A control-point reply for ACC: settings (op 1) -> the start; start (op 2) -> on, or one line and given up. A stop reply (op 3) only has onCp's CP line. */
+    private static void onAccCp(byte[] v, int[] r) {
+        int was = accStep;
+        if (r[0] == 1 && was == H10Acc.ASKED) {
+            H.removeCallbacks(accTimeout);
+            H10Acc.Settings s = H10Acc.parseSettings(v);
+            accCfg = H10Acc.choose(s);
+            if (s != null && s.ok()) log("ACC settings: " + H10Acc.describe(s) + "; chosen " + H10Acc.cfgText(accCfg));
+            else log("ACC settings refused, code " + r[2] + " (" + PolarPmd.statusText(r[2]) + "): trying " + H10Acc.cfgText(accCfg));
+            accStep = H10Acc.afterReply(was, 1, r[2], accRestart);
+            accTries = 0; accPump();
+        } else if (r[0] == 2 && was == H10Acc.SENT) {
+            H.removeCallbacks(accTimeout);
+            accStep = H10Acc.afterReply(was, 2, r[2], accRestart);
+            if (r[2] == 0) log("ACC started" + (accRestart ? " again" : "") + ": " + H10Acc.cfgText(accCfg) + ", written to h10_acc_<s>.csv beside each ECG file");
+            else if (accRestart) log("ACC restart refused, code " + r[2] + " (" + PolarPmd.statusText(r[2]) + "): left as it was");
+            else accGiveUp("start refused, code " + r[2] + ": " + PolarPmd.statusText(r[2]));
+            accRestart = false;
+        }
+    }
+
+    /** No reply in REPLY_MS: a settings request -> the start with 25 Hz / 16 bit / 8 G; a start -> UNSURE (its frames are written if they come). */
+    private static void accOverdue() {
+        int was = accStep;
+        if (was == H10Acc.ASKED) { accCfg = H10Acc.choose(null); log("ACC settings: no reply in " + (H10Acc.REPLY_MS / 1000L) + " s: trying " + H10Acc.cfgText(accCfg)); }
+        else if (was == H10Acc.SENT) log("ACC start: no reply in " + (H10Acc.REPLY_MS / 1000L) + " s: its frames are written if they come");
+        else return;
+        cpOpen = false; accWriteOpen = false; accRestart = false;
+        accStep = H10Acc.afterTimeout(was);
+        accTries = 0; accPump();
+    }
+
+    /** After the watchdog restarted the ECG stream (reply ok): start ACC again when it was running and has sent nothing for 8 s. */
+    private static void accAfterKick() {
+        if (!accSession) return;
+        long since = accLastMs > 0L ? System.currentTimeMillis() - accLastMs : -1L;
+        if (!H10Acc.restartAfterKick(accStep, since)) return;
+        log("ACC sent nothing for " + (since < 0L ? "this whole link" : (since / 1000L) + " s") + " when the ECG stream was restarted: starting ACC again");
+        accRestart = true; accStep = H10Acc.START; accTries = 0;
+        accPump();
+    }
+
+    /** STOP: 03 02 after the ECG stop's write has called back (finishStop closes the link 600 ms after STOP in any case, and the H10 ends ACC with the link). */
+    private static void accStopAfterEcg() {
+        if (!accSession) return;
+        H.removeCallbacks(accTimeout);
+        if (!H10Acc.stopNeeded(accStep)) { if (accStep != H10Acc.FAILED) accStep = H10Acc.STOPPED; return; }
+        accStopPending = true; accTries = 0;
+        accPump();
+    }
+
+    private static void accGiveUp(String why) {
+        H.removeCallbacks(accTimeout); H.removeCallbacks(accRetry);
+        accStep = H10Acc.FAILED; accWhy = why; accRestart = false;
+        log("ACC not running: " + why + ". The ECG recording carries on without it");
+    }
+
+    /** The link is closed (reconnect, STOP, failure): every ACC step starts again on the next link. The ACC file is closed with the ECG file (closeEcgFile). */
+    private static void accLinkGone() {
+        H.removeCallbacks(accTimeout); H.removeCallbacks(accRetry);
+        if (accStopPending) log("ACC stop not sent before the link closed: the H10 ends ACC with the link");
+        accStep = H10Acc.IDLE; accTries = 0; cpOpen = false; accWriteOpen = false; accStopPending = false; accRestart = false;
+    }
+
+    /** One ACC data frame: x, y, z to h10_acc_<s>.csv beside the open ECG file (opened with the first ACC frame after the ECG file opened); nothing when no ECG file is open
+     *  (preview, readings-only gate, before the first ECG frame: counted). Never touches the ECG state, the watchdog or the wake lock; a write error stops ACC writing only. */
+    private static void onAcc(byte[] v) {
+        H10Acc.Frame f = H10Acc.parse(v);
+        if (f.why != H10Acc.OK) { if (accBadLogged++ < 3) log("ACC frame skipped (" + H10Acc.whyText(f.why) + "): " + PolarPmd.hex(v, 24)); return; }
+        long now = System.currentTimeMillis();
+        accFrames++; accLastMs = now;
+        if (accFrames == 1) log("first ACC frame: " + f.n + " samples, " + f.bits + " bit, sensor time " + f.tsNs + " ns, first x y z " + f.x[0] + " " + f.y[0] + " " + f.z[0] + " mG");
+        if (accDead || !recordToFile || ecgW == null) { accUnwritten += f.n; return; }
+        try {
+            if (accW == null) {
+                String nm = H10Acc.pairName(ecgPath);
+                File af = new File(app.getExternalFilesDir(null), nm != null ? nm : H10Acc.PREFIX + (now / 1000L) + H10Acc.SUFFIX);
+                boolean fresh = !af.exists() || af.length() == 0L;
+                accPath = af.getName();
+                accW = new BufferedWriter(new FileWriter(af, true));
+                if (fresh) accW.write(H10Acc.HEADER + "\n");
+                accSamples = 0L;
+                log("ACC file " + af.getAbsolutePath());
+            }
+            accW.write(H10Acc.rows(now, f, accCfg[0])); accW.flush();
+            accSamples += f.n;
+        } catch (Throwable t) {
+            accDead = true; closeAccFile();
+            log("ACC file write failed (" + t + "): no more ACC is written in this session; the ECG carries on");
+        }
+    }
+
+    private static void closeAccFile() {
+        try { if (accW != null) { accW.close(); log("ACC file closed, " + accSamples + " samples"); } } catch (Throwable ignored) { }
+        accW = null;
+    }
+
+    // 0.137.0 ACC end
     // ------------------------------------------------------------------ losing and ending
 
     private static void onLost(int status) {
@@ -1201,6 +1385,7 @@ final class PolarH10 {
     private static void closeEcgFile() {
         try { if (ecgW != null) { ecgW.close(); log("ECG file closed, " + samples + " samples"); } } catch (Throwable ignored) { }
         ecgW = null;
+        closeAccFile();      // 0.137.0 ACC: the ACC file closes with its ECG file (nothing to do when none is open)
     }
 
     // ------------------------------------------------------------------ small helpers

@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.137.0 (13 Dec 2026, H10 accelerometer): h10_acc_ (the H10's accelerometer, written beside each h10_ecg_ file of the same second) is a kind of the nightly archive and of
+//   the archive zips, exactly as h10_ecg_: packed when older than 3 days by name and by write time, never the newest of its kind, kept unpacked while it can overlap a reading (readingKeep:
+//   every h10_ file goes through keepH10). The two texts that list the packed kinds name it. Nothing else changed.
 // FILE VERSION 0.129.0 (10 Dec 2026, review fixes S): the newest ONE weekly zip is kept (peak two while a new one is made), weeklyChecked (bytes to the end = written
 //   = size, every entry read whole, MediaStore copy finished), exportBudget ((free - 512 MB) / 3), ingMarks / unreadRaw (raw the restored day log has not read is
 //   put back), asideTarget (never onto a file that is there), an honest low-space text when the weekly zip cannot be made, the Android < 10 text.
@@ -31,9 +34,9 @@ final class KeepRules {
     static final int AUTO_DAYS = 3;
     static final long DAY_S = 86400L, DAY_MS = 86400000L;
     /** The kinds the nightly archive packs. h10_rr_ and h10_log_ stay unpacked: the nights (sleep stager V3, the night HRV check, the export's night rows) find them by write time. */
-    static final String[] AUTO_PREFIX = { "h10_ecg_", "historical_bin_", "labrador_log_", "reconstructed_waveform", "unknown_frames_" };
+    static final String[] AUTO_PREFIX = { "h10_ecg_", "h10_acc_", "historical_bin_", "labrador_log_", "reconstructed_waveform", "unknown_frames_" };
     /** Every kind an archive zip may hold (the manual archive of 0.39.0 to 0.128.0 also packed h10_rr_ and h10_log_). */
-    static final String[] ARCH_PREFIX = { "h10_ecg_", "h10_rr_", "h10_log_", "historical_bin_", "labrador_log_", "reconstructed_waveform", "unknown_frames_" };
+    static final String[] ARCH_PREFIX = { "h10_ecg_", "h10_acc_", "h10_rr_", "h10_log_", "historical_bin_", "labrador_log_", "reconstructed_waveform", "unknown_frames_" };
     static final String ZIP_PREFIX = "MG_archive_", INDEX = "MG_archive_index.txt";
     static final long HOLD_MS = 14L * DAY_MS;                    // a file put back is not packed again for 14 days
     static final long GB = 1073741824L, MB = 1048576L;
@@ -342,10 +345,10 @@ final class KeepRules {
     static final String T_AUTO = "KEEPING YOUR DATA (AUTOMATIC)";
     static String autoText(String time, String root) {
         return "Every night at " + time + ", with the daily backup:\n"
-                + "· files older than " + AUTO_DAYS + " days (H10 ECG, raw history, app logs, reconstructed waveforms, unknown frames) are packed into date zips. "
+                + "· files older than " + AUTO_DAYS + " days (H10 ECG and accelerometer, raw history, app logs, reconstructed waveforms, unknown frames) are packed into date zips. "
                 + "Each file is read back and checked (size and CRC32) in the zip and in its copy in Download/" + root + "/archive before the original is removed. Nothing is lost: Put archived files back unpacks them.\n"
                 + "· once a week a full backup zip (database, settings and every file, the archive too) is made in Download/" + root + "/zip and checked. " + WEEKLY_WHY + "\n"
-                + "A reading's H10 ECG file and its day's unknown-frames file stay unpacked, and so do the H10 R-R and H10 log files (the nights read them). The Full pull, the Pro report, stored readings and the exports read packed files themselves. "
+                + "A reading's H10 ECG and accelerometer files and its day's unknown-frames file stay unpacked, and so do the H10 R-R and H10 log files (the nights read them). The Full pull, the Pro report, stored readings and the exports read packed files themselves. "
                 + "The database is never trimmed: every second the strap recorded stays.";
     }
     static String lastArchiveLine(Card c, TimeZone tz) {

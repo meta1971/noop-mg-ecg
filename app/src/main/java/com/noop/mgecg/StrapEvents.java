@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.137.0 (13 Dec 2026): events 3 (battery level), 110 (ten-minute report), 120 (two-hour report) and 124 (collection policy change) are stored in strap_events like every other event (his question 13 Dec 13:52 'Why doesn't the app store event types 3,110,120 and 124?'); skip() keeps nothing out any more. dec: 3 and 124 use their existing decoders; 110, 120 (no decoder in the app) and a 3 / 124 body too short for its decoder store the event's name. Table, columns, key, insert, 30-day delete and the text of every other id unchanged, byte for byte.
 // FILE VERSION 0.129.0 (10 Dec 2026): (B129-L) event 63 temperatures named as in R18: body bytes 5-6 = a board sensor near the skin and the charge input (= R18 bytes 71-72), 7-8 = the battery cell (= R18 69-70) (INFERRED post hoc, D3 T2); new pure ev63BoardC / ev63CellC; comment fixed. The decoded text stored in strap_events.dec is unchanged, byte for byte.
 // 0.69.0 (17 Nov 2026): event 124 log text names its parts (phase 1 start / 2 stop / 3 raw data on; state 3 and 4 = ECG pair, 5 = raw-data collection; u16 value, meaning open; decode log 133.3, 225.x, INFERRED); skip(124) unchanged.
 // FILE VERSION 0.39.0 (3 Nov): event 63 (extended battery) now kept for the Strap data screen; raw 118 / 119 bodies read back for the ECG report. 0.13.0 (26 Oct): every strap event kept in the day-log database, and the ECG end-of-reading events decoded as they arrive. Research only.
@@ -50,8 +51,8 @@ final class StrapEvents {
         }
     }
 
-    /** Events too frequent to keep (they stay in the text log). */
-    static boolean skip(int id) { return id == 3 || id == 110 || id == 120 || id == 124; }          // 0.16.0: 29 (condition report, every 10 min) and 109 (battery pack) are now decoded and kept
+    /** Events not kept in the database (they stay in the text log). 0.137.0: none; 3, 110, 120 and 124 (skipped from 0.13.0 to 0.136.0 as too frequent) are kept too. */
+    static boolean skip(int id) { return false; }          // 0.16.0: 29 (condition report, every 10 min) and 109 (battery pack) are now decoded and kept; 0.137.0: 3, 110, 120, 124 kept
 
     static int u8(byte[] b, int o) { return b[o] & 0xff; }
     static int u16(byte[] b, int o) { return (b[o] & 0xff) | ((b[o + 1] & 0xff) << 8); }
@@ -108,6 +109,7 @@ final class StrapEvents {
         if (id == 117 && in.length >= 2) return "state " + u8(in, 1);
         if (id == 109 && in.length >= 27)
             return String.format(L, "battery pack: battery %.1f %%, colourway %d, type %d (its address and name are not shown)", u16(in, 23) / 10.0, u8(in, 25), u8(in, 26));
+        if (id == 3 || id == 110 || id == 120 || id == 124) return name(id);      // 0.137.0: stored from now on; 110 / 120 have no decoder in the app, and a 3 / 124 body too short for its decoder above, so their text is the event's name
         return "";
     }
 
