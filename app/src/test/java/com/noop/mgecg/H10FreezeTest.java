@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.137.0 (13 Dec 2026, H10 accelerometer): DAYLOG_SHA renewed on purpose (see its comment; H10AccTest proves the change is the tagged insertions only). Nothing else changed.
 // FILE VERSION 0.136.0 (12 Dec 2026, H10): NEW. FREEZE guard of the H10 build: the Bluetooth / H10 recorder file DayLogActivity.java and every other file that talks Bluetooth GATT
 // or Polar's PMD are byte-identical to 0.135.0 (b135); every file that builds or sends a strap command (Protocol, its users, the read probes, the restart) is byte-identical to 0.135.0
 // and no other file starts doing so; the new H10 classes call only existing PolarH10 statics and write none of its fields; no INTERNET permission; the golden test is unchanged.
@@ -20,8 +21,11 @@ public final class H10FreezeTest {
     private H10FreezeTest() {}
 
     static final String SRC = "app/src/main/java/com/noop/mgecg/";
-    /** SHA-256 of DayLogActivity.java in 0.135.0 (b135): PolarPmd, PolarH10, TraceMath and the Day logger screen. */
-    static final String DAYLOG_SHA = "a9c055a268759ed717d04b96e3fa7c736383009e3e4af37c9da08c2af7e84016";
+    /** SHA-256 of DayLogActivity.java: PolarPmd, PolarH10, TraceMath and the Day logger screen.
+     *  0.137.0 (13 Dec 2026): RENEWED ON PURPOSE for the H10 accelerometer (the owner's request of 13 Dec 15:09). Was a9c055a268759ed717d04b96e3fa7c736383009e3e4af37c9da08c2af7e84016
+     *  (0.135.0). The 0.137.0 change is insertions only, every one tagged '// 0.137.0 ACC' (lines) or between '// 0.137.0 ACC begin' / 'end' (blocks): H10AccTest strips them and checks that what
+     *  is left is the 0.135.0 file byte for byte (that hash), that each inserted line in an old path is gated by the setting, and that the ACC steps never touch the ECG's state. */
+    static final String DAYLOG_SHA = "03a1e86fdf4a9f783ac26d0a174f5e0d7786413b23838ce2e719f52a028af532";
     /** Every main-source file of 0.135.0 whose text contains BluetoothGatt, writeCharacteristic or PolarPmd, with its SHA-256 there. */
     static final String[][] BLE = {
         { "DayLogActivity.java", DAYLOG_SHA },
@@ -65,8 +69,8 @@ public final class H10FreezeTest {
         Map<String, String> text = new TreeMap<>();
         for (File f : fs) if (f.getName().endsWith(".java")) text.put(f.getName(), new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
 
-        // 1. the H10 recorder and the Day logger: byte-identical to 0.135.0
-        T.eq("DayLogActivity.java byte-identical to 0.135.0 (SHA-256)", DAYLOG_SHA, sha(new File(dir, "DayLogActivity.java")));
+        // 1. the H10 recorder and the Day logger: byte-identical to 0.135.0 plus the 0.137.0 ACC insertions (H10AccTest strips them back to 0.135.0)
+        T.eq("DayLogActivity.java = 0.135.0 + the 0.137.0 ACC insertions (SHA-256)", DAYLOG_SHA, sha(new File(dir, "DayLogActivity.java")));
 
         // 2. every file that talks Bluetooth GATT or Polar PMD: the same set as 0.135.0, each byte-identical
         Set<String> ble = new TreeSet<>();
