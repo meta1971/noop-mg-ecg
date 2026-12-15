@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.140.0 (15 Dec 2026): DAYLOG_SHA and the MainActivity.java pin renewed on purpose (see their comments; H10RetryTest / RawCaptureTest prove each change is its tagged insertions only). Nothing else changed.
+// FILE VERSION 0.139.0 (14 Dec 2026, H10 memory backup): DAYLOG_SHA renewed on purpose (see its comment; H10RecTest proves the change is the tagged H10REC insertions only). Nothing else changed.
 // FILE VERSION 0.137.0 (13 Dec 2026, H10 accelerometer): DAYLOG_SHA renewed on purpose (see its comment; H10AccTest proves the change is the tagged insertions only). Nothing else changed.
 // FILE VERSION 0.136.0 (12 Dec 2026, H10): NEW. FREEZE guard of the H10 build: the Bluetooth / H10 recorder file DayLogActivity.java and every other file that talks Bluetooth GATT
 // or Polar's PMD are byte-identical to 0.135.0 (b135); every file that builds or sends a strap command (Protocol, its users, the read probes, the restart) is byte-identical to 0.135.0
@@ -24,12 +26,18 @@ public final class H10FreezeTest {
     /** SHA-256 of DayLogActivity.java: PolarPmd, PolarH10, TraceMath and the Day logger screen.
      *  0.137.0 (13 Dec 2026): RENEWED ON PURPOSE for the H10 accelerometer (the owner's request of 13 Dec 15:09). Was a9c055a268759ed717d04b96e3fa7c736383009e3e4af37c9da08c2af7e84016
      *  (0.135.0). The 0.137.0 change is insertions only, every one tagged '// 0.137.0 ACC' (lines) or between '// 0.137.0 ACC begin' / 'end' (blocks): H10AccTest strips them and checks that what
-     *  is left is the 0.135.0 file byte for byte (that hash), that each inserted line in an old path is gated by the setting, and that the ACC steps never touch the ECG's state. */
-    static final String DAYLOG_SHA = "03a1e86fdf4a9f783ac26d0a174f5e0d7786413b23838ce2e719f52a028af532";
+     *  is left is the 0.135.0 file byte for byte (that hash), that each inserted line in an old path is gated by the setting, and that the ACC steps never touch the ECG's state.
+     *  0.139.0 (14 Dec 2026): RENEWED ON PURPOSE for the H10 memory backup (the owner's go-ahead of 14 Dec 10:56). Was 03a1e86fdf4a9f783ac26d0a174f5e0d7786413b23838ce2e719f52a028af532
+     *  (0.137.0 = 0.138.0). The 0.139.0 change is insertions only, every one tagged '// 0.139.0 H10REC' (lines) or between '// 0.139.0 H10REC begin' / 'end' (blocks): H10RecTest strips them
+     *  and checks that what is left is the 03a1e86f... file byte for byte, that each inserted line in an old path is gated by recSession, and that the glue never touches the ECG's state.
+     *  0.140.0 (15 Dec 2026): RENEWED ON PURPOSE for the H10 logger resilience (the owner's request of 14 Dec 10:56). Was d63b61aa59a64faff5e1a3dc274df12e49dbb34811a629ef7f7567ef51c7ded8 (0.139.0).
+     *  The 0.140.0 change is insertions only, tagged '// 0.140.0 H10RETRY' (1 line: failStop's first statement; 2 blocks: file header, retrySetup): H10RetryTest strips them and checks that what
+     *  is left is the d63b61aa... file byte for byte and that retrySetup keeps the session (no finishStop / failStop, wanted untouched) and only drops the link and posts the reconnect. */
+    static final String DAYLOG_SHA = "dd0bfc67bcba8cb1199b070672fa8aaf1c02352cda04866c990bc92d280edee2";
     /** Every main-source file of 0.135.0 whose text contains BluetoothGatt, writeCharacteristic or PolarPmd, with its SHA-256 there. */
     static final String[][] BLE = {
         { "DayLogActivity.java", DAYLOG_SHA },
-        { "MainActivity.java", "5dfd16e868056a9c77a6c3bde0178f90f5b8eff2c5e62856b66544c64bcab051" },
+        { "MainActivity.java", "66ea9fb1d6b89a7ec8bb77a3e687a8906f1bffc95522d321b2c4afcf206aad43" },      // 0.140.0: RENEWED ON PURPOSE for the timed raw motion capture (the owner's word 14 Dec 22:32). Was 5dfd16e8... (0.135.0 = 0.139.0); insertions only, tagged '// 0.140.0 RAWCAP': RawCaptureTest strips them back to 5dfd16e8... byte for byte and checks the commands are the 0.46.0 test's bodies only
     };
     /** The files that build or send strap commands in 0.135.0 (Protocol, its users, the read probes, the restart), with their SHA-256 there. MainActivity is pinned above. */
     static final String[][] STRAP_CMD = {

@@ -1,4 +1,7 @@
 package com.noop.mgecg;
+// FILE VERSION 0.140.0 (15 Dec 2026): the recorder checks read DayLogActivity.java with the 0.140.0 H10RETRY insertions taken out first (H10RetryTest checks them); the MainActivity.java pin renewed on purpose for the RAWCAP insertions (RawCaptureTest strips them back to 5dfd16e8...); nothing else changed.
+// FILE VERSION 0.139.0 (14 Dec 2026): the 0.135.0 comparison of DayLogActivity.java takes the 0.139.0 H10REC insertions out first (H10RecTest checks them); nothing else changed.
+// FILE VERSION 0.138.0 (14 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 13 (night split fix); nothing else changed.
 
 // FILE VERSION 0.137.0 (13 Dec 2026, H10 accelerometer): NEW. The Polar H10 accelerometer of 0.137.0 (the owner's request of 13 Dec 15:09): H10Acc's command bytes, the settings reply (an H10 offering
 // 25 / 50 / 100 / 200 Hz and 2 / 4 / 8 G -> 25 Hz, 16 bit, 8 G; refused, missing, cut short, odd setting types), the data frames (16 / 8 / 24-bit, cut frames, compressed and unknown frame
@@ -31,7 +34,7 @@ public final class H10AccTest {
     /** The strap side (WHOOP BLE, strap commands and probes, the strap's capture and events, the day log's stored formats, the ECG analysis), SHA-256 as in the staged 0.137.0 tree
      *  (0.136.0 main 5a66688 + StrapEvents of 0.137.0). The H10 accelerometer touches none of them. Renew a hash only on purpose, with a comment saying why. */
     static final String[][] STRAP_SIDE = {
-        { "MainActivity.java", "5dfd16e868056a9c77a6c3bde0178f90f5b8eff2c5e62856b66544c64bcab051" },
+        { "MainActivity.java", "66ea9fb1d6b89a7ec8bb77a3e687a8906f1bffc95522d321b2c4afcf206aad43" },      // 0.140.0: renewed on purpose: the timed raw motion capture, insertions tagged '0.140.0 RAWCAP' only (RawCaptureTest strips them back to 5dfd16e8...)
         { "Protocol.java", "f4852f0b62dd395af0dbe65259b7a6073612088407d30157451a7e578293ea5f" },
         { "StrapLock.java", "0917e3b1b14671f955d920155d98dc0738ac33da6368a5cdbb011628269b646c" },
         { "StrapEvents.java", "74104b96801f0a072411682faeaaa9f565abf89e11d492be2d0c643a2a9199ec" },
@@ -43,7 +46,7 @@ public final class H10AccTest {
         { "InReadingProbe.java", "1c1b617089d6073cc126568eb1593f253efbe886a91ec78ce74c7031bea3aa7e" },
         { "OpcodeReadProbe.java", "75ca4cc3d4c3a4291f58e46f195f23a6136d8c5a1aae5cb3c5d03449edab54ef" },
         { "BtRecovery.java", "558dfd3d211aa645e4e1d926f1121828c4f016238cc32b3b6e24d1e0e7fcef34" },
-        { "DayLog.java", "23909bcb0ca9bcc22e19e579fdd50fb9c34844443b43a1da396b37b1bda23591" },
+        { "DayLog.java", "ae78bffb60035fd56e43bfa7eefcebc80b281add80e6de6ac1f863023295a494" },      // 0.138.0: renewed on purpose: NIGHT_RULE 13 only (SleepNightSplitTest strips it back to 23909bcb...)
         { "EcgR16Analyzer.java", "85def352d8278cc16d435827473b09e4d838d84a622a5fc48e61957cce857315" },
     };
 
@@ -274,9 +277,10 @@ public final class H10AccTest {
     static final String TAG = "// 0.137.0 ACC";
 
     static void recorderSource() throws Exception {
-        String src = new String(Files.readAllBytes(T.repo(SRC + "DayLogActivity.java").toPath()), StandardCharsets.UTF_8);
+        String src = H10RecTest.strip(new String(Files.readAllBytes(T.repo(SRC + "DayLogActivity.java").toPath()), StandardCharsets.UTF_8), H10RetryTest.TAG, null, null, null);      // 0.140.0: the H10RETRY insertions out first (H10RetryTest checks them)
+        String srcAcc = H10RecTest.strip(src, H10RecTest.TAG, null, null, null);      // 0.139.0: the H10 memory backup's insertions (tagged '0.139.0 H10REC'; H10RecTest checks them) out first
         List<String> kept = new ArrayList<>(), single = new ArrayList<>(); StringBuilder blocks = new StringBuilder(); boolean in = false; int nBlocks = 0;
-        for (String ln : src.split("\n", -1)) {
+        for (String ln : srcAcc.split("\n", -1)) {
             String t = ln.trim();
             if (in) { if (t.startsWith(TAG + " end")) in = false; else blocks.append(ln).append('\n'); continue; }
             if (t.startsWith(TAG + " begin")) { in = true; nBlocks++; continue; }
