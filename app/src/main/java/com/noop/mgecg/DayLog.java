@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.138.0 (14 Dec 2026): (0.138.0 SPLITFIX) NIGHT_RULE 13: stored nights are rebuilt once with SleepNight night rule 13 (the night split fix, SleepNight.splitFix: a kept night takes in a close sleep block before / after it).
 // FILE VERSION 0.129.1 (10 Dec 2026): (SPO2MARK) NIGHT_RULE 12: stored nights are rebuilt once with the corrected SpO2 window rule (R18Codec.spo2Window). The 24-h summary counts SpO2 windows with Spo2.windows (one count; the edge count had no gap test) and drops 'sleep-only'.
 
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) the history ingest no longer calls StorageScreen.autoTrim (removed): nothing deletes H10 ECG files after a pull. Nothing else changed.
@@ -507,7 +508,8 @@ final class DayLog {
      *  9 (0.122.0, B122-N1) = SleepNight night rule 9 (frame bridge, main cluster, gap bridge, doze share, strap-off join) and the n_rec / partial columns.
      *  9 (0.122.0, B122-N2) = the vitals over asleep seconds (SleepNight.vitals) and SpO2 by Spo2's gated rule.
      *  10 (0.122.0, INT122) = both parts together (each part alone bumped 8 -> 9; 10 so a test build of either part also rebuilds its stored nights once). */
-    static final int NIGHT_RULE = 12;      // 0.129.1 (SPO2MARK): 12 = SpO2 windows by the LED-step rule (R18Codec.spo2Window); stored nights rebuilt once so 6 Dec on get their SpO2
+    static final int NIGHT_RULE = 13;      // 0.138.0 SPLITFIX: 13 = SleepNight night rule 13 (splitFix: a kept night takes in the nearest sleep block before it, <= 45 min, >= 60 min asleep, from 20:00, and after it, <= 45 min, >= 90 min asleep); stored nights rebuilt once
+    // was: NIGHT_RULE = 12;      // 0.129.1 (SPO2MARK): 12 = SpO2 windows by the LED-step rule (R18Codec.spo2Window); stored nights rebuilt once so 6 Dec on get their SpO2      // 0.138.0 SPLITFIX (was)
     // was: NIGHT_RULE = 11;      // 0.123.0 (RINGBUILD): 11 = the night's end, first sleep, low time, beat coverage and V3's stage minutes stored (COLS_123); one rebuild
     /** 0.121.0: one nightStats at a time: a rebuild now runs V3 once per stored night (about a second each), and two threads (Today's load, the daily thread, the ring
      *  pages) must not do it twice; a second caller waits, then reads the stored rows. */

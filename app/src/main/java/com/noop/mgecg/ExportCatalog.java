@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.140.0 (15 Dec 2026): the index lines of r18_minutes.csv (the three new end columns: heart rate re-timed 7 s, pulse lock held, cadence) and strap_events.csv (every event id;
+//   then the events kept only in the day database, src db). Nothing else changed.
 // FILE VERSION 0.123.0 (8 Dec 2026): (EXPORTFIX) an export is listed from its start: begin() saves its row as 'making' (with the part it is on), finish() as 'done', fail() as
 //   'failed' (its half-written files are deleted); the zip and every folder file stay pending (MediaStore IS_PENDING = 1) until each is complete. The files are streamed
 //   through ExportSink (no texts in memory, no zip in memory). The index can carry notes (the raw-heavy 7-day limit of All data, the 'For analysis' preset);
@@ -72,11 +74,11 @@ final class ExportCatalog {
         switch (shortName) {
             case "ecg_readings.csv": return "ECG readings saved by the app: time, heart rate, HRV, rhythm, grade";
             case "nights.csv": return "One row per night: sleep, resting heart rate, optical HRV, skin, breathing, SpO2";
-            case "r18_minutes.csv": return "Per minute from the strap's per-second records: heart rate, beat intervals, skin, steps, state, SpO2 byte, pulse lock, quality, motion";
+            case "r18_minutes.csv": return "Per minute from the strap's per-second records: heart rate, beat intervals, skin, steps, state, SpO2 byte, pulse lock, quality, motion; at the end hr_lead7_mean (heart rate byte 22 taken 7 s later: re-timed by the 7-s lag), lock_held_s (seconds with byte 108 not -128), cadence_b59 (median 60 / (byte 59 x 0.00502) over the seconds the step counter rose, byte 59 from 1 to 254: 255 = cap, left out; empty if none)";      // 0.140.0
             case "ecg_status.csv": return "Stored ECG, one row per second: quality, verdict, progress, HRV field, lead-off";
             case "v26.csv": return "Optical pulse packets (layout 26) summarised per second";
             case "pulse_wave.csv": return "Pulse-wave snapshots (layout 26, kept 30 days): one row per snapshot, pulse rate, amplitude, rise, width, breathing, quality";      // 0.119.0
-            case "strap_events.csv": return "Strap events with their raw payload, from the app log";
+            case "strap_events.csv": return "Strap events with their raw payload, every event id (3, 29, 63 and 124 too): the app log's rows, then the events kept only in the day database (src db: payload rebuilt from the stored body, sub-second unknown)";      // 0.140.0
             case "idx_runs.csv": return "Record counter against the strap clock: runs and gaps";
             case "export_info.csv": return "Counts and settings of this export";
             case "r16_fixture.json": return "Real, unedited stored-ECG frames with every decoded field (for decoder tests)";

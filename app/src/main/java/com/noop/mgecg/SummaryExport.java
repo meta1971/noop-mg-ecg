@@ -1,5 +1,15 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.140.0 (15 Dec 2026): (1) mg_strap_events.csv holds EVERY strap event id: the log rows no longer leave out 3 (battery), 29 (condition report), 63 (extended battery) and
+//   124 (skipEvent keeps nothing out; 0.137.0 stores 3 / 110 / 120 / 124 in daylog.db, but the export read only the log and dropped 3 / 63 there, so the 24h exports of 14 Dec had none);
+//   after the log rows come the events of daylog.db table strap_events (same period, by phone store time) that no log row of the export holds (key id + strap time + body, as the
+//   table's own key), src 'db', payload rebuilt from the stored body (00, strap time, sub-second 00 00, body length, body; sub_s empty). The table is read as it is: no schema change.
+//   export_info gains event_rows_db. (2) mg_r18_minutes.csv gains three columns at the very end (nothing else moves): hr_lead7_mean (mean of the heart rate byte 22 taken 7 s later,
+//   i.e. re-timed by the measured 7-s lag), lock_held_s (seconds with byte 108 != -128), cadence_b59 (median of 60 / (byte 59 x 0.00502) over the seconds where the step counter
+//   u16 at 57 rose against the record before it, at most 2 s earlier; byte 59 from 1 to 254, 255 = cap left out (review 140 L1); empty when none). Review 140 M6: a db row stored at
+//   phone time (strap clock not plausible) carries the strap's own clock from its stored text. (3) The key lines of the app log also take PROCESS_EXIT, LOGGER_HEALTH, LAST_CRASH,
+//   LOG_FILE_OPENED, LOGGER_ALARM and CAPTURE_ (why a process ended, written at the next start; the logger alarm's line; the timed raw motion capture), so a silent stretch like B / C on
+//   14 Dec 16:34-20:48 shows its cause.
 // FILE VERSION 0.129.0 (10 Dec 2026, review fix S 11): run() lets one export run at a time whichever screen starts it (HealthActivity's summary export did not go
 //   through ExportJob); a second gets 'An export is already being made'.
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) the raw-heavy parts (history files, app log lines, strap events, Include raw) also read the files the nightly archive packed:
@@ -139,8 +149,82 @@ final class SummaryExport {
                 + "stage_light_min,stage_deep_min,stage_rem_min,solid_bins,bins_total,logged_h,source_pull,waso_min,woke_5min,sure_wake_min," + OLD_RHR_COL;      // 0.121.0: waso..sure_wake; 0.122.0: OLD_RHR_COL (moved to the very end on export)
         static final String READINGS_HEADER = "start_local,start_unix,hr_bpm,hrv_ms,rhythm,grade,source_pull";
 
-        /** Event ids left out because they are frequent and already decoded well enough: 3 battery, 29 condition report, 63 extended battery, 124 ECG state. */
-        static boolean skipEvent(int id) { return id == 3 || id == 29 || id == 63 || id == 124; }
+        /** Event ids left out of mg_strap_events.csv. 0.140.0: none (3 battery, 29 condition report, 63 extended battery and 124 ECG state were left out until 0.139.0). */
+        static boolean skipEvent(int id) { return false; }
+
+        /** 0.140.0: the body of an event payload (hex, as payload_hex): bytes 9 .. 9 + min(u16 at 7, what is there), upper case, as StrapEvents.inner / its table keep it; null below 9 bytes. */
+        static String innerHex(String payloadHex) {
+            if (payloadHex == null) return null;
+            int nb = payloadHex.length() / 2;
+            if (nb < 9) return null;
+            int len;
+            try { len = Integer.parseInt(payloadHex.substring(14, 16), 16) | (Integer.parseInt(payloadHex.substring(16, 18), 16) << 8); } catch (Exception e) { return null; }
+            int n = Math.max(0, Math.min(len, nb - 9));
+            return payloadHex.substring(18, 18 + 2 * n).toUpperCase(Locale.US);
+        }
+
+        /** 0.140.0: the strap_events key of an event received at phone time ms: "id|strap ts|body" when the strap clock is plausible (as StrapEvents.store decides), else
+         *  "id|P<phone s>|body" (the table then keeps phone time); null for a payload below 9 bytes. */
+        static String eventKey(int id, long ms, String payloadHex) {
+            String in = innerHex(payloadHex);
+            if (in == null) return null;
+            long ts;
+            try { ts = Long.parseLong(payloadHex.substring(8, 10) + payloadHex.substring(6, 8) + payloadHex.substring(4, 6) + payloadHex.substring(2, 4), 16); } catch (Exception e) { return null; }
+            boolean plausible = ts > 1700000000L && ts < ms / 1000L + 86400L;
+            return id + "|" + (plausible ? String.valueOf(ts) : "P" + (ms / 1000L)) + "|" + in;
+        }
+
+        /** 0.140.0: notes one written mg_strap_events.csv row (from eventRow): its key in seen, its name in names (first one per id). Timer rows (0x1D) and short payloads are skipped. */
+        static void noteEvent(String row, java.util.Set<String> seen, java.util.Map<Integer, String> names) {
+            if (row == null) return;
+            String[] c = row.split(",", -1);
+            if (c.length < 10) return;
+            int id; long ms;
+            try { id = Integer.parseInt(c[1]); ms = Long.parseLong(c[0]); } catch (Exception e) { return; }
+            String k = eventKey(id, ms, c[c.length - 1]);
+            if (k != null) seen.add(k);
+            if (names != null && c.length == 10 && !c[2].isEmpty() && !names.containsKey(id)) names.put(id, c[2]);
+        }
+
+        /** 0.140.0: true when a log row of this export holds the daylog.db row (ts, id, inner, dec): the same key; a row the table stored at phone time (dec says the strap clock was
+         *  not plausible) matches a log row received within 3 s of it. */
+        static boolean dbSeen(java.util.Set<String> seen, int id, long ts, String inner, String dec) {
+            String in = inner == null ? "" : inner.toUpperCase(Locale.US);
+            if (dec != null && dec.contains("not plausible")) {
+                for (long d = -3; d <= 3; d++) if (seen.contains(id + "|P" + (ts + d) + "|" + in)) return true;
+                return false;
+            }
+            return seen.contains(id + "|" + ts + "|" + in);
+        }
+
+        /** 0.140.0: a mg_strap_events.csv row for an event kept only in daylog.db: log_ms = when the app stored it, src db, strap_ts = its ts, the payload rebuilt as the
+         *  log writes it (00, ts u32 little-endian, sub-second 00 00 (not kept by the table), body length u16, body), seq / sub_s / phone_minus_strap_s empty. */
+        static String dbEventRow(long ms, long ts, int id, String name, String inner) { return dbRow(ms, ts, String.valueOf(ts), id, name, inner); }
+
+        /** Review 140 (M6): as dbEventRow, but a row the table stored at phone time (dec: 'strap clock N not plausible, stored at phone time') gets the strap's own clock N
+         *  in strap_ts and payload bytes 1-4 (the table's ts is phone time, never written as a strap value); unreadable N: strap_ts empty, payload bytes 1-4 zero. */
+        static String dbEventRow(long ms, long ts, int id, String name, String inner, String dec) {
+            if (dec == null || !dec.contains("not plausible")) return dbEventRow(ms, ts, id, name, inner);
+            long st = strapClockOf(dec);
+            return st >= 0L ? dbRow(ms, st, String.valueOf(st), id, name, inner) : dbRow(ms, 0L, "", id, name, inner);
+        }
+
+        /** Review 140 (M6): N of 'strap clock N not plausible' in a stored decode text, or -1. */
+        static long strapClockOf(String dec) {
+            if (dec == null) return -1L;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("strap clock (\\d{1,10}) not plausible").matcher(dec);
+            if (!m.find()) return -1L;
+            long v = Long.parseLong(m.group(1));
+            return v <= 0xFFFFFFFFL ? v : -1L;
+        }
+
+        private static String dbRow(long ms, long payloadTs, String strapTsCol, int id, String name, String inner) {
+            String in = inner == null ? "" : inner.toUpperCase(Locale.US);
+            int n = in.length() / 2;
+            long ts = payloadTs;
+            String p = String.format(Locale.US, "00%02X%02X%02X%02X0000%02X%02X", ts & 0xff, (ts >> 8) & 0xff, (ts >> 16) & 0xff, (ts >> 24) & 0xff, n & 0xff, (n >> 8) & 0xff) + in.substring(0, 2 * n);
+            return ms + "," + id + "," + q(name) + ",,db," + strapTsCol + ",,," + (p.length() / 2) + "," + p;
+        }
 
         static String num(double v, int dec) {
             if (Double.isNaN(v) || Double.isInfinite(v)) return "";
@@ -642,7 +726,8 @@ final class SummaryExport {
         return out;
     }
 
-    static final String[] LOG_TOKENS = {"HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124"};      // 0.27.1
+    static final String[] LOG_TOKENS = {"HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",
+            "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_"};      // 0.27.1; 0.140.0: the last line (why a process ended, the logger alarm, the timed raw motion capture)
 
     /** 0.129.0 (SAFEKEEP): this run's unpacked copies of packed history files and app logs; null outside a run (exports run one at a time). */
     private static volatile List<File> UNPACKED;
@@ -704,7 +789,8 @@ final class SummaryExport {
     }
 
     // ------------------------------------------------------------------ per-minute summary of the per-second records (0.14.0)
-    static final String MIN_HEADER = "minute_unix,minute_local,seconds,hr_mean,hr_min,hr_max,beat_intervals,skin_c_mean,cell_c_mean,steps_end,activity_max,sleep_state_mode,spo2_percent_max,b82_status_max,pulse_lock_lost_pct,optical_quality_mean,accel_step_max_g";
+    static final String MIN_HEADER = "minute_unix,minute_local,seconds,hr_mean,hr_min,hr_max,beat_intervals,skin_c_mean,cell_c_mean,steps_end,activity_max,sleep_state_mode,spo2_percent_max,b82_status_max,pulse_lock_lost_pct,optical_quality_mean,accel_step_max_g"
+            + ",hr_lead7_mean,lock_held_s,cadence_b59";      // 0.140.0: three columns at the very end (nothing else moves)
 
     /** One minute of per-second records. Pure apart from the formatter; tested on the logged R18 fixture. */
     static final class Minutes {
@@ -713,8 +799,28 @@ final class SummaryExport {
         int n, hrN, hrMin, hrMax, rr, act, spo2, stat, lost, opt, skinN, steps;
         double hrSum, skinSum, cellSum, acc;
         int[] st = new int[4];
+        double leadSum; int leadN, cadN; double[] cad = new double[64];      // 0.140.0: hr_lead7_mean, cadence_b59
 
-        void reset(long m) { minute = m; n = 0; hrN = 0; hrMin = 999; hrMax = 0; rr = 0; act = 0; spo2 = 0; stat = 0; lost = 0; opt = 0; skinN = 0; steps = 0; hrSum = 0; skinSum = 0; cellSum = 0; acc = 0; st = new int[4]; }
+        void reset(long m) { minute = m; n = 0; hrN = 0; hrMin = 999; hrMax = 0; rr = 0; act = 0; spo2 = 0; stat = 0; lost = 0; opt = 0; skinN = 0; steps = 0; hrSum = 0; skinSum = 0; cellSum = 0; acc = 0; st = new int[4];
+            leadSum = 0; leadN = 0; cadN = 0; }
+
+        /** 0.140.0: the heart rate (byte 22) of the record 7 s after one of this minute's seconds (the strap heart rate re-timed by its measured 7-s lag). */
+        void lead(int hr) { leadSum += hr; leadN++; }
+
+        /** 0.140.0: a second whose step counter (u16 at 57) rose: its step interval byte 59 (x 0.00502 s) as steps a minute, 60 / (b59 x 0.00502); 0 is skipped.
+         *  Review 140 (L1): 255 and above too (u16 at 59 as R18Codec's step_interval; = byte 59 while byte 60 is 0): 255 piles up on rising seconds (INFERRED a cap, >= 1.28 s). */
+        void cadence(byte[] f) {
+            int b = R18Codec.u16(f, 59);
+            if (b <= 0 || b >= 255) return;
+            if (cadN == cad.length) cad = Arrays.copyOf(cad, cadN * 2);
+            cad[cadN++] = 60.0 / (b * 0.00502);
+        }
+
+        /** 0.140.0: the median of the first n values (the mean of the middle two for an even n). */
+        static double median(double[] v, int n) {
+            double[] c = Arrays.copyOf(v, n); Arrays.sort(c);
+            return n % 2 == 1 ? c[n / 2] : (c[n / 2 - 1] + c[n / 2]) / 2.0;
+        }
 
         void add(byte[] f) {
             int hr = R18Codec.hr(f);
@@ -741,8 +847,49 @@ final class SummaryExport {
             return minute * 60L + "," + lf.format(new Date(minute * 60000L)) + "," + n + ","
                     + (hrN > 0 ? String.format(L, "%.1f", hrSum / hrN) : "") + "," + (hrN > 0 ? hrMin : "") + "," + (hrN > 0 ? hrMax : "") + "," + rr + ","
                     + (skinN > 0 ? String.format(L, "%.2f", skinSum / skinN) : "") + "," + String.format(L, "%.1f", cellSum / n) + "," + steps + "," + act + "," + mode + "," + (spo2 > 0 ? spo2 : "") + "," + (stat > 0 ? stat : "") + ","
-                    + String.format(L, "%.0f", 100.0 * lost / n) + "," + String.format(L, "%.0f", opt / (double) n) + "," + String.format(L, "%.4f", acc) + "\n";
+                    + String.format(L, "%.0f", 100.0 * lost / n) + "," + String.format(L, "%.0f", opt / (double) n) + "," + String.format(L, "%.4f", acc)
+                    + "," + (leadN > 0 ? String.format(L, "%.1f", leadSum / leadN) : "") + "," + (n - lost) + "," + (cadN > 0 ? String.format(L, "%.1f", median(cad, cadN)) : "") + "\n";      // 0.140.0
         }
+    }
+
+    /** 0.140.0: the minutes pass over records in time order (one Minutes per minute). A minute's row is written once a record 7 s or more past its end has come, or at end(),
+     *  because its hr_lead7_mean takes the heart rates of the 7 s after it; rows stay in time order and the first 17 columns are as before. Pure apart from Minutes' formatter. */
+    static final class MinutePass {
+        private final Appendable out;
+        private Minutes m = new Minutes(), pend;
+        private final long[] sec = new long[16];                  // the seconds of the newest records by ts & 15: was there a record 7 s before this one?
+        private long prevTs = Long.MIN_VALUE;
+        private int prevSteps = -1;
+        long rows = 0;
+
+        MinutePass(Appendable out) { this.out = out; Arrays.fill(sec, Long.MIN_VALUE); }
+
+        /** One per-second record (R18Codec.isR18), oldest first; true when it starts a new minute. */
+        boolean rec(byte[] f) throws java.io.IOException {
+            long ts = R18Codec.ts(f), min = ts / 60L;
+            if (pend != null && ts - 7L >= (pend.minute + 1L) * 60L) { emit(pend); pend = null; }
+            boolean next = min != m.minute;
+            if (next) {
+                if (pend != null) emit(pend);
+                Minutes t = pend != null ? pend : new Minutes();
+                pend = m; m = t; m.reset(min);
+            }
+            int hr = R18Codec.hr(f);
+            if (hr > 0 && sec[(int) ((ts - 7L) & 15L)] == ts - 7L) {
+                long tm = (ts - 7L) / 60L;
+                if (tm == m.minute) m.lead(hr); else if (pend != null && tm == pend.minute) pend.lead(hr);
+            }
+            int st = R18Codec.steps(f);
+            boolean rose = prevSteps >= 0 && ts > prevTs && ts - prevTs <= 2L && st > prevSteps;
+            m.add(f);
+            if (rose) m.cadence(f);
+            prevSteps = st; prevTs = ts; sec[(int) (ts & 15L)] = ts;
+            return next;
+        }
+
+        void end() throws java.io.IOException { if (pend != null) emit(pend); pend = null; emit(m); m = new Minutes(); }
+
+        private void emit(Minutes x) throws java.io.IOException { String r = x.row(); if (!r.isEmpty()) { out.append(r); rows++; } }
     }
 
     static String r18Minutes(SQLiteDatabase db, long since) {
@@ -754,8 +901,8 @@ final class SummaryExport {
     /** 0.123.0: the minutes written row by row into out (nothing held); dl (null = none) gets every record for mg_day_load.csv in the same pass. {minute rows, records}. */
     static long[] r18Minutes(SQLiteDatabase db, long since, Appendable out, DayLoad dl, Progress pg) throws java.io.IOException {
         out.append(MIN_HEADER).append('\n');
-        Minutes m = new Minutes();
-        long rows = 0, recs = 0;
+        MinutePass mp = new MinutePass(out);      // 0.140.0
+        long recs = 0;
         long[] lohi = pg == null ? null : r18Span(db);
         if (lohi != null && since > lohi[0]) lohi[0] = since;
         Cursor q = db.rawQuery("SELECT rec FROM r18 WHERE ts >= ? ORDER BY ts", new String[] {String.valueOf(Math.max(0L, since))});
@@ -763,21 +910,14 @@ final class SummaryExport {
             while (q.moveToNext()) {
                 byte[] f = q.getBlob(0);
                 if (f == null || !R18Codec.isR18(f)) continue;
-                long ts = R18Codec.ts(f), min = ts / 60L;
-                if (min != m.minute) {
-                    String r = m.row();
-                    if (!r.isEmpty()) { out.append(r); rows++; }
-                    m.reset(min);
-                    if (pg != null && (rows & 0x3FF) == 0) pg.pct(pctOf(ts, lohi));
-                }
-                m.add(f);
+                long ts = R18Codec.ts(f);
+                if (mp.rec(f) && pg != null && (mp.rows & 0x3FF) == 0) pg.pct(pctOf(ts, lohi));
                 recs++;
                 if (dl != null) dl.add(ts, R18Codec.hr(f), R18Codec.steps(f), R18Codec.u8(f, 63), R18Codec.f32(f, 41));
             }
         } finally { q.close(); }
-        String r = m.row();
-        if (!r.isEmpty()) { out.append(r); rows++; }
-        return new long[] {rows, recs};
+        mp.end();
+        return new long[] {mp.rows, recs};
     }
 
 
@@ -1078,7 +1218,9 @@ final class SummaryExport {
         Collections.sort(logs, new Comparator<File>() {
             @Override public int compare(File a, File b) { return a.getName().compareTo(b.getName()); }
         });
-        int rows = 0, k = 0;
+        int rows = 0, k = 0, dbRows = 0;
+        java.util.Set<String> seen = new java.util.HashSet<>();                 // 0.140.0: the keys of the log rows written, so daylog.db adds only what the log lacks
+        Map<Integer, String> names = new HashMap<>();
         ExportSink.Part p = sink.part("mg_strap_events.csv");                   // 0.123.0: each row written as it is found
         try {
             p.write(Rows.EVENT_HEADER); p.write("\n");
@@ -1092,12 +1234,33 @@ final class SummaryExport {
                         if (row == null) continue;
                         p.write(row); p.write("\n");
                         rows++;
+                        Rows.noteEvent(row, seen, names);                       // 0.140.0
                     }
                 } finally { r.close(); }
                 pg.pct(100 * ++k / Math.max(1, logs.size()));
             }
+            dbRows = dbEvents(app, since, p, seen, names);                      // 0.140.0: then the stored events no log row holds (log packed, cut or never written)
         } finally { p.close(); }
-        info.append("log_files_read,").append(logs.size()).append('\n').append("event_rows,").append(rows).append('\n');
+        info.append("log_files_read,").append(logs.size()).append('\n').append("event_rows,").append(rows).append('\n').append("event_rows_db,").append(dbRows).append('\n');
+    }
+
+    /** 0.140.0: the rows of daylog.db table strap_events stored from phone time since (seconds; 0 = all) that no log row of this export holds (Rows.dbSeen), strap time order,
+     *  as Rows.dbEventRow. The table is read as it is (nothing created or changed); no table yet = no rows. */
+    private static int dbEvents(Context app, long since, ExportSink.Part p, java.util.Set<String> seen, Map<Integer, String> names) throws java.io.IOException {
+        int n = 0;
+        Cursor q;
+        try { q = DayLog.db(app).rawQuery("SELECT ts, id, ms, inner, dec FROM strap_events WHERE ms >= ? ORDER BY ts, id", new String[] {String.valueOf(Math.max(0L, since) * 1000L)}); }
+        catch (RuntimeException e) { return 0; }
+        try {
+            while (q.moveToNext()) {
+                long ts = q.getLong(0), ms = q.getLong(2); int id = q.getInt(1); String in = q.getString(3), dec = q.getString(4);
+                if (Rows.dbSeen(seen, id, ts, in, dec)) continue;
+                String nm = names.get(id);
+                p.write(Rows.dbEventRow(ms, ts, id, nm != null ? nm : StrapEvents.name(id), in, dec)); p.write("\n");      // review 140 M6: the strap's own clock for a phone-time row
+                n++;
+            }
+        } finally { q.close(); }
+        return n;
     }
 
     // ------------------------------------------------------------------ writing into Download/MGsummary

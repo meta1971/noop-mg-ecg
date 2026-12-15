@@ -8,6 +8,23 @@ package com.noop.mgecg;
 //   with the first ACC frame after the ECG file opened, closed whenever the ECG file closes: 30-min roll, readings-only gate, reconnect, STOP, failure). STOP sends 03 02 after the ECG stop's write.
 //   A refused, failed, unanswered or silent ACC is one log line: the ECG goes on as before (no failStop, no reconnect; the watchdog and the wake lock look at ECG frames only).
 // 0.137.0 ACC end
+// 0.139.0 H10REC begin (file header). The 0.139.0 change is insertions only: every line tagged '0.139.0 H10REC' after '//' and every block between the begin / end lines (H10RecTest strips them and gets 0.138.0's file back byte for byte).
+// FILE VERSION 0.139.0 (14 Dec 2026): H10 MEMORY BACKUP, the owner's go-ahead of 14 Dec 10:56 (a BLE change under the freeze, shipped alone). Setting 'H10 memory backup (fills gaps when the
+//   phone is away)' in this screen's H10 section (prefs h10 / rec, default ON, read at START; OFF or a preview = the 0.138.0 recorder exactly: every inserted line in an old path is gated by
+//   recSession). After the ECG start is accepted on a link (and the accelerometer has settled) the recorder hands the link to H10Rec, which uses the H10's file-transfer service (0xFEEE,
+//   H10Psftp) to keep ONE R-R recording (heart rate every 1 s when R-R is refused) in the H10's own memory, which goes on while the phone is out of range: status, fetch of an old
+//   exercise first, start; after a reconnect with 60 s or more without live data a fetch (appended to h10_rr_rec_<exercise start s>.csv); at STOP, before the link closes: stop, fetch,
+//   write, read back, remove from the H10 (at most 120 s; then finishStop as before). Its frames go out one at a time when no control-point write is open; its callbacks and
+//   notifications are routed to it before the ECG paths. A refused, failed or missing H10 memory is an 'H10MEM' log line: the ECG, the accelerometer, the watchdog and the wake lock
+//   never see it (no failStop, no reconnect, none of their fields written).
+// 0.139.0 H10REC end
+// 0.140.0 H10RETRY begin (file header). The 0.140.0 change is insertions only: every line tagged '0.140.0 H10RETRY' after '//' and every block between the begin / end lines (H10RetryTest strips them and gets 0.139.0's file back byte for byte).
+// FILE VERSION 0.140.0 (15 Dec 2026): H10 LOGGER RESILIENCE, the owner's request of 14 Dec 10:56. failStop on a session that has recorded (START pressed, at least one ECG frame received
+//   (frames > 0), STOP not pressed; review 140 M4: not for 'could not write the ECG file', which stops as before) no longer ends the session: it logs 'RETRY <why>: the session is kept ...', drops the link as onLost drops it (ECG / ACC files closed; the accelerometer and the H10 memory told
+//   through closeGatt, as after a lost link) and reconnects after 5, 10, 20, 40 s, then every 60 s (H10Retry; 5 s again once 60 s of ECG data followed an accepted start). The new link switches the
+//   notifications on and starts the ECG, the accelerometer and R-R as at START; the watchdog, the wake lock and the 0.139.0 H10 memory carry on as after a lost link. A failure before the
+//   session's first ECG frame still stops with its message, as before. 14 Dec: 'could not switch on notifications (status 133)' at 08:38:35 and 14:44:09 ended the logger until START.
+// 0.140.0 H10RETRY end
 // FILE VERSION 0.125.0 (8 Dec 2026): the H10 recorder holds a PARTIAL wake lock (with a 10-minute timeout, renewed every 4 minutes by its 2 s watchdog) while a recording is wanted, and gives it
 //   back at STOP / failure, so the watchdog and the reconnect keep ticking in deep sleep (31 Oct 22:22: 4 h lost with no log line). WakeHold decides; log lines WAKELOCK taken / renewed / released / error.
 //   The one deliberate change to this BLE layer since 0.113.0; the benefit is INFERRED, not measured.
@@ -95,6 +112,7 @@ public class DayLogActivity extends Activity {
     private Button h10Mode;
     private Button h10Preview;
     private Button h10Acc;      // 0.137.0 ACC: the 'H10 accelerometer' setting
+    private Button h10Rec;      // 0.139.0 H10REC: the 'H10 memory backup' setting
     private H10TraceView h10Trace;
     private boolean pendingPreview = false;
     private EditText sys, dia, pulse, note;
@@ -130,6 +148,8 @@ public class DayLogActivity extends Activity {
         col.addView(h10Mode);
         h10Acc = btn("", new View.OnClickListener() { @Override public void onClick(View v) { PolarH10.setAcc(DayLogActivity.this, !PolarH10.accPref(DayLogActivity.this)); refresh(); } });      // 0.137.0 ACC
         col.addView(h10Acc);      // 0.137.0 ACC
+        h10Rec = btn("", new View.OnClickListener() { @Override public void onClick(View v) { PolarH10.setRec(DayLogActivity.this, !PolarH10.recPref(DayLogActivity.this)); refresh(); } });      // 0.139.0 H10REC
+        col.addView(h10Rec);      // 0.139.0 H10REC
         col.addView(btn("OVERNIGHT: BATTERY SETTINGS", new View.OnClickListener() { @Override public void onClick(View v) {
             toast("Tap Battery, then choose Unrestricted");
             try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Throwable t) { toast("Open Settings > Apps > this app > Battery"); }
@@ -365,6 +385,7 @@ public class DayLogActivity extends Activity {
         h10Toggle.setText(PolarH10.wanted ? (prev ? "START RECORDING (preview is on)" : "H10 IS RECORDING (tap to stop)") : "START H10 RECORDING");
         h10Mode.setText(PolarH10.readingsOnlyPref(this) ? "H10 ECG FILES: ONLY DURING READINGS, R-R all day (tap for always)" : "H10 ECG FILES: ALWAYS, about 390 MB a day (tap for readings only)");
         h10Acc.setText(PolarH10.accPref(this) ? "H10 ACCELEROMETER: ON, x/y/z at 25 Hz beside the ECG files, about 4 MB an hour (tap for off; from the next START)" : "H10 ACCELEROMETER: OFF (tap for on; from the next START)");      // 0.137.0 ACC
+        h10Rec.setText(PolarH10.recPref(this) ? "H10 MEMORY BACKUP: ON (fills gaps when the phone is away): the H10 records R-R to its own memory, fetched after a gap of 60 s or more and at STOP (tap for off; from the next START)" : "H10 MEMORY BACKUP: OFF (fills gaps when the phone is away; tap for on; from the next START)");      // 0.139.0 H10REC
         h10Preview.setText(prev ? "STOP PREVIEW" : (PolarH10.wanted ? "(recording)" : "H10 LIVE PREVIEW (nothing is saved)"));
         h10Preview.setEnabled(!(PolarH10.wanted && PolarH10.recordToFile));
         String hs = PolarH10.status();
@@ -625,6 +646,7 @@ final class PolarH10 {
         recordToFile = true; log("preview -> recording");
         wakeTick();
         if (recording) set("RECORDING ECG");
+        if (recOn && !recSession) { recSession = true; recSessionStart(); }      // 0.139.0 H10REC: a preview turned into a recording uses the H10 memory too (setting on)
     }
 
     /** The newest samples (microvolts), oldest first; returns how many were copied. */
@@ -639,6 +661,7 @@ final class PolarH10 {
 
     public static synchronized void start(Context c, boolean record) {
         if (wanted) return;
+        if (recSession && recNeedFinish) { recNeedFinish = false; finishStop(); }      // 0.139.0 H10REC: START during its STOP sequence: the old session closes first, as STOP would have closed it
         app = c.getApplicationContext();
         readingsOnly = readingsOnlyPref(app);
         accOn = accPref(app); accSession = accOn; accStep = H10Acc.IDLE; accSamples = 0L; accFrames = 0L; accUnwritten = 0L; accLastMs = 0L; accBadLogged = 0; accDead = false; accWhy = "";      // 0.137.0 ACC
@@ -650,6 +673,7 @@ final class PolarH10 {
         openLog();
         log("START pressed (" + (recordToFile ? "recording" : "preview only") + "), Android " + Build.VERSION.SDK_INT + ", saved address " + addr);
         if (accSession) log("ACC on (setting 'H10 accelerometer'): asked for after each accepted ECG start, written beside the ECG files");      // 0.137.0 ACC
+        recOn = recPref(app); recSession = recOn && record; recSessionStart();      // 0.139.0 H10REC: the setting at START; a preview never uses the H10 memory
         wakeFailed = false; wakeTick();
         DayLogService.start(app);
         try { if (!btReceiverOn) { app.registerReceiver(btReceiver, new android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)); btReceiverOn = true; } } catch (Throwable ignored) { }
@@ -670,8 +694,10 @@ final class PolarH10 {
             try { writeCp(PolarPmd.STOP_ECG); log("TX stop ECG"); } catch (Throwable t) { log("stop write failed " + t); }
             if (accSession) accStopAfterEcg();      // 0.137.0 ACC: STOP ACC (03 02) once the ECG stop's write has called back
             set("stopping");
+            if (recSession && recAtStop()) return;      // 0.139.0 H10REC: the H10 memory's STOP sequence runs first and ends in finishStop (at most 120 s); else as before
             H.postDelayed(new Runnable() { @Override public void run() { finishStop(); } }, 600L);
         } else {
+            if (recSession) recUnreachable();      // 0.139.0 H10REC: no working link: the H10's recording runs on; the next START fetches it (log line only)
             finishStop();
         }
     }
@@ -695,6 +721,7 @@ final class PolarH10 {
         long now = System.currentTimeMillis();
         StringBuilder sb = new StringBuilder();
         sb.append(state);
+        if (recSession && rec.stopActive) return sb.append('\n').append(rec.statusLine(now)).toString();      // 0.139.0 H10REC: during its STOP sequence 'stopping' and the H10 memory line only (the ECG is stopped: no 'NO DATA' line)
         if (recording) {
             if (recordToFile) sb.append(String.format(Locale.UK, "\nrecorded %d s (%d samples) in this file", samples / 130L, samples));
             else sb.append("\npreview only: nothing is being saved");
@@ -715,6 +742,7 @@ final class PolarH10 {
             if (accSession) sb.append('\n').append(H10Acc.statusLine(accStep, accCfg[0], accSamples, accW != null, accWhy));      // 0.137.0 ACC (before the 'file' line, which H10Control.fileOf reads)
             if (recordToFile) sb.append("\nfile ").append(ecgPath);
         }
+        if (recSession && rec.show()) sb.append('\n').append(rec.statusLine(now));      // 0.139.0 H10REC: 'H10 memory: ...' (also after STOP: what was fetched)
         return sb.toString();
     }
 
@@ -933,6 +961,7 @@ final class PolarH10 {
     private static void closeGatt() {
         steps.clear(); cpChar = null; linkUp = false;
         if (accSession) accLinkGone();      // 0.137.0 ACC: every ACC step starts again on the next link
+        if (recSession) recLinkGone();      // 0.139.0 H10REC: the H10 memory's running step ends; it is checked again on the next link
         if (gatt != null) { try { gatt.disconnect(); } catch (Throwable ignored) { } try { gatt.close(); } catch (Throwable ignored) { } gatt = null; }
     }
 
@@ -965,6 +994,7 @@ final class PolarH10 {
         @Override public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
             synchronized (PolarH10.class) {
                 log("MTU " + mtu + " status " + status);
+                if (recSession && g == gatt && status == BluetoothGatt.GATT_SUCCESS) recMtu = mtu;      // 0.139.0 H10REC: the file service's frames are ATT MTU - 3 bytes
                 if (g == gatt) g.discoverServices();
             }
         }
@@ -997,6 +1027,7 @@ final class PolarH10 {
             synchronized (PolarH10.class) {
                 log("CCCD " + d.getCharacteristic().getUuid().toString().substring(4, 8) + " status " + status);
                 if (g != gatt) return;
+                if (recSession && recOwns(d.getCharacteristic().getUuid())) { recSwitched(d.getCharacteristic().getUuid(), status); return; }      // 0.139.0 H10REC: its own switches never reach failStop / nextStep
                 if (status != BluetoothGatt.GATT_SUCCESS) { failStop("could not switch on notifications (status " + status + ")"); return; }
                 nextStep();
             }
@@ -1005,6 +1036,7 @@ final class PolarH10 {
         @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
             synchronized (PolarH10.class) {
                 log("WRITE " + c.getUuid().toString().substring(4, 8) + " status " + status);
+                if (recSession && g == gatt && H10Psftp.MTU.equals(c.getUuid())) { recWritten(status); return; }      // 0.139.0 H10REC: its frames never reach the ECG start's failStop
                 if (status != BluetoothGatt.GATT_SUCCESS && wanted && g == gatt && !recording) failStop("ECG start was refused by the strap (write status " + status + ")");
                 if (accSession && g == gatt && PMD_CP.equals(c.getUuid())) accWritten(status);      // 0.137.0 ACC: the control point is free again
             }
@@ -1022,6 +1054,7 @@ final class PolarH10 {
 
     private static void route(UUID u, byte[] v) {
         synchronized (PolarH10.class) {
+            if (recSession && (H10Psftp.MTU.equals(u) || H10Psftp.D2H.equals(u))) { recNotify(u, v); return; }      // 0.139.0 H10REC: the file service's notifications (also during its STOP sequence)
             if (!wanted) return;
             if (PMD_DATA.equals(u)) onData(v);
             else if (PMD_CP.equals(u)) onCp(v);
@@ -1272,6 +1305,143 @@ final class PolarH10 {
     }
 
     // 0.137.0 ACC end
+    // 0.139.0 H10REC begin: the H10 memory backup's glue (H10Rec decides every step, H10Psftp holds the bytes). All of it runs inside the class lock (callbacks, the two Handler runnables below,
+    // start(), stop(), finishStop()). It writes only the rec* fields and the H10's file service (its own two notification switches and its request characteristic); it never stops, restarts
+    // or reconnects the ECG, never writes an ECG / ACC / link / watchdog / wake-lock field, never calls failStop, onLost, closeGatt, closeEcgFile, set, writeCp or wakeTick: a refused,
+    // failed or missing H10 memory is an 'H10MEM' log line. One exception, on purpose: when its STOP sequence is over it calls finishStop, as stop() did 600 ms after STOP before, and only
+    // while no new START came (!wanted) and the duty is still its own (recNeedFinish).
+    static volatile boolean recOn = true;                  // the setting 'H10 memory backup' (prefs h10 / rec, default ON)
+    static boolean recPref(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("rec", true); }
+    static void setRec(Context c, boolean v) { c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("rec", v).apply(); recOn = v; }
+    private static boolean recSession = false;             // the setting at START and a recording (not a preview): false = the 0.138.0 recorder exactly
+    private static boolean recBegun = false;               // H10Rec.begin was called on this link
+    private static boolean recNeedFinish = false;          // the STOP sequence holds the duty to call finishStop
+    private static long recUpMs = 0L;                      // when the tick first saw the ECG up on this link (0 = not yet)
+    private static long recGapFrom = 0L;                   // the last ECG frame before the previous link closed (0 = none: first link)
+    private static int recMtu = 23;                        // this link's ATT MTU (onMtuChanged)
+    private static final H10Rec rec = new H10Rec(new H10Rec.Port() {
+        @Override public boolean notifyOn(UUID ch) {
+            BluetoothGattCharacteristic c = recChar(ch);
+            if (c == null || !recLinkFree()) return false;
+            try {
+                BluetoothGattDescriptor d = c.getDescriptor(CCCD);
+                if (d == null || !gatt.setCharacteristicNotification(c, true)) return false;
+                boolean ind = (c.getProperties() & BluetoothGattCharacteristic.PROPERTY_NOTIFY) == 0 && (c.getProperties() & BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0;      // as the SDK: notify when offered, else indicate
+                d.setValue(ind ? BluetoothGattDescriptor.ENABLE_INDICATION_VALUE : BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                return gatt.writeDescriptor(d);
+            } catch (Throwable t) { log("H10MEM notification switch not sent: " + t); return false; }
+        }
+        @Override public boolean write(byte[] frame, boolean withResponse) {
+            BluetoothGattCharacteristic c = recChar(H10Psftp.MTU);
+            if (c == null || !recLinkFree()) return false;
+            try {
+                boolean quiet = !withResponse && (c.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0;      // as the SDK: without response when the characteristic allows it
+                c.setWriteType(quiet ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                c.setValue(frame);
+                return gatt.writeCharacteristic(c);
+            } catch (Throwable t) { log("H10MEM frame not sent: " + t); return false; }
+        }
+        @Override public void log(String s) { PolarH10.log(s); }
+        @Override public File dir() { return app.getExternalFilesDir(null); }
+        @Override public String get(String k) { try { return app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(k, ""); } catch (Throwable t) { return ""; } }
+        @Override public void put(String k, String v) { try { app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(k, v).apply(); } catch (Throwable ignored) { } }
+        @Override public void stopDone() { H.post(recFinish); }
+    }, null);
+
+    /** Once a second while a recording session with the setting runs (and during the STOP sequence): begin on a ready link, then H10Rec's timeouts and retries. */
+    private static final Runnable recTick = new Runnable() { @Override public void run() { synchronized (PolarH10.class) { recTickNow(); } } };
+    /** The end of the STOP sequence (or its safety limit): finishStop as stop() did before, unless a new START came or someone else already finished. */
+    private static final Runnable recFinish = new Runnable() { @Override public void run() { synchronized (PolarH10.class) {
+        if (wanted || !recNeedFinish) return;
+        recNeedFinish = false;
+        log("H10MEM closing the link (STOP)");
+        finishStop();
+    } } };
+
+    /** START, or a preview turned into a recording: the H10 memory starts again from nothing; only a recording with the setting on uses it. */
+    private static void recSessionStart() {
+        H.removeCallbacks(recTick); H.removeCallbacks(recFinish);
+        recBegun = false; recNeedFinish = false; recUpMs = 0L; recGapFrom = 0L;
+        try { rec.reset(); if (recSession) rec.start(System.currentTimeMillis()); } catch (Throwable t) { log("H10MEM internal error " + t); }
+        if (recSession) H.postDelayed(recTick, 1000L);
+    }
+
+    private static void recTickNow() {
+        if (!recSession) return;
+        long now = System.currentTimeMillis();
+        try {
+            if (wanted && recording && gatt != null && linkUp && !recBegun) {
+                if (recUpMs == 0L) recUpMs = now;
+                boolean accBusy = accSession && (accStep == H10Acc.ASK || accStep == H10Acc.ASKED || accStep == H10Acc.START || accStep == H10Acc.SENT);
+                if (H10Rec.ready(recUpMs, now, accBusy)) {
+                    recBegun = true;
+                    long gap = recGapFrom > 0L ? Math.max(0L, recUpMs - recGapFrom) : -1L;
+                    boolean bonded = false;
+                    try { bonded = gatt.getDevice().getBondState() == BluetoothDevice.BOND_BONDED; } catch (Throwable ignored) { }
+                    rec.begin(now, recChar(H10Psftp.MTU) != null, recMtu, gap, bonded);
+                }
+            }
+            rec.tick(now);
+        } catch (Throwable t) { log("H10MEM internal error " + t); }
+        if (recSession && (wanted || rec.stopActive)) { H.removeCallbacks(recTick); H.postDelayed(recTick, 1000L); }
+    }
+
+    /** The file service's characteristic u on this link (null: no link, no service). */
+    private static BluetoothGattCharacteristic recChar(UUID u) {
+        if (gatt == null) return null;
+        try { BluetoothGattService s = gatt.getService(H10Psftp.SERVICE); return s == null ? null : s.getCharacteristic(u); } catch (Throwable t) { return null; }
+    }
+
+    /** May the H10 memory write now? The link is up; while recording: the ECG has started, ACC is not mid-setup and has no control-point write open, and the ECG is not silent
+     *  for more than 5 s (the watchdog's turn). During the STOP sequence (!wanted) the ECG is stopped: only an open ACC write waits. Read only. */
+    private static boolean recLinkFree() {
+        if (gatt == null || !linkUp) return false;
+        if (accSession && (cpOpen || accStopPending)) return false;
+        if (!wanted) return true;
+        if (!recording) return false;
+        if (accSession && (accStep == H10Acc.ASK || accStep == H10Acc.ASKED || accStep == H10Acc.START || accStep == H10Acc.SENT)) return false;
+        long ref = Math.max(lastFrameMs, cpOkMs);
+        return ref <= 0L || System.currentTimeMillis() - ref <= 5000L;
+    }
+
+    private static boolean recOwns(UUID u) { return H10Psftp.MTU.equals(u) || H10Psftp.D2H.equals(u); }
+
+    private static void recSwitched(UUID u, int status) { try { rec.onNotifySwitch(u, status, System.currentTimeMillis()); } catch (Throwable t) { log("H10MEM internal error " + t); } }
+
+    private static void recWritten(int status) { try { rec.onWritten(status, System.currentTimeMillis()); } catch (Throwable t) { log("H10MEM internal error " + t); } }
+
+    private static void recNotify(UUID u, byte[] v) { try { rec.onNotify(u, v, System.currentTimeMillis()); } catch (Throwable t) { log("H10MEM internal error " + t); } }
+
+    /** STOP with the link up: true when the H10 memory's STOP sequence runs first (it ends in finishStop through recFinish; a safety post does it 15 s after its limit at the latest). */
+    private static boolean recAtStop() {
+        boolean take = false;
+        try { take = gatt != null && linkUp && rec.atStop(System.currentTimeMillis()); } catch (Throwable t) { log("H10MEM internal error " + t); }
+        if (!take) return false;
+        recNeedFinish = true;
+        H.removeCallbacks(recTick); H.postDelayed(recTick, 1000L);
+        H.postDelayed(recFinish, H10Rec.STOP_MS + 15000L);
+        return true;
+    }
+
+    /** STOP with no working link (log line only). */
+    private static void recUnreachable() { try { rec.unreachableAtStop(); } catch (Throwable t) { log("H10MEM internal error " + t); } }
+
+    /** The link is closed: H10Rec ends its running step; the gap to the next link counts from this link's last ECG frame. A STOP sequence cut off here closes as before. */
+    private static void recLinkGone() {
+        if (recUpMs > 0L && lastFrameMs > 0L) recGapFrom = lastFrameMs;
+        recUpMs = 0L; recBegun = false; recMtu = 23;
+        boolean cut = false;
+        try { cut = rec.linkGone(System.currentTimeMillis()); } catch (Throwable t) { log("H10MEM internal error " + t); }
+        if (cut && recNeedFinish) H.post(recFinish);
+    }
+
+    /** finishStop runs (from the STOP sequence or any other path): the STOP duty is over; the tick stops. */
+    private static void recFinishing() {
+        recNeedFinish = false;
+        H.removeCallbacks(recFinish); H.removeCallbacks(recTick);
+        try { rec.recorderStopped(); } catch (Throwable t) { log("H10MEM internal error " + t); }
+    }
+    // 0.139.0 H10REC end
     // ------------------------------------------------------------------ losing and ending
 
     private static void onLost(int status) {
@@ -1358,6 +1528,7 @@ final class PolarH10 {
     }
 
     private static void failStop(String msg) {
+        if (H10Retry.keep(wanted, frames > 0L, msg)) { retrySetup(msg); return; }      // 0.140.0 H10RETRY: a session that has received ECG is not ended by a failed link step: link dropped, reconnect with backoff (review 140 M4: first frame, not storage)
         log("FAIL " + msg);
         wanted = false;
         H.removeCallbacks(notifyTick); H.removeCallbacks(scanTimeout); H.removeCallbacks(reconnect); H.removeCallbacks(watchdog);
@@ -1366,10 +1537,31 @@ final class PolarH10 {
         set("STOPPED: " + msg);
     }
 
+    // 0.140.0 H10RETRY begin: failStop's other road, for a session that has recorded (H10Retry.keep). The session stays (wanted, the wake lock, the watchdog, the H10 memory's session);
+    // the link goes as onLost drops it (closeGatt also tells the accelerometer and the H10 memory, closeEcgFile closes the ECG / ACC files) and reconnect runs after the backoff.
+    private static int retryFails = 0;
+    private static long retryLastMs = 0L;
+    private static void retrySetup(String msg) {
+        retryFails = H10Retry.nextFails(retryFails, retryLastMs, H10Retry.okAfterData(cpOkMs, lastFrameMs), sessionStamp * 1000L);      // review 140 M4: reset only after 60 s of ECG data
+        retryLastMs = System.currentTimeMillis();
+        long d = H10Retry.delayMs(retryFails);
+        log(H10Retry.line(msg, retryFails, d, accSession, recSession));
+        stopScan();
+        H.removeCallbacks(connectTimeout); H.removeCallbacks(autoTimeout);
+        closeGatt();
+        closeEcgFile();
+        recording = false;
+        set(H10Retry.status(msg, d));
+        H.removeCallbacks(reconnect);
+        H.postDelayed(reconnect, d);
+    }
+
+    // 0.140.0 H10RETRY end
     private static void finishStop() {
         synchronized (PolarH10.class) {
             wanted = false; recording = false;
             wakeTick();
+            if (recSession) recFinishing();      // 0.139.0 H10REC: its STOP duty ends here (whoever called finishStop)
             try { if (btReceiverOn && app != null) { app.unregisterReceiver(btReceiver); } } catch (Throwable ignored) { } btReceiverOn = false;
             closeGatt();
             closeEcgFile();

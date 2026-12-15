@@ -1,5 +1,15 @@
 package com.noop.mgecg;
 
+// 0.140.0 RAWCAP begin (file header). The 0.140.0 change is insertions only: every line tagged '0.140.0 RAWCAP' after '//' and every block between the begin / end lines (RawCaptureTest strips them and gets 0.137.0's file back byte for byte).
+// FILE VERSION 0.140.0 (15 Dec 2026): TIMED RAW MOTION CAPTURE, the owner's word 14 Dec 22:32 (a strap capture change). rawCaptureStart / rawCaptureStop (You > Settings > Research and tests):
+//   START = START_RAW_DATA 81 [01], then 600 ms later TOGGLE_IMU_MODE 106 [01 01] (the 0.46.0 'Live motion capture (test)' bodies and order, its revision-1 path); STOP = 106 [01 00], then 400 ms
+//   later STOP_RAW_DATA 82 [01] (the stale-stream guard's bodies and order). Start time and length in prefs raw_capture (RawCapture); the stop goes out at the timer's end, on the user's Stop, or
+//   at the first check after a (re)connect (20 s after GATT_CONNECTED) or a 15-minute logger alarm once past its time (CAPTURE_CLEANUP). START is never sent again on a reconnect. While a
+//   capture runs, sendPuffinPayload holds every other 81 / 82 / 106 (the ECG reading's motion request and its stop, the stale-stream guard): a second START is not idempotent and a stop would
+//   end the capture. Log lines CAPTURE_START / CAPTURE_STOP / CAPTURE_CLEANUP / CAPTURE_CONTINUES / CAPTURE_HOLD, with the flash backlog (newest event 29, newest data range) at start and stop.
+//   Review 140: H1 the capture's live frames go to live_imu_*.bin when no reading runs; H2 no stop pair inside an ECG reading (waits in 15-s steps; Stop refused); M1 the pair is repeated
+//   once after the next connection (CAPTURE_STOP_REPEAT) before the capture is cleared; M2 START only with the day logger on.
+// 0.140.0 RAWCAP end
 // FILE VERSION 0.130.0 (11 Dec 2026): (keep ALL data) pruneLiveImu removed: live_imu_*.bin files (3 MB each, live IMU frames with no ECG capture open) are no longer deleted past the newest 5. Capture, BLE and stored formats untouched.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the legacy lines follow the report's HRV gate (EcgReport.hrvShown: Regular / Early beats, not the AF regime, 30 NN pairs over 30 s):
 //   the history entry stores hrvShown and its line says 'HRV not shown' when false (older entries without the flag print as before), the STORED 500 Hz log line and the
@@ -839,6 +849,7 @@ public class MainActivity extends NewLookActivity {
                 liveRxCount = 0;
                 clockRetried = false;
                 imuGuardDone = false;
+                mainH.postDelayed(() -> rawCapCheck("reconnect"), 20000L);      // 0.140.0 RAWCAP: a capture left on is stopped once past its time; START is never sent again
                 lastStrapRxMs = System.currentTimeMillis();   // 0.7.3: link watchdog
                 BtRecovery.ok("strap");
                 updateStatus("● CONNECTED");
@@ -6524,6 +6535,7 @@ public class MainActivity extends NewLookActivity {
             logRaw("TX_BLOCKED_FORBIDDEN_OPCODE cmd=" + cmd + " name=" + name);
             return;
         }
+        if (RawCapture.holds(cmd, name, RawCapture.running(this, System.currentTimeMillis()))) { logRaw("CAPTURE_HOLD " + name + " not sent: the timed raw motion capture runs (a second start is not idempotent, a stop would end it)"); return; }      // 0.140.0 RAWCAP
         if (gatt == null || cmdWrite == null) {
             line("NOT CONNECTED");
             return;
@@ -9307,6 +9319,7 @@ public class MainActivity extends NewLookActivity {
             byte[] value) {
 
         if (value.length >= 1584 && value.length > 9 && (value[9] & 0xff) == 16) { handleLiveRawR16(value); return; }     // 0.16.0 TEST: live raw 500 Hz (command 126)
+        if (value.length == 1244 && (value[9] & 0xff) == 21 && !ecgSessionRunning && RawCapture.active(this)) { LiveMotion.feed(value, System.currentTimeMillis()); saveLiveImuFragment(value); return; }      // 0.140.0 RAWCAP: (review 140 H1) the capture's frames go to live_imu_*.bin when no reading runs, never into the last reading's realtime_ecg_bin
         if (value.length == 1244 && (value[9] & 0xff) == 21) { if (!imuCmdSent) imuBeforeCmd = true; LiveMotion.feed(value, System.currentTimeMillis()); RingGuard.feed(value, System.currentTimeMillis()); if (realtimeEcgBinaryFile != null) saveRealtimeEcgFragment(value); else saveLiveImuFragment(value); return; }      // 0.46.1: live IMU (R21), only arrives when the test switch asked for it; kept in the live-frame file, not fed to the ECG fragment path
         realtimeEcgFragments.add(value);
         realtimeEcgTotalBytes += value.length;
@@ -11776,6 +11789,114 @@ public class MainActivity extends NewLookActivity {
      * 0.22.1: the screen was closed (swipe-away, Back) while a reading ran. Nothing is watching it, the 10 minute auto-restart would keep it going for hours (27 Oct: 07:35 to 10:11)
      * and no report can come out of it, so it is stopped cleanly: generation stop, then the toggles off. No analysis (the screen that would show it is gone).
      */
+    // 0.140.0 RAWCAP begin: the timed raw motion capture (RawCapture keeps the state and decides; the bodies are the 0.46.0 test's and the stale-stream guard's).
+    // Review 140: H2 no stop pair inside an ECG reading (the timed stop waits in 15-s steps, the user's Stop is refused); M1 the capture stays marked after the stop pair (RESEND)
+    // and the pair goes out once more at the first check after the next connection, then it is cleared; M2 START only with the day logger on.
+    private final Runnable rawCapTimer = new Runnable() { @Override public void run() { rawCapCheck("timer"); } };
+    private final Runnable rawCapAfterReading = new Runnable() { @Override public void run() { rawCapCheck("after_reading"); } };
+    private final Runnable rawCapResend = new Runnable() { @Override public void run() { rawCapCheck("resend"); } };
+
+    /** RawCapture.OK when started, else LOGGER_OFF / NOT_CONNECTED / READING / ALREADY / PULLING. Main thread. */
+    static int rawCaptureStart(Context c, int minutes) {
+        final MainActivity m = instance != null ? instance : headless;
+        long now = System.currentTimeMillis();
+        int r = RawCapture.startRefusal(DayLog.enabled(c), m != null && m.gatt != null && m.cmdWrite != null, !RawCapture.startable(RawCapture.state(c, now)), m != null && m.ecgSessionRunning, m != null && m.pullAckActive);
+        if (r != RawCapture.OK) return r;
+        int min = RawCapture.duration(minutes);
+        RawCapture.begin(m, now, min);
+        m.mainH.removeCallbacks(m.rawCapResend);
+        m.rawCapLog("CAPTURE_START", "user", now, min);
+        m.sendPuffinPayload(81, new byte[] { 1 }, "START_RAW_DATA " + RawCapture.LABEL);
+        m.mainH.postDelayed(() -> m.sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON " + RawCapture.LABEL), 600);
+        m.mainH.removeCallbacks(m.rawCapTimer);
+        m.mainH.postDelayed(m.rawCapTimer, RawCapture.remainingMs(m, now) + 1000L);
+        return RawCapture.OK;
+    }
+
+    /** RawCapture.OK (stopped now, or with no link: at the first check after the next connection), READING (not inside an ECG reading) or NONE. Main thread. */
+    static int rawCaptureStop(Context c) {
+        if (RawCapture.startable(RawCapture.state(c, System.currentTimeMillis()))) return RawCapture.NONE;
+        final MainActivity m = instance != null ? instance : headless;
+        if (m != null && m.ecgSessionRunning) return RawCapture.READING;      // review 140 H2
+        if (m != null && m.gatt != null && m.cmdWrite != null) { m.rawCapEnd("CAPTURE_STOP", "user"); return RawCapture.OK; }
+        RawCapture.stopWhenLinked(c, System.currentTimeMillis());
+        appLog("CAPTURE_STOP why=user: the strap is not connected; the stop goes out at the first check after the next connection (CAPTURE_CLEANUP)");
+        return RawCapture.OK;
+    }
+
+    /** The 15-minute logger alarm (any thread): the check on the screen that holds the strap link, when one does. */
+    static void rawCaptureAlarm(Context c) {
+        try {
+            if (RawCapture.state(c, System.currentTimeMillis()) == RawCapture.IDLE) return;
+            final MainActivity m = instance != null ? instance : headless;
+            if (m != null) m.mainH.post(() -> m.rawCapCheck("alarm"));
+        } catch (Throwable ignored) { }
+    }
+
+    /** Timer, alarm, (re)connect, after a reading. In its time: the timer re-armed, nothing sent. Past its time: the stop pair (CAPTURE_STOP / CAPTURE_CLEANUP), or wait for the
+     *  link / the end of a running ECG reading. Stop pair sent (RESEND): once more at the first check after the next connection (CAPTURE_STOP_REPEAT), then cleared. */
+    private void rawCapCheck(String why) {
+        try {
+            long now = System.currentTimeMillis();
+            int st = RawCapture.state(this, now);
+            if (st == RawCapture.IDLE) return;
+            if (st == RawCapture.RUNNING) {
+                long rem = RawCapture.remainingMs(this, now);
+                mainH.removeCallbacks(rawCapTimer);
+                mainH.postDelayed(rawCapTimer, rem + 1000L);
+                if ("reconnect".equals(why)) logRaw("CAPTURE_CONTINUES after the reconnect: " + (rem / 60000L) + " min left; START not sent again");
+                return;
+            }
+            if (st == RawCapture.RESEND) {
+                if (!"reconnect".equals(why) && !"resend".equals(why)) return;
+                if (gatt == null || cmdWrite == null) return;
+                if (ecgSessionRunning) { mainH.removeCallbacks(rawCapResend); mainH.postDelayed(rawCapResend, 15000L); if (!"resend".equals(why)) logRaw("CAPTURE_STOP_WAITS why=" + why + ": an ECG reading runs; the repeated stop goes out after it"); return; }
+                rawCapRepeat(why);
+                return;
+            }
+            if (gatt == null || cmdWrite == null) { logRaw("CAPTURE_STOP_WAITS why=" + why + ": past its time and the strap is not connected; the stop goes out at the first check after the next connection"); return; }
+            if (ecgSessionRunning) { mainH.removeCallbacks(rawCapAfterReading); mainH.postDelayed(rawCapAfterReading, 15000L); if (!"after_reading".equals(why)) logRaw("CAPTURE_STOP_WAITS why=" + why + ": an ECG reading runs; the stop goes out after it"); return; }      // review 140 H2
+            rawCapEnd("reconnect".equals(why) || "alarm".equals(why) ? "CAPTURE_CLEANUP" : "CAPTURE_STOP", why);
+        } catch (Throwable ignored) { }
+    }
+
+    /** The stop: marked as sent (RESEND: the hold is off, the capture stays marked), the line, then the stop pair. */
+    private void rawCapEnd(String kind, String why) {
+        long start = RawCapture.startMs(this);
+        int min = RawCapture.minutes(this);
+        mainH.removeCallbacks(rawCapTimer); mainH.removeCallbacks(rawCapAfterReading);
+        RawCapture.stopSentNow(this, System.currentTimeMillis());
+        rawCapLog(kind, why + "; the stop pair is sent once more after the next connection", start, min);
+        rawCapStopPair();
+    }
+
+    /** Review 140 M1: the stop pair once more, after the next connection; then the capture is cleared. */
+    private void rawCapRepeat(String why) {
+        long start = RawCapture.startMs(this);
+        int min = RawCapture.minutes(this);
+        mainH.removeCallbacks(rawCapResend);
+        RawCapture.clear(this);
+        rawCapLog("CAPTURE_STOP_REPEAT", why + ": the stop pair once more after the connection, capture cleared", start, min);
+        rawCapStopPair();
+    }
+
+    /** 106 [01 00], 400 ms later 82 [01] (never inside an ECG reading). */
+    private void rawCapStopPair() {
+        sendPuffinPayload(106, new byte[] { 1, 0 }, "TOGGLE_IMU_MODE_OFF " + RawCapture.LABEL);
+        mainH.postDelayed(() -> { if (!ecgSessionRunning) sendPuffinPayload(82, new byte[] { 1 }, "STOP_RAW_DATA " + RawCapture.LABEL); }, 400);
+    }
+
+    /** The CAPTURE_ line with the flash backlog, written off the main thread (one database read: the newest event 29). */
+    private void rawCapLog(final String kind, final String why, final long start, final int min) {
+        final long now = System.currentTimeMillis();
+        final android.content.SharedPreferences b = getSharedPreferences("backlog", MODE_PRIVATE);
+        DayLog.bg(() -> {
+            String ev = null;
+            try { ev = StrapEvents.lastDec(MainActivity.this, 29); } catch (Throwable ignored) { }
+            logRaw(RawCapture.line(kind, why, start, min, now, RawCapture.backlog(ev, b.getLong("write", -1L), b.getLong("read", -1L), b.getLong("behind", -1L), b.getLong("at_ms", 0L))));
+        });
+    }
+    // 0.140.0 RAWCAP end
     /** 0.46.0 TEST: undo the live IMU request after an ECG stop (106 [00 00], then STOP_RAW_DATA 82, which the official WHOOP Labs code sends, decode log 1121), and stop the raw capture. No-op unless the test switch is on. */
     private void imuTestStop() {
         try {

@@ -15,6 +15,7 @@ import java.util.List;
  * lying down (heart rate and posture stay as in sleep), not standing, and no staging method has been validated
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.138.0 (14 Dec 2026): (0.138.0 SPLITFIX) night rule 13 (DayLog.NIGHT_RULE 13): clusters() joins to each kept night the nearest pass-1 cluster before it (gap <= 45 min, >= 60 min asleep, starting 20:00-11:59 London) and after it (gap <= 45 min, >= 90 min asleep), repeated outward (splitFix); review fix R1: mainCluster passes its window's first record (EdgeGaps), so a block the window cut (its start not seen) is never pre-joined; everything else unchanged.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): Night.beatCoverPct = the share of asleep seconds with a gate-ok beat interval (worked out in vitals(), so it follows the p60 mask);
 //   Recovery v2 counts HRV and breathing half under 70 % and leaves them out under 50 % (REC2). No other number changes.
 // FILE VERSION 0.122.0 (7 Dec 2026): (INT122, POST HOC) DOZE_SHARE 0.60 -> 0.30 after B122-N1's lab bench: 0.60 called real sleep a nap on 4 of 60 HMC nights, 0.30 on 1;
@@ -224,6 +225,98 @@ final class SleepNight {
         if (2 * n < gap) return 10 * c[0] <= n ? BR_OFF : BR_NONE;
         return 5 * (c[2] + c[3]) >= 4 * n && 10 * c[0] <= n ? BR_UP : BR_NONE;
     }
+    // 0.138.0 SPLITFIX begin
+
+    // ------------------------------------------------------------------ 0.138.0 (14 Dec 2026): the night split fix (night rule 13, DayLog.NIGHT_RULE 13)
+    // OBSERVED on his data (MG_hunt138 N1, MG_nightsplit): the Rest page showed the night of 12-13 Dec as 01:34-08:29 although he slept from about 23:40. Pass 1 joins over more
+    // than 30 min only when the later block is night-sized AND the earlier part holds DOZE_SHARE of its sleep (0.122.0 F1): the block 23:40-01:10 (1 h 29 asleep) is under 30 % of
+    // the 6-h night after a 37-min wake, so it stayed a cluster of its own and fell to the night-sized filter. The mirror case, 31 Oct: the block 05:16-07:53 (157 min asleep)
+    // after a 37-min wake (04:39-05:16) was dropped (not night-sized, gap over 30 min, no BR_UP / BR_OFF). In 54 nights of copy A these were the only early loss and the
+    // largest late loss. Now, after pass 1 and pass 2 and before the night-sized filter, each kept night takes in the nearest pass-1 cluster before it and after it when it
+    // is close and holds enough sleep (splitFix); the older joins, analyse() and every other rule are unchanged.
+    /** Pre-join: the nearest earlier pass-1 cluster joins a kept night when it ends at most this long before the night's start (45 min). */
+    static final long PRE_JOIN_GAP_S = 2700L;
+    /** Pre-join: ... and holds at least this much sleep (60 min of SLEEP seconds; the 12-13 Dec block held 89 min, a 40-min doze before bed stays a nap). */
+    static final long PRE_JOIN_MIN_S = 3600L;
+    /** Pre-join, the evening guard: ... and starts at or after 20:00 London time (an afternoon or early-evening doze never joins). */
+    static final int PRE_JOIN_FROM_H = 20;
+    /** The evening guard's other end: a start from 12:00 to 19:59 London is an afternoon or early-evening doze; from 20:00 through the night to 11:59 it can join. */
+    static final int PRE_JOIN_TO_H = 12;
+    /** The evening guard's clock: Europe/London (GMT / BST), fixed, so the rule does not move with the phone's or a test machine's zone. */
+    static final java.util.TimeZone PRE_JOIN_TZ = java.util.TimeZone.getTimeZone("Europe/London");
+    /** Post-join: the nearest later pass-1 cluster joins a kept night when it starts at most this long after the night's end (45 min). */
+    static final long POST_JOIN_GAP_S = 2700L;
+    /** Post-join: ... and holds at least this much sleep (90 min of SLEEP seconds; keeps decode log 123.3 test 7 standing: a 35-min wake, then about 1 h of sleep = a nap). */
+    static final long POST_JOIN_MIN_S = 5400L;
+    /** Review fix R1 (14 Dec 2026): analyse() re-clusters its own window (records from 2 h before the cluster, mainCluster), and the window can cut a block's start: a sofa
+     *  doze 19:45-21:30 before bed at 22:10 is seen from 20:10 there, so its start passed the evening guard although the whole log refused it (bed shown 20:21, not 22:10).
+     *  A pre-join is therefore refused for a unit starting within this long after the window's first record (a cluster joins blocks up to 30 min apart, a block's SLEEP
+     *  seconds up to 10 min apart, so a cut unit starts at most 40 min into the window). Only mainCluster passes an edge; the whole-log callers have none. */
+    static final long PRE_JOIN_EDGE_S = NAP_GUARD_S + 600L;
+    /** Review fix R1: gap states with the time of the window's first record (mainCluster). Counts are those of the wrapped gap states. */
+    static final class EdgeGaps implements GapStates {
+        final GapStates g; final long edgeTs;
+        EdgeGaps(GapStates g, long edgeTs) { this.g = g; this.edgeTs = edgeTs; }
+        @Override public long[] counts(long afterTs, long beforeTs) { return g == null ? null : g.counts(afterTs, beforeTs); }
+    }
+    /** Review fix R1: the window edge carried by g, Long.MIN_VALUE (no edge) for plain gap states or null. */
+    static long edgeOf(GapStates g) { return g instanceof EdgeGaps ? ((EdgeGaps) g).edgeTs : Long.MIN_VALUE; }
+
+    /** 0.138.0: true when ts (unix s) is from 20:00 to 11:59 London time (PRE_JOIN_FROM_H .. PRE_JOIN_TO_H), the evening guard of the pre-join. */
+    static boolean eveningStart(long ts) {
+        long sod = Math.floorMod(ts + PRE_JOIN_TZ.getOffset(ts * 1000L) / 1000L, 86400L);
+        return sod >= PRE_JOIN_FROM_H * 3600L || sod < PRE_JOIN_TO_H * 3600L;
+    }
+
+    /** 0.138.0: the night split fix. joined = pass 2's clusters, first = pass 1's clusters as they were before pass 2 (sorted, more than 30 min apart). The units, in time
+     *  order: each night-sized cluster of joined whole (a kept night), every pass-1 cluster that lies in no kept night on its own. For each kept night N, earliest first: the
+     *  unit just before N joins it when it ends at most PRE_JOIN_GAP_S before N's start, holds at least PRE_JOIN_MIN_S of sleep and starts 20:00-11:59 London (eveningStart);
+     *  the unit just after N joins it when it starts at most POST_JOIN_GAP_S after N's end and holds at least POST_JOIN_MIN_S of sleep; repeated while a join holds (a chain).
+     *  A joined unit's sleep seconds add to N's; start / end move. Returns the kept nights (a night nothing joined is the same array as in joined). When no unit qualifies the
+     *  result is what the night-sized filter of 0.137.0 kept; when the two lists do not fit together (never seen) joined is returned as it is. Never throws on sorted input. */
+    static List<long[]> splitFix(List<long[]> joined, List<long[]> first) { return splitFix(joined, first, Long.MIN_VALUE); }
+
+    /** Review fix R1: as splitFix(joined, first); edgeTs = the first record of a window (Long.MIN_VALUE = none): no pre-join of a unit starting within PRE_JOIN_EDGE_S of it. */
+    static List<long[]> splitFix(List<long[]> joined, List<long[]> first, long edgeTs) {
+        if (joined == null || first == null) return joined;
+        List<long[]> kept = new ArrayList<>();
+        for (long[] c : joined) if (nightSized(c)) kept.add(c);
+        if (kept.isEmpty()) return joined;
+        List<long[]> u = new ArrayList<>();                                   // {start, end, sleep, index in kept or -1}
+        int k = 0, seen = 0;
+        for (long[] f : first) {
+            while (k < kept.size() && kept.get(k)[1] < f[0]) k++;
+            if (k < kept.size() && kept.get(k)[0] <= f[0] && f[1] <= kept.get(k)[1]) {
+                if (u.isEmpty() || u.get(u.size() - 1)[3] != k) { long[] K = kept.get(k); u.add(new long[] {K[0], K[1], K[2], k}); seen++; }
+            } else u.add(new long[] {f[0], f[1], f[2], -1});
+        }
+        if (seen != kept.size()) return joined;                               // a kept night not made of pass-1 clusters: leave the old result
+        for (int x = 0; x < u.size(); x++) {
+            long[] n = u.get(x);
+            if (n[3] < 0) continue;
+            boolean grew = true;
+            while (grew) {
+                grew = false;
+                if (x > 0) {
+                    long[] p = u.get(x - 1);
+                    boolean uncut = edgeTs == Long.MIN_VALUE || p[0] - edgeTs > PRE_JOIN_EDGE_S;      // review fix R1: the unit's start is its real start, not the window's cut
+                    if (n[0] - p[1] <= PRE_JOIN_GAP_S && p[2] >= PRE_JOIN_MIN_S && eveningStart(p[0]) && uncut) { n[0] = p[0]; n[2] += p[2]; u.remove(x - 1); x--; grew = true; }
+                }
+                if (x + 1 < u.size()) {
+                    long[] q = u.get(x + 1);
+                    if (q[0] - n[1] <= POST_JOIN_GAP_S && q[2] >= POST_JOIN_MIN_S) { n[1] = q[1]; n[2] += q[2]; u.remove(x + 1); grew = true; }
+                }
+            }
+        }
+        List<long[]> out = new ArrayList<>();
+        for (long[] n : u) {
+            if (n[3] < 0) continue;
+            long[] K = kept.get((int) n[3]);
+            out.add(n[0] == K[0] && n[1] == K[1] && n[2] == K[2] ? K : new long[] {n[0], n[1], n[2]});
+        }
+        return out;
+    }
+    // 0.138.0 SPLITFIX end
 
     /** Clusters of sleep: {startTs, endTs, sleepSeconds}. Input: timestamps of every record whose band state is SLEEP, sorted. No knowledge of the gaps: the rules before 0.105.1 alone. */
     static List<long[]> clusters(long[] sleepTs) { return clusters(sleepTs, null); }
@@ -256,6 +349,7 @@ final class SleepNight {
             else { if (cur != null) out.add(cur); cur = new long[] {b[0], b[1], b[2]}; }
         }
         if (cur != null) out.add(cur);
+        List<long[]> first = new ArrayList<>(); for (long[] c : out) first.add(c.clone());      // 0.138.0 SPLITFIX: pass 1's clusters as they are now (pass 2 grows them in place), for splitFix
         // 0.54.2: the size test above looks at one block at a time, so a night broken by a wake of 30 to 60 minutes was split in two whenever the sleep after the wake came in
         // pieces or was shorter than 3 hours (14 Nov 2026: 23:06-03:08, up 58 min with 455 steps, 04:07-06:54 and 07:22-07:46 = two logged nights with 62 min of the same time in bed).
         // Now the later cluster as a whole is measured: when it is night-sized itself, and the cluster before it is too, and the gap is within 3 hours, they are one night.
@@ -274,6 +368,7 @@ final class SleepNight {
             else if (near && twoNights) joined.set(joined.size() - 1, c);        // 0.122.0 (F1): a night-sized sleep under 30 % (DOZE_SHARE) of the night 3 h or less after it is a nap before that night
             else joined.add(c);
         }
+        joined = splitFix(joined, first, edgeOf(gaps));      // 0.138.0 SPLITFIX: each kept night takes in the nearest pass-1 cluster before it (<= 45 min, >= 60 min asleep, from 20:00) and after it (<= 45 min, >= 90 min asleep)
         List<long[]> keep = new ArrayList<>();
         for (long[] c : joined) if (nightSized(c)) keep.add(c);
         return keep;
@@ -325,7 +420,8 @@ final class SleepNight {
         int ns = 0; long[] sl = new long[ts.length]; byte[] s8 = new byte[ts.length];
         for (int i = 0; i < ts.length; i++) { s8[i] = (byte) st[i]; if (st[i] == 2) sl[ns++] = ts[i]; }
         long[] best = null;
-        try { for (long[] c : clusters(Arrays.copyOf(sl, ns), gapsOf(ts, s8))) if (best == null || c[2] >= best[2]) best = c; } catch (Throwable t) { return null; }
+        try { for (long[] c : clusters(Arrays.copyOf(sl, ns), new EdgeGaps(gapsOf(ts, s8), ts.length > 0 ? ts[0] : Long.MIN_VALUE))) if (best == null || c[2] >= best[2]) best = c; } catch (Throwable t) { return null; }      // 0.138.0 SPLITFIX (review fix R1): the window's first record is its edge (no pre-join of a block the window cut)
+        // was: try { for (long[] c : clusters(Arrays.copyOf(sl, ns), gapsOf(ts, s8))) if (best == null || c[2] >= best[2]) best = c; } catch (Throwable t) { return null; }      // 0.138.0 SPLITFIX (was)
         return best;
     }
 

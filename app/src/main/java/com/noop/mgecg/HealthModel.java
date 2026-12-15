@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.140.0 (15 Dec 2026): (LIVETRUST) Data.nowB108 = the pulse-SNR byte 108 (int8) of the newest per-second record (read with its heart rate), and lockTag(): 'pulse locked'
+//   (byte 108 != -128) / 'estimate (moving)' (byte 108 == -128, lock lost) for the heart rate shown on Today and the Heart tab; review 140 (M5) liveLockTag: beside a live heart rate
+//   only when that record is within 60 s of the live sample. Nothing else changed.
+
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -53,6 +57,7 @@ final class HealthModel {
         TodayModel.Day day;
         int nowHr;                                   // latest per-second heart rate, 0 when none
         long nowTs;
+        int nowB108 = NO_B108;                       // 0.140.0 (LIVETRUST): byte 108 (int8, pulse SNR; -128 = lock lost) of that newest record; NO_B108 when unknown
         // sleep stages for the latest night (estimate)
         List<SleepStager.Segment> stages = new ArrayList<>();
         long[] stageSecs = new long[4];              // wake, light, deep, rem
@@ -320,6 +325,21 @@ final class HealthModel {
         return z;
     }
 
+    // ------------------------------------------------------------------ 0.140.0 (LIVETRUST): the pulse lock of the newest record (pure)
+    static final int NO_B108 = Integer.MIN_VALUE;
+
+    /** Byte 108 of a per-second record as int8, or NO_B108 when the record is missing or not a per-second record. */
+    static int b108Of(byte[] rec) { return rec != null && R18Codec.isR18(rec) ? (int) (byte) rec[108] : NO_B108; }
+
+    /** The words after the heart rate: '  \u00b7  pulse locked' (byte 108 != -128), '  \u00b7  estimate (moving)' (byte 108 == -128, pulse lock lost), '' when unknown. */
+    static String lockTag(int b108) {
+        if (b108 == NO_B108) return "";
+        return b108 == -128 ? "  \u00b7  estimate (moving)" : "  \u00b7  pulse locked";
+    }
+
+    /** Review 140 (M5): the tag beside a LIVE heart rate (liveMs): only when the newest pulled record (recTs, unix s) is within 60 s of that live sample, else none. */
+    static String liveLockTag(int b108, long liveMs, long recTs) { return recTs > 0L && Math.abs(liveMs / 1000L - recTs) <= 60L ? lockTag(b108) : ""; }
+
     // ------------------------------------------------------------------ database wrapper (call off the main thread)
     static Data load(Context c, int maxHr, double goalH) {
         RingRules.read(c);                                                   // 0.123.0: the Research switch (Recovery v1) before any recovery is worked out
@@ -334,8 +354,8 @@ final class HealthModel {
             q.close();
             d.nowTs = newest;
             if (newest > 0) {
-                q = db.rawQuery("SELECT hr FROM r18 WHERE ts = ?", new String[] {String.valueOf(newest)});
-                if (q.moveToFirst()) d.nowHr = q.getInt(0);
+                q = db.rawQuery("SELECT hr, rec FROM r18 WHERE ts = ?", new String[] {String.valueOf(newest)});
+                if (q.moveToFirst()) { d.nowHr = q.getInt(0); d.nowB108 = b108Of(q.getBlob(1)); }      // 0.140.0 (LIVETRUST): and its pulse lock byte
                 q.close();
                 // zones, min, mean and max over the last 24 h (0.122.0: every record, for the steps of each minute; zones walking-corrected by zonesFor)
                 q = db.rawQuery("SELECT ts, hr, steps FROM r18 WHERE ts >= ? ORDER BY ts", new String[] {String.valueOf(newest - 86400L)});
@@ -444,7 +464,7 @@ final class HealthModel {
             q = db.rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(cc[0] - 7200L), String.valueOf(cc[1] + 600L)});
             List<byte[]> recs = new ArrayList<>(); while (q.moveToNext()) recs.add(q.getBlob(0)); q.close();
             SleepNight.Night n = SleepNight.analyse(recs); if (n == null) return null;
-            Data d = new Data(); d.nowHr = base.nowHr; d.nowTs = base.nowTs; d.zoneSec = base.zoneSec; d.hr24Min = base.hr24Min; d.hr24Max = base.hr24Max; d.hr24Mean = base.hr24Mean;
+            Data d = new Data(); d.nowHr = base.nowHr; d.nowTs = base.nowTs; d.nowB108 = base.nowB108; d.zoneSec = base.zoneSec; d.hr24Min = base.hr24Min; d.hr24Max = base.hr24Max; d.hr24Mean = base.hr24Mean;
             d.lastSeven = base.lastSeven; d.lastSevenBed = base.lastSevenBed; d.nights = base.nights; d.stress = base.stress; d.readings = base.readings;
             d.stressV2 = base.stressV2; d.stress3 = base.stress3; d.stressSrc = base.stressSrc; d.dayLoads = base.dayLoads; d.recNights = base.recNights; d.fat = base.fat;      // 0.123.0
             System.arraycopy(base.rings, 0, d.rings, 0, d.rings.length);

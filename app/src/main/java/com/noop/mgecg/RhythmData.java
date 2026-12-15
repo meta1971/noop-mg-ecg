@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.138.0 (14 Dec 2026): (0.138.0 SPLITFIX) REST_RULE 5 with DayLog.NIGHT_RULE 13 (SleepNight night rule 13, the night split fix), as the line above REST_RULE asks: the cached rest nights are worked out again once.
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) REST_RULE 3: restNights applies the p60 rule to each night (HealthModel.stagerWake via NightFix), so the wellbeing brief and the
 //   sleep research list read the Rest page's asleep minutes; the stored rule-2 nights are not read again.
 // FILE VERSION 0.105.1 (2 Dec 2026): restNights passes the band states inside the gaps (DayLog.gapStates) to SleepNight.clusters, as every screen does; REST_RULE 2.
@@ -105,7 +106,8 @@ final class RhythmData {
 
     // ------------------------------------------------------------------ 0.71.3: one source for the night
     /** Bump together with DayLog's night_rule whenever SleepNight's night rules change: it keys the stored nights. */
-    static final int REST_RULE = 4;      // 0.105.1: 2 (the up bridge, SleepNight.upBridge); 0.121.0: 3 (the p60 asleep, with DayLog.NIGHT_RULE 8); 0.122.0: 4 (night rule 9, with DayLog.NIGHT_RULE 10: INT122)
+    static final int REST_RULE = 5;      // 0.138.0 SPLITFIX: 5 (night rule 13, the night split fix SleepNight.splitFix, with DayLog.NIGHT_RULE 13)
+    // was: REST_RULE = 4;      // 0.105.1: 2 (the up bridge, SleepNight.upBridge); 0.121.0: 3 (the p60 asleep, with DayLog.NIGHT_RULE 8); 0.122.0: 4 (night rule 9, with DayLog.NIGHT_RULE 10: INT122)      // 0.138.0 SPLITFIX (was)
 
     interface RecLoader { List<byte[]> load(long fromTs, long toTs); }
     /** 0.121.0: applied to each analysed night before its asleep seconds are taken (the p60 rule on the phone); null = the frame alone. */

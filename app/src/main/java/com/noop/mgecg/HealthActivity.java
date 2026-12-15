@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.140.0 (15 Dec 2026): (LIVETRUST) the strap heart rate on Today's 'HEART RATE NOW' card and the Heart tab says 'pulse locked' when the newest per-second record's
+//   pulse-SNR byte 108 is not -128 and 'estimate (moving)' when it is -128 (lock lost), after its age (shownLabel; text only, same styles, no layout change); beside a live number only
+//   when that record is within 60 s of the live sample (review 140 M5). (RAWCAP) Research and tests:
+//   'Raw motion capture (timed)': a length row (30 / 60 / 120 min, default 60) and a START / STOP button with its status line (MainActivity.rawCaptureStart / rawCaptureStop; off until START).
 // FILE VERSION 0.130.0 (11 Dec 2026): (v1 Recovery page) 'Missing for this night' lists SpO2 when the night has no valid SpO2 window (validWindows == 0); the old test day.spo2 == null never fired (Spo2.summarize always returns a Summary).
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) three texts only: the Storage button reads 'Storage: space, archive, weekly backup, restore', its Find label and keywords follow.
 // FILE VERSION 0.129.0 (10 Dec 2026): (MEANING 0.129.0, builder M) every ring page gets 'WHAT THE NUMBERS MEAN' under its ring and chips (addMeaning: RingMeaning rows, RingMeaningView card), and the Recovery page one hook below it for builder X (XrefCard.addTo: X's 'More from your data' card); the rings, chips, Z and the 'how it is worked out' cards are untouched (RingMeaningTest compares them with 0.128.0).
@@ -349,9 +353,10 @@ public class HealthActivity extends Activity {
     }
 
     private String shownLabel(HealthModel.Data d) {
+        String lock = d == null ? "" : HealthModel.lockTag(d.nowB108);      // 0.140.0 (LIVETRUST): the newest per-second record's pulse lock (byte 108)
         LiveHr.Sample s = LiveHr.latest();
-        if (s != null && System.currentTimeMillis() - s.ms < 90000L) return "bpm, " + LiveHr.ageText(s);
-        if (d != null && d.nowHr > 0 && d.nowTs > 0) return "bpm, logged " + ago(d.nowTs);
+        if (s != null && System.currentTimeMillis() - s.ms < 90000L) return "bpm, " + LiveHr.ageText(s) + (d == null ? "" : HealthModel.liveLockTag(d.nowB108, s.ms, d.nowTs));      // review 140 (M5): only when the record is within 60 s of the live sample
+        if (d != null && d.nowHr > 0 && d.nowTs > 0) return "bpm, logged " + ago(d.nowTs) + lock;
         return "bpm";
     }
 
@@ -4288,6 +4293,33 @@ public class HealthActivity extends Activity {
         TextView imuNote = tv("Test, off by default. During an ECG reading it asks the strap for its live accelerometer and gyro stream (START_RAW_DATA, then TOGGLE_IMU_MODE, as the NOOP app does) and shows a motion warning on the reading page when your arm moves (0.46.1; the sensor cannot see finger tremor). The frames are kept in the live-frame file. It could disturb the ECG: turn it off if a reading ever looks different, and tell me.", 11.5f, MUT, 400);
         imuNote.setPadding(0, 0, 0, dpi(6));
         gR.body.addView(imuNote);
+        {      // 0.140.0 (RAWCAP): timed raw motion capture: a length and a button (nothing is sent until START; the app stops it at the end of the length)
+            final TextView rcv = tv(RawCapture.choice(this) + " min", 14, BLUE, 600);
+            gR.body.addView(valueRow("Raw motion capture (timed): length", rcv, new View.OnClickListener() { @Override public void onClick(View v) {
+                RawCapture.setChoice(HealthActivity.this, RawCapture.nextDuration(RawCapture.choice(HealthActivity.this))); rcv.setText(RawCapture.choice(HealthActivity.this) + " min"); } }), lp(-1, dpi(52), 0));
+            final TextView rcs = tv(RawCapture.statusText(this, System.currentTimeMillis()), 11.5f, MUT, 400);
+            final boolean idle0 = RawCapture.startable(RawCapture.state(this, System.currentTimeMillis()));
+            final TextView rcb = (TextView) pillButton(idle0 ? "Start raw motion capture (timed)" : "Stop raw motion capture", 0x1AFFFFFF, INK, null);
+            rcb.setTag(idle0);      // review 140 (M3): a tap acts on the label he saw
+            rcb.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+                int act = RawCapture.buttonAction(Boolean.TRUE.equals(rcb.getTag()), RawCapture.state(HealthActivity.this, System.currentTimeMillis()));
+                int r = act == RawCapture.BTN_START ? MainActivity.rawCaptureStart(HealthActivity.this, RawCapture.choice(HealthActivity.this)) : act == RawCapture.BTN_STOP ? MainActivity.rawCaptureStop(HealthActivity.this) : RawCapture.OK;
+                if (act == RawCapture.BTN_ENDED) android.widget.Toast.makeText(HealthActivity.this, "The capture has already ended.", android.widget.Toast.LENGTH_SHORT).show();
+                else if (act == RawCapture.BTN_RUNNING) android.widget.Toast.makeText(HealthActivity.this, RawCapture.refusalText(RawCapture.ALREADY), android.widget.Toast.LENGTH_SHORT).show();
+                else if (r != RawCapture.OK) android.widget.Toast.makeText(HealthActivity.this, RawCapture.refusalText(r), android.widget.Toast.LENGTH_SHORT).show();
+                boolean idleNow = RawCapture.startable(RawCapture.state(HealthActivity.this, System.currentTimeMillis()));
+                rcs.setText(RawCapture.statusText(HealthActivity.this, System.currentTimeMillis()));
+                rcb.setText(idleNow ? "Start raw motion capture (timed)" : "Stop raw motion capture");
+                rcb.setTag(idleNow);
+            } });
+            gR.body.addView(rcb, lp(-1, dpi(48), 4));
+            rcs.setLineSpacing(0, 1.2f); gR.body.addView(rcs, lp(-1, -2, 4));
+            TextView rcn = tv("Off until you tap START (needs the day logger on). Asks the strap for its raw motion data (START_RAW_DATA, then TOGGLE_IMU_MODE, the bodies of Live motion capture) for the length chosen, then stops it "
+                    + "(TOGGLE_IMU_MODE off, STOP_RAW_DATA); a capture left on by a closed app or a lost link is stopped at the next connection once its time is over, never started again. "
+                    + "The motion records come in with the normal pulls (raw history export). Not started or stopped during an ECG reading (a stop due then waits for the reading's end); while it runs, a reading does not ask for the motion stream again.", 11.5f, MUT, 400);
+            rcn.setPadding(0, 0, 0, dpi(6)); rcn.setLineSpacing(0, 1.2f);
+            gR.body.addView(rcn);
+        }
         gR.body.addView(toggleRow("TEST: save filtered ECG (command 127)", ctl, "ecg_savefiltered", false), lp(-1, dpi(52), 0));
         LinearLayout rf = explainerCard("RESEARCH", "Strap settings reader and the scale lab");      // 0.51.0: build brief items 1 and 4
         expandable("e_research", rf, new Filler() { @Override public void fill(LinearLayout q) {
