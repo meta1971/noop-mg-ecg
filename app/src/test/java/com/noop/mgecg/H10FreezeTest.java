@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (15 Dec 2026): GOLDEN_TXT_SHA renewed on purpose (0.141.0 SLEEPPOLISH, item C: Recovery v2's HR settling weight 0, the other five / 0.95): golden.txt changes in 81 recovery.* values only (11 scores, 70 part weights; no band, no part score); nothing else changed.
 // FILE VERSION 0.140.0 (15 Dec 2026): DAYLOG_SHA and the MainActivity.java pin renewed on purpose (see their comments; H10RetryTest / RawCaptureTest prove each change is its tagged insertions only). Nothing else changed.
 // FILE VERSION 0.139.0 (14 Dec 2026, H10 memory backup): DAYLOG_SHA renewed on purpose (see its comment; H10RecTest proves the change is the tagged H10REC insertions only). Nothing else changed.
 // FILE VERSION 0.137.0 (13 Dec 2026, H10 accelerometer): DAYLOG_SHA renewed on purpose (see its comment; H10AccTest proves the change is the tagged insertions only). Nothing else changed.
@@ -63,7 +64,7 @@ public final class H10FreezeTest {
     static final String[] H10_FILES = { "H10Control.java", "H10Panel.java", "H10Slice.java", "H10Clock.java", "LeadRun.java", "LeadPull.java" };
     /** The PolarH10 members the new H10 classes may use (all existed in 0.135.0; the fields are only read). */
     static final String[] POLAR_OK = { "wanted", "recordToFile", "readingsOnly", "ecgUntilMs", "start", "stop", "beginRecording", "status", "lastDataAgeMs", "missingPermissions" };
-    static final String GOLDEN_TEST_SHA = "1196d4bbc80c08354968c7cc5717d5f2e92527fc79da11480d25a119480c5a8d", GOLDEN_TXT_SHA = "b06b47048ccb92416673c693a4aa4258cfd2503820d675d48c084d8308004493";
+    static final String GOLDEN_TEST_SHA = "1196d4bbc80c08354968c7cc5717d5f2e92527fc79da11480d25a119480c5a8d", GOLDEN_TXT_SHA = "31db8139effdd34c9f885c000992357ea331a300803a44451e7faacb34cef47b";      // 0.141.0 SLEEPPOLISH: renewed on purpose (was b06b4704...: the recovery.* golden values of the new weights)
 
     static String sha(File f) throws Exception {
         byte[] d = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(f.toPath())); StringBuilder b = new StringBuilder();

@@ -1,4 +1,6 @@
 package com.noop.mgecg;
+// FILE VERSION 0.141.0 (16 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 15 (0.141.0 BREATHV2: night breathing by NIGHTBR167 M1); NightBreathFuseTest.unv2 strips it back to the BREATHFUSE file (915464655d...); nothing else changed.
+// FILE VERSION 0.141.0 (15 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 14 (0.141.0 BREATHFUSE: night breathing with wrist-gravity windows); NightBreathFuseTest strips it back to the 0.140.0 file; nothing else changed.
 // FILE VERSION 0.140.0 (15 Dec 2026): the recorder checks read DayLogActivity.java with the 0.140.0 H10RETRY insertions taken out first (H10RetryTest checks them); the MainActivity.java pin renewed on purpose for the RAWCAP insertions (RawCaptureTest strips them back to 5dfd16e8...); nothing else changed.
 // FILE VERSION 0.139.0 (14 Dec 2026): the 0.135.0 comparison of DayLogActivity.java takes the 0.139.0 H10REC insertions out first (H10RecTest checks them); nothing else changed.
 // FILE VERSION 0.138.0 (14 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 13 (night split fix); nothing else changed.
@@ -46,7 +48,7 @@ public final class H10AccTest {
         { "InReadingProbe.java", "1c1b617089d6073cc126568eb1593f253efbe886a91ec78ce74c7031bea3aa7e" },
         { "OpcodeReadProbe.java", "75ca4cc3d4c3a4291f58e46f195f23a6136d8c5a1aae5cb3c5d03449edab54ef" },
         { "BtRecovery.java", "558dfd3d211aa645e4e1d926f1121828c4f016238cc32b3b6e24d1e0e7fcef34" },
-        { "DayLog.java", "ae78bffb60035fd56e43bfa7eefcebc80b281add80e6de6ac1f863023295a494" },      // 0.138.0: renewed on purpose: NIGHT_RULE 13 only (SleepNightSplitTest strips it back to 23909bcb...)
+        { "DayLog.java", "d0eaaa4cecaef1bbd4041fe33387cf2d751cd88973e1e14626a82fed6caf04e9" },      // 0.141.0 BREATHV2: renewed on purpose: NIGHT_RULE 15 only (NightBreathFuseTest.unv2 strips it back to 915464655d..., then unfuse to ae78bffb...); before: 0.141.0 BREATHFUSE NIGHT_RULE 14 (915464655d...)
         { "EcgR16Analyzer.java", "85def352d8278cc16d435827473b09e4d838d84a622a5fc48e61957cce857315" },
     };
 

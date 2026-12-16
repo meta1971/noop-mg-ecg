@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (15 Dec 2026): (SLEEPPOLISH) renewed on purpose: the sphere's Recovery weights text (HR settling 0, shown, not counted; the five others / 0.95) and the guard hashes of fillRecovery (settle label + note, breathing label), fillRecoveryV2 (weight-0 parts under SHOWN, NOT COUNTED, breathing source tail, quality words) and fillSleep (settle label + note, breathing label); SleepPolishTest checks the new lines and strips HealthActivity.java back to its earlier SHA-256.
+// FILE VERSION 0.141.0 (15 Dec 2026): (DAYLIVE) the todayTab() guard hash renewed on purpose: Today's Breathing row (one added line, see GUARD). Nothing else changed.
+
 // FILE VERSION 0.130.0 (11 Dec 2026): the TrendsScreen.show(.., ring) guard hash renewed on purpose (TRENDSSTALL: the rhythm call left the main thread).
 // FILE VERSION 0.130.0 (11 Dec 2026): the HealthActivity.fillRecovery guard hash renewed on purpose (one line: 'Missing for this night' lists SpO2 on validWindows == 0).
 // FILE VERSION 0.129.0 (10 Dec 2026): NEW (builder M). WHAT THE NUMBERS MEAN: every page's rows for typical, missing, zero and large values against the strings the ring models print
@@ -70,7 +73,7 @@ public final class RingMeaningTest {
         T.ok("sphere: load = effort (21 x (1 - e^(-9/150)) = 1.2)", r.get(4).text.contains("9.0 load points = Effort 1.2.") && r.get(4).text.contains("Effort = 21 x (1 - e^(-load / 150))"));
         T.eq("sphere: stress 5 min", "5 min", r.get(5).value); T.eq("sphere: usual 6", "usual 6", r.get(5).sub);
         T.ok("sphere: recovery cut-offs from RingRules", r.get(0).text.contains("67 and over recovered, 34 to 66 partly, under 34 not"));
-        T.ok("sphere: Recovery v2 weights .35/.25/.15/.10/.10/.05", r.get(0).text.contains("HRV 35 %, sleeping heart rate 25 %, time asleep 15 %, breathing 10 %, skin temperature 10 %, settling 5 %"));
+        T.ok("sphere: Recovery v2 weights .35/.25/.15/.10/.10 over 0.95, settling 0 (0.141.0 SLEEPPOLISH, renewed on purpose)", r.get(0).text.contains("HRV 37 %, sleeping heart rate 26 %, time asleep 16 %, breathing 11 %, skin temperature 11 %; settling shown, not counted"));      // was: "HRV 35 %, sleeping heart rate 25 %, time asleep 15 %, breathing 10 %, skin temperature 10 %, settling 5 %"
         T.ok("sphere: fatigue bands and lanes", r.get(1).text.contains("Low under 30, moderate 30 to 59, high 60 and over") && r.get(1).text.contains("sleep up to 35 points, work load 25, body signs 25, day stress 15"));
         T.ok("sphere: asleep usual = newest 14 nights in 30 days (0.128.0)", r.get(2).text.contains("newest 14 nights in the 30 days before it (needs 3)"));
         T.ok("sphere: heart rule 10 still minutes, full at 12 bpm", r.get(3).text.contains("10 or more still") && r.get(3).text.contains("full at 12 bpm above"));
@@ -564,8 +567,8 @@ public final class RingMeaningTest {
             { "HealthActivity.java", "private void buildZ(LinearLayout box, DailySphere.In in, HealthModel.Data d)", "23d194b82d8ba080", "0" },
             { "HealthActivity.java", "private View stageChips(long[] secs, List<StageRingLayout.Block> bl, int mode)", "60141b0e44b4d23b", "0" },
             { "HealthActivity.java", "private List<StageRingLayout.Block> nightBlocks(HealthModel.Data d)", "e54f900e5bcde838", "0" },
-            { "HealthActivity.java", "private void fillRecovery(LinearLayout c, TodayModel.Day day)", "a08c130a4b9aa1e2", "0" },      // 0.130.0: hash renewed on purpose: one line, 'Missing for this night' lists SpO2 on validWindows == 0 (git diff 2b2cce5: that line only)
-            { "HealthActivity.java", "private void fillRecoveryV2(LinearLayout c,", "048ef843ecc28b53", "0" },
+            { "HealthActivity.java", "private void fillRecovery(LinearLayout c, TodayModel.Day day)", "b3a2f3588699d209", "0" },      // 0.141.0 (SLEEPPOLISH): hash renewed on purpose (was a08c130a4b9aa1e2): two lines, the settle row reads SleepNight.SETTLE_LABEL with SETTLE_NOTE and the breathing row SleepNight.brLabel (each old line kept as a was-comment); 0.130.0: hash renewed on purpose: one line, 'Missing for this night' lists SpO2 on validWindows == 0 (git diff 2b2cce5: that line only)
+            { "HealthActivity.java", "private void fillRecoveryV2(LinearLayout c,", "42f746f8c94bb60b", "0" },      // 0.141.0 (SLEEPPOLISH): hash renewed on purpose (was 048ef843ecc28b53): part by part skips weight-0 parts (RecoveryV2.counts), the breathing line gets SleepNight.brSourceTail, SHOWN, NOT COUNTED loops over every part with no weight (HR settling first, with RecoveryV2.SETTLE_WHY), the closing note = RecoveryV2.notCountedText + qualityText
             { "HealthActivity.java", "private void fillEffort(LinearLayout c,", "01ab0bdd4bf1c6cb", "0" },
             { "HealthActivity.java", "private void fillActiveRing(LinearLayout c)", "30a4663c6fb82e2a", "0" },
             { "HealthActivity.java", "private void fillStress(LinearLayout c,", "1cc0acb0b204d526", "0" },
@@ -573,8 +576,8 @@ public final class RingMeaningTest {
             { "HealthActivity.java", "private void fillFatigue(LinearLayout c,", "db3e9463ced619f4", "0" },
             { "HealthActivity.java", "private void fillFatigueV2(LinearLayout c,", "7d0de1d8b6b3b3ad", "0" },
             { "HealthActivity.java", "private void fillHeartWatch(LinearLayout c,", "d8b082fc222dae30", "0" },
-            { "HealthActivity.java", "private void fillSleep(LinearLayout c,", "f0adbe72ae79eb5d", "0" },
-            { "HealthActivity.java", "private View todayTab()", "23b83d363de68987", "0" },      // 0.131.0 (HOMEORDER): hash renewed on purpose: the quickRow() (Start ECG + last reading) line moved from under the greeting to under the You slept card; nothing else in the member changed (git diff 2b2cce5)
+            { "HealthActivity.java", "private void fillSleep(LinearLayout c,", "ae6b02c1b9a01036", "0" },      // 0.141.0 (SLEEPPOLISH): hash renewed on purpose (was f0adbe72ae79eb5d): three lines, the settle row and the no-mask awake row read SleepNight.SETTLE_LABEL / settleText with SETTLE_NOTE, the breathing row SleepNight.brLabel (each old line kept as a was-comment)
+            { "HealthActivity.java", "private View todayTab()", "8694197d50bb8522", "0" },      // 0.141.0 (DAYLIVE): hash renewed on purpose: one line added after the 'Last night' row block, col.addView(breathRow(d), lp(-1, -2, 10)) (Today's Breathing row; DayBreathTest checks its place); nothing else in the member changed (git diff 2523a39). Before: 0.131.0 (HOMEORDER): hash renewed on purpose: the quickRow() (Start ECG + last reading) line moved from under the greeting to under the You slept card; nothing else in the member changed (git diff 2b2cce5)
             { "TrendsScreen.java", "static void show(final Activity a, final HealthModel.Data d, boolean ring)", "ac8ff9c76323af3b", "1" },      // 0.130.0 (TRENDSSTALL): hash renewed on purpose: the rhythm call left the main thread (one line out before the first render, one background-thread block in after it); nothing else in the member changed (git diff 2b2cce5)
             { "LaneRingLayout.java", "static List<Op> render(Model m,", "dd4aa5ed06709c81", "0" },      // 0.131.0 (RINGSIZE): hash renewed on purpose: the one geom( call takes m.page && labels (thicker bands on a ring page's big ring; false for every other ring, so RingOpsTest's frozen draw steps are unchanged); nothing else in the member changed (git diff 2b2cce5)
             { "LaneRingLayout.java", "static Model rest(", "5884baec97883e33", "0" },

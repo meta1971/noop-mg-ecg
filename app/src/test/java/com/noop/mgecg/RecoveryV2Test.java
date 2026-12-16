@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (15 Dec 2026): two pins renewed on purpose (0.141.0 SLEEPPOLISH, item C): HR settling weight 0 (shown, not counted), the other five scaled by 1 / 0.95, so HRV 0.35 -> 0.35 / 0.95 and sleeping HR 0.25 -> 0.25 / 0.95. Nothing else changed (SleepPolishTest checks the new rule).
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -37,8 +39,8 @@ public final class RecoveryV2Test {
         // constants stated in the header of the class and on screen
         double w = 0; for (int p = 0; p < RecoveryV2.N_COUNTED; p++) w += RecoveryV2.WEIGHT[p];
         T.near("counted weights sum to 1", 1.0, w, 1e-9);
-        T.near("HRV weight 0.35", 0.35, RecoveryV2.WEIGHT[RecoveryV2.HRV], 1e-9);
-        T.near("sleeping HR weight 0.25", 0.25, RecoveryV2.WEIGHT[RecoveryV2.RHR], 1e-9);
+        T.near("HRV weight 0.35 / 0.95 (0.141.0: HR settling 0, the rest scaled)", 0.35 / 0.95, RecoveryV2.WEIGHT[RecoveryV2.HRV], 1e-9);      // 0.141.0 SLEEPPOLISH: pin renewed on purpose (was 0.35)
+        T.near("sleeping HR weight 0.25 / 0.95", 0.25 / 0.95, RecoveryV2.WEIGHT[RecoveryV2.RHR], 1e-9);      // 0.141.0 SLEEPPOLISH: pin renewed on purpose (was 0.25)
         T.eq("band: recovered from", 67.0, RecoveryV2.HIGH_FROM);
         T.eq("band: partly from", 34.0, RecoveryV2.LOW_FROM);
         T.eq("bandOf 66.4 (prints 66)", 2, RecoveryV2.bandOf(66.4)); T.eq("bandOf 66.9 (prints 67, 0.126.0)", 3, RecoveryV2.bandOf(66.9)); T.eq("bandOf 67", 3, RecoveryV2.bandOf(67)); T.eq("bandOf 33.4 (prints 33)", 1, RecoveryV2.bandOf(33.4)); T.eq("bandOf 33.9 (prints 34, 0.126.0)", 2, RecoveryV2.bandOf(33.9));

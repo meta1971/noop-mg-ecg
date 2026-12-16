@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) sources() takes the REVIEWFIX lines out of SleepNight.java first (NightBreathFuseTest.unrf; review 141 N3 changed one line there), so every 0.137.0 hash stands. No pin changed.
+// FILE VERSION 0.141.0 (16 Dec 2026): pin renewed on purpose for 0.141.0 BREATHV2: DayLog.NIGHT_RULE 15; the source checks take the BREATHV2 lines out first (NightBreathFuseTest.unv2), so every 0.137.0 hash stands. Nothing else changed.
+// FILE VERSION 0.141.0 (15 Dec 2026): (SLEEPPOLISH) sources() takes the 0.141.0 SLEEPPOLISH lines out of SleepNight.java first (SleepPolishTest.unpolish), then the BREATHFUSE ones; no pin changed.
+// FILE VERSION 0.141.0 (15 Dec 2026): pins renewed on purpose for 0.141.0 BREATHFUSE: DayLog.NIGHT_RULE 14; the source checks read SleepNight.java and DayLog.java with the BREATHFUSE lines taken out first (NightBreathFuseTest.unfuse; NightBreathFuseTest checks them against 0.140.0). Nothing else changed.
 // FILE VERSION 0.138.0 (14 Dec 2026): NEW. The night split fix (SleepNight.splitFix, night rule 13; DayLog.NIGHT_RULE 13, RhythmData.REST_RULE 5).
 // review fix R1 (14 Dec 2026): edge(): analyse()'s window never pre-joins a block whose start the window cut (evening guard read from a cut start); source checks follow mainCluster's one changed line.
 
@@ -542,7 +546,7 @@ public final class SleepNightSplitTest {
     }
 
     static void rules() throws Exception {
-        T.eq("DayLog.NIGHT_RULE", 13, DayLog.NIGHT_RULE);
+        T.eq("DayLog.NIGHT_RULE (0.141.0: 15, BREATHV2; NightBreathFuseTest)", 15, DayLog.NIGHT_RULE);
         T.eq("RhythmData.REST_RULE (bumped with the night rule, as its own comment asks)", 5, RhythmData.REST_RULE);
         String aw = T.text(SRC + "AlertWatch.java"), dl = T.text(SRC + "DayLog.java"), rd = T.text(SRC + "RhythmData.java");
         T.eq("AlertWatch.java byte-identical to 0.137.0 (its refresh on a new rule unchanged)", ALERTWATCH_0137, sha(T.text(SRC + "AlertWatch.java")));
@@ -571,7 +575,7 @@ public final class SleepNightSplitTest {
     static int tagged(String src) { int n = 0; for (String s : src.split("\n", -1)) if (s.contains(TAG)) n++; return n; }
 
     static void sources() throws Exception {
-        String sn = T.text(SRC + "SleepNight.java"), dl = T.text(SRC + "DayLog.java"), rd = T.text(SRC + "RhythmData.java");
+        String sn = NightBreathFuseTest.unfuse(SleepPolishTest.unpolish(NightBreathFuseTest.unv2(NightBreathFuseTest.unrf(T.text(SRC + "SleepNight.java"))))), dl = NightBreathFuseTest.unfuse(NightBreathFuseTest.unv2(T.text(SRC + "DayLog.java"))), rd = T.text(SRC + "RhythmData.java");      // 0.141.0: REVIEWFIX, then BREATHV2, then SLEEPPOLISH, then BREATHFUSE lines out first
         T.eq("SleepNight.java with the SPLITFIX lines and block taken out and the was-line restored = 0.137.0 (SHA-256)", SLEEPNIGHT_0137, sha(strip(sn, "        // was: try { for (long[] c : clusters(", "        try { for (long[] c : clusters(")));      // review fix R1: mainCluster's one line
         T.eq("DayLog.java with the SPLITFIX lines taken out and the was-line restored = 0.137.0 (SHA-256)", DAYLOG_0137, sha(strip(dl, "    // was: NIGHT_RULE = 12;", "    static final int NIGHT_RULE = 12;")));
         T.eq("RhythmData.java with the SPLITFIX lines taken out and the was-line restored = 0.137.0 (SHA-256)", RHYTHMDATA_0137, sha(strip(rd, "    // was: REST_RULE = 4;", "    static final int REST_RULE = 4;")));

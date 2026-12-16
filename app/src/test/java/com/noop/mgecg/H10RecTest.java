@@ -1,4 +1,7 @@
 package com.noop.mgecg;
+// FILE VERSION 0.141.0 (16 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 15 (0.141.0 BREATHV2: night breathing by NIGHTBR167 M1); NightBreathFuseTest.unv2 strips it back to the BREATHFUSE file (915464655d...); nothing else changed.
+// FILE VERSION 0.141.0 (15 Dec 2026): (SLEEPPOLISH) NightHrvCheck.java pin renewed on purpose for the candidate night-HRV line (item G; tagged 0.141.0 SLEEPPOLISH; SleepPolishTest strips it back to 0f6a6635..., the 0.138.0 file); its H10 file selection (h10FileIn, stamp) is unchanged. golden.txt follows H10FreezeTest.GOLDEN_TXT_SHA.
+// FILE VERSION 0.141.0 (15 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 14 (0.141.0 BREATHFUSE: night breathing with wrist-gravity windows); NightBreathFuseTest strips it back to the 0.140.0 file; nothing else changed.
 // FILE VERSION 0.140.0 (15 Dec 2026): the source guards read DayLogActivity.java with the 0.140.0 H10RETRY insertions taken out first (H10RetryTest checks them); the MainActivity.java pin renewed on purpose for the RAWCAP insertions (RawCaptureTest strips them back to 5dfd16e8...); nothing else changed.
 
 // FILE VERSION 0.139.0 (14 Dec 2026, H10 memory backup): NEW. The H10 memory backup of 0.139.0 (the owner's go-ahead of 14 Dec 10:56): (1) H10Psftp's frames against the Polar SDK's own
@@ -52,7 +55,7 @@ public final class H10RecTest {
         { "InReadingProbe.java", "1c1b617089d6073cc126568eb1593f253efbe886a91ec78ce74c7031bea3aa7e" },
         { "OpcodeReadProbe.java", "75ca4cc3d4c3a4291f58e46f195f23a6136d8c5a1aae5cb3c5d03449edab54ef" },
         { "BtRecovery.java", "558dfd3d211aa645e4e1d926f1121828c4f016238cc32b3b6e24d1e0e7fcef34" },
-        { "DayLog.java", "ae78bffb60035fd56e43bfa7eefcebc80b281add80e6de6ac1f863023295a494" },
+        { "DayLog.java", "d0eaaa4cecaef1bbd4041fe33387cf2d751cd88973e1e14626a82fed6caf04e9" },      // 0.141.0 BREATHV2: renewed on purpose: NIGHT_RULE 15 only (NightBreathFuseTest.unv2 strips it back to 915464655d..., then unfuse to ae78bffb...); before: 0.141.0 BREATHFUSE NIGHT_RULE 14 (915464655d...)
         { "EcgR16Analyzer.java", "85def352d8278cc16d435827473b09e4d838d84a622a5fc48e61957cce857315" },
         { "H10Acc.java", "90ab5668d0f4b8a1817cb590e6623b5a653acde8d16dd380381a57f39114bc60" },
         { "KeepRules.java", "3a5f0f4096132f70d1008f30a373a633623c8f285301ce5b3a562968e0546d4f" },
@@ -60,7 +63,7 @@ public final class H10RecTest {
         { "SafeKeep.java", "74e83e402137868e5ab78f3748448f498520fdd58919ec0303d6505edcc368e1" },
         { "EcgExport.java", "3ff353f59c8354ed75bc0b6d9466c522056cece99eb227c5feff90a2bd83ae59" },
         { "H10Hrv.java", "28416d5488f369137355c0fce405083b8a1d641b9f5b5461c4f0864ed49ae31c" },
-        { "NightHrvCheck.java", "0f6a6635c65c59b02ae90d6d0d70981943ae0136f1f665207f20f8b51ffcb41e" },
+        { "NightHrvCheck.java", "940a73505f3afc06bf90264131922f238289187b923e847ca419ab7688332e58" },      // 0.141.0: renewed on purpose: the SLEEPPOLISH candidate line only (SleepPolishTest strips it back to 0f6a6635...)
         { "WakeHold.java", "6cc0810aca2dddb12ba5a0cf05db67fb9a023515315e7ec103ec67a047d80654" },
         { "H10Clock.java", "6e90b59fae82d99aae1df91e1f5adb18f5edb3c54bbbacd0891e04a2900e68f9" },
         { "H10Slice.java", "ad0937e690716051c409a771131d00d5aa4d9eeb4f8ace763763992bc74f01a3" },
