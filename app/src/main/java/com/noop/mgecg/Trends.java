@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) allNights adds a missing latest night through TodayModel.latestStat (with its breathing share), as HealthModel does. Nothing else changed.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): the recovery series = TodayModel.recoveryNow (Recovery v2; v1 under Research > 'Recovery: the old rule').
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F8) weekSummary (Rest THIS WEEK) = the nights of the last 7 calendar days (evenings, noon to noon) ending with the
 //   newest night's, not the last 7 entries (2 nights missing: 'over 7 nights' had averaged 9 calendar days).
@@ -56,7 +57,8 @@ final class Trends {
         if (d.day != null && d.day.night != null) {
             boolean have = false;
             for (TodayModel.NightStat s : all) if (Math.abs(s.bed - d.day.night.bedTs) < 3600L) have = true;
-            if (!have) all.add(TodayModel.statOf(d.day.night, d.day.spo2));
+            // was: if (!have) all.add(TodayModel.statOf(d.day.night, d.day.spo2));      // 0.141.0 SLEEPPOLISH (was)
+            if (!have) all.add(TodayModel.latestStat(d.day.night, d.day.spo2));      // 0.141.0 SLEEPPOLISH (D): the latest night as Today scores it
         }
         Collections.sort(all, new Comparator<TodayModel.NightStat>() { @Override public int compare(TodayModel.NightStat a, TodayModel.NightStat b) { return Long.compare(a.bed, b.bed); } });
         return all;

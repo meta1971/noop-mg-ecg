@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (15 Dec 2026): (BREATHFUSE) breathing minutes from wrist movement (SleepNight.Series.brWrist: a wrist-gravity window where the optical one was not clear) are drawn as a thinner, dimmer line
+//   and read out as 'breathing 11.8 (wrist)'; the panel title says so. Beat minutes, ranges and every other panel unchanged.
 // FILE VERSION 0.5.12 (12 Oct): night chart for the Day Logger. Research only, no sleep stages.
 
 import android.content.Context;
@@ -33,13 +35,14 @@ public class SleepChartView extends View {
     private static final int C_UP = Color.parseColor("#FF7A59");
     private static final int C_HR = Color.parseColor("#FF5D73");
     private static final int C_BR = Color.parseColor("#7BD88F");
+    private static final int C_BR_WRIST = Color.parseColor("#4E8A5C");      // 0.141.0: breathing from wrist movement (dimmer, thinner)
     private static final int C_RM = Color.parseColor("#B392F0");
     private static final int C_SK = Color.parseColor("#FFB86B");
     private static final String[] STATE_NAME = {"awake", "still", "asleep", "arm movement"};
 
     // panel heights in dp: state strip, heart rate, breathing, RMSSD, skin
     private static final int[] PANEL_DP = {30, 110, 70, 70, 60};
-    private static final String[] PANEL_TITLE = {"Band state", "Heart rate (bpm)", "Breathing (per min)", "RMSSD (ms)", "Skin temperature (\u00B0C)"};
+    private static final String[] PANEL_TITLE = {"Band state", "Heart rate (bpm)", "Breathing (per min; thin line = from wrist movement)", "RMSSD (ms)", "Skin temperature (\u00B0C)"};
     private static final int HEADER_DP = 46, TITLE_DP = 18, GAP_DP = 8, AXIS_DP = 28, LEFT_DP = 34, RIGHT_DP = 8;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -49,6 +52,7 @@ public class SleepChartView extends View {
     private final float sp;
 
     private SleepNight.Series s;
+    private float[] brBeat = new float[0], brWrist = new float[0];      // 0.141.0: s.br split by source (NaN in the other's minutes)
     private int cursor = -1;                       // minute index under the finger, -1 = none
     private float[] lo = new float[5], hi = new float[5];   // y range per panel (index 0 unused)
     private final float[] top = new float[5];      // top y of each panel, set in layout()
@@ -67,6 +71,8 @@ public class SleepChartView extends View {
         if (s != null) {
             setRange(1, s.hr, 3f, 5f, 20f, false, 0.01f);
             setRange(2, s.br, 1f, 2f, 6f, false, 0.01f);
+            brBeat = s.br.clone(); brWrist = new float[s.n]; java.util.Arrays.fill(brWrist, Float.NaN);      // 0.141.0
+            for (int m = 0; m < s.n && m < s.brWrist.length; m++) if (s.brWrist[m]) { brWrist[m] = s.br[m]; brBeat[m] = Float.NaN; }
             setRange(3, s.rmssd, 0f, 10f, 40f, true, 0.01f);
             setRange(4, s.skin, 0.3f, 0.5f, 1.5f, false, 0.08f);     // skips the cold start so the night itself is readable
         }
@@ -143,7 +149,8 @@ public class SleepChartView extends View {
         drawStates(c);
         drawLine(c, 1, s.hr, C_HR, 1.6f, false);
         drawScale(c, 1, 3, "%.0f");
-        drawLine(c, 2, s.br, C_BR, 2.2f, true);
+        drawLine(c, 2, brBeat, C_BR, 2.2f, true);
+        drawLine(c, 2, brWrist, C_BR_WRIST, 1.3f, true);      // 0.141.0: wrist-movement minutes
         drawScale(c, 2, 2, "%.0f");
         drawLine(c, 3, s.rmssd, C_RM, 2.0f, true);
         drawScale(c, 3, 3, "%.0f");
@@ -266,7 +273,7 @@ public class SleepChartView extends View {
         int st = s.state[cursor];
         b.append("  ").append(st < 0 ? "no data" : STATE_NAME[st]);
         b.append("  HR ").append(val(s.hr[cursor], "%.0f"));
-        b.append("  breathing ").append(val(s.br[cursor], "%.1f"));
+        b.append("  breathing ").append(val(s.br[cursor], "%.1f")).append(cursor < s.brWrist.length && s.brWrist[cursor] && !Float.isNaN(s.br[cursor]) ? " (wrist)" : "");      // 0.141.0: (wrist)
         b.append("  RMSSD ").append(val(s.rmssd[cursor], "%.0f"));
         b.append("  skin ").append(val(s.skin[cursor], "%.1f"));
         return b.toString();

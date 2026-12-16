@@ -1,5 +1,12 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 F2 / N5 / N7: the HEART RATE NOW row's live breathing value reads '13 a minute (estimate; not yet checked on you)' (LiveBreathRolling.kvText; the row's stale 'last 5 min' comment corrected: the label is 'Breathing (live, last minute)'); Today's Breathing row and the Breathing dialog give their clock times in DayBreath.LONDON, the zone of their day boundary (HealthModel.dayBreath), not the phone's zone. Text only; no layout change.
+// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) sleep audit of 15 Dec: (A) 'Time to settle' / 'Settled after' / '(settling N min)' now read SleepNight.SETTLE_LABEL 'Still before sleep was called' with SETTLE_NOTE (the strap waits about 10 minutes of stillness before it calls sleep; not how fast you fell asleep); (C) Recovery v2's page lists HR settling under SHOWN, NOT COUNTED (weight 0) with RecoveryV2.SETTLE_WHY, the other weights / 0.95, and the quality words from RecoveryV2.qualityText (D); (E) the night breathing rows carry their source (SleepNight.brLabel / brSourceTail: 'from beats and wrist movement'), and the Breathing dialog adds it after last night's value; the Today 'Last night' row and the Breathing row are tight one-line rows and stay as they were. Rest's first / last 3 h HRV now come by the night value's rule (SleepNight, B). Research toggle words for v2's parts.
+// FILE VERSION 0.141.0 (15 Dec 2026): (DAYLIVE) breathing by day and live. The HEART RATE NOW card's panel (fillHrNow) has the row 'Breathing (live, last 5 min)' (LiveBreathRolling.LABEL:
+//   a smoothed value, or a dash with what it needs); Today has a 'Breathing' row card right after the 'Last night' row (breathRow: the live or latest still-stretch value, today's value with
+//   how many still stretches it comes from, last night's) and a tap opens a plain dialog (showBreath: today's still stretches with time, value and 'beats, agrees with wrist movement' /
+//   'beats' / 'no clear rhythm from your beats' (by day the number comes from the beats only), the coverage, the live value, how it works and what is not yet checked).
+//   StressV3 and LiveBreath (ECG graph) unchanged.
 // FILE VERSION 0.140.0 (15 Dec 2026): (LIVETRUST) the strap heart rate on Today's 'HEART RATE NOW' card and the Heart tab says 'pulse locked' when the newest per-second record's
 //   pulse-SNR byte 108 is not -128 and 'estimate (moving)' when it is -128 (lock lost), after its age (shownLabel; text only, same styles, no layout change); beside a live number only
 //   when that record is within 60 s of the live sample (review 140 M5). (RAWCAP) Research and tests:
@@ -1405,11 +1412,32 @@ public class HealthActivity extends Activity {
         int mh = maxHr(), hr = shownHr(d);
         yours(p);
         kv(p, "Now", hr > 0 ? hr + " bpm  (" + ZONE_NAME[HealthModel.zoneOfHr(hr, mh)] + ")" : "\u2014");
+        // was: kv(p, LiveBreathRolling.LABEL, LiveBreathRolling.LIVE.kvText(System.currentTimeMillis()));      // 0.141.0 (DAYLIVE): 'Breathing (live, last 5 min)'      // 0.141.0 REVIEWFIX (was)
+        kv(p, LiveBreathRolling.LABEL, LiveBreathRolling.LIVE.kvText(System.currentTimeMillis()));      // 0.141.0 REVIEWFIX (F2, N7): 'Breathing (live, last minute)' = '13 a minute (estimate; not yet checked on you)' (LiveBreathRolling.kvText); the DAYLIVE comment's 'last 5 min' was the old window
         if (d.hr24Max > 0) kv(p, "Last 24 hours", d.hr24Min + " low, " + Math.round(d.hr24Mean) + " average, " + d.hr24Max + " high");
         if (!Double.isNaN(day.restingHr)) kv(p, "Resting (last night's lowest 5 minutes asleep)", Math.round(day.restingHr) + " bpm");      // 0.122.0: one resting rate
         int[] ze = HealthModel.zoneEdges(mh);
         kv(p, "Zone edges (maximum " + mh + ")", ze[0] + " / " + ze[1] + " / " + ze[2] + " / " + ze[3] + " bpm" + (HrProfile.zonesUnreliable(this) ? "  (" + HrProfile.MED_LABEL + ")" : ""));
         rows(p, Explain.heartNow(mh));
+    }
+
+    /** 0.141.0 (DAYLIVE): Today's 'Breathing' row: the live value (or the latest still stretch), today's median and last night's; a tap opens showBreath. */
+    private View breathRow(HealthModel.Data d) {
+        SleepNight.Night n = d == null || d.day == null ? null : d.day.night;
+        // was: String sub = DayBreath.subLine(d == null ? null : d.breath, LiveBreathRolling.LIVE.shown(System.currentTimeMillis()), n == null ? "\u2014" : SleepNight.brText(n), java.util.TimeZone.getDefault());      // 0.141.0 REVIEWFIX (was)
+        String sub = DayBreath.subLine(d == null ? null : d.breath, LiveBreathRolling.LIVE.shown(System.currentTimeMillis()), n == null ? "\u2014" : SleepNight.brText(n), DayBreath.LONDON);      // 0.141.0 REVIEWFIX (N5): clock times in the zone of the day boundary
+        return rowCard("Breathing", sub, new View.OnClickListener() { @Override public void onClick(View v) { showBreath(); } });
+    }
+
+    /** 0.141.0 (DAYLIVE): the Breathing detail, a plain dialog (as 'This week and the streak'). */
+    private void showBreath() {
+        HealthModel.Data d = data;
+        long now = System.currentTimeMillis();
+        SleepNight.Night n = d == null || d.day == null ? null : d.day.night;
+        // was: String msg = DayBreath.detail(d == null ? null : d.breath, LiveBreathRolling.LIVE.shown(now), LiveBreathRolling.DETAIL_LABEL, LiveBreathRolling.LIVE.reason(now), n == null ? "\u2014" : SleepNight.brText(n), java.util.TimeZone.getDefault());      // 0.141.0 SLEEPPOLISH (was)
+        // was: String msg = DayBreath.detail(d == null ? null : d.breath, LiveBreathRolling.LIVE.shown(now), LiveBreathRolling.DETAIL_LABEL, LiveBreathRolling.LIVE.reason(now), n == null ? "\u2014" : SleepNight.brText(n), SleepNight.brSource(n), java.util.TimeZone.getDefault());      // 0.141.0 SLEEPPOLISH (E): last night's source      // 0.141.0 REVIEWFIX (was)
+        String msg = DayBreath.detail(d == null ? null : d.breath, LiveBreathRolling.LIVE.shown(now), LiveBreathRolling.DETAIL_LABEL, LiveBreathRolling.LIVE.reason(now), n == null ? "\u2014" : SleepNight.brText(n), SleepNight.brSource(n), DayBreath.LONDON);      // 0.141.0 REVIEWFIX (N5): clock times in the zone of the day boundary (last night's source as before)
+        new AlertDialog.Builder(HealthActivity.this).setTitle("Breathing").setMessage(msg).setPositiveButton("OK", null).show();
     }
 
     private void fillSyncPanel(LinearLayout p) {
@@ -1993,9 +2021,11 @@ public class HealthActivity extends Activity {
             head(c, "THE NIGHT");      // 0.75.0
             kv(c, "In bed", hhmm(n.bedTs) + " to " + hhmm(n.endTs) + " (" + HealthModel.hm(n.tibH) + ")");      // 0.74.0
             kv(c, "Slept", HealthModel.hm(n.tstH) + (n.effPct > 0 ? ", " + Math.round(n.effPct) + " % of the time in bed" : ""));
-            if (n.settleMin > 0) kv(c, "Settled after", Math.round(n.settleMin) + " min");
+            // was: if (n.settleMin > 0) kv(c, "Settled after", Math.round(n.settleMin) + " min");      // 0.141.0 SLEEPPOLISH (was)
+            if (n.settleMin > 0) { kv(c, SleepNight.SETTLE_LABEL, SleepNight.settleText(n)); note(c, SleepNight.SETTLE_NOTE); }      // 0.141.0 SLEEPPOLISH (A): the strap's stillness wait, not how fast you fell asleep
             kv(c, "Records present", Math.round(n.coveragePct) + " % of the seconds in bed" + (n.coveragePct < 90 ? " (gaps lower the confidence)" : ""));
-            if (!Double.isNaN(n.brMedian)) kv(c, "Breathing", SleepNight.brText(n) + " a minute");      // 0.122.0: 1 decimal only when the median is that precise
+            // was: if (!Double.isNaN(n.brMedian)) kv(c, "Breathing", SleepNight.brText(n) + " a minute");      // 0.122.0: 1 decimal only when the median is that precise      // 0.141.0 SLEEPPOLISH (was)
+            if (!Double.isNaN(n.brMedian)) kv(c, SleepNight.brLabel(n), SleepNight.brText(n) + " a minute");      // 0.141.0 SLEEPPOLISH (E): 'Breathing (from beats and wrist movement)'
             if (!Double.isNaN(n.skinMedian)) kv(c, "Skin temperature (night median)", String.format(Locale.UK, "%.1f \u00b0C", n.skinMedian));
             kv(c, "Not in the score", "sleep, breathing, skin, SpO2");
             StringBuilder miss = new StringBuilder();      // 0.74.0: inputs this night did not have
@@ -2233,21 +2263,27 @@ public class HealthActivity extends Activity {
         c.addView(caps("LAST NIGHT, PART BY PART"), lp(-2, -2, 16));
         double sum = 0;
         for (int p = 0; p < RecoveryV2.N_COUNTED; p++) {
+            if (!RecoveryV2.counts(p)) continue;      // 0.141.0 SLEEPPOLISH (C): HR settling (weight 0) goes under SHOWN, NOT COUNTED
             RecoveryV2.Part P = r.parts[p];
             String v = P.counted ? String.format(Locale.UK, "%.0f x %.2f = %.1f", P.score, P.weight, P.contrib) : "left out";
             kv(c, RecoveryV2.NAME[p] + "  (" + Math.round(RecoveryV2.WEIGHT[p] * 100) + " %)", v);
-            note(c, RecoveryV2.line(P));
+            // was: note(c, RecoveryV2.line(P));      // 0.141.0 SLEEPPOLISH (was)
+            note(c, RecoveryV2.line(P) + (p == RecoveryV2.BREATH ? SleepNight.brSourceTail(day.night) : ""));      // 0.141.0 SLEEPPOLISH (E): '; from beats and wrist movement'
             if (P.counted) sum += P.contrib;
         }
         kv(c, "Points added up", String.format(Locale.UK, "%.1f \u2192 %d %%", sum, Math.round(r.score)));
         note(c, "Each part is 0 to 100 from where last night sits in your usual (your median reads 50, the edges of your usual about 25 and 75); a part with no value is left out and the others share its weight. Breathing and skin count only when higher than usual: lower gets no credit.");
         c.addView(caps("SHOWN, NOT COUNTED"), lp(-2, -2, 16));
-        for (int p = RecoveryV2.N_COUNTED; p < RecoveryV2.N_PARTS; p++) {
+        // was: for (int p = RecoveryV2.N_COUNTED; p < RecoveryV2.N_PARTS; p++) {      // 0.141.0 SLEEPPOLISH (was)
+        for (int p = 0; p < RecoveryV2.N_PARTS; p++) {      // 0.141.0 SLEEPPOLISH (C): every part with no weight, HR settling first
+            if (RecoveryV2.counts(p)) continue;      // 0.141.0 SLEEPPOLISH (C)
             RecoveryV2.Part P = r.parts[p];
             if (p == RecoveryV2.PERF && Double.isNaN(P.value)) { kv(c, RecoveryV2.NAME[p], "not on this page"); continue; }
             kv(c, RecoveryV2.NAME[p], Double.isNaN(P.value) ? "\u2014" : RecoveryV2.valueText(p, P.value) + (RecoveryV2.UNIT[p].isEmpty() || p == RecoveryV2.RESTORE ? "" : " " + RecoveryV2.UNIT[p]) + (P.hasUsual() ? "  \u00b7  " + UsualRule.words(P.level) : ""));
+            if (p == RecoveryV2.SETTLE) note(c, RecoveryV2.SETTLE_WHY);      // 0.141.0 SLEEPPOLISH (C)
         }
-        note(c, "Shown for context with no weight: blood oxygen (no oximeter check), deep + REM (the stager is not good enough per night), pulse strength (unvalidated), the 7-night HRV trend, sleep debt and the day before's effort and stress (that is load, which Fatigue counts; counting it here too would count it twice). Beat coverage is the quality rule: under 70 % HRV and breathing count half and the night is striped, under 50 % they are left out.");
+        // was: note(c, "Shown for context with no weight: blood oxygen (no oximeter check), deep + REM (the stager is not good enough per night), pulse strength (unvalidated), the 7-night HRV trend, sleep debt and the day before's effort and stress (that is load, which Fatigue counts; counting it here too would count it twice). Beat coverage is the quality rule: under 70 % HRV and breathing count half and the night is striped, under 50 % they are left out.");      // 0.141.0 SLEEPPOLISH (was)
+        note(c, RecoveryV2.notCountedText() + " Quality: " + RecoveryV2.qualityText());      // 0.141.0 SLEEPPOLISH (C, D)
         rows(c, Explain.recoveryV2());
     }
 
@@ -2381,18 +2417,21 @@ public class HealthActivity extends Activity {
             note(c, SleepNight.wakeLine(n));
             if (n.partial) note(c, SleepNight.partialNote(n));                                // 0.122.0 (F5)
             if (UxKit.research(this) && n.stagerApplied) kv(c, "Taken off asleep: wake at 60 % confidence or more",Math.round(n.stagerWakeMin) + " min  (the frame alone: " + HealthModel.hm(n.tstFrameH) + ", awake after first sleep " + Math.round(n.wasoFrameMin) + " min, woke " + n.woke5Frame + ")");
-        } else kv(c, "Awake in bed (not counted as sleep)", HealthModel.hm(Math.max(0.0, n.tibH - n.tstH)) + "  (settling " + Math.round(n.settleMin) + " min)");
+        // was: } else kv(c, "Awake in bed (not counted as sleep)", HealthModel.hm(Math.max(0.0, n.tibH - n.tstH)) + "  (settling " + Math.round(n.settleMin) + " min)");      // 0.141.0 SLEEPPOLISH (was)
+        } else kv(c, "Awake in bed (not counted as sleep)", HealthModel.hm(Math.max(0.0, n.tibH - n.tstH)) + "  (" + SleepNight.settleText(n) + " of it still before sleep was called)");      // 0.141.0 SLEEPPOLISH (A)
         if (!Double.isNaN(n.hrFirst3) || !Double.isNaN(n.hrLast3)) kv(c, "Heart rate, first 3 h / last 3 h", (Double.isNaN(n.hrFirst3) ? "-" : String.valueOf(Math.round(n.hrFirst3))) + " / " + (Double.isNaN(n.hrLast3) ? "-" : String.valueOf(Math.round(n.hrLast3))) + " bpm");
         if (!Double.isNaN(n.rmFirst3) || !Double.isNaN(n.rmLast3)) kv(c, "HRV (optical RMSSD), first 3 h / last 3 h", (Double.isNaN(n.rmFirst3) ? "-" : String.valueOf(Math.round(n.rmFirst3))) + " / " + (Double.isNaN(n.rmLast3) ? "-" : String.valueOf(Math.round(n.rmLast3))) + " ms");
         note(c, n.stagerApplied ? SLEEP_P60_NOTE
                 : "Asleep counts the strap's SLEEP state plus quiet STILL or UP stretches of 30 minutes or less inside the night (wrist still, heart rate within 6 bpm of your sleep rate). The stages below are a separate estimate and can differ by 20 to 30 minutes.");
-        kv(c, "Time to settle", Math.round(n.settleMin) + " min");
+        // was: kv(c, "Time to settle", Math.round(n.settleMin) + " min");      // 0.141.0 SLEEPPOLISH (was)
+        kv(c, SleepNight.SETTLE_LABEL, SleepNight.settleText(n)); note(c, SleepNight.SETTLE_NOTE);      // 0.141.0 SLEEPPOLISH (A): audit Q1, the strap's own ~10.5-min stillness wait
         kv(c, "In bed but still / awake / up", Math.round(n.minStill) + " / " + Math.round(n.minWake) + " / " + Math.round(n.minUp) + " min");
         if (UxKit.research(this)) kv(c, "Restless spells", String.valueOf(n.restless.size()));      // 0.121.0: Research only
         if (!Double.isNaN(n.hrLow5)) kv(c, "Lowest 5-minute heart rate", Math.round(n.hrLow5) + " bpm" + (n.hrLow5Ts > 0 ? " at " + hhmm(n.hrLow5Ts) : ""));
         if (!Double.isNaN(n.hrMean)) kv(c, "Average heart rate", Math.round(n.hrMean) + " bpm");
         if (!Double.isNaN(n.rmssd)) kv(c, "HRV (RMSSD, optical)", Math.round(n.rmssd) + " ms");
-        if (!Double.isNaN(n.brMedian)) kv(c, "Breathing", SleepNight.brText(n) + " a minute");      // 0.122.0
+        // was: if (!Double.isNaN(n.brMedian)) kv(c, "Breathing", SleepNight.brText(n) + " a minute");      // 0.122.0      // 0.141.0 SLEEPPOLISH (was)
+        if (!Double.isNaN(n.brMedian)) kv(c, SleepNight.brLabel(n), SleepNight.brText(n) + " a minute");      // 0.141.0 SLEEPPOLISH (E)
         if (!Double.isNaN(n.skinMedian)) kv(c, "Skin temperature", String.format(Locale.UK, "%.1f \u00b0C (%.1f to %.1f, asleep after the warm-up)", n.skinMedian, n.skinMin, n.skinMax));
         if (day.spo2 != null && day.spo2.validWindows > 0) kv(c, "SpO2 (sleep-only windows)", day.spo2.median + " %  (" + day.spo2.validWindows + " windows)");
         kv(c, "Records present", Math.round(n.coveragePct) + " %" + (n.partialStart || n.partialEnd ? "  (partial night)" : ""));
@@ -2677,6 +2716,7 @@ public class HealthActivity extends Activity {
             col.addView(rowCard("Last night \u00b7 " + HealthModel.hm(n.tstH) + " asleep" + (day.spo2 != null && day.spo2.validWindows > 0 ? " \u00b7 SpO2 " + day.spo2.median + "%" : ""), napLine + (sub.isEmpty() ? "Open Rest for the whole night" : sub),
                     new View.OnClickListener() { @Override public void onClick(View v) { go(3); } }), lp(-1, -2, 10));
         }
+        col.addView(breathRow(d), lp(-1, -2, 10));      // 0.141.0 (DAYLIVE)
         LinearLayout c = card(16);
         LinearLayout h = hrow();
         h.addView(caps("THE LAST 24 HOURS"));
@@ -4285,7 +4325,8 @@ public class HealthActivity extends Activity {
         gR.body.addView(toggleRow("Research: averaged beat, QT and HRV from 12.8 s", ctl, "ecg_settle128", false), lp(-1, -2, 0));      // 0.39.0
         // >>> RINGBUILD 0.123.0: Recovery v1 for a while (RingRules.recoveryV1, read at each load)
         gR.body.addView(toggleRow("Recovery: the old rule (version 1, two inputs)", getSharedPreferences(RingRules.PREFS, MODE_PRIVATE), RingRules.K_REC_V1, false), lp(-1, -2, 0));
-        { TextView rv = tv("Off by default: Recovery uses version 2 (HRV, sleeping heart rate, time asleep, breathing, skin temperature and how early the heart rate settles, each against your usual of the 30 days before). On: the 0.122 rule (resting heart rate and HRV against 4 to 14 earlier nights) on Today, the ring page, Trends and the export, from the next refresh.", 11.5f, MUT, 400); rv.setLineSpacing(0, 1.2f); gR.body.addView(rv, lp(-1, -2, 4)); }
+        // was: { TextView rv = tv("Off by default: Recovery uses version 2 (HRV, sleeping heart rate, time asleep, breathing, skin temperature and how early the heart rate settles, each against your usual of the 30 days before). On: the 0.122 rule (resting heart rate and HRV against 4 to 14 earlier nights) on Today, the ring page, Trends and the export, from the next refresh.", 11.5f, MUT, 400); rv.setLineSpacing(0, 1.2f); gR.body.addView(rv, lp(-1, -2, 4)); }      // 0.141.0 SLEEPPOLISH (was)
+        { TextView rv = tv("Off by default: Recovery uses version 2 (HRV, sleeping heart rate, time asleep, breathing and skin temperature, each against your usual of the 30 days before; how early the heart rate settles is shown, not counted). On: the 0.122 rule (resting heart rate and HRV against 4 to 14 earlier nights) on Today, the ring page, Trends and the export, from the next refresh.", 11.5f, MUT, 400); rv.setLineSpacing(0, 1.2f); gR.body.addView(rv, lp(-1, -2, 4)); }      // 0.141.0 SLEEPPOLISH (C)
         // <<< RINGBUILD
         gR.body.addView(toggleRow("Set the strap clock to the sub-second", ctl, "clock_subsec"), lp(-1, dpi(52), 0));
         gR.body.addView(toggleRow("Write reconstructed_waveform files (old pulse-packet rebuild, unused)", ctl, "write_reconstructed", false), lp(-1, dpi(52), 0));      // 0.39.0

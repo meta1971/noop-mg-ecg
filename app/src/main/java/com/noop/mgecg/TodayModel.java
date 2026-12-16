@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.GregorianCalendar;
 import java.util.List;
 
+// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) NightStat.brShare (in memory only, never stored: night_stats has no column for it) = SleepNight.brShare, set for the LATEST night only by latestStat (Today's compute and refreshNight, HealthModel's ring night), so Recovery v2's breathing quality rule (RecoveryV2.BR_SHARE_*) applies to last night; nights read back from storage keep the beat-coverage rule, the same in every session.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): (1) NightStat gains the night's end, first sleep, the time of its lowest 5 minutes, beat coverage and V3's stage minutes (night_stats
 //   columns of NIGHT_RULE 11) for Recovery v2 and Fatigue v2; statOf fills the first four, stagesInto the minutes. (2) recoveryNow = THE recovery: RecoveryV2 unless Research >
 //   'Recovery: the old rule (v1)' is on (RingRules.recoveryV1); compute / refreshNight use it (Today, the morning note, the ring page). Day.recV2 keeps the v2 detail for the page.
@@ -50,6 +51,7 @@ final class TodayModel {
         // 0.123.0 (RINGBUILD, NIGHT_RULE 11): for Recovery v2 (settling, coverage, deep + REM) and Fatigue v2 (wake, regularity, late to bed, deep + REM share); 0 / NaN = not known
         long end, firstSleep, lowTs;             // the night's end (last sleep second of the joined night), first sleep, start of the lowest 5-min window (hrLow5Ts)
         double cover = Double.NaN;               // % of asleep seconds with a gate-ok beat interval (SleepNight.Night.beatCoverPct)
+        double brShare = Double.NaN;             // 0.141.0 SLEEPPOLISH (D): share 0-1 of asleep 5-min windows with a counted breathing value (SleepNight.brShare); latestStat only, never stored
         double deepMin = Double.NaN, remMin = Double.NaN, lightMin = Double.NaN, wakeMin = Double.NaN;      // sleep stager V3's minutes under the p60 rule (SleepNight.staged); NaN without V3's trees
     }
 
@@ -233,6 +235,8 @@ final class TodayModel {
         return s;
     }
 
+    /** 0.141.0 SLEEPPOLISH (D): statOf for the LATEST night (the one scored now), with brShare (SleepNight.brShare) for Recovery v2's breathing quality; stored nights never get it. */
+    static NightStat latestStat(SleepNight.Night n, Spo2.Summary sp) { NightStat s = statOf(n, sp); s.brShare = SleepNight.brShare(n); return s; }      // 0.141.0 SLEEPPOLISH
     /** 0.123.0 (NIGHT_RULE 11): V3's stage minutes of the night under the p60 rule (SleepNight.staged) into s; left NaN without V3's trees. */
     static void stagesInto(NightStat s, SleepNight.Night n, SleepStagerV3.Result v) {
         if (s == null) return;
@@ -248,7 +252,8 @@ final class TodayModel {
         if (d == null || d.night == null) return;
         if (d.night.spo2 != null) d.spo2 = d.night.spo2;
         d.restingHr = d.night.hrLow5;
-        NightStat now = statOf(d.night, d.spo2);
+        // was: NightStat now = statOf(d.night, d.spo2);      // 0.141.0 SLEEPPOLISH (was)
+        NightStat now = latestStat(d.night, d.spo2);      // 0.141.0 SLEEPPOLISH (D)
         if (d.nowStat != null) { now.bed = d.nowStat.bed; now.deepMin = d.nowStat.deepMin; now.remMin = d.nowStat.remMin; now.lightMin = d.nowStat.lightMin; now.wakeMin = d.nowStat.wakeMin; }
         d.nowStat = now;
         List<NightStat> earlier = d.earlierNights == null ? new ArrayList<NightStat>() : d.earlierNights;
@@ -292,7 +297,8 @@ final class TodayModel {
                 d.napH = napSec / 3600.0;
                 d.spo2 = d.night.spo2 != null ? d.night.spo2 : Spo2.summarize(Spo2.windows(nr));      // 0.122.0: the night's own (Spo2's rule over its asleep seconds)
                 d.sleepPct = 100.0 * (d.night.tstH + d.napH) / sleepGoalH;                  // 0.44.0: the sleep ring shows night plus naps
-                NightStat now = statOf(d.night, d.spo2);
+                // was: NightStat now = statOf(d.night, d.spo2);      // 0.141.0 SLEEPPOLISH (was)
+                NightStat now = latestStat(d.night, d.spo2);      // 0.141.0 SLEEPPOLISH (D)
                 d.nowStat = now; d.earlierNights = earlier;
                 setRecovery(d, now, earlier);                               // 0.123.0: THE recovery (v2 unless the Research switch)
             }

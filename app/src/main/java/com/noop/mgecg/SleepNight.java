@@ -15,6 +15,10 @@ import java.util.List;
  * lying down (heart rate and posture stay as in sleep), not standing, and no staging method has been validated
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 N3: BR_NIGHT_CHECK says whose beats were checked against what: 'the method was checked on public recordings (chest ECG beats) against a breathing sensor: 96 % within 1 a minute; on your H10 nights it matched the chest strap's beats in 98 %' (the 96 % is the method on other people's chest-ECG beats, est2 95.8 %; on his optical beats the check was against the H10's beats, 97.8 %; both numbers unchanged). Its users (DayBreath.HOW, Explain) reworded to fit. Text only; no value, rule or stored field changes.
+// FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 BREATHV2) night rule 15 (DayLog.NIGHT_RULE 15), NIGHTBR167 ADOPT M1 (pre-registered, his 7 scored H10 nights) + the B164 PhysioNet benchmark (real respiration reference). Per 5-min window of breathAll's grid the OPTICAL estimate is now BreathEst.opticalWindowF2 (the same gate-ok asleep intervals, 20 % local filter, count and gap rules and Welch spectrum; the peak picked on power x f^2 in bins 10 .. min(0.45 Hz, 0.45 x the window's heart rate), i.e. 4.7 a minute up to 0.45 x HR; CLEAR = peak / median > 8 and not the band's first bin; brHr: the window's heart rate = 60000 / median of its filtered intervals, else the strap's 1-s heart rate median of its asleep seconds); if it is not clear, the WRIST estimate counts when clear (BreathEst.gravityWindow on asleep seconds, app band, ratio > 4: unchanged). The night value = BreathEst.nightMedianOfHourly of the counted windows (median of the per-hour medians, hour = floor(start / 3600), wall-clock UTC hours = UK clock hours; NaN under 3 windows). brAll keeps every window's three estimates (optical f^2 src 0, wrist src 1, and the 0.140.0 optical app-band estimate as BR_SRC_APP = 2, a reference that is never counted and equals breathing() bit for bit). brWindows / brCi / brByHour / brShare / brSource / the chart follow the counted windows as before. Measured: optical f^2 against the H10's f^2 within 1 a minute in 97.8 % of 185 windows (nb167, his nights); on PhysioNet sleep (ECG beats, real respiration) 95.8 % of clear windows (est2, bin 10); wrist (app band) against the H10's f^2: 88.4 % of all 276 clear wrist windows but 72.3 % of the 101 where it counts (optical f^2 not clear; nb167 grid) and 77.3 % of 75 on the app's own windows (wire harness, 16 Dec, POST HOC): the screens give the counted figure. Wired on his 7 scored H10 nights (wire harness): night value against truth A mean |bias| 0.36 a minute (0.140.0: 0.83), mean -0.05.
+// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) sleep audit of 15 Dec (8 H10 nights + 74 nights), owner 'Sleep analysis is so important in our apk': (A) settleMin is the strap's own stillness wait before it calls sleep (state 1 lasts >= 630 s; 89 % of 74 nights at 9-12 min), so every screen words it SETTLE_LABEL / SETTLE_NOTE (settleText) and describe() says so; the number is unchanged. (B) rmFirst3 / rmLast3 by the night value's rule (rmssdSpan: gated intervals, 5 % keep share, pooled; was IrregularWatch's 20 % window rule, 1.0-2.0x the night figure); never stored or exported. (D) brShare(n): the share of the night's asleep 5-min windows (>= BR_ASLEEP_S asleep seconds) with a counted breathing value (RecoveryV2's breathing quality). (E) brSource(n): 'from beats' / 'from wrist movement' / 'from beats and wrist movement' (brLabel, brSourceTail for the screens). (F) series(): the chart's optical breathing intervals are the night's asleep seconds only (asleepOnly), as the night value; the chart grid is unchanged. No stored value, export column or night rule changes (DayLog.NIGHT_RULE stays 14).
+// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 BREATHFUSE) night rule 14 (DayLog.NIGHT_RULE 14), owner 15 Dec 21:19 / 21:41. vitals() keeps BOTH breathing estimates of every 5-min window of breathing()'s grid from bed, clear or not, with their peak ratio (Night.brAll, breathAll): optical = BreathEst.opticalWindow on the gate-ok intervals of asleep seconds (= breathing()'s numbers bit for bit), wrist = BreathEst.gravityWindow on the window's ASLEEP seconds of wrist gravity (Vit.gx / gy / gz = R18Codec.f32 @45 / 49 / 53, NaN = no record). The night rule lives in nightWindows (per window BreathEst.fuse: optical when clear, else wrist when clear; a clear optical window is never replaced) and nightBreathing (median of those, NaN under 3). brWindows / brCi / brByHour follow nightWindows; Night.brOpticalWindows / brWristWindows (not stored); describe() shows the split and a wrist note; series() uses the same rule (Series.brWrist). MG_breath160 (8 nights, 574 windows asleep, H10 truth): optical within 1 a minute in 95 %, wrist 83 %; together 68 % of windows instead of 48 %.
 // FILE VERSION 0.138.0 (14 Dec 2026): (0.138.0 SPLITFIX) night rule 13 (DayLog.NIGHT_RULE 13): clusters() joins to each kept night the nearest pass-1 cluster before it (gap <= 45 min, >= 60 min asleep, starting 20:00-11:59 London) and after it (gap <= 45 min, >= 90 min asleep), repeated outward (splitFix); review fix R1: mainCluster passes its window's first record (EdgeGaps), so a block the window cut (its start not seen) is never pre-joined; everything else unchanged.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): Night.beatCoverPct = the share of asleep seconds with a gate-ok beat interval (worked out in vitals(), so it follows the p60 mask);
 //   Recovery v2 counts HRV and breathing half under 70 % and leaves them out under 50 % (REC2). No other number changes.
@@ -59,6 +63,10 @@ final class SleepNight {
         double hrFirst3 = Double.NaN, hrLast3 = Double.NaN, rmFirst3 = Double.NaN, rmLast3 = Double.NaN;   // 0.33.0: heart rate (bpm) and optical RMSSD (ms) over the first and last 3 hours in bed
         double brMedian = Double.NaN;                         // breaths per minute, median of the clear 5-minute windows
         int brWindows;
+        int brOpticalWindows, brWristWindows;                 // 0.141.0 BREATHFUSE: brWindows = brOpticalWindows (clear optical windows) + brWristWindows (clear wrist-gravity windows where the optical one is not clear); never stored
+        /** 0.141.0 BREATHFUSE: every 5-min window of the grid from bed (vitals(): breathAll) with BOTH estimates, clear or not, with their peak ratio: the optical one where the window qualifies (144 intervals, no gap over 20 s), the wrist one where it has 240 asleep seconds with gravity; time order, optical first within a window. nightWindows / nightBreathing read it; never stored. */
+        List<BreathEst.Est> brAll = new ArrayList<>();      // 0.141.0 BREATHFUSE
+        // 0.141.0 BREATHV2: since night rule 15 brAll holds per window the optical f^2 estimate (src 0, opticalWindowF2), the wrist one (src 1) and the 0.140.0 optical app-band one (src BR_SRC_APP = 2, reference only, never counted); brMedian = the median of the hourly medians of the counted windows (nightBreathing)
         double[] brByHour = new double[0];
         // 0.121.0 (SLP60, the p60 rule; POST HOC): the asleep mask of the night and what the stager's sure wake takes out of it (applyStagerWake).
         /** Per second from bedTs (index ts - bedTs; endTs - bedTs + 1 + TAIL_S long): M_NONE no record, M_AWAKE a record not asleep, M_ASLEEP asleep (band SLEEP + the 0.32.0
@@ -107,6 +115,7 @@ final class SleepNight {
         short[] skin;                  // skin temperature x 100, SKIN_NONE = no record or not available (skinOk false)
         int[] rrO = new int[0]; short[] rrV = new short[0]; int nrr;      // gate-ok intervals 300-2000 ms: time = bedTs + rrO / 4 + (rrO % 4) x 0.01 s, value ms
         int[] spO = new int[0]; byte[] spB = new byte[0]; boolean[] spOk = new boolean[0]; int nsp;      // SpO2-window seconds: offset, byte 82, Spo2.gateOk
+        float[] gx = new float[0], gy = new float[0], gz = new float[0];      // 0.141.0 BREATHFUSE: wrist gravity per second (R18Codec.f32 @45 / 49 / 53, g), NaN = no record; 12 B a second (0.43 MB for a 10-h night); empty = none
     }
 
     /** 0.122.0 (F5): a night whose records cover under this share of bed..end is flagged partial. */
@@ -558,7 +567,8 @@ final class SleepNight {
         try {                                                                // 0.33.0: first and last 3 hours of the night
             long b3 = nt.bedTs + 3 * 3600L, e3 = nt.endTs - 3 * 3600L;
             nt.hrFirst3 = meanHr(recs, ts, bed, end, nt.bedTs, b3); nt.hrLast3 = meanHr(recs, ts, bed, end, e3, nt.endTs + 1);
-            nt.rmFirst3 = windowRmssd(recs, ts, bed, end, nt.bedTs, b3); nt.rmLast3 = windowRmssd(recs, ts, bed, end, e3, nt.endTs + 1);
+            // was: nt.rmFirst3 = windowRmssd(recs, ts, bed, end, nt.bedTs, b3); nt.rmLast3 = windowRmssd(recs, ts, bed, end, e3, nt.endTs + 1);      // 0.141.0 SLEEPPOLISH (was)
+            nt.rmFirst3 = rmssdSpan(rrG, nt.bedTs, b3); nt.rmLast3 = rmssdSpan(rrG, e3, nt.endTs + 1);      // 0.141.0 SLEEPPOLISH: the night value's rule (audit Q3: the 20 % window rule read 1.0-2.0x the night figure on 7 of 7 H10 nights)
         } catch (Throwable ignored) { }
         return nt;
     }
@@ -572,6 +582,7 @@ final class SleepNight {
     static Vit store(List<byte[]> recs, long[] ts, int bed, int end, long bedTs, int span) {
         Vit v = new Vit();
         v.hr = new byte[span]; v.skin = new short[span]; Arrays.fill(v.skin, SKIN_NONE);
+        v.gx = new float[span]; v.gy = new float[span]; v.gz = new float[span]; Arrays.fill(v.gx, Float.NaN); Arrays.fill(v.gy, Float.NaN); Arrays.fill(v.gz, Float.NaN);      // 0.141.0 BREATHFUSE
         int cap = Math.max(64, 2 * (end - bed + 1)), n = recs.size();
         int[] rrO = new int[cap]; short[] rrV = new short[cap]; int nrr = 0;
         int[] spO = new int[256]; byte[] spB = new byte[256]; boolean[] spOk = new boolean[256]; int nsp = 0;
@@ -582,6 +593,7 @@ final class SleepNight {
             int oi = (int) o;
             v.hr[oi] = (byte) R18Codec.hr(f);
             if (R18Codec.skinOk(f)) v.skin[oi] = (short) R18Codec.i16(f, 73);
+            v.gx[oi] = R18Codec.f32(f, 45); v.gy[oi] = R18Codec.f32(f, 49); v.gz[oi] = R18Codec.f32(f, 53);      // 0.141.0 BREATHFUSE: wrist gravity (per-second means of the accelerometer)
             if (rrGateOk(f)) {
                 int c = Math.min(R18Codec.u8(f, 23), 4);
                 for (int w = 0; w < c; w++) {
@@ -630,15 +642,19 @@ final class SleepNight {
         // breathing from the gate-ok intervals of asleep seconds
         List<double[]> rrA = new ArrayList<>();
         for (int i = 0; i < v.nrr; i++) { int o = v.rrO[i] >> 2; if (o < span && as[o]) rrA.add(new double[] {n.bedTs + o + (v.rrO[i] & 3) * 0.01, v.rrV[i]}); }
-        List<double[]> clear = breathing(rrA, n.bedTs, n.endTs + 1);
+        // was: List<double[]> clear = breathing(rrA, n.bedTs, n.endTs + 1);      // 0.141.0 BREATHFUSE (was)
+        n.brAll = breathAll(n, rrA, n.bedTs, n.endTs + 1);      // 0.141.0 BREATHFUSE: every window of breathing()'s grid, both sources, clear or not (the clear optical ones = breathing()'s, bit for bit)
+        List<BreathEst.Est> used = nightWindows(n.brAll); List<double[]> clear = rows(used);      // 0.141.0 BREATHFUSE: the windows that count (the night rule, nightWindows)
+        n.brOpticalWindows = srcCount(used, BreathEst.SRC_OPTICAL); n.brWristWindows = srcCount(used, BreathEst.SRC_WRIST);      // 0.141.0 BREATHFUSE
         n.brWindows = clear.size(); n.brMedian = Double.NaN; n.brCi = Double.NaN;
         if (clear.size() >= 3) {
             double[] bv = new double[clear.size()];
             for (int q = 0; q < bv.length; q++) bv[q] = clear.get(q)[1];
             Arrays.sort(bv);
-            n.brMedian = median(bv, 0, bv.length);
+            // was: n.brMedian = median(bv, 0, bv.length);      // 0.141.0 BREATHFUSE (was)
             n.brCi = 1.58 * (quantile(bv, 0.75) - quantile(bv, 0.25)) / Math.sqrt(bv.length);
         }
+        n.brMedian = nightBreathing(n.brAll);      // 0.141.0 BREATHFUSE: the night's value through the one rule (median of nightWindows, NaN under 3 windows: 0.140.0's numbers when no wrist window counts)
         n.brByHour = new double[hours];
         for (int hh = 0; hh < hours; hh++) {
             long a = n.bedTs + hh * 3600L, b = a + 3600;
@@ -965,6 +981,199 @@ final class SleepNight {
         return out;
     }
 
+    // 0.141.0 BREATHFUSE begin
+    /**
+     * 0.141.0: both breathing estimates for every window of breathing()'s 5-minute grid (s = t0, t0 + 300, ... while s + 300 <= t1), clear or not, in time order (optical before wrist
+     * within a window). Optical: BreathEst.opticalWindow on rr0 through BreathEst.localFilter (rr0 = gate-ok {time, ms} in time order, as breathing() takes them; none where the window
+     * does not qualify) = breathing()'s numbers bit for bit (NightBreathFuseTest). Wrist: wristWindow, i.e. BreathEst.gravityWindow on the window's ASLEEP seconds (n.mark == M_ASLEEP)
+     * with a record and finite gravity (n.vit.gx / gy / gz); none under 240 such seconds, with no gravity or no mark. Awake, stager-wake and unlogged seconds never enter.
+     */
+    static List<BreathEst.Est> breathAll(Night n, List<double[]> rr0, long t0, long t1) {
+        List<BreathEst.Est> out = new ArrayList<>();
+        List<double[]> rr = BreathEst.localFilter(rr0);
+        Vit v = n == null ? null : n.vit;
+        boolean grav = v != null && n.mark != null && v.gx.length > 0 && v.gy.length > 0 && v.gz.length > 0;
+        long[] ts = new long[BreathEst.WIN]; float[][] g = new float[3][BreathEst.WIN]; boolean[] use = new boolean[BreathEst.WIN];
+        for (long s = t0; s + BreathEst.WIN <= t1; s += BreathEst.WIN) {
+            // was: BreathEst.Est o = BreathEst.opticalWindow(rr, s);      // 0.141.0 BREATHV2 (was)
+            BreathEst.Est o = BreathEst.opticalWindowF2(rr, s, brHr(n, rr, s));      // 0.141.0 BREATHV2: the counted optical estimate (nb167 f^2, clear > 8, band capped at 0.45 x the window's heart rate)
+            if (o != null) out.add(o);
+            BreathEst.Est w = grav ? wristWindow(n, v, s, ts, g, use) : null;
+            if (w != null) out.add(w);
+            BreathEst.Est a = BreathEst.opticalWindow(rr, s);      // 0.141.0 BREATHV2: the 0.140.0 app-band estimate (= breathing() bit for bit), kept as a reference only
+            if (a != null) { a.src = BR_SRC_APP; out.add(a); }      // 0.141.0 BREATHV2: never counted (nightWindows reads src 0 and 1 only)
+        }
+        return out;
+    }
+
+    /**
+     * 0.141.0 THE NIGHT RULE, part 1 (which windows count): per window, BreathEst.fuse(optical, wrist) = the optical estimate when it is clear, else the wrist one when it is clear,
+     * else none. all = breathAll's list (time order; a window's estimates next to each other). brWindows / brCi / brByHour / the split and the chart use these windows.
+     * MG_breath160 (8 nights, 574 windows asleep, H10 truth): optical within 1 a minute in 95.2 % (MAE 0.18), wrist 82.8 % (MAE 0.55); this rule covers 68 % of windows (optical alone 48 %).
+     */
+    // 0.141.0 BREATHV2: unchanged code, new inputs: src 0 is now the optical f^2 estimate (clear > 8), src 1 the wrist (clear > 4); BR_SRC_APP entries are skipped (never counted).
+    static List<BreathEst.Est> nightWindows(List<BreathEst.Est> all) {
+        List<BreathEst.Est> out = new ArrayList<>();
+        if (all == null) return out;
+        int i = 0;
+        while (i < all.size()) {
+            long s = all.get(i).start; BreathEst.Est o = null, w = null;
+            while (i < all.size() && all.get(i).start == s) { BreathEst.Est e = all.get(i++); if (e.src == BreathEst.SRC_OPTICAL) o = e; else if (e.src == BreathEst.SRC_WRIST) w = e; }
+            BreathEst.Est f = BreathEst.fuse(o, w);
+            if (f != null) out.add(f);
+        }
+        return out;
+    }
+
+    /** 0.141.0 THE NIGHT RULE, part 2 (the night's value): the median of nightWindows(all), NaN under 3 windows (as since 0.122.0). The one place to switch to a pooled or weighted rule. */
+    static double nightBreathing(List<BreathEst.Est> all) {
+        List<BreathEst.Est> w = nightWindows(all);
+        // was: return w.size() >= 3 ? BreathEst.median(w) : Double.NaN;      // 0.141.0 BREATHV2 (was)
+        return BreathEst.nightMedianOfHourly(w);      // 0.141.0 BREATHV2: the median of the per-hour medians of the counted windows (hour = floor(start / 3600)), NaN under 3 (NIGHTBR167 M1)
+    }
+
+    /** 0.141.0: {start, perMin, ratio, src} rows, as breathing()'s (plus the source). */
+    static List<double[]> rows(List<BreathEst.Est> es) {
+        List<double[]> out = new ArrayList<>(es.size());
+        for (BreathEst.Est e : es) out.add(new double[] {e.start, e.perMin, e.ratio, e.src});
+        return out;
+    }
+
+    static int srcCount(List<BreathEst.Est> es, int src) { int c = 0; for (BreathEst.Est e : es) if (e.src == src) c++; return c; }
+
+    /** 0.141.0: BreathEst.gravityWindow on window [s, s + 300) of night n: the seconds with a record and finite gravity, use = asleep (n.mark == M_ASLEEP); null with none.
+     *  ts / g / use: scratch arrays of BreathEst.WIN, reused across windows. */
+    static BreathEst.Est wristWindow(Night n, Vit v, long s, long[] ts, float[][] g, boolean[] use) {
+        int span = Math.min(v.gx.length, Math.min(v.gy.length, v.gz.length)), c = 0;
+        for (int k = 0; k < BreathEst.WIN; k++) {
+            long o = s + k - n.bedTs;
+            if (o < 0 || o >= span) continue;
+            int i = (int) o;
+            float x = v.gx[i], y = v.gy[i], z = v.gz[i];
+            if (Float.isNaN(x) || Float.isNaN(y) || Float.isNaN(z) || Float.isInfinite(x) || Float.isInfinite(y) || Float.isInfinite(z)) continue;      // no record, or a value that is not a number
+            ts[c] = s + k; g[0][c] = x; g[1][c] = y; g[2][c] = z; use[c] = i < n.mark.length && n.mark[i] == M_ASLEEP; c++;
+        }
+        return c == 0 ? null : BreathEst.gravityWindow(ts, g, use, c, s);
+    }
+
+    /** 0.141.0: ': 28 from beats, 13 from wrist movement' after the window count of the SLEEP REPORT ("" with no window). */
+    static String brSplit(Night n) {
+        return n == null || n.brWindows <= 0 ? "" : ": " + n.brOpticalWindows + " from beats, " + n.brWristWindows + " from wrist movement";
+    }
+
+    // 0.141.0 BREATHFUSE end
+    // 0.141.0 SLEEPPOLISH begin
+    // The sleep audit of 15 Dec 2026 (app 0.140.0 run in a harness on 8 H10 nights and the 74-night MG_deep152 export; one person, no PSG). Display and quality only: nothing
+    // here is stored, exported or feeds a night rule.
+
+    /** (A) What settleMin is (audit Q1, OBSERVED): the strap holds state 1 for 630 s or more before its first state-2 second (74 nights: median 12 min, 89 % at 9-12 min;
+     *  state 1 starts 2-6 min after the last walking), so the minutes from bed to first sleep are the strap's own stillness wait, not how fast he fell asleep. One wording for
+     *  every screen: label, short label (tight rows), the one-line note. */
+    static final String SETTLE_LABEL = "Still before sleep was called";
+    static final String SETTLE_SHORT = "Still before sleep";
+    static final String SETTLE_NOTE = "The strap waits about 10 minutes of stillness before it calls sleep, so this is not how fast you fell asleep.";
+
+    /** (A) '12 min' (settleMin rounded); a dash without a night or a value. */
+    static String settleText(Night n) { return n == null || Double.isNaN(n.settleMin) ? "—" : Math.round(n.settleMin) + " min"; }
+
+    /** (B) RMSSD of rr (time order: rrWords' gated list) over the intervals with from <= t < to, by the night value's rule (rmssd: 5 % keep share, pairs under 2.5 s apart,
+     *  more than 100 differences), so Rest's first / last 3 h figures and the night figure are one scale. NaN with too few. */
+    static double rmssdSpan(List<double[]> rr, double from, double to) {
+        int lo = 0; while (lo < rr.size() && rr.get(lo)[0] < from) lo++;
+        int hi = lo; while (hi < rr.size() && rr.get(hi)[0] < to) hi++;
+        return rmssd(rr, lo, hi, 100);
+    }
+
+    /** (D) A window of the night's breathing grid counts as asleep when at least this many of its 300 seconds are asleep (80 %; = BreathEst.MIN_GRAV_S, the wrist window's least). */
+    static final int BR_ASLEEP_S = 240;
+
+    /** (D) The windows of the night's breathing grid (breathAll's: s = bedTs, +300, ... while s + 300 <= endTs + 1) with at least BR_ASLEEP_S asleep seconds (n.mark). */
+    static int brAsleepWindows(Night n) {
+        if (n == null || n.mark == null || n.mark.length == 0) return 0;
+        int c = 0;
+        for (long s = n.bedTs; s + BreathEst.WIN <= n.endTs + 1; s += BreathEst.WIN) if (asleepIn(n, s) >= BR_ASLEEP_S) c++;
+        return c;
+    }
+
+    /** (D) Asleep seconds (n.mark == M_ASLEEP) of [s, s + 300). */
+    static int asleepIn(Night n, long s) {
+        int a = 0;
+        for (long t = s; t < s + BreathEst.WIN; t++) { long o = t - n.bedTs; if (o >= 0 && o < n.mark.length && n.mark[(int) o] == M_ASLEEP) a++; }
+        return a;
+    }
+
+    /** (D) The share of the night's asleep windows (brAsleepWindows) that have a counted breathing value (nightWindows of brAll: optical when clear, else wrist when clear),
+     *  0-1; NaN without an asleep window. Recovery v2's breathing quality (RecoveryV2.BR_SHARE_FULL / BR_SHARE_HALF). Worked out from the night in memory; never stored. */
+    static double brShare(Night n) {
+        int all = brAsleepWindows(n);
+        if (all == 0) return Double.NaN;
+        int c = 0;
+        for (BreathEst.Est e : nightWindows(n.brAll)) if (asleepIn(n, e.start) >= BR_ASLEEP_S) c++;
+        return (double) c / all;
+    }
+
+    /** (E) Where the night's breathing value came from, in a few words: 'from beats', 'from wrist movement' or 'from beats and wrist movement'; "" without a value. */
+    static String brSource(Night n) {
+        if (n == null || Double.isNaN(n.brMedian) || n.brWindows <= 0) return "";
+        if (n.brWristWindows <= 0) return "from beats";
+        if (n.brOpticalWindows <= 0) return "from wrist movement";
+        return "from beats and wrist movement";
+    }
+
+    /** (E) The night breathing row's label with its source, 'Breathing (from beats and wrist movement)'; plain 'Breathing' without a value. */
+    static String brLabel(Night n) { String s = brSource(n); return s.isEmpty() ? "Breathing" : "Breathing (" + s + ")"; }
+
+    /** (E) '; from beats and wrist movement' after Recovery's breathing line; "" without a value. */
+    static String brSourceTail(Night n) { String s = brSource(n); return s.isEmpty() ? "" : "; " + s; }
+
+    /** (F) The intervals of rr ({t, ms}, time order) whose record second is asleep in the night's mask (n.mark == M_ASLEEP), as vitals() takes them for the night value. */
+    static List<double[]> asleepOnly(Night n, List<double[]> rr) {
+        List<double[]> out = new ArrayList<>();
+        if (n == null || n.mark == null) return out;
+        for (double[] e : rr) { long o = (long) Math.floor(e[0]) - n.bedTs; if (o >= 0 && o < n.mark.length && n.mark[(int) o] == M_ASLEEP) out.add(e); }
+        return out;
+    }
+    // 0.141.0 SLEEPPOLISH end
+    // 0.141.0 BREATHV2 begin
+    // Night rule 15 (NIGHTBR167 ADOPT M1, pre-registered on his 7 scored H10 nights: mean |bias| 0.54 a minute against 0.71 for the 0.141.0 merge's rule M0, mean -0.06; per window
+    // optical f^2 within 1 a minute of the H10's f^2 in 97.8 % of 185; B164 PhysioNet sleep, real respiration reference, ECG beats: 95.8 % of clear windows, MAE 0.32).
+
+    /** brAll's source code for the 0.140.0 optical app-band estimate (BreathEst.opticalWindow, = breathing() bit for bit): kept beside the counted ones as a reference, never counted. */
+    static final int BR_SRC_APP = 2;
+
+    /** The heart rate (a minute) that caps window [s, s + 300)'s f^2 search: 60000 / the median of the window's filtered gate-ok intervals (rr: BreathEst.localFilter's output, time
+     *  order); with none there, the median of the strap's 1-s heart rate (byte 22, 0 left out) over the window's asleep seconds (n.mark, n.vit); NaN with neither (opticalWindowF2 then
+     *  uses the window's own mean interval; a window without intervals has no optical estimate anyway). */
+    static double brHr(Night n, List<double[]> rr, long s) {
+        int lo = firstAtOrAfter(rr, s), hi = firstAtOrAfter(rr, s + BreathEst.WIN);
+        if (hi > lo) { double[] v = new double[hi - lo]; for (int q = lo; q < hi; q++) v[q - lo] = rr.get(q)[1]; return 60000.0 / median(v, 0, v.length); }
+        Vit vt = n == null ? null : n.vit;
+        if (vt == null || vt.hr == null || n.mark == null) return Double.NaN;
+        double[] h = new double[BreathEst.WIN]; int k = 0;
+        for (long t = s; t < s + BreathEst.WIN; t++) {
+            long o = t - n.bedTs;
+            if (o < 0 || o >= vt.hr.length || o >= n.mark.length || n.mark[(int) o] != M_ASLEEP) continue;
+            int x = vt.hr[(int) o] & 0xff; if (x > 0) h[k++] = x;
+        }
+        return k > 0 ? median(h, 0, k) : Double.NaN;
+    }
+
+    /** The first index of rr ({t, ms}, t ascending) with t >= x (rr.size() when none). */
+    static int firstAtOrAfter(List<double[]> rr, double x) {
+        int lo = 0, hi = rr.size();
+        while (lo < hi) { int m = (lo + hi) >>> 1; if (rr.get(m)[0] < x) lo = m + 1; else hi = m; }
+        return lo;
+    }
+
+    /** What the night breathing value was checked against (plain words for the screens; est2_report / nb167, 15 Dec): the beats method on public recordings with a real breathing
+     *  sensor (PhysioNet sleep, 95.8 % of clear 5-min windows within 1 a minute) and on his H10 nights against the chest strap's beats (97.8 % of 185 windows). */
+    // was: static final String BR_NIGHT_CHECK = "checked against real breathing sensors on public recordings: 96 % within 1 a minute; on your H10 nights 98 % (against the chest strap's beats)";      // 0.141.0 REVIEWFIX (was)
+    static final String BR_NIGHT_CHECK = "the method was checked on public recordings (chest ECG beats) against a breathing sensor: 96 % within 1 a minute; on your H10 nights it matched the chest strap's beats in 98 %";      // 0.141.0 REVIEWFIX (N3): whose beats were checked against what
+    /** The wrist estimate's check, for the windows where it COUNTS (the optical f^2 estimate not clear): within 1 a minute of the H10's f^2 in 77.3 % of 75 windows on the app's own
+     *  windows (wire harness, his 7 scored H10 nights, POST HOC; nb167's grid: 72.3 % of 101). Over every clear wrist window it reads 88.4 % (nb167), which overstates what is used.
+     *  No public recordings for the wrist. */
+    static final String BR_WRIST_CHECK = "on your H10 nights within 1 a minute of the chest strap's beats in 77 % of the 5-minute stretches where it is used";
+    // 0.141.0 BREATHV2 end
     private static String f0(double v) { return Double.isNaN(v) ? "n/a" : String.format(java.util.Locale.US, "%.0f", v); }
     private static String f1(double v) { return Double.isNaN(v) ? "n/a" : String.format(java.util.Locale.US, "%.1f", v); }
 
@@ -990,7 +1199,8 @@ final class SleepNight {
         if (n.partial) s.append("  ").append(partialNote(n)).append('\n');      // 0.122.0 (F5)
         s.append(String.format(java.util.Locale.US, "  %s %.1f h, asleep %.1f h (%.0f%%), %s\n",
                 n.partialStart ? "logged" : "in bed", n.tibH, n.tstH, n.effPct,
-                n.partialStart ? "settle-in not known" : String.format(java.util.Locale.US, "settled in %.0f min", n.settleMin)));
+                // was: n.partialStart ? "settle-in not known" : String.format(java.util.Locale.US, "settled in %.0f min", n.settleMin)));      // 0.141.0 SLEEPPOLISH (was)
+                n.partialStart ? "time still before sleep not known" : String.format(java.util.Locale.US, "still %.0f min before the strap called sleep (it waits about 10 min of stillness; not how fast you fell asleep)", n.settleMin)));      // 0.141.0 SLEEPPOLISH (A)
         s.append(String.format(java.util.Locale.US, "  not asleep while in bed: still %.0f min, awake %.0f min, arm movement %.0f min\n", n.minStill, n.minWake, n.minUp));
         if (!Double.isNaN(n.wasoMin)) s.append(String.format(java.util.Locale.US, "  after first sleep: awake %.0f min, %s%s\n", n.wasoMin, wokeWords(n.woke5),      // 0.121.0 (review: 'woke once', not 'woke 1 times'; 'confidence', not 'sure')
                 n.stagerApplied ? String.format(java.util.Locale.US, "; V3 wake at 60 %% confidence or more took %.0f min off asleep (frame alone: %.1f h, awake %.0f min)", n.stagerWakeMin, n.tstFrameH, n.wasoFrameMin) : ""));
@@ -1006,10 +1216,16 @@ final class SleepNight {
         s.append("  heart rate by hour asleep");
         for (int q = 0; q < shown(n.hrByHour); q++) s.append(' ').append(f0(n.hrByHour[q]));
         s.append('\n');
-        s.append("  breathing ").append(Double.isNaN(n.brMedian) ? "n/a" : brText(n)).append(" per min (").append(n.brWindows).append(" clear 5-min windows asleep")
-                .append(Double.isNaN(n.brCi) ? "" : String.format(java.util.Locale.US, ", median +-%.2f", n.brCi)).append("); by hour");
+        // was: s.append("  breathing ").append(Double.isNaN(n.brMedian) ? "n/a" : brText(n)).append(" per min (").append(n.brWindows).append(" clear 5-min windows asleep")      // 0.141.0 BREATHFUSE (was)
+        // was:         .append(Double.isNaN(n.brCi) ? "" : String.format(java.util.Locale.US, ", median +-%.2f", n.brCi)).append("); by hour");      // 0.141.0 BREATHFUSE (was)
+        // was: s.append("  breathing ").append(Double.isNaN(n.brMedian) ? "n/a" : brText(n)).append(" per min (").append(n.brWindows).append(" clear 5-min windows asleep").append(brSplit(n))      // 0.141.0 BREATHFUSE: beats / wrist split      // 0.141.0 BREATHV2 (was)
+        // was:         .append(Double.isNaN(n.brCi) ? "" : String.format(java.util.Locale.US, "; median +-%.2f", n.brCi)).append("); by hour");      // 0.141.0 BREATHFUSE      // 0.141.0 BREATHV2 (was)
+        s.append("  breathing ").append(Double.isNaN(n.brMedian) ? "n/a" : brText(n)).append(" per min (").append(n.brWindows).append(" clear 5-min windows asleep").append(brSplit(n))      // 0.141.0 BREATHV2: beats / wrist split
+                .append(Double.isNaN(n.brMedian) ? "" : "; value = median of hourly medians").append(Double.isNaN(n.brCi) ? "" : String.format(java.util.Locale.US, "; window median +-%.2f", n.brCi)).append("); by hour");      // 0.141.0 BREATHV2: night rule 15 (nightBreathing)
         for (int q = 0; q < shown(n.brByHour); q++) s.append(' ').append(f0(n.brByHour[q]));
         s.append('\n');
+        // was: if (n.brWristWindows > 0) s.append("  (breathing from wrist movement is less exact than from beats: within 1 a minute of a chest strap in 83 % of 5-min windows, beats 95 %; 8 nights, one person)\n");      // 0.141.0 BREATHFUSE      // 0.141.0 BREATHV2 (was)
+        if (n.brWristWindows > 0) s.append("  (breathing from wrist movement is less exact than from beats: " + BR_WRIST_CHECK + ", from beats 98 %; one person)\n");      // 0.141.0 BREATHV2: against the H10's f^2 (wrist where it counts 77.3 % of 75 windows; beats 98.3 % of 180, nb167 97.8 % of 185)
         s.append("  RMSSD ").append(f1(n.rmssd)).append(" ms; by hour");
         for (int q = 0; q < shown(n.rmssdByHour); q++) s.append(' ').append(f0(n.rmssdByHour[q]));
         s.append('\n');
@@ -1027,6 +1243,7 @@ final class SleepNight {
         long t0;                       // epoch seconds of minute 0
         int n;                         // number of minutes
         float[] hr, rmssd, br, skin;   // NaN where there is no value (rmssd and br hold the 5-minute window value in each of its minutes)
+        boolean[] brWrist = new boolean[0];      // 0.141.0 BREATHFUSE: true in the minutes whose br comes from wrist movement (a wrist-gravity window where the optical one is not clear)
         byte[] state;                  // -1 no data, else 0 WAKE, 1 STILL, 2 SLEEP, 3 UP (arm movement)
         Night night;
         int index, count;              // this night's place among all nights found (0 = oldest)
@@ -1080,9 +1297,13 @@ final class SleepNight {
             if (!Double.isNaN(v)) for (int q = b; q < b + 5; q++) se.rmssd[q] = (float) v;
         }
         // breathing rate in the clear 5-minute windows (the same estimator as the report; 0.122.0: on the gate-ok intervals, as the night's value)
-        for (double[] w : breathing(rrG, t0, t1)) {
+        // was: for (double[] w : breathing(rrG, t0, t1)) {      // 0.141.0 BREATHFUSE (was)
+        se.brWrist = new boolean[n];      // 0.141.0 BREATHFUSE
+        // was: for (double[] w : rows(nightWindows(breathAll(nt, rrG, t0, t1)))) {      // 0.141.0 BREATHFUSE: the night's rule on the chart's grid (optical = breathing()'s; wrist from the night's asleep seconds where the optical window is not clear)      // 0.141.0 SLEEPPOLISH (was)
+        for (double[] w : rows(nightWindows(breathAll(nt, asleepOnly(nt, rrG), t0, t1)))) {      // 0.141.0 SLEEPPOLISH (F): optical from the asleep seconds only, as the night value (audit Q5); the chart's grid unchanged
             int b = (int) ((((long) w[0]) - t0) / 60L);
             for (int q = b; q < b + 5 && q < n; q++) if (q >= 0) se.br[q] = (float) w[1];
+            if (w[3] == BreathEst.SRC_WRIST) for (int q = b; q < b + 5 && q < n; q++) if (q >= 0) se.brWrist[q] = true;      // 0.141.0 BREATHFUSE
         }
         return se;
     }

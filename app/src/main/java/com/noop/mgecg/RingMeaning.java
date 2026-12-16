@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) Recovery's weights list only the parts with weight (HR settling: 'settling shown, not counted'); the breathing lane names its source (beats, and wrist movement where the beats are unclear) and its stripe rule (RecoveryV2.BR_SHARE_FULL).
 // FILE VERSION 0.129.0 (10 Dec 2026, review): Fatigue's group points are 'up to N when every part is there' (FatigueV2 shares a missing part's weight out over the parts present,
 //   so a lane can add more than N). Words only.
 // FILE VERSION 0.129.0 (10 Dec 2026): NEW (builder M). WHAT THE NUMBERS MEAN (Ame 10 Dec, "Build" to mock2/plan.html): every ring page keeps its sphere / ring and chips exactly as they are
@@ -54,10 +55,13 @@ final class RingMeaning {
         return "low under " + lo + ", moderate " + lo + " to " + (hi - 1) + ", high " + hi + " and over";
     }
     static final String[] REC_WORD = { "HRV", "sleeping heart rate", "time asleep", "breathing", "skin temperature", "settling" };
-    /** "HRV 35 %, sleeping heart rate 25 %, ..." (RecoveryV2.WEIGHT, the six counted parts). */
+    // was: /** "HRV 35 %, sleeping heart rate 25 %, ..." (RecoveryV2.WEIGHT, the six counted parts). */      // 0.141.0 SLEEPPOLISH (was)
+    /** "HRV 37 %, sleeping heart rate 26 %, ...; settling shown, not counted" (RecoveryV2.WEIGHT, the parts with weight, then the weight-0 ones). */      // 0.141.0 SLEEPPOLISH
     static String recWeights() {
         StringBuilder b = new StringBuilder();
-        for (int p = 0; p < RecoveryV2.N_COUNTED; p++) { if (p > 0) b.append(", "); b.append(REC_WORD[p]).append(' ').append(pct(RecoveryV2.WEIGHT[p])); }
+        // was: for (int p = 0; p < RecoveryV2.N_COUNTED; p++) { if (p > 0) b.append(", "); b.append(REC_WORD[p]).append(' ').append(pct(RecoveryV2.WEIGHT[p])); }      // 0.141.0 SLEEPPOLISH (was)
+        for (int p = 0; p < RecoveryV2.N_COUNTED; p++) { if (!RecoveryV2.counts(p)) continue; if (b.length() > 0) b.append(", "); b.append(REC_WORD[p]).append(' ').append(pct(RecoveryV2.WEIGHT[p])); }      // 0.141.0 SLEEPPOLISH (C): parts with weight only
+        for (int p = 0; p < RecoveryV2.N_COUNTED; p++) if (!RecoveryV2.counts(p)) b.append("; ").append(REC_WORD[p]).append(" shown, not counted");      // 0.141.0 SLEEPPOLISH (C)
         return b.toString();
     }
     /** Fatigue points a group can add at most (the sum of its parts' weights, x 100). */
@@ -124,7 +128,8 @@ final class RingMeaning {
             "last night's HRV (RMSSD) from the wrist's beat intervals, pulse-locked seconds only. Higher than your usual counts better.",
             "last night's lowest 5-minute heart rate asleep. Lower than your usual counts better.",
             "last night's light + deep + REM. More than your usual counts better.",
-            "last night's breaths a minute (its middle value). Higher than your usual counts worse; lower gets no credit.",
+            // was: "last night's breaths a minute (its middle value). Higher than your usual counts worse; lower gets no credit.",      // 0.141.0 SLEEPPOLISH (was)
+            "last night's breaths a minute (its middle value), from your beats and, where those are unclear, from wrist movement. Higher than your usual counts worse; lower gets no credit.",      // 0.141.0 SLEEPPOLISH (E): the source of the night value
             "last night's wrist skin temperature asleep, after the warm-up; relative only (room and bedding move it). Warmer than your usual counts worse; cooler gets no credit." };
 
     static List<Row> recovery30(List<RecoveryV2.RingNight> nights, int span) {
@@ -146,7 +151,8 @@ final class RingMeaning {
         }
         r.add(ring("The last " + span + " nights, oldest just right of 12 o'clock, last night just left; dates on Mondays. R (nearest the sphere): each night's band. "
                 + "V H S B T: each input against your usual of the " + ri(UsualRule.DAYS) + " days before that night: faint grey within, green better, magenta worse, rust lower but not counted; "
-                + "brighter = clearly outside, dimmer = a little. Striped = less certain (part of the night missing, or beats on under " + ri(RecoveryV2.COVER_HALF) + " % of it)."));
+                // was: + "brighter = clearly outside, dimmer = a little. Striped = less certain (part of the night missing, or beats on under " + ri(RecoveryV2.COVER_HALF) + " % of it)."));      // 0.141.0 SLEEPPOLISH (was)
+                + "brighter = clearly outside, dimmer = a little. Striped = less certain (part of the night missing, beats on under " + ri(RecoveryV2.COVER_HALF) + " % of it, or B with breathing found in under " + ri(100 * RecoveryV2.BR_SHARE_FULL) + " % of it)."));      // 0.141.0 SLEEPPOLISH (D)
         return r;
     }
 

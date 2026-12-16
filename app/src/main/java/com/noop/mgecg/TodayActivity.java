@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) the SLEEP card's 'SETTLED IN' tile reads 'STILL BEFORE SLEEP' (SleepNight.SETTLE_SHORT) with SleepNight.SETTLE_NOTE under the row (the strap's own stillness wait of about 10 minutes, not how fast you fell asleep); the recovery words no longer list HR settling (weight 0 in Recovery v2). Numbers unchanged.
 // FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): recovery colour cut-offs from RingRules (one place).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) breathing with 1 decimal only when the night median is that precise (SleepNight.brText); SpO2 'windows below 94 % / 90 %' as
@@ -180,15 +181,18 @@ public class TodayActivity extends Activity {
                 StripView strip = new StripView(this, series);
                 c.addView(strip, lp(-1, dp(54), 12));
             }
-            c.addView(statRow(new String[] {"IN BED", "EFFICIENCY", "SETTLED IN", "RESTLESS"},
+            // was: c.addView(statRow(new String[] {"IN BED", "EFFICIENCY", "SETTLED IN", "RESTLESS"},      // 0.141.0 SLEEPPOLISH (was)
+            c.addView(statRow(new String[] {"IN BED", "EFFICIENCY", SleepNight.SETTLE_SHORT.toUpperCase(Locale.UK), "RESTLESS"},      // 0.141.0 SLEEPPOLISH (A): the strap's stillness wait
                     new String[] {hours(n.tibH), String.format(Locale.UK, "%.0f%%", n.effPct), String.format(Locale.UK, "%.0f min", n.settleMin), String.valueOf(n.restless.size()) + "\u00d7"}), lp(-1, -2, 12));
+            c.addView(tv(SleepNight.SETTLE_NOTE, 11, DIM, false), lp(-2, -2, 6));      // 0.141.0 SLEEPPOLISH (A): what the minutes are
             if (n.partialStart || n.partialEnd) c.addView(tv("The log starts or ends while the band is in sleep, so the totals cover only the logged part.", 11, AMBER, false), lp(-2, -2, 8));
             addCard(c);
 
             // ---- recovery contributors
             LinearLayout rc = card("RECOVERY  (ESTIMATE)");
             String why;
-            if (Double.isNaN(d.recovery)) why = "Compares last night's HRV, sleeping heart rate, time asleep, breathing, skin temperature and how early the heart rate settled with your own nights of the 30 days before. It needs " + TodayModel.recoveryNeeds() + " of them; there are " + d.baselineNights + " so far.";
+            // was: if (Double.isNaN(d.recovery)) why = "Compares last night's HRV, sleeping heart rate, time asleep, breathing, skin temperature and how early the heart rate settled with your own nights of the 30 days before. It needs " + TodayModel.recoveryNeeds() + " of them; there are " + d.baselineNights + " so far.";      // 0.141.0 SLEEPPOLISH (was)
+            if (Double.isNaN(d.recovery)) why = "Compares last night's HRV, sleeping heart rate, time asleep, breathing and skin temperature with your own nights of the 30 days before. It needs " + TodayModel.recoveryNeeds() + " of them; there are " + d.baselineNights + " so far.";      // 0.141.0 SLEEPPOLISH (C): HR settling is shown, not counted
             else why = "Against your last " + d.baselineNights + " nights. 50% is your usual night.";
             rc.addView(tv(why, 12, MUTED, false));
             rc.addView(statRow(new String[] {"RESTING HR", "HRV (OPTICAL)", "BREATHING", "SKIN TEMP"},

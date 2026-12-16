@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 N10: SETTLE_WHY says 'mostly very early or very late' in place of 'nearly always' (the audit: 57 % of 74 nights under 15 % and 28 % over 85 %, 85 % at the ends). Text only; no weight or score changes.
+// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) sleep audit of 15 Dec. (C) HR settling: weight 0, shown, not counted (as blood oxygen): on 74 nights its part was bimodal (57 % of nights under 15 %, 28 % over 85 %) and flipped between about 2 and 98 points on a 1-2 bpm difference between the halves' lowest heart rates (audit Q2, INFERRED); the other five keep their proportions, scaled to sum to 1 (HRV .35, sleeping HR .25, sleep .15, breathing .10, skin .10, each / 0.95). (D) Breathing's quality rule: since 0.141.0 the night breathing value also comes from wrist movement, so beat coverage no longer says how well it was measured; now the share of the night's asleep 5-min windows with a counted breathing value (Night.brShare = SleepNight.brShare): >= BR_SHARE_FULL (0.50) full weight, BR_SHARE_HALF (0.30) to 0.50 half (striped), under 0.30 left out. The thresholds are a 0.141.0 choice (INFERRED: the measured fused coverage on his 8 H10 nights was about 0.6-0.68, on a different denominator), not measured. A night without the share (every night read back from night_stats, which keeps no window count) keeps the 0.123.0 beat-coverage rule for breathing. HRV keeps the beat-coverage rule.
 // FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): WIRED IN. Recovery v2 replaces v1 wherever recovery is used (Today, the ring page, Trends, mg_nights.csv; TodayModel.recoveryNow) unless
 //   Research > 'Recovery: the old rule (v1)' is on (RingRules.recoveryV1). The bands come from RingRules (67 / 34, one place). of(NightStat) now fills HR settling (lowTs / firstSleep / end),
@@ -51,8 +53,10 @@ package com.noop.mgecg;
 //     needs HRV and sleeping heart rate; bands as DailyViews.recoveryColor (67+ recovered, 34-66 partly, under 34 not).
 //   WEIGHTS (stated, fixed; HRV largest as in every public composite, then resting HR; the illness signs and sleep smaller): HRV 0.35, sleeping HR 0.25, time asleep 0.15,
 //     breathing 0.10, skin 0.10, HR settling 0.05.
+//     0.141.0 SLEEPPOLISH: HR settling 0 (shown, not counted); the five others in the same proportions summing to 1 (each / 0.95): 0.368, 0.263, 0.158, 0.105, 0.105.
 //   DATA QUALITY: beat coverage = share of asleep seconds with a gate-ok interval (his 7 nights 30 Nov-7 Dec: 82-88 %). Under 70 %: HRV and breathing (both from the
 //     intervals) count half and are striped; under 50 %: they are left out (so no score). A partial night (records under 90 %): every lane striped, time asleep left out.
+//     0.141.0 SLEEPPOLISH: breathing has its own quality rule (share of asleep 5-min windows with a counted value: >= 0.50 full, 0.30-0.50 half, under 0.30 out); beat coverage stays HRV's rule and breathing's when the share is not known.
 //   With only random night-to-night noise every part is uniform 0-100 (mean 50), except breathing / skin (mean 37.5: no credit on the low side), so an ordinary night
 //   sits near 47. POST HOC constants (chosen here, not tested on his data): the coverage limits 70 / 50, the floors of the new parts, the settling floor of 10 points.
 // Pure Java, no Android. RESEARCH ONLY: an estimate built from the strap's own records, not a medical measure.
@@ -77,7 +81,19 @@ final class RecoveryV2 {
             "Blood oxygen", "Deep + REM sleep", "Pulse strength", "HRV, 7-night mean", "Sleep debt", "Effort the day before", "Stress the day before", "Beat coverage" };
     static final String[] SHORT = { "HRV", "Sleeping HR", "Sleep", "Breathing", "Temperature", "Settling", "SpO2", "Deep+REM", "Pulse", "HRV 7 nights", "Debt", "Effort", "Stress", "Coverage" };
     static final String[] UNIT = { "ms", "bpm", "min", "/min", "°C", "% of the night", "%", "min", "% of usual", "ms", "h", "of 21", "", "%" };
-    static final double[] WEIGHT = { 0.35, 0.25, 0.15, 0.10, 0.10, 0.05, 0, 0, 0, 0, 0, 0, 0, 0 };
+    // was: static final double[] WEIGHT = { 0.35, 0.25, 0.15, 0.10, 0.10, 0.05, 0, 0, 0, 0, 0, 0, 0, 0 };      // 0.141.0 SLEEPPOLISH (was)
+    static final double[] WEIGHT = { 0.35 / 0.95, 0.25 / 0.95, 0.15 / 0.95, 0.10 / 0.95, 0.10 / 0.95, 0, 0, 0, 0, 0, 0, 0, 0, 0 };      // 0.141.0 SLEEPPOLISH (C): HR settling 0 (shown, not counted), the five others in their 0.123.0 proportions, summing to 1
+    /** 0.141.0 SLEEPPOLISH (C): a part carries weight in the score (index under N_COUNTED and a weight above 0); HR settling stays a counted-index part with weight 0, shown, not counted. */
+    static boolean counts(int p) { return p >= 0 && p < N_COUNTED && WEIGHT[p] > 0; }      // 0.141.0 SLEEPPOLISH
+    /** 0.141.0 SLEEPPOLISH (C): why HR settling has no weight, for the screens. */
+    // was: static final String SETTLE_WHY = "Where in the night your lowest 5 minutes fell (0 % = at first sleep, 100 % = at waking). Shown, not counted since 0.141.0: on 74 nights it was nearly always very early or very late, and a 1 to 2 bpm difference between the two halves of the night flipped it.";      // 0.141.0 SLEEPPOLISH      // 0.141.0 REVIEWFIX (was)
+    static final String SETTLE_WHY = "Where in the night your lowest 5 minutes fell (0 % = at first sleep, 100 % = at waking). Shown, not counted since 0.141.0: on 74 nights it was mostly very early or very late, and a 1 to 2 bpm difference between the two halves of the night flipped it.";      // 0.141.0 REVIEWFIX (N10): 'nearly always' -> 'mostly' (85 % of the 74 nights at the ends)
+    /** 0.141.0 SLEEPPOLISH (D): breathing's quality = the share of the night's asleep 5-min windows with a counted breathing value (Night.brShare): at least BR_SHARE_FULL full weight, BR_SHARE_HALF up to BR_SHARE_FULL half (striped), under BR_SHARE_HALF left out. A 0.141.0 choice, not measured (INFERRED: fused coverage about 0.6-0.68 on his 8 H10 nights). */
+    static final double BR_SHARE_FULL = 0.50, BR_SHARE_HALF = 0.30;      // 0.141.0 SLEEPPOLISH
+    /** 0.141.0 SLEEPPOLISH (C): the Recovery page's 'shown, not counted' sentence. */
+    static String notCountedText() { return "Shown for context with no weight: how early in the night the heart rate settled (since 0.141.0; it flipped between very early and very late on a 1 to 2 bpm difference), blood oxygen (no oximeter check), deep + REM (the stager is not good enough per night), pulse strength (unvalidated), the 7-night HRV trend, sleep debt and the day before's effort and stress (that is load, which Fatigue counts; counting it here too would count it twice)."; }      // 0.141.0 SLEEPPOLISH
+    /** 0.141.0 SLEEPPOLISH (D): the quality rules in words, from the constants. */
+    static String qualityText() { return String.format(Locale.UK, "When beats cover under %.0f %% of the asleep time, HRV counts half and the night is striped; under %.0f %% HRV is left out. Breathing, which since 0.141.0 also comes from wrist movement, goes by the share of 5-minute stretches asleep that have a breathing value: under %.0f %% it counts half, under %.0f %% it is left out (limits chosen for 0.141.0, not measured). A night read back from storage keeps no stretch count, so for it breathing follows the beat rule.", COVER_HALF, COVER_DROP, 100 * BR_SHARE_FULL, 100 * BR_SHARE_HALF); }      // 0.141.0 SLEEPPOLISH
     /** Direction: UP_GOOD higher is better; DOWN_GOOD lower is better; UP_BAD higher is worse, lower gets no credit; DOWN_BAD lower is worse, higher no credit; NONE context only. */
     static final int UP_GOOD = 1, DOWN_GOOD = -1, UP_BAD = 2, DOWN_BAD = -2, NONE = 0;
     static final int[] DIR = { UP_GOOD, DOWN_GOOD, UP_GOOD, UP_BAD, UP_BAD, DOWN_GOOD, DOWN_BAD, UP_GOOD, NONE, UP_GOOD, NONE, NONE, NONE, NONE };
@@ -124,6 +140,7 @@ final class RecoveryV2 {
         double deepRemMin = Double.NaN;     // min, E0 deep + REM
         double perf = Double.NaN;           // pulse strength (R26 perfusion) as % of usual (NightPerfusion.pctOfUsual)
         double cover = Double.NaN;          // % of asleep seconds with a gate-ok beat interval (NaN = not known: no quality rule applied)
+        double brShare = Double.NaN;        // 0.141.0 SLEEPPOLISH (D): share 0-1 of the night's asleep 5-min windows with a counted breathing value (SleepNight.brShare); NaN = not known (a stored night): breathing then keeps the beat-coverage rule
         double debtH = Double.NaN;          // sleep debt at this morning, h (SleepDebt.of(...).totalH)
         double effortBefore = Double.NaN;   // the effort of the day that ended at this bed, 0-21
         double stressBefore = Double.NaN;   // that day's stress score, 0-100
@@ -146,6 +163,7 @@ final class RecoveryV2 {
         n.spo2 = s.spo2Median > 0 ? s.spo2Median : Double.NaN; n.partial = s.partial;
         n.end = s.end;                                                                     // 0.123.0 (NIGHT_RULE 11): the night's end, coverage, settling, deep + REM
         n.cover = s.cover;
+        n.brShare = s.brShare;                                                             // 0.141.0 SLEEPPOLISH (D): known for the latest night only (TodayModel.latestStat)
         n.settle = settleOf(s.lowTs, s.firstSleep, s.end);
         n.deepRemMin = Double.isNaN(s.deepMin) || Double.isNaN(s.remMin) ? Double.NaN : s.deepMin + s.remMin;
         return n;
@@ -240,9 +258,17 @@ final class RecoveryV2 {
     /** Whether earlier night e may stand in the usual of part p (time asleep: not partial; interval parts: coverage not under COVER_DROP). */
     static boolean usable(int p, Night e) {
         if (p == SLEEP && e.partial) return false;
-        if ((p == HRV || p == BREATH || p == HRV7) && e.cover < COVER_DROP) return false;
+        // was: if ((p == HRV || p == BREATH || p == HRV7) && e.cover < COVER_DROP) return false;      // 0.141.0 SLEEPPOLISH (was)
+        if ((p == HRV || p == HRV7) && e.cover < COVER_DROP) return false;      // 0.141.0 SLEEPPOLISH: HRV keeps the beat-coverage rule
+        if (p == BREATH && brDrop(e)) return false;      // 0.141.0 SLEEPPOLISH (D): breathing by its own quality (beat coverage when the share is not known)
         return true;
     }
+    /** 0.141.0 SLEEPPOLISH (D): breathing left out: share known and under BR_SHARE_HALF; share not known: beat coverage under COVER_DROP (the 0.123.0 rule). */
+    static boolean brDrop(Night n) { return Double.isNaN(n.brShare) ? n.cover < COVER_DROP : n.brShare < BR_SHARE_HALF; }      // 0.141.0 SLEEPPOLISH
+    /** 0.141.0 SLEEPPOLISH (D): breathing counts half: not left out and share under BR_SHARE_FULL; share not known: beat coverage under COVER_HALF (the 0.123.0 rule). */
+    static boolean brHalf(Night n) { return !brDrop(n) && (Double.isNaN(n.brShare) ? n.cover < COVER_HALF : n.brShare < BR_SHARE_FULL); }      // 0.141.0 SLEEPPOLISH
+    /** 0.141.0 SLEEPPOLISH (D): the breathing part's note under the share rule: 'left out: a breathing value in 24 % of the 5-minute stretches asleep (under 30 %)' / 'counts half: ... (under 50 %)'. */
+    static String brNote(Night n, boolean drop) { return String.format(Locale.UK, "%s: a breathing value in %.0f %% of the 5-minute stretches asleep (under %.0f %%)", drop ? "left out" : "counts half", Math.floor(100.0 * n.brShare), 100.0 * (drop ? BR_SHARE_HALF : BR_SHARE_FULL)); }      // 0.141.0 SLEEPPOLISH
 
     /**
      * Recovery v2 of night now against the earlier nights (any order; nights at or after now.bed, and before the 30-day window, are ignored).
@@ -256,6 +282,7 @@ final class RecoveryV2 {
         R.partial = now.partial;
         R.lowCover = now.cover < COVER_HALF;
         boolean dropBeats = now.cover < COVER_DROP, halfBeats = !dropBeats && now.cover < COVER_HALF;
+        boolean dropBr = brDrop(now), halfBr = brHalf(now);      // 0.141.0 SLEEPPOLISH (D): breathing's own quality (= dropBeats / halfBeats when the share is not known)
         for (int p = 0; p < N_PARTS; p++) {
             Part P = R.parts[p];
             double[] vals = new double[win.size()]; int k = 0;
@@ -264,12 +291,14 @@ final class RecoveryV2 {
             P.band = UsualRule.ofValues(vals, k);
             double x = p == HRV7 ? hrv7(now, win) : now.raw(p);
             if (Double.isInfinite(x)) x = Double.NaN;
-            if ((p == HRV || p == BREATH) && dropBeats && !Double.isNaN(x)) { P.note = String.format(Locale.UK, "left out: beats on %.0f %% of the night (under %.0f %%)", now.cover, COVER_DROP); x = Double.NaN; }
+            // was: if ((p == HRV || p == BREATH) && dropBeats && !Double.isNaN(x)) { P.note = String.format(Locale.UK, "left out: beats on %.0f %% of the night (under %.0f %%)", now.cover, COVER_DROP); x = Double.NaN; }      // 0.141.0 SLEEPPOLISH (was)
+            if ((p == HRV && dropBeats || p == BREATH && dropBr) && !Double.isNaN(x)) { P.note = p == BREATH && !Double.isNaN(now.brShare) ? brNote(now, true) : String.format(Locale.UK, "left out: beats on %.0f %% of the night (under %.0f %%)", now.cover, COVER_DROP); x = Double.NaN; }      // 0.141.0 SLEEPPOLISH (D)
             if (p == SLEEP && now.partial && !Double.isNaN(x)) { P.note = "left out: part of the night is missing"; x = Double.NaN; }
             P.value = x;
             if (now.partial) P.sure = false;
             if (Double.isNaN(x)) { if (P.note.isEmpty()) P.note = "no value last night"; continue; }
-            if ((p == HRV || p == BREATH) && halfBeats) { P.sure = false; P.note = String.format(Locale.UK, "counts half: beats on %.0f %% of the night", now.cover); }
+            // was: if ((p == HRV || p == BREATH) && halfBeats) { P.sure = false; P.note = String.format(Locale.UK, "counts half: beats on %.0f %% of the night", now.cover); }      // 0.141.0 SLEEPPOLISH (was)
+            if (p == HRV && halfBeats || p == BREATH && halfBr) { P.sure = false; P.note = p == BREATH && !Double.isNaN(now.brShare) ? brNote(now, false) : String.format(Locale.UK, "counts half: beats on %.0f %% of the night", now.cover); }      // 0.141.0 SLEEPPOLISH (D)
             if (!P.band.enough) { P.note = "needs " + UsualRule.MIN_N + " earlier nights in " + (int) DAYS + " days; has " + P.band.n; continue; }
             double fl = floor(p, P.band.med);
             P.level = UsualRule.level(x, P.band, DEC[p], fl);
@@ -289,13 +318,16 @@ final class RecoveryV2 {
         double[] w = new double[N_COUNTED];
         for (int p = 0; p < N_COUNTED; p++) {
             if (!R.parts[p].ok()) continue;
-            w[p] = WEIGHT[p] * ((p == HRV || p == BREATH) && halfBeats ? 0.5 : 1.0);
+            // was: w[p] = WEIGHT[p] * ((p == HRV || p == BREATH) && halfBeats ? 0.5 : 1.0);      // 0.141.0 SLEEPPOLISH (was)
+            if (!counts(p)) continue;      // 0.141.0 SLEEPPOLISH (C): HR settling (weight 0) is shown, not counted
+            w[p] = WEIGHT[p] * (p == HRV && halfBeats || p == BREATH && halfBr ? 0.5 : 1.0);      // 0.141.0 SLEEPPOLISH (D)
             wsum += w[p];
         }
         double tot = 0;
         for (int p = 0; p < N_COUNTED; p++) {
             Part P = R.parts[p];
             if (!P.ok()) continue;
+            if (!counts(p)) continue;      // 0.141.0 SLEEPPOLISH (C)
             P.counted = true; P.weight = w[p] / wsum; P.contrib = P.weight * P.score; tot += P.contrib;
         }
         R.score = Math.max(1.0, Math.min(99.0, tot));

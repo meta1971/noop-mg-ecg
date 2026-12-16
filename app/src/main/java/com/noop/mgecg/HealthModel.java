@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) the latest night joins d.nights through TodayModel.latestStat (statOf plus the in-memory breathing share for Recovery v2's breathing quality rule), so the ring's last night and Today's recovery read alike. Nothing else changed.
+// FILE VERSION 0.141.0 (15 Dec 2026): (DAYLIVE) Data.breath = today's still-stretch breathing (DayBreath) from the last 24 h of per-second records, worked out in load() by dayBreath():
+//   the same read-only query as DayLog.today ('SELECT rec FROM r18 WHERE ts >= ? ...'), and only when a newer record or a new local day arrived (DayBreath keeps one result);
+//   a night's copy (forNight) shares it. Nothing else changed.
 // FILE VERSION 0.140.0 (15 Dec 2026): (LIVETRUST) Data.nowB108 = the pulse-SNR byte 108 (int8) of the newest per-second record (read with its heart rate), and lockTag(): 'pulse locked'
 //   (byte 108 != -128) / 'estimate (moving)' (byte 108 == -128, lock lost) for the heart rate shown on Today and the Heart tab; review 140 (M5) liveLockTag: beside a live heart rate
 //   only when that record is within 60 s of the live sample. Nothing else changed.
@@ -88,6 +92,7 @@ final class HealthModel {
         List<RecoveryV2.RingNight> recNights = new ArrayList<>();      // Recovery v2, the last 30 nights (oldest first)
         FatigueV2.Result[] fat;                       // Fatigue v2, the last 14 days at this clock time ([13] = now)
         final LaneRingLayout.Model[] rings = new LaneRingLayout.Model[7];      // 0 recovery, 1 effort, 4 stress, 5 fatigue, 6 heart watch (2 active, 3 sleep: built by the screen)
+        DayBreath.Result breath;                      // 0.141.0 (DAYLIVE): today's still-stretch breathing, null when it could not be worked out
     }
 
     static final int REC_NIGHTS = 30, FAT_DAYS = 14;
@@ -391,10 +396,12 @@ final class HealthModel {
             // last seven nights
             d.nights = earlier;                                                // 0.113.0: the same nightStats result as today() used
             if (d.day != null && d.day.night != null) {
-                TodayModel.NightStat cur = TodayModel.statOf(d.day.night, d.day.spo2);
+                // was: TodayModel.NightStat cur = TodayModel.statOf(d.day.night, d.day.spo2);      // 0.141.0 SLEEPPOLISH (was)
+                TodayModel.NightStat cur = TodayModel.latestStat(d.day.night, d.day.spo2);      // 0.141.0 SLEEPPOLISH (D): the ring's last night with its breathing share, as Today's
                 if (d.day.nowStat != null) { cur.deepMin = d.day.nowStat.deepMin; cur.remMin = d.day.nowStat.remMin; cur.lightMin = d.day.nowStat.lightMin; cur.wakeMin = d.day.nowStat.wakeMin; }      // 0.123.0
                 d.nights.add(cur);
             }
+            try { if (newest > 0) d.breath = dayBreath(db, newest, DayLog.nowMs() / 1000L); } catch (Throwable ignored) { }      // 0.141.0 (DAYLIVE)
             try { if (newest > 0) d.stress = StressModel.load(db, newest, d.nights); } catch (Throwable ignored) { }      // 0.53.0
             d.stressV2 = d.stress;                                             // 0.123.0: version 2 kept for VO2 max's still baseline
             if (RingRules.STRESS_V3 && newest > 0) {                           // 0.123.0: stress version 3 drives the ring, the page and Fatigue's day stress
@@ -418,6 +425,17 @@ final class HealthModel {
         } catch (Throwable ignored) { }
         d.readings = readings(c);
         return d;
+    }
+
+    /** 0.141.0 (DAYLIVE): today's still-stretch breathing (DayBreath) from the per-second records of the 24 h ending at newest, read as DayLog.today reads them (read-only).
+     *  The kept result is used while the newest record and the local day are the same (load runs every 60 s, records arrive about every 30 min). Call off the main thread. */
+    static DayBreath.Result dayBreath(SQLiteDatabase db, long newest, long nowSec) {
+        DayBreath.Result r = DayBreath.cached(newest, nowSec, DayBreath.LONDON);
+        if (r != null) return r;
+        DayBreath.Acc acc = new DayBreath.Acc();
+        Cursor q = db.rawQuery("SELECT rec FROM r18 WHERE ts >= ? AND ts <= ? ORDER BY ts", new String[] {String.valueOf(newest - DayBreath.SPAN_S - DayBreath.WIN), String.valueOf(newest)});
+        try { while (q.moveToNext()) acc.add(q.getBlob(0)); } finally { q.close(); }
+        return DayBreath.keep(acc.result(newest, nowSec, DayBreath.LONDON));
     }
 
     // ------------------------------------------------------------------ 0.123.0 (RINGBUILD): the rings in the Rest layout (worker thread)
@@ -468,6 +486,7 @@ final class HealthModel {
             d.lastSeven = base.lastSeven; d.lastSevenBed = base.lastSevenBed; d.nights = base.nights; d.stress = base.stress; d.readings = base.readings;
             d.stressV2 = base.stressV2; d.stress3 = base.stress3; d.stressSrc = base.stressSrc; d.dayLoads = base.dayLoads; d.recNights = base.recNights; d.fat = base.fat;      // 0.123.0
             System.arraycopy(base.rings, 0, d.rings, 0, d.rings.length);
+            d.breath = base.breath;                                                                    // 0.141.0 (DAYLIVE)
             TodayModel.Day dy = new TodayModel.Day(); dy.sleepGoalH = goalH; dy.maxHr = base.day != null ? base.day.maxHr : 167; dy.night = n; dy.spo2 = n.spo2; dy.napH = 0; dy.sleepPct = 100.0 * n.tstH / goalH;
             d.day = dy; d.spo2Windows = n.spo2Windows;                                                 // 0.122.0: the night's own SpO2 (Spo2's rule over asleep seconds)
             q = db.rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(n.bedTs - 600L), String.valueOf(n.endTs + 600L)});

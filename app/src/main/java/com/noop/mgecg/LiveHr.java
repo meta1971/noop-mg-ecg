@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 N7, comment only: since 0.141.0 BREATHV2 the live breathing ring holds 120 s (LiveBreathRolling.KEEP_MS = its 60-s window + 60 s), not the 360 s of the DAYLIVE line below (true when written: the DAYLIVE 300-s window + 60 s). No code change.
+// FILE VERSION 0.141.0 (15 Dec 2026): (DAYLIVE) onRealtimeFrame also hands each valid frame's beat intervals to LiveBreathRolling.LIVE (an in-memory 360-s ring for the live breathing
+//   rate; nothing stored, no strap command, no new BLE traffic). Parsing, the live_hr table and keep() are unchanged.
 // 0.66.0 (16 Nov 2026): comment only, the strap sends at most 4 interval words in its fixed 32-byte live frame.
 // FILE VERSION 0.11.0 (25 Oct): continuous live heart rate from the strap's standard Heart Rate service (0x2A37). Research only.
 
@@ -106,6 +109,7 @@ final class LiveHr {
             }
             s.rr = new int[rr.size()];
             for (int k = 0; k < s.rr.length; k++) s.rr[k] = rr.get(k);
+            try { if (s.hr > 0 && s.hr <= 250) LiveBreathRolling.LIVE.onBeats(s.ms, s.rr); } catch (Throwable ignored) { }      // 0.141.0 (DAYLIVE): live breathing, memory only (nothing stored, nothing sent)
             keep(c, s);
         } catch (Throwable ignored) { }
     }
