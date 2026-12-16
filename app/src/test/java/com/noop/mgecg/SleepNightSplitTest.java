@@ -575,7 +575,7 @@ public final class SleepNightSplitTest {
     static int tagged(String src) { int n = 0; for (String s : src.split("\n", -1)) if (s.contains(TAG)) n++; return n; }
 
     static void sources() throws Exception {
-        String sn = NightBreathFuseTest.unfuse(SleepPolishTest.unpolish(NightBreathFuseTest.unv2(NightBreathFuseTest.unrf(T.text(SRC + "SleepNight.java"))))), dl = NightBreathFuseTest.unfuse(NightBreathFuseTest.unv2(T.text(SRC + "DayLog.java"))), rd = T.text(SRC + "RhythmData.java");      // 0.141.0: REVIEWFIX, then BREATHV2, then SLEEPPOLISH, then BREATHFUSE lines out first
+        String sn = NightBreathFuseTest.unfuse(SleepPolishTest.unpolish(NightBreathFuseTest.unv2(NightBreathFuseTest.unrf(T.text(SRC + "SleepNight.java"))))), dl = NightBreathFuseTest.unfuse(NightBreathFuseTest.unv2(UpdateCheckTest.un142(T.text(SRC + "DayLog.java")))), rd = T.text(SRC + "RhythmData.java");      // 0.141.0: REVIEWFIX, then BREATHV2, then SLEEPPOLISH, then BREATHFUSE lines out first
         T.eq("SleepNight.java with the SPLITFIX lines and block taken out and the was-line restored = 0.137.0 (SHA-256)", SLEEPNIGHT_0137, sha(strip(sn, "        // was: try { for (long[] c : clusters(", "        try { for (long[] c : clusters(")));      // review fix R1: mainCluster's one line
         T.eq("DayLog.java with the SPLITFIX lines taken out and the was-line restored = 0.137.0 (SHA-256)", DAYLOG_0137, sha(strip(dl, "    // was: NIGHT_RULE = 12;", "    static final int NIGHT_RULE = 12;")));
         T.eq("RhythmData.java with the SPLITFIX lines taken out and the was-line restored = 0.137.0 (SHA-256)", RHYTHMDATA_0137, sha(strip(rd, "    // was: REST_RULE = 4;", "    static final int REST_RULE = 4;")));

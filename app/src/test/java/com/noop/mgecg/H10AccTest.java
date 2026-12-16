@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.142.0 (16 Dec 2026): the pinned files are read with the 0.142.0 lines taken out first (UpdateCheckTest.bytes142: DayLog, MainActivity, SummaryExport, HealthActivity); no pin value changed.
 // FILE VERSION 0.141.0 (16 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 15 (0.141.0 BREATHV2: night breathing by NIGHTBR167 M1); NightBreathFuseTest.unv2 strips it back to the BREATHFUSE file (915464655d...); nothing else changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 14 (0.141.0 BREATHFUSE: night breathing with wrist-gravity windows); NightBreathFuseTest strips it back to the 0.140.0 file; nothing else changed.
 // FILE VERSION 0.140.0 (15 Dec 2026): the recorder checks read DayLogActivity.java with the 0.140.0 H10RETRY insertions taken out first (H10RetryTest checks them); the MainActivity.java pin renewed on purpose for the RAWCAP insertions (RawCaptureTest strips them back to 5dfd16e8...); nothing else changed.
@@ -375,7 +376,7 @@ public final class H10AccTest {
     // ------------------------------------------------------------------ 8. the strap side is untouched
     static void strapSide() throws Exception {
         File dir = T.repo(SRC);
-        for (String[] p : STRAP_SIDE) { File f = new File(dir, p[0]); T.eq(p[0] + " byte-identical to the staged 0.137.0 (SHA-256)", p[1], f.isFile() ? sha(Files.readAllBytes(f.toPath())) : "missing"); }
+        for (String[] p : STRAP_SIDE) { File f = new File(dir, p[0]); T.eq(p[0] + " byte-identical to the staged 0.137.0 (SHA-256)", p[1], f.isFile() ? sha(UpdateCheckTest.bytes142(f)) : "missing"); }      // 0.142.0: the 0.142.0 lines out first (UpdateCheckTest.un142)
         String acc = T.text(SRC + "H10Acc.java");
         T.ok("H10Acc has no android. reference", !Pattern.compile("(^|[^A-Za-z0-9_.\"/])android\\.[a-z]+\\.[A-Z*]", Pattern.MULTILINE).matcher(acc).find());
         for (String bad : new String[] { "BluetoothGatt", "writeCharacteristic", "PolarPmd", "Protocol.", "MainActivity", "StrapLock", "puffin", "send(", "DayLog.", "FileWriter", "FileOutputStream", ".delete(" })

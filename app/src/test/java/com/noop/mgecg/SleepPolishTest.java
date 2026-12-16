@@ -504,13 +504,13 @@ public final class SleepPolishTest {
     // ------------------------------------------------------------------ sources
     static void sources() throws Exception {
         for (String[] f : BEFORE) {
-            String s = T.text(SRC + f[0]);
+            String s = UpdateCheckTest.un142(T.text(SRC + f[0]));      // 0.142.0: its lines out first (HealthActivity)
             T.eq(f[0] + " with the REVIEWFIX lines out (NightBreathFuseTest.unrf), then the BREATHV2 lines (NightBreathFuseTest.unv2), then the SLEEPPOLISH lines and blocks taken out and the was-lines restored = before this build (SHA-256)", f[1], sha(unpolish(NightBreathFuseTest.unv2(NightBreathFuseTest.unrf(s)))));      // 0.141.0 REVIEWFIX: unrf first
             T.ok(f[0] + ": a FILE VERSION 0.141.0 SLEEPPOLISH line", s.contains("// FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH)"));
             T.ok(f[0] + ": tagged", count(s, TAG) > 0);
         }
         for (String[] f : UNTOUCHED) {
-            String s = T.text(SRC + f[0]);
+            String s = UpdateCheckTest.un142(T.text(SRC + f[0]));      // 0.142.0: its lines out first (DayLog, SummaryExport)
             T.eq(f[0] + " unchanged by this build (SHA-256)", f[1], sha(s));
             T.ok(f[0] + ": no SLEEPPOLISH line", !s.contains(TAG));
         }

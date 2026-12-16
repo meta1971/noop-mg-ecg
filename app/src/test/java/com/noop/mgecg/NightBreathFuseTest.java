@@ -747,7 +747,7 @@ public final class NightBreathFuseTest {
     static void v2sources() throws Exception {
         String[][] pre = { { "SleepNight.java", SLEEPNIGHT_PREV2 }, { "DayLog.java", DAYLOG_PREV2 }, { "Explain.java", EXPLAIN_PREV2 } };
         for (String[] f : pre) {
-            String s = T.text(SRC + f[0]);
+            String s = UpdateCheckTest.un142(T.text(SRC + f[0]));      // 0.142.0: its lines out first (a no-op for the files it does not touch)
             T.eq(f[0] + " with the REVIEWFIX lines out (unrf), then the BREATHV2 lines and block taken out and the was-lines restored = the 0.141.0 merge before it, git 4e9b826 (SHA-256)", f[1], sha(unv2(unrf(s))));      // 0.141.0 REVIEWFIX: unrf first
             T.ok(f[0] + ": a FILE VERSION 0.141.0 BREATHV2 line", s.contains("// FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 BREATHV2)"));
         }
@@ -805,7 +805,7 @@ public final class NightBreathFuseTest {
 
     static void rfsources() throws Exception {
         for (String[] f : PRE_RF) {
-            String s = T.text(SRC + f[0]);
+            String s = UpdateCheckTest.un142(T.text(SRC + f[0]));      // 0.142.0: its lines out first (HealthActivity)
             T.eq("REVIEWFIX: " + f[0] + " with the REVIEWFIX lines taken out and the was-lines restored = git ee6a34c, 0.141.0 BREATHV2 (SHA-256)", f[1], sha(unrf(s)));
             T.ok("REVIEWFIX: " + f[0] + ": a FILE VERSION 0.141.0 REVIEWFIX line", s.contains("// FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141"));
         }
@@ -861,7 +861,7 @@ public final class NightBreathFuseTest {
     static int count(String s, String sub) { int n = 0, i = 0; while ((i = s.indexOf(sub, i)) >= 0) { n++; i += sub.length(); } return n; }
 
     static void sources() throws Exception {
-        String sn = SleepPolishTest.unpolish(unv2(unrf(T.text(SRC + "SleepNight.java")))), dl = unv2(T.text(SRC + "DayLog.java")), cv = T.text(SRC + "SleepChartView.java");      // 0.141.0 SLEEPPOLISH: its lines out first; 0.141.0 BREATHV2: its lines out before that (v2sources checks them); 0.141.0 REVIEWFIX: its lines out before both (rfsources checks them)
+        String sn = SleepPolishTest.unpolish(unv2(unrf(T.text(SRC + "SleepNight.java")))), dl = unv2(UpdateCheckTest.un142(T.text(SRC + "DayLog.java"))), cv = T.text(SRC + "SleepChartView.java");      // 0.142.0: its DayLog lines out first;      // 0.141.0 SLEEPPOLISH: its lines out first; 0.141.0 BREATHV2: its lines out before that (v2sources checks them); 0.141.0 REVIEWFIX: its lines out before both (rfsources checks them)
         T.eq("SleepNight.java with the BREATHFUSE lines and block taken out and the was-lines restored = 0.140.0 (SHA-256)", SLEEPNIGHT_0140, sha(unfuse(sn)));
         T.eq("DayLog.java with the BREATHFUSE lines taken out and the was-line restored = 0.140.0 (SHA-256)", DAYLOG_0140, sha(unfuse(dl)));
         T.eq("DayLog.NIGHT_RULE (0.141.0 BREATHV2: 15; the BREATHFUSE line 14 is its was-line)", 15, DayLog.NIGHT_RULE);

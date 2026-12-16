@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.142.0 (16 Dec 2026): sha(File) reads DayLog, MainActivity, SummaryExport and HealthActivity with the 0.142.0 lines taken out first (UpdateCheckTest.bytes142); no pin value changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): GOLDEN_TXT_SHA renewed on purpose (0.141.0 SLEEPPOLISH, item C: Recovery v2's HR settling weight 0, the other five / 0.95): golden.txt changes in 81 recovery.* values only (11 scores, 70 part weights; no band, no part score); nothing else changed.
 // FILE VERSION 0.140.0 (15 Dec 2026): DAYLOG_SHA and the MainActivity.java pin renewed on purpose (see their comments; H10RetryTest / RawCaptureTest prove each change is its tagged insertions only). Nothing else changed.
 // FILE VERSION 0.139.0 (14 Dec 2026, H10 memory backup): DAYLOG_SHA renewed on purpose (see its comment; H10RecTest proves the change is the tagged H10REC insertions only). Nothing else changed.
@@ -67,7 +68,7 @@ public final class H10FreezeTest {
     static final String GOLDEN_TEST_SHA = "1196d4bbc80c08354968c7cc5717d5f2e92527fc79da11480d25a119480c5a8d", GOLDEN_TXT_SHA = "31db8139effdd34c9f885c000992357ea331a300803a44451e7faacb34cef47b";      // 0.141.0 SLEEPPOLISH: renewed on purpose (was b06b4704...: the recovery.* golden values of the new weights)
 
     static String sha(File f) throws Exception {
-        byte[] d = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(f.toPath())); StringBuilder b = new StringBuilder();
+        byte[] d = MessageDigest.getInstance("SHA-256").digest(UpdateCheckTest.bytes142(f)); StringBuilder b = new StringBuilder();      // 0.142.0: the 0.142.0 lines out first for the four files they touch (UpdateCheckTest.un142)
         for (byte x : d) b.append(String.format("%02x", x & 255)); return b.toString();
     }
 

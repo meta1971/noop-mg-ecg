@@ -137,7 +137,7 @@ public final class RawCaptureTest {
     }
 
     static void source() throws Exception {
-        String src = T.text(SRC + "MainActivity.java");
+        String src = UpdateCheckTest.un142(T.text(SRC + "MainActivity.java"));      // 0.142.0: its AUTOTEST line out first
         List<String> single = new ArrayList<>(); int[] nb = { 0 }; StringBuilder blocks = new StringBuilder();
         String kept = H10RecTest.strip(src, TAG, single, blocks, nb);
         T.eq("MainActivity.java with the RAWCAP insertions stripped = 0.137.0 byte for byte (SHA-256)", MAIN_0137_SHA, sha(kept.getBytes(StandardCharsets.UTF_8)));

@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.142.0 (16 Dec 2026): the UNCHANGED pins are read with the 0.142.0 lines taken out first (UpdateCheckTest.bytes142); no pin value changed.
 // FILE VERSION 0.141.0 (16 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 15 (0.141.0 BREATHV2: night breathing by NIGHTBR167 M1); NightBreathFuseTest.unv2 strips it back to the BREATHFUSE file (915464655d...); nothing else changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): (SLEEPPOLISH) NightHrvCheck.java pin renewed on purpose for the candidate night-HRV line (item G; tagged 0.141.0 SLEEPPOLISH; SleepPolishTest strips it back to 0f6a6635..., the 0.138.0 file); its H10 file selection (h10FileIn, stamp) is unchanged. golden.txt follows H10FreezeTest.GOLDEN_TXT_SHA.
 // FILE VERSION 0.141.0 (15 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 14 (0.141.0 BREATHFUSE: night breathing with wrist-gravity windows); NightBreathFuseTest strips it back to the 0.140.0 file; nothing else changed.
@@ -767,7 +768,7 @@ public final class H10RecTest {
         List<String> users = new ArrayList<>(); File[] fs = T.repo(SRC).listFiles(); Arrays.sort(fs);
         for (File x : fs) { String nm = x.getName(); if (!nm.endsWith(".java") || nm.equals("H10Rec.java") || nm.equals("H10Psftp.java")) continue; String c = NoDeleteGuardTest.codeOf(new String(Files.readAllBytes(x.toPath()), StandardCharsets.UTF_8)); if (c.contains("H10Rec") || c.contains("H10Psftp")) users.add(nm); }
         T.eq("only the H10 recorder uses H10Rec / H10Psftp", Arrays.asList("DayLogActivity.java"), users);
-        for (String[] p : UNCHANGED) { File x = T.repo(SRC + p[0]); T.eq(p[0] + " byte-identical to 0.138.0 (SHA-256)", p[1], x.isFile() ? sha(Files.readAllBytes(x.toPath())) : "missing"); }
+        for (String[] p : UNCHANGED) { File x = T.repo(SRC + p[0]); T.eq(p[0] + " byte-identical to 0.138.0 (SHA-256)", p[1], x.isFile() ? sha(UpdateCheckTest.bytes142(x)) : "missing"); }      // 0.142.0: the 0.142.0 lines out first (UpdateCheckTest.un142)
         T.ok("no INTERNET permission", !T.text("app/src/main/AndroidManifest.xml").contains("android.permission.INTERNET"));
         T.eq("golden.txt unchanged", H10FreezeTest.GOLDEN_TXT_SHA, sha(Files.readAllBytes(T.repo("app/src/test/java/com/noop/mgecg/golden.txt").toPath())));
     }
