@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST) one line at the end of the startup-diag thread (initRawLogFile): SelfTest.autoRunIfDue(this), the self-test run once per update; tagged '// 0.142.0 AUTOTEST' (UpdateCheckTest.un142 strips it: the 0.141.0 file byte for byte). No strap, BLE or storage change.
 // 0.140.0 RAWCAP begin (file header). The 0.140.0 change is insertions only: every line tagged '0.140.0 RAWCAP' after '//' and every block between the begin / end lines (RawCaptureTest strips them and gets 0.137.0's file back byte for byte).
 // FILE VERSION 0.140.0 (15 Dec 2026): TIMED RAW MOTION CAPTURE, the owner's word 14 Dec 22:32 (a strap capture change). rawCaptureStart / rawCaptureStop (You > Settings > Research and tests):
 //   START = START_RAW_DATA 81 [01], then 600 ms later TOGGLE_IMU_MODE 106 [01 01] (the 0.46.0 'Live motion capture (test)' bodies and order, its revision-1 path); STOP = 106 [01 00], then 400 ms
@@ -619,6 +620,7 @@ public class MainActivity extends NewLookActivity {
                 String crash = CrashLog.last(MainActivity.this);
                 if (!crash.isEmpty()) logRaw("LAST_CRASH " + crash.replace('\n', '|'));
             } catch (Throwable ignored) { }
+            SelfTest.autoRunIfDue(MainActivity.this);      // 0.142.0 AUTOTEST: once per update, 60 s after the start, on its own daemon thread
         } }, "startup-diag").start();
     }
 

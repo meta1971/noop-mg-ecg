@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST) autoRunIfDue: the first process of each new versionCode runs the test by itself on its own daemon thread, 60 s after the start, once; the result is kept as after a tap (the You tab shows it) and the log gets SELFTEST_AUTO, the SELFTEST line and a SELFTEST_ROW line for each row that warned or failed.
 // FILE VERSION 0.124.0 (8 Dec 2026): NEW (stability item 3). The phone side of the one-tap self-test: reads the database, the storage, the strap link, the stored seconds of the last 24 h, Android's
 //   exit history, CrashLog, the migration state and the ring data, and hands the plain values to SelfTestLogic. READ-ONLY: no strap command, no write to the day log, no export is made, no setting changes.
 //   Run it on a worker thread (the queries read up to 86,400 stored seconds). It writes one line to the app log (SELFTEST PASS / WARN / FAIL ...; the log FILE exists only while the strap-link screen runs, otherwise Android's log holds it) and keeps the last result in preferences.
@@ -146,6 +147,38 @@ final class SelfTest {
             try { ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong("at_s", nowS).putString("line", line).putString("text", SelfTestLogic.text(version(), copy(), nowS, rows)).apply(); } catch (Throwable ignored) { }
             return rows;
         } finally { running = false; }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean AUTO_STARTED = new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** 0.142.0 (AUTOTEST): wait this long after the process starts, so the first screen and the first night rebuild are not slowed by it. */
+    static final long AUTO_DELAY_MS = 60_000L;
+
+    /** The first process of each new versionCode runs the self-test by itself (once per process, once per version; read-only like the tap). Returns at once: the work is on its own daemon thread
+     *  (application context only, so no screen is held for the 60 s wait) that sleeps AUTO_DELAY_MS first. A run that is cut short (the process ends) is not marked done, so the next start runs it.
+     *  Like a tap it rewrites this class's own preferences (at_s, line, text); the log lines go to the app log only while a screen's log file exists in the process (the result is also on the You tab). Never throws. */
+    static void autoRunIfDue(Context ctx) {
+        try {
+            final Context c = ctx.getApplicationContext();
+            final int code = BuildConfig.VERSION_CODE;
+            final SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            final int ran = p.getInt("auto_code", 0);
+            if (!SelfTestLogic.autoDue(ran, code)) return;
+            if (!AUTO_STARTED.compareAndSet(false, true)) return;
+            Thread t = new Thread(new Runnable() { @Override public void run() {
+                try {
+                    try { Thread.sleep(AUTO_DELAY_MS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+                    SharedPreferences dm = c.getSharedPreferences("daylog_meta", Context.MODE_PRIVATE);
+                    String why = SelfTestLogic.autoLine(ran, code, dm.getInt("night_rule", 0), DayLog.NIGHT_RULE, dm.getString("rebuild_last", ""));
+                    try { MainActivity.appLog(why); } catch (Throwable ignored) { }
+                    List<SelfTestLogic.Row> rows = runAndRecord(c);
+                    if (rows.isEmpty()) return;      // another run was going: try again at the next start
+                    for (String l : SelfTestLogic.detailLines(rows)) { try { MainActivity.appLog(l); } catch (Throwable ignored) { } }
+                    p.edit().putInt("auto_code", code).apply();
+                } catch (Throwable ignored) { }
+            } }, "selftest-auto");
+            t.setDaemon(true);
+            t.start();
+        } catch (Throwable ignored) { }
     }
 
     /** "Last run 21:40 (3 min ago): PASS" or "Not run yet in this copy." */

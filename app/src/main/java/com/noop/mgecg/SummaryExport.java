@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST, REBUILDLOG) LOG_TOKENS takes SELFTEST (the SELFTEST, SELFTEST_AUTO and SELFTEST_ROW lines) and NIGHT_REBUILD, so the app_log_key_lines.txt of the next export shows them. Only the token list: no column, no file, no other line changes. The original line is kept as a 'was142' comment (UpdateCheckTest.un142 restores it).
 // FILE VERSION 0.140.0 (15 Dec 2026): (1) mg_strap_events.csv holds EVERY strap event id: the log rows no longer leave out 3 (battery), 29 (condition report), 63 (extended battery) and
 //   124 (skipEvent keeps nothing out; 0.137.0 stores 3 / 110 / 120 / 124 in daylog.db, but the export read only the log and dropped 3 / 63 there, so the 24h exports of 14 Dec had none);
 //   after the log rows come the events of daylog.db table strap_events (same period, by phone store time) that no log row of the export holds (key id + strap time + body, as the
@@ -727,7 +728,8 @@ final class SummaryExport {
     }
 
     static final String[] LOG_TOKENS = {"HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",
-            "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_"};      // 0.27.1; 0.140.0: the last line (why a process ended, the logger alarm, the timed raw motion capture)
+            // was142: "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_"};      // 0.27.1; 0.140.0: the last line (why a process ended, the logger alarm, the timed raw motion capture)
+            "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_", "SELFTEST", "NIGHT_REBUILD"};      // 0.142.0 AUTOTEST: and the self-test lines (SELFTEST, SELFTEST_AUTO, SELFTEST_ROW) and the night rebuild lines
 
     /** 0.129.0 (SAFEKEEP): this run's unpacked copies of packed history files and app logs; null outside a run (exports run one at a time). */
     private static volatile List<File> UNPACKED;

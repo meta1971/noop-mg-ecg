@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST, REBUILDLOG) autoDue / autoLine / detailLines (the self-test runs itself once per update and says why; a warned or failed row goes to the key log lines) and nightRebuildLine. Pure.
 // FILE VERSION 0.124.0 (8 Dec 2026): NEW (stability item 3). The rules of the one-tap self-test (You > Research and tests > SELF-TEST): what each check reads, when it passes, warns or fails,
 //   and the one line written to the app log. PURE JAVA (no Android): the readings come from SelfTest, which asks the phone; every rule here is tested on a computer (SelfTestLogicTest).
 //   Nothing here sends a strap command or changes a stored value; a check that cannot run is a FAIL row ("check could not run"), never a silent pass.
@@ -162,6 +163,36 @@ final class SelfTestLogic {
                 .append(" ok=").append(ok).append(" warn=").append(warn).append(" fail=").append(fail).append(" info=").append(info).append(" |");
         for (Row r : rows) b.append(' ').append(r.id).append('=').append(statusWord(r.status));
         return b.toString();
+    }
+
+    // ------------------------------------------------------------------ 0.142.0 (AUTOTEST, REBUILDLOG): the test runs itself once after each update; the night rebuild marks itself in the log
+
+    /** The self-test runs by itself in the first process of each new versionCode: ranCode = the versionCode of the last automatic run (0 = never), nowCode = this build's. A build whose code is unknown (0) never runs it. */
+    static boolean autoDue(int ranCode, int nowCode) { return nowCode > 0 && ranCode != nowCode; }
+
+    /** The line that says why the automatic run happened and what the night rebuild last said ("" = none logged). One line, no newline, at most 300 characters. */
+    static String autoLine(int ranCode, int nowCode, int storedNightRule, int nightRule, String rebuildLast) {
+        String r = rebuildLast == null || rebuildLast.trim().isEmpty() ? "none" : rebuildLast.trim().replace('\n', ' ');
+        String l = "SELFTEST_AUTO code=" + nowCode + " prev=" + ranCode + " night_rule=" + storedNightRule + "/" + nightRule + " rebuild_last=" + r;
+        return l.length() > 300 ? l.substring(0, 300) : l;
+    }
+
+    /** One line per row that warned or failed, with its detail, so an update's problem is in the key log lines without opening the You tab. The strap-link row is left out (its text can name the strap). */
+    static List<String> detailLines(List<Row> rows) {
+        List<String> out = new ArrayList<>();
+        for (Row r : rows) {
+            if (r.status != WARN && r.status != FAIL) continue;
+            if ("link".equals(r.id)) continue;
+            String d = r.detail.replace('\n', ' ');
+            if (d.length() > 220) d = d.substring(0, 220);
+            out.add("SELFTEST_ROW " + r.id + "=" + statusWord(r.status) + " " + d);
+        }
+        return out;
+    }
+
+    /** phase = "start", "done" or "error <Name>"; from / to = the stored and the built-in night rule; n = nights worked out; ms = milliseconds since the start. */
+    static String nightRebuildLine(String phase, int from, int to, int n, long ms) {
+        return "NIGHT_REBUILD " + phase + " rule=" + from + "->" + to + ("start".equals(phase) ? "" : " nights=" + n + " ms=" + ms);
     }
 
     /** A plain text copy of the result, for the log or a message. */

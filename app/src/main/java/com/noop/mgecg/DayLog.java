@@ -9,6 +9,7 @@ package com.noop.mgecg;
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): NIGHT_RULE 11: night_stats gains end_ts, first_sleep, low_ts, cover (beat coverage %), deep_min, rem_min, light_min, wake_min (Recovery v2,
 //   Fatigue v2); the stored nights are rebuilt ONCE on the worker thread that first calls nightStats (as 0.122.0's rule 10; no other night number changes). The day-load history
 //   (table day_load, DayLoad) is opened, back-filled and closed by DayLoad on the same worker threads; nothing here runs on the UI thread.
+// FILE VERSION 0.142.0 (16 Dec 2026): (REBUILDLOG) the call that finds the stored night rule behind NIGHT_RULE writes a NIGHT_REBUILD start line, and a done (or error) line with the nights worked out and the milliseconds, to the app log and to daylog_meta rebuild_last (SelfTestLogic.nightRebuildLine). Insertions tagged '// 0.142.0 REBUILDLOG' only (UpdateCheckTest.un142 strips them: the 0.141.0 file byte for byte). No rule, stored value or query changes.
 // FILE VERSION 0.122.0 (7 Dec 2026): (INT122) NIGHT_RULE 10 = B122-N1's and B122-N2's night_rule 9 together (each part alone bumped 8 -> 9); stored nights are rebuilt once.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F4 F5 F7) night_rule 9 (SleepNight night rule 9: frame bridge, main cluster, gap bridge, doze share, strap-off join).
 //   ingest() drops records stamped before 2024 or more than 10 min after the phone's clock (as StrapEvents and Export summary do) and notes the new r18 seconds' range;
@@ -527,9 +528,12 @@ final class DayLog {
 
     private static List<TodayModel.NightStat> nightStatsLocked(Context c) {
         List<TodayModel.NightStat> out = new ArrayList<>();
+        int rebuildFrom = -1, rebuilt = 0; long rebuildT0 = 0L;      // 0.142.0 REBUILDLOG: set only on the call that finds the stored rule behind NIGHT_RULE
         try {
             SQLiteDatabase d = db(c);
+            try { int r0 = c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE).getInt("night_rule", 0); if (r0 < NIGHT_RULE) { rebuildFrom = r0; rebuildT0 = System.nanoTime(); } } catch (Throwable ignored) { }      // 0.142.0 REBUILDLOG: note the rule behind (the line below deletes and bumps it)
             try { android.content.SharedPreferences mp = c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE); if (mp.getInt("night_rule", 0) < NIGHT_RULE) { d.execSQL("DELETE FROM night_stats"); mp.edit().putInt("night_rule", NIGHT_RULE).apply(); } } catch (Throwable ignored) { }     // 0.122.0 (rule 10): SleepNight night rule 9 (B122-N1) and resting rate, breathing, skin and SpO2 over asleep seconds (SleepNight.vitals), SpO2 by Spo2's gated rule (B122-N2)     // 0.121.0 (rule 8): asleep = the frame minus sleep stager V3's sure wake after first sleep (the p60 rule, SleepNight.applyStagerWake)     // 0.105.1 (rule 7): getting up during the night does not end it (SleepNight.upBridge), so a night's sleep time can change     // 0.33.0: cached nights are rebuilt once with the new sleep-time rule; 0.44.0 (rule 3): naps no longer merge into the night; 0.54.1 (rule 4): the nightly RMSSD skips seconds the strap marks as degraded (SleepNight.rrGateOk); 0.54.2 (rule 5): a night broken by a 30-60 minute wake is one night (SleepNight.clusters); 0.54.3 (rule 6): the RMSSD keep share is 0.05 instead of 0.12 (SleepNight.RMSSD_KEEP_SHARE)
+            try { if (rebuildFrom >= 0) { if (c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE).getInt("night_rule", 0) >= NIGHT_RULE) rebuildLog(c, SelfTestLogic.nightRebuildLine("start", rebuildFrom, NIGHT_RULE, 0, 0L)); else rebuildFrom = -1; } } catch (Throwable ignored) { rebuildFrom = -1; }      // 0.142.0 REBUILDLOG: the start line only when the delete and the bump went through (a failed delete would repeat on every call)
             Cursor q = d.rawQuery("SELECT ts FROM r18 WHERE state = 2 ORDER BY ts", null);
             List<Long> tl = new ArrayList<>();
             while (q.moveToNext()) tl.add(q.getLong(0));
@@ -594,13 +598,21 @@ final class DayLog {
                         if (!Double.isNaN(s.lightMin)) v.put("light_min", s.lightMin); if (!Double.isNaN(s.wakeMin)) v.put("wake_min", s.wakeMin);
                     }
                     d.insertWithOnConflict("night_stats", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+                    rebuilt++;      // 0.142.0 REBUILDLOG
                 }
                 out.add(s);
             }
             clearNewRange(c, fresh);                                      // 0.122.0 (F7)
-        } catch (Throwable ignored) { }
+            if (rebuildFrom >= 0) rebuildLog(c, SelfTestLogic.nightRebuildLine("done", rebuildFrom, NIGHT_RULE, rebuilt, (System.nanoTime() - rebuildT0) / 1000000L));      // 0.142.0 REBUILDLOG
+        // was142: } catch (Throwable ignored) { }
+        } catch (Throwable t) { if (rebuildFrom >= 0) { try { rebuildLog(c, SelfTestLogic.nightRebuildLine("error " + t.getClass().getSimpleName(), rebuildFrom, NIGHT_RULE, rebuilt, (System.nanoTime() - rebuildT0) / 1000000L)); } catch (Throwable ignored) { } } }      // 0.142.0 REBUILDLOG
         return out;
     }
+    /** 0.142.0 REBUILDLOG: one NIGHT_REBUILD line to the app log (when a log file exists in this process) and the last one kept in daylog_meta, so the update self-test can read it. Never throws. */      // 0.142.0 REBUILDLOG
+    private static void rebuildLog(Context c, String line) {      // 0.142.0 REBUILDLOG
+        try { MainActivity.appLog(line); } catch (Throwable ignored) { }      // 0.142.0 REBUILDLOG
+        try { c.getApplicationContext().getSharedPreferences("daylog_meta", Context.MODE_PRIVATE).edit().putString("rebuild_last", line).apply(); } catch (Throwable ignored) { }      // 0.142.0 REBUILDLOG
+    }      // 0.142.0 REBUILDLOG
 
     /** Everything the Today screen needs. Runs queries: call off the main thread. */
     static TodayModel.Day today(Context c, int maxHr, double sleepGoalH) { return today(c, maxHr, sleepGoalH, null); }

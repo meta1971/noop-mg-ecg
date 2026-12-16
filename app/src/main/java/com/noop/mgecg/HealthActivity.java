@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.142.0 (16 Dec 2026): (GAPLINE) the HEART RATE, LAST 24 HOURS card has one plain line under its legend: the hours with a stored heart rate and, roughly (15-minute bins), each stretch of 30 minutes or more with little or none (GapLine, from the bin counts HeartGraph.load makes; no new query, nothing stored or exported). Three lines tagged '// 0.142.0 GAPLINE' (UpdateCheckTest.un142 strips them: the 0.141.0 file byte for byte).
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 F2 / N5 / N7: the HEART RATE NOW row's live breathing value reads '13 a minute (estimate; not yet checked on you)' (LiveBreathRolling.kvText; the row's stale 'last 5 min' comment corrected: the label is 'Breathing (live, last minute)'); Today's Breathing row and the Breathing dialog give their clock times in DayBreath.LONDON, the zone of their day boundary (HealthModel.dayBreath), not the phone's zone. Text only; no layout change.
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) sleep audit of 15 Dec: (A) 'Time to settle' / 'Settled after' / '(settling N min)' now read SleepNight.SETTLE_LABEL 'Still before sleep was called' with SETTLE_NOTE (the strap waits about 10 minutes of stillness before it calls sleep; not how fast you fell asleep); (C) Recovery v2's page lists HR settling under SHOWN, NOT COUNTED (weight 0) with RecoveryV2.SETTLE_WHY, the other weights / 0.95, and the quality words from RecoveryV2.qualityText (D); (E) the night breathing rows carry their source (SleepNight.brLabel / brSourceTail: 'from beats and wrist movement'), and the Breathing dialog adds it after last night's value; the Today 'Last night' row and the Breathing row are tight one-line rows and stay as they were. Rest's first / last 3 h HRV now come by the night value's rule (SleepNight, B). Research toggle words for v2's parts.
 // FILE VERSION 0.141.0 (15 Dec 2026): (DAYLIVE) breathing by day and live. The HEART RATE NOW card's panel (fillHrNow) has the row 'Breathing (live, last 5 min)' (LiveBreathRolling.LABEL:
@@ -3514,6 +3515,8 @@ public class HealthActivity extends Activity {
         lgd.addView(tv("●", 12, ROSE, 400)); lgd.addView(tv("  Heart rate     ", 12, MUT, 400));
         lgd.addView(tv("●", 12, GOLD, 400)); lgd.addView(tv("  ECG reading", 12, MUT, 400));
         hc.addView(lgd, lp(-1, -2, 4));
+        final TextView gapTv = tv("", 12, MUT, 400); gapTv.setLineSpacing(0, 1.2f); gapTv.setVisibility(View.GONE);      // 0.142.0 GAPLINE: hours with a heart rate and each stretch of 30 min or more with little or none
+        hc.addView(gapTv, lp(-1, -2, 6));      // 0.142.0 GAPLINE
         col.addView(hc, lp(-1, -2, 12));
         final long[] ecgS = ecgSecs();
         // 0.135.0 (STABILITY): single flight (24 h of r18 per load): a render while one runs leaves its load as hr24Next, run when the running one ends
@@ -3532,6 +3535,7 @@ public class HealthActivity extends Activity {
                             if (isFinishing()) return;
                             if (hr24Next != null && !hr24Busy) { Runnable nx = hr24Next; hr24Next = null; nx.run(); }      // 0.135.0 (STABILITY): the newest graph's load
                             if (okF) hv.setData(hd, ecgS);
+                            if (okF && hd != null) { try { String gt = GapLine.text(hd.t0, hd.t1, hd.nb, hd.cnt, java.util.TimeZone.getDefault()); gapTv.setText(gt); gapTv.setVisibility(gt.isEmpty() ? View.GONE : View.VISIBLE); } catch (Throwable ignored) { } }      // 0.142.0 GAPLINE
                         } });
                     } catch (Throwable ignored) { }
                 }
