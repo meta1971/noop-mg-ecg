@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.143.0 (16 Dec 2026, H10ZIP): section 6: LeadPull no longer switches to the default deflate level before the H10/ entries; the check that anchored on that line now asserts it is gone
+// and anchors 'before the zip writes' on the slice entry; new source check: the H10/ entries are written at NO_COMPRESSION (no setLevel between the pull loop and them but the finally reset). No pin value changed.
 // FILE VERSION 0.142.0 (16 Dec 2026): sha(File) reads DayLog, MainActivity, SummaryExport and HealthActivity with the 0.142.0 lines taken out first (UpdateCheckTest.bytes142); no pin value changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): GOLDEN_TXT_SHA renewed on purpose (0.141.0 SLEEPPOLISH, item C: Recovery v2's HR settling weight 0, the other five / 0.95): golden.txt changes in 81 recovery.* values only (11 scores, 70 part weights; no band, no part score); nothing else changed.
 // FILE VERSION 0.140.0 (15 Dec 2026): DAYLOG_SHA and the MainActivity.java pin renewed on purpose (see their comments; H10RetryTest / RawCaptureTest prove each change is its tagged insertions only). Nothing else changed.
@@ -158,8 +160,18 @@ public final class H10FreezeTest {
         // review 136H: the H10 glue of LeadPull and the permission gate (mutations that survived the first version)
         int hpd = lp.indexOf("private static String h10Part(");
         T.ok("LeadPull.h10Part: the slice window runs from the shared start to the run end (t0 = k.triAt, t1)", hpd > 0 && lp.indexOf("H10Slice.sliceDir(k.app.getExternalFilesDir(null), k.triAt, t1, bo, true);", hpd) > hpd);
-        int tr = lp.indexOf("        try {\n            java.io.ByteArrayOutputStream bo", hpd), ca = tr < 0 ? -1 : lp.indexOf("} catch (Throwable t) {", tr), lv = lp.indexOf("z.setLevel(Deflater.DEFAULT_COMPRESSION);", hpd);
-        T.ok("LeadPull.h10Part: slice and fit inside try / catch (Throwable), before the zip writes", tr > hpd && ca > tr && lv > ca);
+        // 0.143.0 H10ZIP: the switch to the default deflate level before the H10/ entries is gone (on the phone it left the slice entry unreadable in every bundle of 16 Dec);
+        // the 'before the zip writes' anchor is now the slice entry itself (was the removed setLevel line)
+        T.ok("LeadPull: no switch to the default deflate level any more (0.143.0 H10ZIP)", !lp.contains("setLevel(Deflater.DEFAULT_COMPRESSION)"));
+        int tr = lp.indexOf("        try {\n            java.io.ByteArrayOutputStream bo", hpd), ca = tr < 0 ? -1 : lp.indexOf("} catch (Throwable t) {", tr), sl = lp.indexOf("if (slice != null) { z.putNextEntry(new ZipEntry(\"H10/\" + name));", hpd);
+        T.ok("LeadPull.h10Part: slice and fit inside try / catch (Throwable), before the zip writes", tr > hpd && ca > tr && sl > ca);
+        // 0.143.0 H10ZIP: the H10/ entries are written while the stream is at NO_COMPRESSION: the only setLevel calls are the stored level before the pull loop and h10Part's finally reset after the H10/ entries
+        String lpc = codeOf(lp);
+        T.eq("LeadPull: exactly two setLevel calls in the code (0.143.0 H10ZIP)", 2, count(lpc, "setLevel("));
+        T.eq("LeadPull: both setLevel calls set the stored level (0.143.0 H10ZIP)", 2, count(lpc, "z.setLevel(Deflater.NO_COMPRESSION);"));
+        int lv0 = lp.indexOf("z.setLevel(Deflater.NO_COMPRESSION);      // the pulls are zips already"), h10e = lp.indexOf("z.putNextEntry(new ZipEntry(\"H10/h10_run.txt\"));", hpd), fin = lp.indexOf("} finally { z.setLevel(Deflater.NO_COMPRESSION); }", hpd);
+        T.ok("LeadPull: stored level set before the pull loop; no setLevel between it and the H10/ entries except the finally reset after them (0.143.0 H10ZIP)",
+                lv0 > 0 && lv0 < loop && sl > hpd && h10e > sl && fin > h10e && lp.indexOf("setLevel(", lv0 + "z.setLevel(".length()) == fin + "} finally { z.".length() && lp.indexOf("setLevel(", fin + "} finally { z.".length() + 1) < 0);
         T.ok("LeadPull.after: the home copy keeps its stop time for the H10 slice", lp.contains("o.state = LeadCue.WAIT; o.endMs = System.currentTimeMillis(); }"));
         String ctlRaw = text.get("H10Control.java"); int onr = ctlRaw.indexOf("onMain(new Runnable()"), str = ctlRaw.indexOf("PolarH10.start(app);"), gr = ctlRaw.indexOf("if (!miss.isEmpty()) {", onr);
         T.ok("H10Control.start: returns while the Bluetooth permission is missing", onr > 0 && gr > onr && gr < str && ctlRaw.substring(gr, str).contains("return; }"));

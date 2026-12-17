@@ -148,7 +148,8 @@ public final class UpdateCheckTest {
         T.ok("DayLog: the rebuild log never throws", dl.contains("private static void rebuildLog(Context c, String line) {      // 0.142.0 REBUILDLOG\n        try { MainActivity.appLog(line); } catch (Throwable ignored) { }"));
         T.ok("SelfTestLogic is pure (no android.)", !T.text(SRC + "SelfTestLogic.java").contains("android."));
         String bg = T.text("app/build.gradle");
-        T.ok("version 0.142.0, code 266", bg.contains("versionCode 266") && bg.contains("'0.142.0-pro'") && bg.contains("'0.142.0-pro-B'") && bg.contains("'0.142.0-pro-C'"));
+        T.ok("version 0.143.0, code 267", bg.contains("versionCode 267") && bg.contains("'0.143.0-pro'") && bg.contains("'0.143.0-pro-B'") && bg.contains("'0.143.0-pro-C'"));      // 0.143.0 H10ZIP: renewed on purpose (was 0.142.0 / 266: the version bump of 0.143.0)
+        T.ok("the 0.142.0 history line is kept under the 0.143.0 one", bg.contains("\n// 0.143.0 (versionCode 267): ") && bg.indexOf("// 0.143.0 (versionCode 267): ") < bg.indexOf("// 0.142.0 (versionCode 266): "));
         T.ok("no INTERNET permission", !T.text("app/src/main/AndroidManifest.xml").contains("android.permission.INTERNET"));
         System.exit(T.done());
     }
