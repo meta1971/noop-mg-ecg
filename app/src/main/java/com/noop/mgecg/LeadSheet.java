@@ -26,6 +26,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.143.0 (16 Dec 2026): STRAPS WITH THE H10 on a lead run's result card (copy A only; six-lead joins and Bridge runs): load() cuts copy A's H10 rows of the run window (H10Slice) and lays the
+//   straps on them (LeadH10: anchor = SixLead's anchor packet / the Bridge's strap A; lanes through each packet's clock offset against the anchor); drawH10 shows the overlay and the 5 s strip (LeadH10View),
+//   the lines and the note; log LEAD_H10 once per result. Every other part of the card is unchanged.
+//   Review 1 (16 Dec): the strip's lanes sign-corrected (a strap recorded as minus a lead is drawn as the lead its label names), the chest packet labelled 'V-LA raw'; the slice's own buffer passed to
+//   LeadH10 (no copy); no lead layout = the default 200 / 576 for the H10's median beat and no strap curve; the overlay's zero names the anchor strap and lead; ScaleSetting.tag() on the lines and the strap
+//   scale bars; the strip counts from the run start.
 // FILE VERSION 0.136.0 (12 Dec 2026, part L): the Bridge runs LBV1 .. LBV6: their own result card (LeadBridge: the six limb leads from A + C only through SixLead.join, B's raw beat labelled "V<k> minus RA,
 //   not Wilson", B's beats against A's, clean beats and posture per strap, the H10 line from H10Control.status, the lbscore.py line; log LEAD_BRIDGE), NEXT TONIGHT (LeadNext.lbHint) with a way back to the
 //   4-device evening in place of NEXT RUN; titles name the chest site; the sheet gets the row "4-device evening (procedure)" (copy A opens it, B and C say it runs in copy A). Every older card is unchanged.
@@ -236,6 +242,9 @@ final class LeadSheet {
         HandLeads.Gold gold; HandLeads.Floor floor; HandLeads.Chest chest; HandLeads.Arms arms; List<String> armLines; String handLog;
         LeadNext.Pick next;      // 0.123.0 (LEADUX): the most useful next run once this run's packets are all in (null = none worked out)
         LeadBridge.Result bridge; String lbHint = "";      // 0.136.0: a Bridge run's card and the next run of the evening (null / "" for every other run)
+        // 0.143.0: the straps with copy A's Polar H10 (LeadH10; null = not worked out: copies B / C, fewer than two packets, no anchor or too few anchor beats)
+        LeadH10.Result h10; List<LeadH10.Lane> h10Lanes; List<String> h10Lines; String h10Log; String[] h10Names; String[] h10Letters; List<float[]> h10Beats; int h10Pre;
+        String h10Anchor = ""; double h10RunS = Double.NaN;      // review 1: the overlay's zero ("strap A, lead I"); the run start on the H10 clock (s, the phone's at the slice's first row)
     }
 
     private static Loaded load(File dir, String key, String me, File ext, Context app) {
@@ -302,7 +311,101 @@ final class LeadSheet {
         l.rows = LeadHistory.earlier(l.all, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.MAX_ROWS, stored);
         if (TriGo.isBridgeRun(run0)) { try { l.lbHint = LeadNext.lbHint(LeadNext.lbTonight(l.all, System.currentTimeMillis())); } catch (Throwable ignored) { } }      // 0.136.0: the evening's next run, not the seated pick
         else try { if (LeadStore.waiting(run0, l.have).isEmpty()) l.next = LeadNext.pick(LeadNext.summarise(l.all), System.currentTimeMillis(), java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX)
+        if (!CopyB.B && ext != null && l.ps != null && l.ps.length >= 2 && (l.r != null || l.bridge != null)) { try { h10Into(l, key, ext); } catch (Throwable ignored) { } }      // 0.143.0: the straps with copy A's H10
         return l;
+    }
+
+    /** 0.143.0 (worker thread): the run's straps on copy A's own Polar H10 recording of the same minutes (LeadH10). Leaves l.h10 null when there is no anchor strap with 10 beats; never throws. */
+    private static void h10Into(Loaded l, String key, File ext) {
+        LeadPacket an = null;
+        if (l.r != null) { if (l.r.anchor >= 0 && l.r.anchor < l.ps.length) an = l.ps[l.r.anchor]; }
+        else if (l.bridge != null) an = l.bridge.a;      // lead I (strap A)
+        if (an == null || an.beatS == null || an.beatS.length < 10) return;
+        String anchorLetter = an.letter == null ? "" : an.letter;
+        // review 1 (6): the strap and lead the H10 is matched on, for the overlay's zero ("strap A, lead I")
+        String anchorLead = "I";
+        if (l.r != null) { int ai = l.r.anchor; anchorLead = l.r.packetLead != null && ai < l.r.packetLead.length && !l.r.packetLead[ai].isEmpty() ? l.r.packetLead[ai] : SixLead.leadOf(an.role).replace("-", ""); }
+        l.h10Anchor = (anchorLetter.isEmpty() ? "" : "strap " + anchorLetter + ", ") + "lead " + anchorLead;
+        try {
+            double[] at = new double[an.beatS.length]; double last = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < at.length; i++) { at[i] = an.strapStart + an.beatS[i]; if (an.beatS[i] > last) last = an.beatS[i]; }
+            // the shown leads' layout and the MEASURED strap leads (Bridge: also B's raw beat), with their strap letters
+            int pre; Map<String, float[]> leads; Map<String, String> kind;
+            if (l.r != null) { pre = l.r.pre; leads = l.r.leads; kind = l.r.kind; } else { pre = l.bridge.pre; leads = l.bridge.leads; kind = l.bridge.kind; }
+            int len = 0; if (leads != null) { float[] li = leads.get("I"); if (li == null && !leads.isEmpty()) li = leads.values().iterator().next(); if (li != null) len = li.length; }
+            List<String> names = new ArrayList<>(), letters = new ArrayList<>(); List<float[]> beats = new ArrayList<>(); List<Double> rv = new ArrayList<>();
+            // review 1 (5): no lead layout (the join failed after its anchor was set): the default layout for the H10's median beat, no strap curve on the overlay (the strip still shows the straps)
+            boolean noLayout = leads == null || leads.isEmpty() || pre <= 0 || len <= pre;
+            if (noLayout) { pre = 200; len = 576; }
+            else for (Map.Entry<String, float[]> e : leads.entrySet()) {
+                String k = kind == null ? null : kind.get(e.getKey());
+                if (e.getValue() == null || !("measured".equals(k) || (l.bridge != null && "raw".equals(k)))) continue;
+                names.add(e.getKey()); beats.add(e.getValue()); rv.add(rOf(e.getValue(), pre));
+                letters.add(l.r != null ? sixLetter(l.r, l.ps, e.getKey()) : "I".equals(e.getKey()) ? "A" : "III".equals(e.getKey()) ? "C" : "B");
+            }
+            // the H10 rows of the run window: the anchor's shared start (its own start without one) .. its last beat + 15 s (H10Slice adds 30 s before and 15 s after)
+            long t0 = an.triAt > 0L ? an.triAt : an.startMs;
+            long t1 = (long) ((an.strapStart + last) * 1000.0) + 15000L;
+            if (t1 <= t0 || t1 - t0 > H10Slice.MAX_WINDOW_MS) t1 = an.startMs + (long) (last * 1000.0) + 15000L;      // a strap clock far from the phone's: the beats from this copy's own start
+            l.h10RunS = t0 / 1000.0;      // review 1 (11): the H10's times are the phone's at the slice's first row plus the H10's own clock, so the run start sits at t0 (+-1 s: frame arrival)
+            // review 1 (2): the slice's own buffer, not a copy of it (bo.toByteArray() doubled the peak memory)
+            class Bao extends java.io.ByteArrayOutputStream { Bao(int n) { super(n); } byte[] buf() { return buf; } }
+            Bao bo = new Bao(Math.max(1024, H10Slice.bytesHint(t0, t1)));
+            H10Slice.Result sr = H10Slice.sliceDir(ext, t0, t1, bo, false);      // keepTimes false: the slice's rows only (no fit-window files read)
+            LeadH10.Result h;
+            if (sr.rows <= 0L) { h = new LeadH10.Result(); h.ok = false; h.why = "no H10 recording covers this run (start the H10 in copy A before the run)"; h.pre = pre; h.len = len; }
+            else h = LeadH10.of(bo.buf(), bo.size(), at, pre, len);
+            bo = null;
+            List<LeadH10.Lane> lanes = new ArrayList<>();
+            if (h.ok) for (int k = 0; k < l.ps.length; k++) {
+                LeadPacket q = l.ps[k]; if (q == null) continue;
+                String lt = q.letter == null ? "" : q.letter; if (!"A".equals(lt) && !"B".equals(lt) && !"C".equals(lt)) continue;
+                String role = SixLead.leadOf(q.role);
+                boolean flip = role.startsWith("-");      // review 1 (1): a strap recorded as minus a lead is drawn sign-corrected, so the strip shows the lead its label names (as the overlay does)
+                double off; String lead;
+                if (l.r != null) {
+                    off = l.r.offsetMs != null && k < l.r.offsetMs.length ? l.r.offsetMs[k] : Double.NaN;      // other minus anchor (SixLead.matchClocks); 0 for the anchor
+                    if ("V-LA".equals(role)) lead = "V-LA raw";      // the chest packet as recorded (SixLead's V is worked out from it)
+                    else lead = l.r.packetLead != null && k < l.r.packetLead.length && !l.r.packetLead[k].isEmpty() ? l.r.packetLead[k] : lt;
+                } else {
+                    LeadBridge.Result b = l.bridge;
+                    if (q == b.a) { off = 0.0; lead = "I"; }
+                    else if (q == b.c) { off = Double.NaN; SixLead.Result j = b.limb; if (j != null && j.offsetMs != null && j.offsetMs.length >= 2) off = j.offsetMs[1] - j.offsetMs[0]; lead = "III"; }      // join(new LeadPacket[] { a, c }): C is index 1; both against the join's anchor, so C minus A
+                    else if (q == b.b) { off = b.bOffsetMs; lead = b.bName; }      // matchClocks(A, B): B minus A
+                    else continue;
+                }
+                LeadH10.Lane ln = LeadH10.lane(lt, lead, q, off, h.fit, flip);
+                if (ln != null && ln.at != null && ln.at.length > 0) lanes.add(ln);
+            }
+            double[] rr = new double[rv.size()]; for (int i = 0; i < rr.length; i++) rr[i] = rv.get(i);
+            l.h10 = h; l.h10Lanes = lanes; l.h10Names = names.toArray(new String[0]); l.h10Letters = letters.toArray(new String[0]); l.h10Beats = beats; l.h10Pre = pre;
+            l.h10Lines = LeadH10.lines(h, anchorLetter, l.h10Names, rr, ScaleSetting.tag());
+            l.h10Log = LeadH10.log(key, h);
+        } catch (Throwable e) {
+            LeadH10.Result h = new LeadH10.Result(); h.ok = false; h.why = "could not work it out (" + e.getClass().getSimpleName() + ")";
+            l.h10 = h; l.h10Lanes = new ArrayList<>(); l.h10Names = new String[0]; l.h10Letters = new String[0]; l.h10Beats = new ArrayList<>();
+            l.h10Lines = LeadH10.lines(h, anchorLetter, l.h10Names, new double[0], ScaleSetting.tag()); l.h10Log = LeadH10.log(key, h);
+        }
+    }
+
+    /** 0.143.0: the signed largest deflection of an averaged beat within +-60 ms of its apex mark pre (NaN when there is none). */
+    private static double rOf(float[] b, int pre) {
+        if (b == null) return Double.NaN;
+        double best = Double.NaN; int w = 30;      // 60 ms at 500 Hz
+        for (int j = Math.max(0, pre - w); j <= Math.min(b.length - 1, pre + w); j++) { float v = b[j]; if (Float.isNaN(v) || Float.isInfinite(v)) continue; if (Double.isNaN(best) || Math.abs(v) > Math.abs(best)) best = v; }
+        return best;
+    }
+
+    /** 0.143.0: the strap letter of a measured six-lead panel: the packet whose true lead it is ("I twin" = the second packet on lead I); "" when none. */
+    private static String sixLetter(SixLead.Result r, LeadPacket[] ps, String name) {
+        if (r.packetLead == null || ps == null) return "";
+        boolean twin = "I twin".equals(name); String want = twin ? "I" : name; int seen = 0;
+        for (int k = 0; k < ps.length && k < r.packetLead.length; k++) {
+            if (ps[k] == null || !want.equals(r.packetLead[k])) continue;
+            if (twin && seen++ == 0) continue;
+            return ps[k].letter == null ? "" : ps[k].letter;
+        }
+        return "";
     }
 
     /** 0.108.0: LEAD_GAINS_STORED / LEAD_GAINS_APPLIED log lines ("" when there is nothing to log). */
@@ -344,7 +447,7 @@ final class LeadSheet {
             box.addView(sv, lp(a, -1, -2, 10));
             d.setContentView(box);
             col.addView(t(a, "Working out the result…", 13, MUT, 400));
-            final boolean[] logged = { false }; final int[] seen = { -1 }; final int[] gen = { 0 };
+            final boolean[] logged = { false }; final int[] seen = { -1 }; final int[] gen = { 0 }; final String[] h10Logged = { null };
             final WeakReference<Activity> actRef = new WeakReference<>(a); final WeakReference<Dialog> dlgRef = new WeakReference<>(d); final WeakReference<LinearLayout> colRef = new WeakReference<>(col);
             final Context app = a.getApplicationContext(); final File dir = LeadLink.dir(a); final String me = LeadLink.letter(a); final File ext = a.getExternalFilesDir(null);      // 0.136.0: ext for a Bridge run's posture notes
             final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -361,6 +464,7 @@ final class LeadSheet {
                             if (!logged[0] || seen[0] != got.ps.length) { logged[0] = true; seen[0] = got.ps.length; LeadLink.log(app, LeadText.joinLog(key, got.ps, got.r)); if (got.rc != null) LeadLink.log(app, gainsLog(key, got)); }
                             if (got.gainsNew) LeadLink.log(app, gainsLog(key, got));      // 0.108.0: once per change of the stored gains
                         }
+                        if (got.h10Log != null) synchronized (h10Logged) { if (!got.h10Log.equals(h10Logged[0])) { h10Logged[0] = got.h10Log; LeadLink.log(app, got.h10Log); } }      // 0.143.0: LEAD_H10 once per result
                     } catch (Throwable e) { got = new Loaded(); got.error = String.valueOf(e); }
                     final Loaded l = got;
                     ui.post(new Runnable() { @Override public void run() {
@@ -476,6 +580,7 @@ final class LeadSheet {
                 col.addView(c, lp(a, -1, -2, 12));
             }
         }
+        if (l.h10 != null && !CopyB.B) { try { drawH10(a, col, l); } catch (Throwable ignored) { } }      // 0.143.0: the straps with copy A's Polar H10
         // 0.108.0 (I4): contact quality of this run, then the earlier runs of the same code
         if (l.contact != null && !l.contact.lines.isEmpty()) {
             LinearLayout c = card(a);
@@ -543,6 +648,34 @@ final class LeadSheet {
             for (String x : r.problems) c.addView(t(a, x, 12.5f, INK, 400), lp(a, -1, -2, 6));
             col.addView(c, lp(a, -1, -2, 12));
         }
+    }
+
+    /** 0.143.0: STRAPS WITH THE H10 (main thread, copy A): the overlay of the averaged beats on the H10's median beat, the 5 s strip with its two buttons, the lines and the note; one line when not worked out. */
+    private static void drawH10(Activity a, LinearLayout col, Loaded l) {
+        TextView cap = t(a, "STRAPS WITH THE H10", 11, MUT, 400); cap.setLetterSpacing(0.12f); col.addView(cap, lp(a, -1, -2, 16));
+        List<String> lines = l.h10Lines == null ? new ArrayList<String>() : l.h10Lines;
+        if (!l.h10.ok) { col.addView(t(a, lines.isEmpty() ? "H10: not worked out." : lines.get(0), 12.5f, MUT, 400), lp(a, -1, -2, 6)); return; }
+        List<String> names = new ArrayList<>(), letters = new ArrayList<>();
+        if (l.h10Names != null) for (int i = 0; i < l.h10Names.length; i++) { names.add(l.h10Names[i]); letters.add(l.h10Letters != null && i < l.h10Letters.length ? l.h10Letters[i] : ""); }
+        String tag = ScaleSetting.tag();
+        LeadH10View ov = LeadH10View.overlay(a, l.h10, names, letters, l.h10Beats == null ? new ArrayList<float[]>() : l.h10Beats, l.h10Pre, l.h10Anchor, tag);
+        col.addView(ov, lp(a, -1, dp(a, 220), 8));
+        final LeadH10View st = LeadH10View.strip(a, l.h10, l.h10Lanes, l.h10RunS, tag);
+        double mid = LeadH10.median(l.h10.rH);
+        st.setStart(Double.isNaN(mid) ? st.minStart() : mid - 2.0);      // the middle of the run
+        col.addView(st, lp(a, -1, dp(a, 70 * st.rows() + 24), 8));
+        LinearLayout row = new LinearLayout(a); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = t(a, "‹ 5 s", 14, BLUE, 600), fwd = t(a, "5 s ›", 14, BLUE, 600);
+        back.setPadding(dp(a, 4), dp(a, 10), dp(a, 16), dp(a, 10)); fwd.setPadding(dp(a, 16), dp(a, 10), dp(a, 4), dp(a, 10));
+        back.setContentDescription("Strip 5 seconds earlier"); fwd.setContentDescription("Strip 5 seconds later");
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { st.setStart(st.start() - LeadH10View.WIN_S); } });
+        fwd.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { st.setStart(st.start() + LeadH10View.WIN_S); } });
+        row.addView(back, new LinearLayout.LayoutParams(-2, -2));
+        row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
+        row.addView(fwd, new LinearLayout.LayoutParams(-2, -2));
+        col.addView(row, lp(a, -1, -2, 2));
+        for (String s : lines) col.addView(t(a, s, 12.5f, INK, 400), lp(a, -1, -2, 6));
+        col.addView(t(a, "Research display, not a diagnosis. H10 = copy A's own recording of the same minutes.", 11, MUT, 400), lp(a, -1, -2, 6));
     }
 
     /** 0.114.0: the gain match card of run L8 (main thread): the ratios big, the 2 % line, the aligned averaged beats, the lines, the CHECK card. Ratios only: no microvolt figure without ScaleSetting.tag(). */

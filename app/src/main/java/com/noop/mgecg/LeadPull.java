@@ -290,11 +290,11 @@ public class LeadPull extends ContentProvider {
             slice = null; rows = 0L;
             LeadLink.log(k.app, "LEAD_BUNDLE_H10 rows=0 why=error_" + t.getClass().getSimpleName() + " run=" + k.run + " tri_at=" + k.triAt);
         }
-        z.setLevel(Deflater.DEFAULT_COMPRESSION);      // text compresses (the pull zips before it stay stored as they were)
+        // 0.143.0 H10ZIP: level switch removed (was a switch to the default deflate level here; on the phone, Android 11, it left H10/h10_ecg_slice_*.csv unreadable in every bundle of 16 Dec); entries written at the stream's stored level like the pulls (slice ~0.8 MB uncompressed)
         try {
             if (slice != null) { z.putNextEntry(new ZipEntry("H10/" + name)); slice.writeTo(z); z.closeEntry(); }
             z.putNextEntry(new ZipEntry("H10/h10_run.txt")); z.write(text.getBytes("UTF-8")); z.closeEntry();
-        } finally { z.setLevel(Deflater.NO_COMPRESSION); }
+        } finally { z.setLevel(Deflater.NO_COMPRESSION); }      // 0.143.0 H10ZIP: a no-op guard now (the stream stays at the stored level throughout)
         return slice != null ? "H10: H10/" + name + "  " + slice.size() + " bytes, " + rows + " rows (copy A's Polar H10, the run window; see H10/h10_run.txt)" : "H10: no H10 rows for this run (see H10/h10_run.txt)";
     }
 
