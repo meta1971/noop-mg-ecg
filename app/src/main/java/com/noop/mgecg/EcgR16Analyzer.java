@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (ECG) OVERNIGHT 4 (agent beatbench, P2; agent corpus: SHIP): AfScreen's AF-like is confirmed only when the timing model calls the rhythm IRREGULAR and also reaches AF_CONFIRM_P 0.50 (or its strict 'strong' cutoff); else the reading reads Inconclusive (uneven), as 0.82.0 did without the timing model's IRREGULAR. PhysioNet held-out halves: sinus false AF-like 22 -> 10, AF windows kept 233 -> 232 of 302; his 386 heart readings: 0 changes in any field; 1 lab / replay reading AF-like -> Inconclusive, whose RMSSD regime then switches (95.7 -> 84.4 ms, a side effect of the unconfirmed path).
 // FILE VERSION 0.119.0 (6 Dec 2026, E1 task 3): Strip.recImp, the lead-off trailer's |I + jQ| per stored record, for CoachRules.split (contact in the report's fix line). No analysis number changes.
 // FILE VERSION 0.116.0 (6 Dec 2026): accuracy audit items 4, 8, 9, 11. (4) The report strip trace undoes the strap's analogue high-pass (StrapPole.shift to 0.05 Hz, corner EcgIntervals.STRAP_HP_FC_HZ) before its 0.67-40 Hz filter, and a short record (the first, 245 samples) sits at the END of its second (500 - n), as in the live graph and the replay, not 0.51 s early with a false gap; it holds the strap's start-up step (6-7 mV, ts 0.4 s), so it is kept in rawUv but not drawn and not searched for beats (as 0.115.0 and the replay). (8) Seconds with max |counts| >= LEVEL_STEP_COUNTS (57,000, the +3 % level-step onset) and the LEVEL_RELEASE_S (1.1 s) after them leave the amplitude and averaged-beat set (measureAmplitude, the QT / W1 windows); rhythm, HRV and the beat count keep them. (9) HRV numbers (the X11 NN set: RMSSD, SDNN, pNN50, SD1 / SD2) from fractional beat times (subSample, HRV_SUBSAMPLE; Result.rrFineMs); the rhythm word, early beats, AF screen and Result.rrMs keep whole-sample times (SUBSAMPLE stays false). (11) Result.rAmpUv quotes the averaged-beat table R (the R of the average-beat card, ecg-r) when the table has one from at least 40 beats (QUOTE_TABLE_R; rAmpFrom = "table"); otherwise the per-beat measureAmplitude median as before ("beats").
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): saved detector X10 S2 matched-filter pass (MF_PASS) and S3 sub-sample beat times (SUBSAMPLE; peaksFine, intervals in fractional ms). X11 H1 HRV NN set and E1 / R1 rhythm rules (NnFilter, RhythmRule from B1; applyX11, USE_X11_RULES; H1b and R1d held). beforePremature() (X3 M4) is in place but HELD off (QT_SKIP_PREMATURE false). Strip carries the R18 optical heart rate, intervals and wrist accel step per record (StrapDecode.attachR18). peaks() gets an absolute floor (FLOOR_FRAC 0.10 x the median block P99.5 of the energy; THR_FRAC 0.35 kept; A603.8 / K7). Result.qtHtml follows the QT gate (EcgReport.qtReliable). Strip carries the strap's verdict record bytes 26 (reason mask) and 27 (HR byte), the per-record sample map and contact-off counts, and the lead-on index c (StrapDecode, A604.4 / A604.5).
@@ -1163,7 +1164,8 @@ public final class EcgR16Analyzer {
                 r.blockedUneven = r.blockedAfState == AfScreen.AF_LIKE || r.blockedAfState == AfScreen.IRREGULAR; }
             // 0.82.0 (decode log 424): on clinical records run through this whole analyser, 27 of 28 false "AF-like" results on normal rhythm came from AfScreen alone while the timing model
             // (EcgRhythm, with the P-wave input) called the same beats regular. AfScreen's AF-like now needs the timing model to call the rhythm irregular too; otherwise it is shown as uneven (Inconclusive).
-            if (r.afState == AfScreen.AF_LIKE && !(r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR)) {
+            // was: if (r.afState == AfScreen.AF_LIKE && !(r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR)) {      // 0.145.0 ECG (was)
+            if (r.afState == AfScreen.AF_LIKE && !afConfirmed(r.rhythm)) {      // 0.145.0 ECG: the timing model must call it IRREGULAR and reach AF_CONFIRM_P (or strong)
                 r.afState = AfScreen.IRREGULAR; r.afLike = false;
                 if (r.af != null) { r.af.state = AfScreen.IRREGULAR; r.af.why = "AF-like by the 128-beat screen, not confirmed by the timing model"; }
             }
@@ -1230,6 +1232,13 @@ public final class EcgR16Analyzer {
      *  X7's first version re-ran only the peak picking inside the 0.109 runs, whose dropped seconds come from the floored beats: it shape-blocked 14 readings 0.108.2 never
      *  blocked (LabD D02/D05/D09..., 1795725433: Regular -> Not judged). false = everything from the 0.109 detector. */
     static final boolean GATE_ON_0108 = true;
+    // 0.145.0 ECG begin
+    /** OVERNIGHT 4 (beatbench P2): AfScreen's AF-like is confirmed only when the timing model's probability is at least this (model B's inconclusive cutoff is 0.113; A's 0.549).
+     *  PhysioNet held-out halves: sinus false AF-like 22 -> 10; AF windows kept 233 -> 232 of 302 (MIT-BIH + AFDB + Icentia). A NaN probability (not calibrated) does not block. */
+    static final double AF_CONFIRM_P = 0.50;
+    /** OVERNIGHT 4: the timing model confirms an AF-like screen: verdict IRREGULAR and (strong, or probability not under AF_CONFIRM_P). */
+    static boolean afConfirmed(EcgRhythm.Result rh) { return rh != null && rh.verdict == EcgRhythm.Verdict.IRREGULAR && (rh.strong || !(rh.probability < AF_CONFIRM_P)); }
+    // 0.145.0 ECG end
     /** 0.109.0 (X7b-1): true = the shape gate verdict also comes from the 0.108 pass; false = the 0.109 runs' own shape gate (the AF-screen noise gate stays on the 0.108 pass).
      *  X7b 240 rhythm words wrong vs reference (0.108.2: 35): true 32 (0 new wrong), false 18 (1 new: 1795875592 AF-like) and with EcgReport.AF_NEEDS_BOTH_GATES see changes.txt X7b-1. */
     static final boolean SHAPE_GATE_FROM_0108 = false;

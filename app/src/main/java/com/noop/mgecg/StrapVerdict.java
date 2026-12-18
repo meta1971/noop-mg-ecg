@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) describe(code, hr, mask, ourHr): the research line adds '; strap HR byte 70 vs ECG 35 bpm' when they differ by more than 5 bpm (Labels.strapHrOff). Text only; category() unchanged.
 // FILE VERSION 0.27.1 (31 Oct 2026): the strap's own ECG verdict, decoded.
 // Result code (ECG status byte 23) and the strap's heart rate (byte 27) map to a category exactly as the WHOOP app does it
 // (WHOOP 5.469.0, aj1.c.b(code, hr)); the four unreadable reasons (byte 26) as named by OpenStrap/protocol labrador.dart.
@@ -39,6 +40,7 @@ final class StrapVerdict {
     }
 
     /** "Sinus rhythm (strap code 1, heart rate 64)" plus reasons when the strap gave any. */
+    static String describe(int code, int hr, int mask, int ourHr) { return describe(code, hr, mask) + (code != 0 && Labels.strapHrOff(hr, ourHr) ? "; strap HR byte " + hr + " vs ECG " + ourHr + " bpm" : ""); }      // 0.144.0 HRTEXT: the ECG's own heart rate beside the strap's byte (text only)
     static String describe(int code, int hr, int mask) {
         String r = reasons(mask);
         return category(code, hr) + " (strap code " + code + ", heart rate " + hr + ")" + (r.isEmpty() ? "" : "; reasons: " + r);

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) state 3's name in the tap readout: 'up (after a body movement)' (was the old arm wording; 17 Dec: every other recording strap moved in 68 of 68 such blocks). Text only.
 // FILE VERSION 0.141.0 (15 Dec 2026): (BREATHFUSE) breathing minutes from wrist movement (SleepNight.Series.brWrist: a wrist-gravity window where the optical one was not clear) are drawn as a thinner, dimmer line
 //   and read out as 'breathing 11.8 (wrist)'; the panel title says so. Beat minutes, ranges and every other panel unchanged.
 // FILE VERSION 0.5.12 (12 Oct): night chart for the Day Logger. Research only, no sleep stages.
@@ -38,7 +39,8 @@ public class SleepChartView extends View {
     private static final int C_BR_WRIST = Color.parseColor("#4E8A5C");      // 0.141.0: breathing from wrist movement (dimmer, thinner)
     private static final int C_RM = Color.parseColor("#B392F0");
     private static final int C_SK = Color.parseColor("#FFB86B");
-    private static final String[] STATE_NAME = {"awake", "still", "asleep", "arm movement"};
+    // was: private static final String[] STATE_NAME = {"awake", "still", "asleep", "arm movement"};      // 0.144.0 TEXTS (was)
+    private static final String[] STATE_NAME = {"awake", "still", "asleep", "up (after a body movement)"};      // 0.144.0 TEXTS: state 3 follows a whole-body movement (17 Dec)
 
     // panel heights in dp: state strip, heart rate, breathing, RMSSD, skin
     private static final int[] PANEL_DP = {30, 110, 70, 70, 60};

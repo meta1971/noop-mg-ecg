@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H (MG Heart H10, BuildConfig.COPY_H) never scans for, connects to, pairs with or pulls from a WHOOP strap: one guard line returns at once at each entry (connectBondedResearchStrap, scan, runPassiveAdvertScan, startLinkHost, requestPull, requestPullUser) and right before each connectGatt / startScan / createBond call. COPY_H is a compile-time false in copies A, B and C, so their code is unchanged (Build145Test: the file without the 0.145.0 lines = the file before this build, and every 0.145.0 line here is such a guard).
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST) one line at the end of the startup-diag thread (initRawLogFile): SelfTest.autoRunIfDue(this), the self-test run once per update; tagged '// 0.142.0 AUTOTEST' (UpdateCheckTest.un142 strips it: the 0.141.0 file byte for byte). No strap, BLE or storage change.
 // 0.140.0 RAWCAP begin (file header). The 0.140.0 change is insertions only: every line tagged '0.140.0 RAWCAP' after '//' and every block between the begin / end lines (RawCaptureTest strips them and gets 0.137.0's file back byte for byte).
 // FILE VERSION 0.140.0 (15 Dec 2026): TIMED RAW MOTION CAPTURE, the owner's word 14 Dec 22:32 (a strap capture change). rawCaptureStart / rawCaptureStop (You > Settings > Research and tests):
@@ -775,6 +776,7 @@ public class MainActivity extends NewLookActivity {
 
                 updateStatus("● CONNECTING " + toConnect.getName());
 
+                if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
                 gatt = toConnect.connectGatt(
                         MainActivity.this,
                         false,
@@ -3915,6 +3917,7 @@ public class MainActivity extends NewLookActivity {
      * Returns false if the research MG is not bonded to this phone (a scan is then needed once).
      */
     private boolean connectBondedResearchStrap(String why, boolean passive) {
+        if (BuildConfig.COPY_H) return false;      // 0.145.0 COPYH: copy H never connects to a strap
         if (gatt != null || pendingDevice != null) return true;
         if (adapter == null) return false;
         if (noStrapChosen()) { logRaw("EASY_CONNECT_NO_STRAP_CHOSEN why=" + why); return false; }      // 0.70.0: copy B before the owner picks a strap
@@ -3966,6 +3969,7 @@ public class MainActivity extends NewLookActivity {
         easyConnectPending = true;
         passiveConnectPending = passive;
         try {
+            if (BuildConfig.COPY_H) return false;      // 0.145.0 COPYH
             gatt = d.connectGatt(MainActivity.this, passive, cb, BluetoothDevice.TRANSPORT_LE);
         } catch (SecurityException se) {
             logRaw("EASY_CONNECT_THREW_SECURITY_EXCEPTION msg=" + se.getMessage());
@@ -4069,6 +4073,7 @@ public class MainActivity extends NewLookActivity {
     }
 
     private void runPassiveAdvertScan() {
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
 
         if (adapter == null) {
             line("Bluetooth adapter unavailable");
@@ -4113,6 +4118,7 @@ public class MainActivity extends NewLookActivity {
         ScanSettings ss = new ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .build();
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
         ls.startScan(new ArrayList<>(), ss, advertScanCallback);
 
         mainH.postDelayed(() -> {
@@ -11232,12 +11238,14 @@ public class MainActivity extends NewLookActivity {
     }
 
     static void requestPull() {
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
         final MainActivity m = instance != null ? instance : headless;
         if (m != null) m.mainH.post(new Runnable() { @Override public void run() { m.dayLogPullNowUser(false); } });      // 0.26.0: clears a stalled pull first
     }
 
     /** 0.42.2: the same pull for a button the person pressed (Sync now, Pull now): it says what happened, so a pull that could not start is not silent. */
     static void requestPullUser() {
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
         final MainActivity m = instance != null ? instance : headless;
         if (m != null) m.mainH.post(new Runnable() { @Override public void run() { m.dayLogPullNowUser(true); } });
     }
@@ -11259,6 +11267,7 @@ public class MainActivity extends NewLookActivity {
 
     /** 0.15.0: start the invisible link owner if nothing holds the link (at most once every 15 s). Needs a visible app or the overlay permission. */
     static void startLinkHost(Context c) {
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH: copy H holds no strap link
         long now = System.currentTimeMillis();
         synchronized (MainActivity.class) {
             if (linkRunning() || now - lastHostStartMs < 15000L) return;
@@ -14341,6 +14350,7 @@ public class MainActivity extends NewLookActivity {
     }
 
     private void scan() {
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
         if (noStrapChosen()) {      // 0.70.0: copy B before the owner picks a strap: nothing to scan for
             line("No strap chosen yet. On the Today page tap Choose strap.");
             logRaw("SCAN_NO_STRAP_CHOSEN");
@@ -14417,6 +14427,7 @@ public class MainActivity extends NewLookActivity {
                                         .SCAN_MODE_LOW_LATENCY)
                         .build();
 
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
         scanner.startScan(
                 Collections.singletonList(f),
                 ss,
@@ -14505,6 +14516,7 @@ public class MainActivity extends NewLookActivity {
 
                     updateStatus("● CONNECTING " + d.getName());
 
+                    if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
                     gatt =
                             d.connectGatt(
                                     MainActivity.this,
@@ -14542,6 +14554,7 @@ public class MainActivity extends NewLookActivity {
 
                     try {
 
+                        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
                         started = d.createBond();
                         logRaw("CREATE_BOND_CALLED result=" + started);
 

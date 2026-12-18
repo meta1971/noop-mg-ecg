@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (FLATGUARD) OVERNIGHT 3 (agent flatguard): fromR18 hands gravity that no worn strap writes (every axis within 0.05 mg for 2 min or more: a stuck sensor, replayed or constant values) to the stager as missing (MotionSanity.maskFlat), so the motion expert drops out (its designed NaN path) instead of reading a wrist that never moved. OBSERVED: 0 changed epochs on his last 33 nights (0 s masked on all A / B / C data); on PSG nights with constant gravity it restores the NaN path exactly (HMC kappa .297 -> .427, wake recall .03 -> .56).
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) comments only: UP = entered after a whole-body movement burst (S150 >= 46), held >= 13.5 min before sleep resumes / >= 10.5 min before awake, walking in 0.4 % of its seconds; byte 22 lags 6-9 s. ADJ_STATE_UP and every number unchanged.
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) the MAIN sleep stager (HealthModel.V3_MAIN). SL11b arm E0p: the logistic experts below are averaged in log space with
 //   SL3's gradient-boosting trees (SleepGb, weight 0.5 each: LL = KAPPA x (W_LR x expert LLR + (1 - W_LR) x (ln p_trees - LPR)) + DELTA), then the night's own NREM-REM
 //   cycle is added (SL9 ultradian: a 70-130 min sinusoid fitted to the pass-1 REM log-odds, cos(phase) x UA, learned weights), then the capped adjustments, then the
@@ -37,7 +39,8 @@ final class SleepStagerV3 {
     static final int NH = 15, NM = 12, NR = 30;                                // base columns + their +-2.5-min and +-10-min means
 
     // Bench-absent sensors: capped log-likelihood adjustments (added after the model's scale; the bench decides nothing here).
-    /** Band state UP (state 3: upright / walking; firmware) -> awake. Walking is not compatible with sleep; capped so one stray second cannot flip an epoch. */
+    // was: /** Band state UP (state 3: upright / walking; firmware) -> awake. Walking is not compatible with sleep; capped so one stray second cannot flip an epoch. */      // 0.144.0 TEXTS (was)
+    /** Band state UP (state 3: entered after a whole-body movement burst, held >= 13.5 min before sleep resumes and >= 10.5 min before awake; walking in 0.4 % of its seconds; firmware) -> awake. Walking is not compatible with sleep; capped so one stray second cannot flip an epoch. */      // 0.144.0 TEXTS
     static final double ADJ_STATE_UP = 2.0;
     /** Band state WAKE (0) / SLEEP (2): the firmware state is built from the same wrist motion the model already uses (SL7: band SLEEP vs PSG sens 0.79, spec 0.78,
      *  log-ratio about 1.3), so only a third of that is added. */
@@ -834,7 +837,8 @@ final class SleepStagerV3 {
 
     /**
      * Builds the input from the night's R18 records (history type 47 layout 18, ts order): heart rate from the gate-passing beat intervals (60000 / mean of the
-     * intervals of the last 5 s, the bench's rule; SL10: byte 22 is smoothed and lags 4-7 s) and byte 22 where there are none; gravity f32 @45/49/53 (1-s mean of the
+     // was: * intervals of the last 5 s, the bench's rule; SL10: byte 22 is smoothed and lags 4-7 s) and byte 22 where there are none; gravity f32 @45/49/53 (1-s mean of the      // 0.144.0 TEXTS (was)
+     * intervals of the last 5 s, the bench's rule; SL10: byte 22 is smoothed and lags 6-9 s) and byte 22 where there are none; gravity f32 @45/49/53 (1-s mean of the      // 0.144.0 TEXTS
      * 100 Hz accel); intervals that pass SleepNight.rrGateOk (byte 33 high nibble 0, byte 108 not -128), 300-2000 ms; band state; skin @73 and ambient @71.
      * h10 (time s, rr ms; may be null): Polar H10 ECG beats; when they cover at least half of the window they replace the optical intervals.
      */
@@ -863,6 +867,7 @@ final class SleepStagerV3 {
             n++;
         }
         in.ts = Arrays.copyOf(ts, n); in.gx = Arrays.copyOf(gx, n); in.gy = Arrays.copyOf(gy, n); in.gz = Arrays.copyOf(gz, n);
+        MotionSanity.maskFlat(in.ts, in.gx, in.gy, in.gz);      // 0.145.0 FLATGUARD: gravity no worn strap writes (every axis within 0.05 mg for >= 2 min: stuck sensor, replayed / constant values) -> missing, so the motion expert drops out instead of reading a wrist that never moved
         in.state = Arrays.copyOf(st, n); in.skin = Arrays.copyOf(skin, n); in.ambient = Arrays.copyOf(amb, n);
         long[] bsc = Arrays.copyOf(bs, nb); double[] bvc = Arrays.copyOf(bv, nb);
         // 1-Hz HR from intervals reported in (s-5, s]

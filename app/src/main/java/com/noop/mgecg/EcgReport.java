@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (REVIEWFIX) (review 144 finding 1) the 'Band's own check' sentence uses the heart rate the report shows (showHr), none on a grade-D reading where the tile shows a dash.
+// FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) the 'Band's own check' row adds one sentence when the band's heart rate is more than 5 bpm from the report's own (Labels.strapHrNote). Text only.
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 2 / 4 / 7 / 8): HRV (tiles, ecg-hrv, own range, opinion, parameter table, beat panel, explain) only through hrvShown():
 //   rhythm word Regular or Early beats, NN set not in the AF regime, not inconclusive, and RMSSD from 30 NN pairs over 30 s (SDNN / pNN50 from 60 over 60 s, sdnnShown); new meta
 //   ecg-hrvn (the NN pairs behind ecg-hrv, for Baseline's scatter). The heart-rate tile says median (the clean-beat rate is 60000 / median gap; inconclusive: 60000 / mean gap).
@@ -472,7 +474,8 @@ public final class EcgReport {
             b.append(row("Band's own check", esc(meta.strapCategory) + (meta.strapReasons != null && !meta.strapReasons.isEmpty() ? " (" + esc(meta.strapReasons) + ")" : "")));
         } else if (strip != null && strip.strapResult != 0) {      // 0.109.0 (X7-7a): the strap's verdict from its own verdict record, with the result-2 reasons in words
             String why = StrapDecode.verdictWhy(strip.strapResult, strip.strapMask);
-            b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why))));      // 0.117.0 (B1): result code and the band's heart rate
+            // was: b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT (was)
+            b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why) + Labels.strapHrNote(strip.strapHr, showHr ? (int) Math.round(hrShown) : 0))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT: the report's own heart rate beside the band's; 0.144.0 REVIEWFIX: only when the report shows it (showHr; no sentence on a grade-D reading)
         }
         if (strip != null && strip.strapResult != 0) try {      // 0.109.0 (B4): the trust headline only when the level is low
             StrapTrust.Verdict tv = StrapTrust.evaluate(StrapDecode.trustIn(strip, StrapBeatCheck.compute(appCtx, strip, r.inverted), r));

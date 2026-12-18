@@ -1,4 +1,7 @@
 package com.noop.mgecg;
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) in copy H the strap day logger is never on: enabled() is false and setEnabled() does nothing, so no MG logger service, alarm or boot restart (copyhaudit fix); the Polar H10 recorder runs DayLogService on its own (PolarH10.wanted), whose notification still carries a 'Pull now' action that does nothing in copy H (MainActivity.requestPull returns; DayLogService untouched, review 145 NIT 7). A no-op in A, B and C.
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) words only: the night report says the strap's states come from movement alone, the 10.5-min stillness wait, what the up state is and how long it lasts, and night rule 16's credit in plain words (replacing the old arm wording and 'quiet still stretches').
+// FILE VERSION 0.144.0 (17 Dec 2026): (RULE16) NIGHT_RULE 16: stored nights are rebuilt once with SleepNight night rule 16 (the in-night credit of a quiet non-SLEEP stretch: no 30-min cap, under 3 h, walking <= min(5 %, 90 s), heart rate within 3 bpm of the local sleep heart rate); the NIGHT_REBUILD start / done lines of 0.142.0 log it. Nothing else in the rebuild path changes.
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 BREATHV2) NIGHT_RULE 15: stored nights are rebuilt once with SleepNight night rule 15 (night breathing: per 5-min window the optical f^2 estimate when clear, else the wrist estimate when clear; the night value = the median of the hourly medians; NIGHTBR167 ADOPT M1). night_stats unchanged (br holds the new value).
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 BREATHFUSE) NIGHT_RULE 14: stored nights are rebuilt once with SleepNight night rule 14 (night breathing = optical clear windows plus wrist-gravity clear windows where optical is not clear). night_stats unchanged (br holds the new value; the window counts are not stored).
 // FILE VERSION 0.138.0 (14 Dec 2026): (0.138.0 SPLITFIX) NIGHT_RULE 13: stored nights are rebuilt once with SleepNight night rule 13 (the night split fix, SleepNight.splitFix: a kept night takes in a close sleep block before / after it).
@@ -80,8 +83,10 @@ final class DayLog {
 
     // ------------------------------------------------------------------ settings
     private static SharedPreferences p(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
-    static boolean enabled(Context c) { return p(c).getBoolean("enabled", false); }
-    static void setEnabled(Context c, boolean on) { p(c).edit().putBoolean("enabled", on).apply(); }
+    // was: static boolean enabled(Context c) { return p(c).getBoolean("enabled", false); }      // 0.145.0 COPYH (was)
+    static boolean enabled(Context c) { return !BuildConfig.COPY_H && p(c).getBoolean("enabled", false); }      // 0.145.0 COPYH: copy H: the strap logger is never on
+    // was: static void setEnabled(Context c, boolean on) { p(c).edit().putBoolean("enabled", on).apply(); }      // 0.145.0 COPYH (was)
+    static void setEnabled(Context c, boolean on) { if (BuildConfig.COPY_H) return; p(c).edit().putBoolean("enabled", on).apply(); }      // 0.145.0 COPYH
     static int intervalMin(Context c) { return p(c).getInt("interval", 30); }
     static void setIntervalMin(Context c, int m) { p(c).edit().putInt("interval", m).apply(); }
     static String lastAddr(Context c) { return p(c).getString("addr", null); }
@@ -511,7 +516,8 @@ final class DayLog {
      *  9 (0.122.0, B122-N1) = SleepNight night rule 9 (frame bridge, main cluster, gap bridge, doze share, strap-off join) and the n_rec / partial columns.
      *  9 (0.122.0, B122-N2) = the vitals over asleep seconds (SleepNight.vitals) and SpO2 by Spo2's gated rule.
      *  10 (0.122.0, INT122) = both parts together (each part alone bumped 8 -> 9; 10 so a test build of either part also rebuilds its stored nights once). */
-    static final int NIGHT_RULE = 15;      // 0.141.0 BREATHV2: 15 = night breathing by NIGHTBR167 M1 (optical f^2 window clear > 8, else wrist clear > 4; the median of the hourly medians); stored nights rebuilt once
+    static final int NIGHT_RULE = 16;      // 0.144.0 RULE16: 16 = SleepNight night rule 16 (credit of a quiet non-SLEEP stretch inside the night: no 30-min cap, under 3 h, walking <= min(5 %, 90 s), heart rate <= the local sleep heart rate + 3 bpm); stored nights rebuilt once
+    // was: static final int NIGHT_RULE = 15;      // 0.141.0 BREATHV2: 15 = night breathing by NIGHTBR167 M1 (optical f^2 window clear > 8, else wrist clear > 4; the median of the hourly medians); stored nights rebuilt once      // 0.144.0 RULE16 (was)
     // was: NIGHT_RULE = 14;      // 0.141.0 BREATHFUSE: 14 = night breathing = optical clear windows plus wrist-gravity clear windows where optical is not clear; stored nights rebuilt once      // 0.141.0 BREATHV2 (was)
     // was: NIGHT_RULE = 13;      // 0.138.0 SPLITFIX: 13 = SleepNight night rule 13 (splitFix: a kept night takes in the nearest sleep block before it, <= 45 min, >= 60 min asleep, from 20:00, and after it, <= 45 min, >= 90 min asleep); stored nights rebuilt once      // 0.141.0 BREATHFUSE (was)
     // was: NIGHT_RULE = 12;      // 0.129.1 (SPO2MARK): 12 = SpO2 windows by the LED-step rule (R18Codec.spo2Window); stored nights rebuilt once so 6 Dec on get their SpO2      // 0.138.0 SPLITFIX (was)
@@ -805,7 +811,8 @@ final class DayLog {
     private static String f1(double v) { return Double.isNaN(v) ? "n/a" : String.format(Locale.US, "%.1f", v); }
 
     /** One block per night found in the log, newest first. Heart rate, RMSSD, skin temperature and the byte-82 windows are
-     *  as measured; the sleep window comes from the band's own state. Restless spells are arm movement while lying down. */
+     *  as measured; the sleep window comes from the band's own state. Restless spells are the strap's up state (after a whole-body movement).      // 0.144.0 TEXTS
+     // was: *  as measured; the sleep window comes from the band's own state. Restless spells are arm movement while lying down. */      // 0.144.0 TEXTS (was)
     static String sleepReport(Context c, int maxNights) {
         StringBuilder s = new StringBuilder();
         try {
@@ -836,7 +843,8 @@ final class DayLog {
                 try { HealthModel.stagerWake(c, d, n); } catch (Throwable ignored) { }      // 0.121.0: the p60 rule, as on the Rest page
                 s.append(SleepNight.describe(n, day, hm));
             }
-            s.append("Sleep window and restless spells come from the band's own state. Restless means arm movement while lying down, not getting up. Breathing is estimated from the beat-to-beat timing in clear 5-minute windows; it matched a WHOOP 5 at 9.4 per minute on the one 3.5 h stretch checked. RMSSD is the wrist strap's own figure and read lower than a WHOOP 5's on the same hours, so compare it with your own nights, not with other devices. No sleep stages are shown here. Asleep (0.121.0) is the band's SLEEP state with quiet still stretches credited, less the wake that sleep stager V3 gives 60 % confidence or more after you first fell asleep. 'After first sleep: awake' counts every second from then to the end that is not asleep (a second with no record counts as awake); 'woke' counts wakings of 5 minutes or more. Research only.\n");      // review: 'confidence', not 'sure'; the two counts said plainly
+            // was: s.append("Sleep window and restless spells come from the band's own state. Restless means arm movement while lying down, not getting up. Breathing is estimated from the beat-to-beat timing in clear 5-minute windows; it matched a WHOOP 5 at 9.4 per minute on the one 3.5 h stretch checked. RMSSD is the wrist strap's own figure and read lower than a WHOOP 5's on the same hours, so compare it with your own nights, not with other devices. No sleep stages are shown here. Asleep (0.121.0) is the band's SLEEP state with quiet still stretches credited, less the wake that sleep stager V3 gives 60 % confidence or more after you first fell asleep. 'After first sleep: awake' counts every second from then to the end that is not asleep (a second with no record counts as awake); 'woke' counts wakings of 5 minutes or more. Research only.\n");      // review: 'confidence', not 'sure'; the two counts said plainly      // 0.144.0 TEXTS (was)
+            s.append("Sleep window and restless spells come from the band's own state. The strap's states come from movement alone, not heart rate: it calls sleep after at least 10.5 minutes of stillness, and restless is its up state, which starts after a whole-body movement and lasts at least 13.5 minutes when sleep resumes after it (at least 10.5 when it ends in awake, that is when you got up). Breathing is estimated from the beat-to-beat timing in clear 5-minute windows; it matched a WHOOP 5 at 9.4 per minute on the one 3.5 h stretch checked. RMSSD is the wrist strap's own figure and read lower than a WHOOP 5's on the same hours, so compare it with your own nights, not with other devices. No sleep stages are shown here. Asleep (0.121.0) is the band's SLEEP state with quiet still or up stretches of under 3 hours credited (wrist still, little walking, heart rate within 3 bpm of the sleep heart rate around them), less the wake that sleep stager V3 gives 60 % confidence or more after you first fell asleep. 'After first sleep: awake' counts every second from then to the end that is not asleep (a second with no record counts as awake); 'woke' counts wakings of 5 minutes or more. Research only.\n");      // review: 'confidence', not 'sure'; the two counts said plainly      // 0.144.0 TEXTS: the up state and night rule 16 in plain words
         } catch (Throwable t) { s.append("sleep report error: ").append(t); }
         return s.toString();
     }

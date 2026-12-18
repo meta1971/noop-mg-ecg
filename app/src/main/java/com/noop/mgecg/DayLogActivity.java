@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H: the strap logger button is hidden and toggleLogger() says 'This copy records the Polar H10 only.' (copyhaudit fix); the POLAR H10 section (START / STOP, accelerometer, memory backup) is untouched. A no-op in A, B and C.
 
 // 0.137.0 ACC begin (file header). The 0.137.0 change is insertions only: every line tagged '0.137.0 ACC' after '//' and every block between the begin / end lines (H10AccTest strips them and gets 0.135.0's file back byte for byte).
 // FILE VERSION 0.137.0 (13 Dec 2026): POLAR H10 ACCELEROMETER beside the ECG, the owner's request of 13 Dec 15:09. Setting 'H10 accelerometer' in this screen's H10 section (prefs h10 / acc, default ON,
@@ -136,6 +137,7 @@ public class DayLogActivity extends Activity {
 
         toggle = btn("", new View.OnClickListener() { @Override public void onClick(View v) { toggleLogger(); } });
         col.addView(toggle);
+        if (BuildConfig.COPY_H) toggle.setVisibility(View.GONE);      // 0.145.0 COPYH
 
         col.addView(label("POLAR H10 CHEST STRAP (raw ECG, same phone clock as the MG)"));
         h10Preview = btn("", new View.OnClickListener() { @Override public void onClick(View v) { togglePreview(); } });
@@ -311,6 +313,7 @@ public class DayLogActivity extends Activity {
     @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); }
 
     private void toggleLogger() {
+        if (BuildConfig.COPY_H) { toast(CopyB.H10_ONLY); return; }      // 0.145.0 COPYH
         boolean on = !DayLog.enabled(this);
         DayLog.setEnabled(this, on);
         if (on) {

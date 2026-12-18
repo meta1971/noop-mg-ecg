@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (COMBINED) COMBINED ECG on a lead run's result card (copy A only; his words 17 Dec 17:52 'When I take an ECG reading with multiple devices, provide a combined amalgamated ECG waveform graph'): load() hands every strap with 10 or more clean beats (its beat times and windows, its lead from SixLead.leadOf, the Bridge's own lead names) and, when the H10 match worked, the H10 rows on the anchor's clock to LeadCombined (combinedInto, worker thread); drawCombined shows the stacked graph (every device on one clock, 5 s with the same two buttons as the H10 strip), the combined trace (and lead II derived when a lead-I and a lead-III strap ran), the averaged beats and the lines; log LEAD_COMBINED once per result. Section hidden with fewer than two such straps. Display only: nothing stored. Every other part of the card is unchanged.
 // FILE VERSION 0.143.0 (16 Dec 2026): STRAPS WITH THE H10 on a lead run's result card (copy A only; six-lead joins and Bridge runs): load() cuts copy A's H10 rows of the run window (H10Slice) and lays the
 //   straps on them (LeadH10: anchor = SixLead's anchor packet / the Bridge's strap A; lanes through each packet's clock offset against the anchor); drawH10 shows the overlay and the 5 s strip (LeadH10View),
 //   the lines and the note; log LEAD_H10 once per result. Every other part of the card is unchanged.
@@ -245,6 +246,7 @@ final class LeadSheet {
         // 0.143.0: the straps with copy A's Polar H10 (LeadH10; null = not worked out: copies B / C, fewer than two packets, no anchor or too few anchor beats)
         LeadH10.Result h10; List<LeadH10.Lane> h10Lanes; List<String> h10Lines; String h10Log; String[] h10Names; String[] h10Letters; List<float[]> h10Beats; int h10Pre;
         String h10Anchor = ""; double h10RunS = Double.NaN;      // review 1: the overlay's zero ("strap A, lead I"); the run start on the H10 clock (s, the phone's at the slice's first row)
+        LeadCombined.Result comb; List<String> combLines; String combLog;      // 0.144.0 COMBINED: the combined ECG (null = section hidden: copies B / C, fewer than two straps with beats)
     }
 
     private static Loaded load(File dir, String key, String me, File ext, Context app) {
@@ -312,6 +314,7 @@ final class LeadSheet {
         if (TriGo.isBridgeRun(run0)) { try { l.lbHint = LeadNext.lbHint(LeadNext.lbTonight(l.all, System.currentTimeMillis())); } catch (Throwable ignored) { } }      // 0.136.0: the evening's next run, not the seated pick
         else try { if (LeadStore.waiting(run0, l.have).isEmpty()) l.next = LeadNext.pick(LeadNext.summarise(l.all), System.currentTimeMillis(), java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX)
         if (!CopyB.B && ext != null && l.ps != null && l.ps.length >= 2 && (l.r != null || l.bridge != null)) { try { h10Into(l, key, ext); } catch (Throwable ignored) { } }      // 0.143.0: the straps with copy A's H10
+        if (!CopyB.B && l.ps != null && l.ps.length >= 2) { try { combinedInto(l, key); } catch (Throwable ignored) { } }      // 0.144.0 COMBINED: every run with two or more straps' ECG, after the H10 match (it reuses its rows)
         return l;
     }
 
@@ -388,6 +391,65 @@ final class LeadSheet {
         }
     }
 
+    // 0.144.0 COMBINED begin
+    /** 0.144.0 (worker thread): the straps' beats and windows (and the H10 rows on the anchor's clock when the H10 match worked) for LeadCombined. l.comb stays null (section hidden) with fewer
+     *  than two straps of 10 or more clean beats; never throws. */
+    private static void combinedInto(Loaded l, String key) {
+        LeadPacket an = null;
+        if (l.r != null) { if (l.r.anchor >= 0 && l.r.anchor < l.ps.length) an = l.ps[l.r.anchor]; }
+        else if (l.bridge != null) an = l.bridge.a;
+        List<LeadCombined.Strap> ss = new ArrayList<>(); int ref = -1;
+        for (int k = 0; k < l.ps.length; k++) {
+            LeadPacket q = l.ps[k]; if (q == null || q.beatS == null) continue;
+            String lt = q.letter == null ? "" : q.letter; if (!"A".equals(lt) && !"B".equals(lt) && !"C".equals(lt)) continue;
+            float[][] w; try { w = q.windows(); } catch (Throwable e) { w = null; }
+            if (w == null || w.length < LeadCombined.MIN_PAIRS) continue;
+            int nb = Math.min(w.length, q.beatS.length);
+            double[] at = new double[nb]; for (int i = 0; i < nb; i++) at[i] = q.strapStart + q.beatS[i];
+            String lead = SixLead.leadOf(q.role);
+            if (l.bridge != null) { if (q == l.bridge.a) lead = "I"; else if (q == l.bridge.c) lead = "III"; }      // the Bridge's own names (as its H10 lanes)
+            double centre = 0.0;
+            if (l.r != null && an != null && l.r.offsetMs != null && k < l.r.offsetMs.length && !Double.isNaN(l.r.offsetMs[k])) centre = l.r.offsetMs[k] / 1000.0;      // SixLead.matchClocks: other minus anchor
+            ss.add(new LeadCombined.Strap(lt, lead, at, nb == w.length ? w : java.util.Arrays.copyOf(w, nb), q.winPre, centre));
+            if (q == an) ref = ss.size() - 1;
+        }
+        if (!LeadCombined.section(ss)) return;
+        double[] ht = null; float[] hv = null;
+        if (ref >= 0 && l.h10 != null && l.h10.ok && l.h10.t != null && l.h10.bp != null && l.h10.fit.k != 0) {      // the H10 rows on the anchor's clock, through the H10 match's line (tH10 = k tStrap + b)
+            ht = new double[l.h10.t.length]; for (int i = 0; i < ht.length; i++) ht[i] = (l.h10.t[i] - l.h10.fit.b) / l.h10.fit.k; hv = l.h10.bp;
+        }
+        l.comb = LeadCombined.of(ss, ref, ht, hv);
+        l.combLines = LeadCombined.lines(l.comb, ScaleSetting.tag());
+        l.combLog = LeadCombined.log(key, l.comb);
+    }
+
+    /** 0.144.0 (main thread, copy A): COMBINED ECG: the stacked graph with its two buttons (they move the combined graph too), the combined trace (+ lead II derived), the averaged beats, the lines. */
+    private static void drawCombined(Activity a, LinearLayout col, Loaded l) {
+        TextView cap = t(a, "COMBINED ECG", 11, MUT, 400); cap.setLetterSpacing(0.12f); col.addView(cap, lp(a, -1, -2, 16));
+        List<String> lines = l.combLines == null ? new ArrayList<String>() : l.combLines;
+        if (!l.comb.ok) { col.addView(t(a, lines.isEmpty() ? "Combined ECG: not worked out." : lines.get(0), 12.5f, MUT, 400), lp(a, -1, -2, 6)); return; }
+        String tag = ScaleSetting.tag();
+        col.addView(t(a, "Every device on one clock, lined up on the R waves", 12, INK, 500), lp(a, -1, -2, 6));
+        final LeadCombinedView st = LeadCombinedView.stack(a, l.comb, tag);
+        final LeadCombinedView cb = LeadCombinedView.combined(a, l.comb);
+        st.setStart(st.middle()); cb.setStart(st.start());
+        col.addView(st, lp(a, -1, dp(a, 64 * st.rows() + 24), 6));
+        LinearLayout row = new LinearLayout(a); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = t(a, "‹ 5 s", 14, BLUE, 600), fwd = t(a, "5 s ›", 14, BLUE, 600);
+        back.setPadding(dp(a, 4), dp(a, 10), dp(a, 16), dp(a, 10)); fwd.setPadding(dp(a, 16), dp(a, 10), dp(a, 4), dp(a, 10));
+        back.setContentDescription("Combined graphs 5 seconds earlier"); fwd.setContentDescription("Combined graphs 5 seconds later");
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { st.setStart(st.start() - LeadCombinedView.WIN_S); cb.setStart(st.start()); } });
+        fwd.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { st.setStart(st.start() + LeadCombinedView.WIN_S); cb.setStart(st.start()); } });
+        row.addView(back, new LinearLayout.LayoutParams(-2, -2)); row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f)); row.addView(fwd, new LinearLayout.LayoutParams(-2, -2));
+        col.addView(row, lp(a, -1, -2, 2));
+        col.addView(t(a, "Combined: one trace from all the straps", 12, INK, 500), lp(a, -1, -2, 8));
+        col.addView(cb, lp(a, -1, dp(a, 80 * cb.rows() + 24), 6));
+        col.addView(LeadCombinedView.beats(a, l.comb, tag), lp(a, -1, dp(a, 200), 8));
+        for (String s : lines) col.addView(t(a, s, 12.5f, INK, 400), lp(a, -1, -2, 6));
+        col.addView(t(a, "Research display, not a diagnosis. Relative scale: each strap is resized to the same R height; nothing is stored.", 11, MUT, 400), lp(a, -1, -2, 6));
+    }
+
+    // 0.144.0 COMBINED end
     /** 0.143.0: the signed largest deflection of an averaged beat within +-60 ms of its apex mark pre (NaN when there is none). */
     private static double rOf(float[] b, int pre) {
         if (b == null) return Double.NaN;
@@ -448,6 +510,7 @@ final class LeadSheet {
             d.setContentView(box);
             col.addView(t(a, "Working out the result…", 13, MUT, 400));
             final boolean[] logged = { false }; final int[] seen = { -1 }; final int[] gen = { 0 }; final String[] h10Logged = { null };
+            final String[] combLogged = { null };      // 0.144.0 COMBINED: LEAD_COMBINED once per result
             final WeakReference<Activity> actRef = new WeakReference<>(a); final WeakReference<Dialog> dlgRef = new WeakReference<>(d); final WeakReference<LinearLayout> colRef = new WeakReference<>(col);
             final Context app = a.getApplicationContext(); final File dir = LeadLink.dir(a); final String me = LeadLink.letter(a); final File ext = a.getExternalFilesDir(null);      // 0.136.0: ext for a Bridge run's posture notes
             final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -465,6 +528,7 @@ final class LeadSheet {
                             if (got.gainsNew) LeadLink.log(app, gainsLog(key, got));      // 0.108.0: once per change of the stored gains
                         }
                         if (got.h10Log != null) synchronized (h10Logged) { if (!got.h10Log.equals(h10Logged[0])) { h10Logged[0] = got.h10Log; LeadLink.log(app, got.h10Log); } }      // 0.143.0: LEAD_H10 once per result
+                        if (got.combLog != null) synchronized (combLogged) { if (!got.combLog.equals(combLogged[0])) { combLogged[0] = got.combLog; LeadLink.log(app, got.combLog); } }      // 0.144.0 COMBINED: LEAD_COMBINED once per result
                     } catch (Throwable e) { got = new Loaded(); got.error = String.valueOf(e); }
                     final Loaded l = got;
                     ui.post(new Runnable() { @Override public void run() {
@@ -581,6 +645,7 @@ final class LeadSheet {
             }
         }
         if (l.h10 != null && !CopyB.B) { try { drawH10(a, col, l); } catch (Throwable ignored) { } }      // 0.143.0: the straps with copy A's Polar H10
+        if (l.comb != null && !CopyB.B) { try { drawCombined(a, col, l); } catch (Throwable ignored) { } }      // 0.144.0 COMBINED: one combined ECG from the straps
         // 0.108.0 (I4): contact quality of this run, then the earlier runs of the same code
         if (l.contact != null && !l.contact.lines.isEmpty()) {
             LinearLayout c = card(a);

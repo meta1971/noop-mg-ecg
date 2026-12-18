@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (EFFORT) the EFFORT TODAY card says how many minutes came from movement only (pulse lock lost; TodayModel.minuteLoad2).
+// FILE VERSION 0.144.0 (17 Dec 2026): (REVIEWFIX) words only (review 144): the no-SpO2 line says the windows come about 20 minutes after the strap's sleep state starts, then every 20 minutes (was 'every 20 minutes').
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) the SLEEP card's 'SETTLED IN' tile reads 'STILL BEFORE SLEEP' (SleepNight.SETTLE_SHORT) with SleepNight.SETTLE_NOTE under the row (the strap's own stillness wait of about 10 minutes, not how fast you fell asleep); the recovery words no longer list HR settling (weight 0 in Recovery v2). Numbers unchanged.
 // FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): recovery colour cut-offs from RingRules (one place).
@@ -216,7 +218,8 @@ public class TodayActivity extends Activity {
                     if (ws != null && ws.size() > 1) sc.addView(new SpoView(this, ws), lp(-1, dp(86), 12));
                 } catch (Throwable ignored) { }
             } else {
-                sc.addView(tv("No sleep measurement windows in the latest night. The strap measures for about 30 s every 20 minutes while you sleep.", 12, MUTED, false));
+                // was: sc.addView(tv("No sleep measurement windows in the latest night. The strap measures for about 30 s every 20 minutes while you sleep.", 12, MUTED, false));      // 0.144.0 REVIEWFIX (was)
+                sc.addView(tv("No sleep measurement windows in the latest night. The strap measures for about 30 s, about 20 minutes after its sleep state starts, then every 20 minutes while it stays in sleep.", 12, MUTED, false));      // 0.144.0 REVIEWFIX: review 144: the SpO2 timing as on the Strap data page
             }
             addCard(sc);
         }
@@ -225,7 +228,8 @@ public class TodayActivity extends Activity {
         LinearLayout ec = card("EFFORT TODAY  (ESTIMATE)");
         ec.addView(rowBig(String.format(Locale.UK, "%.1f", d.effort), " of 21  \u00b7  since " + hm(d.dayStart), EFFORT));
         ec.addView(new ZoneBar(this, d.zoneMin), lp(-1, dp(14), 12));
-        ec.addView(tv("Minutes by heart-rate zone: " + d.zoneMin[1] + " easy, " + d.zoneMin[2] + " light, " + d.zoneMin[3] + " moderate, " + d.zoneMin[4] + " hard, " + d.zoneMin[5] + " peak (max HR " + d.maxHr + " bpm, " + HrProfile.source(this) + "). Minutes of 100 or more steps are zoned at heart rate minus 24 (" + d.walkCorrectedMin + " today).", 11, MUTED, false), lp(-2, -2, 8));
+        // was: ec.addView(tv("Minutes by heart-rate zone: " + d.zoneMin[1] + " easy, " + d.zoneMin[2] + " light, " + d.zoneMin[3] + " moderate, " + d.zoneMin[4] + " hard, " + d.zoneMin[5] + " peak (max HR " + d.maxHr + " bpm, " + HrProfile.source(this) + "). Minutes of 100 or more steps are zoned at heart rate minus 24 (" + d.walkCorrectedMin + " today).", 11, MUTED, false), lp(-2, -2, 8));      // 0.145.0 EFFORT (was)
+        ec.addView(tv("Minutes by heart-rate zone: " + d.zoneMin[1] + " easy, " + d.zoneMin[2] + " light, " + d.zoneMin[3] + " moderate, " + d.zoneMin[4] + " hard, " + d.zoneMin[5] + " peak (max HR " + d.maxHr + " bpm, " + HrProfile.source(this) + "). Minutes of 100 or more steps are zoned at heart rate minus 24 (" + d.walkCorrectedMin + " today)." + (d.motionMin > 0 ? " " + d.motionMin + " min were counted from movement only (pulse lock lost); those at zone 1 or more are in the counts above." : ""), 11, MUTED, false), lp(-2, -2, 8));      // 0.145.0 EFFORT
         ec.addView(statRow(new String[] {"STEPS (EST.)", "WALKING", "RUNNING", "LOGGED"},
                 new String[] {String.valueOf(d.steps), d.walkMin + " min", d.runMin + " min", String.format(Locale.UK, "%.1f h", d.loggedH)}), lp(-1, -2, 10));
         ec.addView(tv("Effort is zone minutes weighted 1 to 5, squeezed onto 0 to 21. It is not WHOOP's strain.", 11, DIM, false), lp(-2, -2, 8));

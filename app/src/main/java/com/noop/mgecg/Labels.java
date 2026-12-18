@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) strapCheck(code, hr, mask, ourHr) and strapHrNote / strapHrOff / ecgHr: when the strap's heart-rate byte differs from the ECG's own heart rate by more than 5 bpm, one plain sentence says so (deepecg 17 Dec: 39 of 369 verdict readings, the byte higher in 37). Text only: the category, the result code and the stored strap_hr do not change.
 // FILE VERSION 0.117.0 (6 Dec 2026): NEW (UX plan U2; B2 fixes per plan117 section 4: pct "75 %", strapCheck "heart rate N bpm", res.restart "sensor-chip notice", term.noise_825
 //   "Your own usual is on Trends > Signal noise", Restart strap at the top of Research and tests; NO_STRAP_T etc. unchanged). Plain words for the technical names the screens show today, in ONE table: id, the 0.115.0 label, the plain label,
 //   what it means (for the explain sheet, which keeps the technical name) and whether the row moves behind the Research switch. Also the plain texts of the error and
@@ -155,6 +156,22 @@ final class Labels {
         return StrapVerdict.category(code, hr) + " (the strap's own check, heart rate " + hr + " bpm). Research only, not a diagnosis.";
     }
 
+    // 0.144.0 HRTEXT begin
+    /** The strap's heart-rate byte (27) and the ECG's own heart rate (bpm) disagree by more than this: the strap probably counted extra beats (or missed some) and its label
+     *  may be off. OBSERVED (deepecg, 17 Dec): |byte - ECG| > 5 in 39 of 369 verdict readings, the byte higher in 37 (result 6: 27, result 1: 6, result 4: 4, result 5: 2). */
+    static final int STRAP_HR_OFF_BPM = 5;
+    static boolean strapHrOff(int hr, int ourHr) { return hr > 1 && ourHr > 0 && Math.abs(hr - ourHr) > STRAP_HR_OFF_BPM; }
+    /** " The strap counted 70 bpm; the ECG shows 35 bpm, so it probably counted extra beats and its label may be off." when strapHrOff, else "". Text only. */
+    static String strapHrNote(int hr, int ourHr) {
+        if (!strapHrOff(hr, ourHr)) return "";
+        return " The strap counted " + hr + " bpm; the ECG shows " + ourHr + " bpm, so it probably " + (hr > ourHr ? "counted extra beats" : "missed beats") + " and its label may be off.";
+    }
+    /** strapCheck with the ECG's own heart rate (0 = unknown: the text is strapCheck's). The category is never changed. */
+    static String strapCheck(int code, int hr, int mask, int ourHr) { return strapCheck(code, hr, mask) + (code == 0 ? "" : strapHrNote(hr, ourHr)); }
+    /** The ECG's heart rate from a median beat gap in seconds (Live500.medianRrS); 0 when unknown. */
+    static int ecgHr(double rrS) { return Double.isNaN(rrS) || rrS <= 0 ? 0 : (int) Math.round(60.0 / rrS); }
+
+    // 0.144.0 HRTEXT end
     /** The strap's unreadable reasons (byte 26 bits 0-3) as what to do. */
     static String unreadableWhy(int mask) {
         StringBuilder b = new StringBuilder();

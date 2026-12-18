@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (EFFORT) the day-load history uses Today's new effort rule with the trust split (TodayModel.minuteLoad2: heart-rate zones from seconds with the pulse lock held, motion-only minutes zoned from movement where the lock is lost): EFFORT_RULE 1 -> 2, so every stored day of the last 56 that is still held second by second is worked out again once by the existing redo path (values change on purpose, his word 17 Dec 19:47); computeFromDb reads each second's lock bytes (108-109) and dyn_g (41-44) from the stored record (substr of rec; read only, no table or column change). The export pass above (EXPORTFIX's mg_day_load.csv columns, the same rule as MG_days.py 1.0) is unchanged; its history_effort / history_trimp columns carry the stored rows (rule 2).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): EXTENDED, on EXPORTFIX's class (everything above the line '===== RINGBUILD' is EXPORTFIX's, unchanged). THE DAY-LOAD HISTORY (Ame 7 Dec 21:51: "Keep a day load history then."). One row per local 04:00-to-04:00 day in table
 //   day_load of daylog.db: effort (walking-corrected, TodayModel.minuteLoad: the SAME rule as Today's effort, from the later of waking and 04:00), its load per hour from 04:00,
 //   zone minutes, walking-corrected minutes, steps (the app's one step rule; the strap's counter beside it), active minutes (the Activity screen's detector, its day cache),
@@ -134,7 +135,8 @@ final class DayLoad {
 
 
     /** Rule versions written with each row: a row made with another version is worked out again. */
-    static final int EFFORT_RULE = 1;        // TodayModel.minuteLoad = 0.122.0 (B122-R): walking-corrected minute zones, Edwards weights, from the later of waking and 04:00
+    // was: static final int EFFORT_RULE = 1;        // TodayModel.minuteLoad = 0.122.0 (B122-R): walking-corrected minute zones, Edwards weights, from the later of waking and 04:00      // 0.145.0 EFFORT (was)
+    static final int EFFORT_RULE = 2;      // 0.145.0 EFFORT: 2 = TodayModel.minuteLoad2 (0.145.0): heart-rate zones from lock-held seconds, motion-only minutes where the lock is lost; 1 = minuteLoad (0.122.0)
     static final int STEPS_RULE = 1;         // MgCalibrations.MinuteSteps (0.122.0, the app's one step rule)
     static int stressRule() { return RingRules.STRESS_V3 ? StressV3.VERSION : StressModel.RULE; }
     static String activeRule() { return "detector cache " + ActivityStore.CACHE_VERSION; }
@@ -160,11 +162,15 @@ final class DayLoad {
      * A closed day from its per-second columns (ts ascending, one a second; records outside [day, dayEnd) may be present, only the day's are used, those just before set the step
      * counter). wakeTs: the end of the morning's night (wakeIn; 0 = none: the day counts from 04:00), the waking time TodayModel.compute counts Today's effort from during the day.
      */
-    static Row compute(long day, long dayEnd, long wakeTs, long[] ts, int[] hr, int[] steps, int[] act, int n, int maxHr) {
+    // was: static Row compute(long day, long dayEnd, long wakeTs, long[] ts, int[] hr, int[] steps, int[] act, int n, int maxHr) {      // 0.145.0 EFFORT (was)
+    static Row compute(long day, long dayEnd, long wakeTs, long[] ts, int[] hr, int[] steps, int[] act, int n, int maxHr) { return compute(day, dayEnd, wakeTs, ts, hr, steps, act, null, null, n, maxHr); }      // 0.145.0 EFFORT
+    /** 0.145.0 EFFORT: compute with each second's pulse lock (lost[k]) and dyn_g (null = not known: every second locked, no motion-only minute). */      // 0.145.0 EFFORT
+    static Row compute(long day, long dayEnd, long wakeTs, long[] ts, int[] hr, int[] steps, int[] act, boolean[] lost, float[] dyn, int n, int maxHr) {      // 0.145.0 EFFORT
         Row r = new Row(); r.day = day;
         long ds = wakeTs > day && wakeTs < dayEnd ? wakeTs : day;
         r.wakeTs = ds == day ? 0L : ds;
-        TodayModel.MinuteLoad ml = TodayModel.minuteLoad(ts, hr, steps, act, n, ds, dayEnd - 1, maxHr);
+        // was: TodayModel.MinuteLoad ml = TodayModel.minuteLoad(ts, hr, steps, act, n, ds, dayEnd - 1, maxHr);      // 0.145.0 EFFORT (was)
+        TodayModel.MinuteLoad ml = TodayModel.minuteLoad2(ts, hr, steps, act, lost, dyn, n, ds, dayEnd - 1, maxHr);      // 0.145.0 EFFORT
         r.trimp = ml.trimp; r.effort = TodayModel.effortOf(ml.trimp); r.loadH = ml.trimpHour.clone(); r.zoneMin = ml.zoneMin.clone();
         r.walkCorrMin = ml.walkCorrectedMin; r.steps = ml.steps; r.stepsRaw = ml.stepsRaw;
         long c = 0; for (int k = 0; k < n; k++) if (ts[k] >= day && ts[k] < dayEnd) c++;
@@ -319,16 +325,29 @@ final class DayLoad {
     /** A closed day from r18's columns (no record blobs); null when the day has no per-second record (compacted or never logged). */
     static Row computeFromDb(SQLiteDatabase db, long day, long end, long wake, int maxHr) {
         List<long[]> rows = new ArrayList<>();
-        Cursor q = db.rawQuery("SELECT ts, hr, steps, act FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts", new String[] { String.valueOf(day - 600L), String.valueOf(end) });
-        try { while (q.moveToNext()) rows.add(new long[] { q.getLong(0), q.getInt(1), q.getInt(2), q.isNull(3) ? 0 : q.getInt(3) }); } finally { q.close(); }
-        int n = rows.size(); long[] ts = new long[n]; int[] hr = new int[n], st = new int[n], ac = new int[n]; int inDay = 0;
+        // was: Cursor q = db.rawQuery("SELECT ts, hr, steps, act FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts", new String[] { String.valueOf(day - 600L), String.valueOf(end) });      // 0.145.0 EFFORT (was)
+        List<byte[]> lk = new ArrayList<>();      // 0.145.0 EFFORT: bytes 108-109 (lock) and 41-44 (dyn_g) of each stored record
+        Cursor q = db.rawQuery("SELECT ts, hr, steps, act, substr(rec, 109, 2), substr(rec, 42, 4) FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts", new String[] { String.valueOf(day - 600L), String.valueOf(end) });      // 0.145.0 EFFORT
+        // was: try { while (q.moveToNext()) rows.add(new long[] { q.getLong(0), q.getInt(1), q.getInt(2), q.isNull(3) ? 0 : q.getInt(3) }); } finally { q.close(); }      // 0.145.0 EFFORT (was)
+        try { while (q.moveToNext()) { rows.add(new long[] { q.getLong(0), q.getInt(1), q.getInt(2), q.isNull(3) ? 0 : q.getInt(3) }); byte[] a = q.isNull(4) ? null : q.getBlob(4), b = q.isNull(5) ? null : q.getBlob(5); byte[] x = new byte[6]; if (a != null && a.length == 2) { x[0] = a[0]; x[1] = a[1]; } if (b != null && b.length == 4) System.arraycopy(b, 0, x, 2, 4); else { x[4] = (byte) 0xC0; x[5] = (byte) 0x7F; } lk.add(x); } } finally { q.close(); }      // 0.145.0 EFFORT: a record without the bytes counts as locked with dyn_g unknown
+        // was: int n = rows.size(); long[] ts = new long[n]; int[] hr = new int[n], st = new int[n], ac = new int[n]; int inDay = 0;      // 0.145.0 EFFORT (was)
+        int n = rows.size(); long[] ts = new long[n]; int[] hr = new int[n], st = new int[n], ac = new int[n]; int inDay = 0; boolean[] lost = new boolean[n]; float[] dyn = new float[n];      // 0.145.0 EFFORT
         for (int i = 0; i < n; i++) { long[] r = rows.get(i); ts[i] = r[0]; hr[i] = (int) r[1]; st[i] = (int) r[2]; ac[i] = (int) r[3]; if (r[0] >= day) inDay++; }
+        for (int i = 0; i < n; i++) { byte[] x = lk.get(i); lost[i] = lockBytesLost(x[0], x[1]); dyn[i] = dynOf(x); }      // 0.145.0 EFFORT
         if (inDay == 0) return null;
-        Row r = compute(day, end, wake, ts, hr, st, ac, n, maxHr);
+        // was: Row r = compute(day, end, wake, ts, hr, st, ac, n, maxHr);      // 0.145.0 EFFORT (was)
+        Row r = compute(day, end, wake, ts, hr, st, ac, lost, dyn, n, maxHr);      // 0.145.0 EFFORT
         r.src = "r18";
         return r;
     }
 
+    // 0.145.0 EFFORT begin
+    /** Bytes 108 and 109 of a record: the pulse lock is lost when either is 0x80 (StillGate.lockLost). */
+    static boolean lockBytesLost(byte b108, byte b109) { return (b108 & 0xff) == 0x80 || (b109 & 0xff) == 0x80; }
+    /** dyn_g (f32 LE) from x[2..5] (computeFromDb's 6 bytes: a record without them holds the NaN bits 0x7FC00000); NaN when it is not finite. */
+    static float dynOf(byte[] x) { int v = (x[2] & 0xff) | ((x[3] & 0xff) << 8) | ((x[4] & 0xff) << 16) | ((x[5] & 0xff) << 24); float f = Float.intBitsToFloat(v); return Float.isNaN(f) || Float.isInfinite(f) ? Float.NaN : f; }
+
+    // 0.145.0 EFFORT end
     // ------------------------------------------------------------------ Android: when to write
     private static final java.util.concurrent.atomic.AtomicBoolean FILLING = new java.util.concurrent.atomic.AtomicBoolean(false);
     static volatile String lastNote = "";

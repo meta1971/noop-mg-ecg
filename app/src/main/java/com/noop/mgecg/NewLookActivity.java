@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H never launches another copy (triForward returns at once; copyhaudit fix). A no-op in A, B and C.
+// FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) the live strap-check line passes the ECG's own heart rate to StrapVerdict.describe (adds '; strap HR byte N vs ECG M bpm' when more than 5 bpm apart). Text only.
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) holding a report in the old list takes it off the list: it moves into files/removed (SafeKeep.setAside), never deleted. Nothing else changed.
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): Home's 'All reports' button (older screens) is 'All readings' and opens the Readings page (ReadingsActivity), which has every action the old list had (Send, delete, the lead run's result). Nothing else changes.
 // FILE VERSION 0.123.0 (7 Dec 2026, LEADUX): the Lead runs page opens from the card on the ECG tab (pendingLeadPage, openLeadPageNow: the ECG page without the 5 s countdown, then the page); read-only
@@ -509,6 +511,7 @@ public class NewLookActivity extends Activity {
     private void triForward(String chain, String home, long at) { triForward(chain, home, at, triLead); }
     /** 0.107.0: the same with the run passed in (a copy that is not in the run passes the chain on without arming). */
     private void triForward(String chain, String home, long at, String run) {
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
         try {
             String next = TriGo.first(chain);
             android.content.Intent it = new android.content.Intent().setClassName(next.isEmpty() ? home : next, TriGo.ACTIVITY)
@@ -1220,7 +1223,8 @@ public class NewLookActivity extends Activity {
         else { txt = "\u25cf  Signal noisy: rest your forearm on the table, keep still"; col = 0xFFE5534B; }
         if (!Double.isNaN(est)) txt += String.format(java.util.Locale.UK, "\nReport quality so far %.1f uV (aim %.0f or lower)  \u00b7  %d clean s", est, autoTarget(), Live500.cleanSec);
         {   int pr = Live500.lastProgress, cd = Live500.lastCode;      // 0.27.1: the strap's own classifier, as it runs
-            if (cd != 0 && pr == 100) txt += "\nStrap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask);
+            // was: if (cd != 0 && pr == 100) txt += "\nStrap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask);      // 0.144.0 HRTEXT (was)
+            if (cd != 0 && pr == 100) txt += "\nStrap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask, Labels.ecgHr(Live500.medianRrS()));      // 0.144.0 HRTEXT
             else if (pr <= 100) txt += "\nStrap's own check: analysing " + pr + " %" + (Live500.lastMask != 0 ? " (" + StrapVerdict.reasons(Live500.lastMask) + ")" : "");
         }
         qualityView.setText(txt); qualityView.setTextColor(col);

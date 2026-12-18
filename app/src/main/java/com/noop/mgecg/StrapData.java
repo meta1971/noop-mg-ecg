@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (AFEAPPLY, TEXTS) (AFEAPPLY) one STATUS row 'Optical settings applied' (AfeApply, the newest analysed reading, memory only). (TEXTS) words: bytes 106 / 107 shown as two values, 8 x the green photocurrent of slot B / A (was one 'Detector level' u16); the pulse strength index is relative to the light level; the gain word is the request; SpO2 windows 19.5 min after sleep starts then every 20 min; pulse-wave snapshots 40 s every 20 min. Display only: no BLE, command or stored value changes.
 // FILE VERSION 0.129.0 (10 Dec 2026, review): the per-second record's bytes 71-72 row is named as event 63's board row, 'Board temperature (near skin)' (one sensor, one name; it was
 //   'Ambient (inside the strap)'). Display words only: no stored text, CSV header or export changes.
 // FILE VERSION 0.129.0 (10 Dec 2026): (B129-L) STRAP BATTERY (EVENT 63) temperatures follow R18 (INFERRED post hoc, D3 T2): 'Cell temperature' = body bytes 7-8 (= R18 69-70), 'Board temperature (near skin)' = body bytes 5-6 (= R18 71-72); the cell was read from 5-6 and 7-8 called ambient. STATUS 'Strap battery current' note names the stored order. Values, stored text, tables and CSV unchanged.
@@ -253,16 +254,20 @@ final class StrapData {
         r.add(row(H, "Second heart-rate estimate", R18Codec.u8(f, 37) + " bpm", "byte 37"));
         r.add(row(H, "Beat intervals this second", n == 0 ? "none" : rr + " ms", "bytes 23 to 31; read as milliseconds; optical, so HRV from them reads high"));
         r.add(row(H, "Optical quality", R18Codec.u8(f, 40) + " of 255", "byte 40"));
-        r.add(row(H, "Pulse strength index", (byte) R18Codec.u8(f, 108) + " / " + (byte) R18Codec.u8(f, 109), "bytes 108 and 109 (int8): the log pulse power of the green slots B / A (SL12); -128 means the pulse lock is lost"));      // 0.122.0 (B122-N2)
-        r.add(row(H, "Detector level", String.valueOf(R18Codec.u16(f, 106)), "bytes 106 and 107"));
+        // was: r.add(row(H, "Pulse strength index", (byte) R18Codec.u8(f, 108) + " / " + (byte) R18Codec.u8(f, 109), "bytes 108 and 109 (int8): the log pulse power of the green slots B / A (SL12); -128 means the pulse lock is lost"));      // 0.122.0 (B122-N2)      // 0.144.0 TEXTS (was)
+        r.add(row(H, "Pulse strength index", (byte) R18Codec.u8(f, 108) + " / " + (byte) R18Codec.u8(f, 109), "bytes 108 and 109 (int8): the log pulse power of the green slots B / A (SL12), relative to the light level (perfusion-like, about 1 count per dB); -128 means the pulse lock is lost"));      // 0.122.0 (B122-N2)      // 0.144.0 TEXTS
+        // was: r.add(row(H, "Detector level", String.valueOf(R18Codec.u16(f, 106)), "bytes 106 and 107"));      // 0.144.0 TEXTS (was)
+        r.add(row(H, "Green light, slot B / A", String.format(L, "%.1f / %.1f uA", R18Codec.u8(f, 106) / 8.0, R18Codec.u8(f, 107) / 8.0), "bytes 106 and 107: each 8 x the green photocurrent of slot B / slot A (uA); held from the previous second while the pulse lock is lost (108 / 109 = -128)"));      // 0.144.0 TEXTS
         r.add(row(H, "Lock-loss value", String.valueOf(R18Codec.u8(f, 105)), "byte 105; non-zero almost only when the pulse lock is lost; meaning of the number open"));
         {   int w1 = R18Codec.u8(f, 75) | (R18Codec.u8(f, 76) << 8), led = (w1 >> 8) & 15, sat = (w1 >> 12) & 15;      // 0.27.1: gain word 1 (OpenStrap layout, checked on 438,764 s)
             String ledTxt = led == 12 ? "green paused" : led == 8 ? "17.5 mA" : led == 9 ? "22.0 mA" : led == 10 ? "27.5 mA" : led == 11 ? "33.5 mA" : "step " + led;
-            r.add(row(H, "Green LED and offsets", ledTxt + ", offsets " + 8 * ((w1 >> 4) & 3) + " / " + 8 * ((w1 >> 6) & 3) + " uA" + (sat != 0 ? ", SATURATED (flags " + sat + ")" : ""), "bytes 75-76: LED current step, photodiode offset steps (8 uA each), saturation flags"));
+            // was: r.add(row(H, "Green LED and offsets", ledTxt + ", offsets " + 8 * ((w1 >> 4) & 3) + " / " + 8 * ((w1 >> 6) & 3) + " uA" + (sat != 0 ? ", SATURATED (flags " + sat + ")" : ""), "bytes 75-76: LED current step, photodiode offset steps (8 uA each), saturation flags"));      // 0.144.0 TEXTS (was)
+            r.add(row(H, "Green LED and offsets", ledTxt + ", offsets " + 8 * ((w1 >> 4) & 3) + " / " + 8 * ((w1 >> 6) & 3) + " uA" + (sat != 0 ? ", SATURATED (flags " + sat + ")" : ""), "bytes 75-76: LED current step, photodiode offset steps (8 uA each), saturation flags (requested; the sensor chip may apply other values: see Optical settings applied)"));      // 0.144.0 TEXTS
             int fit = (R18Codec.u8(f, 81) >> 2) & 3;
             r.add(row(H, "Strap fit check", fit == 0 ? "settled" : "flag " + fit, "byte 81 bits 2-3, the strap's passive fit classifier; non-zero with movement and a lost pulse lock"));
             r.add(row(H, "Heart-rate source", (R18Codec.u8(f, 36) & 0x10) != 0 ? "infrared" : "green", "byte 36 bit 4"));
-            r.add(row(H, "SpO2 channels", R18Codec.spo2Window(f) ? "measuring (red and infrared on)" : "idle", "gain words 2 and 3; they switch on only in the SpO2 windows (strap sleep state, every 20 min; the marker values change with the strap's gain)"));
+            // was: r.add(row(H, "SpO2 channels", R18Codec.spo2Window(f) ? "measuring (red and infrared on)" : "idle", "gain words 2 and 3; they switch on only in the SpO2 windows (strap sleep state, every 20 min; the marker values change with the strap's gain)"));      // 0.144.0 TEXTS (was)
+            r.add(row(H, "SpO2 channels", R18Codec.spo2Window(f) ? "measuring (red and infrared on)" : "idle", "gain words 2 and 3; they switch on only in the SpO2 windows (strap sleep state: 19.5 min after it starts, then every 20 min; the marker values change with the strap's gain)"));      // 0.144.0 TEXTS
         }
         r.add(row(H, "Signal-quality value", String.format(L, "%.3f", R18Codec.f32(f, 113)), "bytes 113 to 116 (float); about -5.3 when clean, moves toward -2 with motion"));
         r.add(row(H, "Pulse-search counter", String.valueOf(R18Codec.u8(f, 36) & 15), "byte 36 low nibble: steps about every 5 s while the pulse is not locked, almost never when it is (INFERRED)"));
@@ -285,7 +290,8 @@ final class StrapData {
         r.add(row(S, "Sleep state", state(R18Codec.state(f)), "byte 81 bits 4 and 5: awake, still, sleep or up; an envelope, not a stage. Awake and still are the firmware's own wake/still flag (still after motion stays under 1 to 5 parts in 150)"));
         r.add(row(S, "Byte 81 bits 0-1", String.valueOf(R18Codec.u8(f, 81) & 0x03), "a flags snapshot, meaning open; always 0 or 1. Bits 2-3 are the strap fit check (Heart section); bits 4-5 the sleep state"));
         int b82 = R18Codec.u8(f, 82);
-        r.add(row(S, "Blood-oxygen byte", b82 == 0 ? "no window" : String.valueOf(b82), "byte 82; a percentage only inside the sleep-only window (about every 20 minutes), other values are status codes"));
+        // was: r.add(row(S, "Blood-oxygen byte", b82 == 0 ? "no window" : String.valueOf(b82), "byte 82; a percentage only inside the sleep-only window (about every 20 minutes), other values are status codes"));      // 0.144.0 TEXTS (was)
+        r.add(row(S, "Blood-oxygen byte", b82 == 0 ? "no window" : String.valueOf(b82), "byte 82; a percentage only inside the sleep-only window (30 s, 19.5 minutes after the strap's sleep state starts, then every 20 minutes while it stays in sleep; any change of sleep state starts the count again), other values are status codes"));      // 0.144.0 TEXTS
         r.add(row(S, "Optical sampling", (R18Codec.u8(f, 10) & 0x80) != 0 ? "25 Hz" : "50 Hz", "byte 10 bit 7; 50 Hz only while an ECG runs"));
         r.add(row(S, "Battery pack", R18Codec.packAttached(f) ? "attached" : "not attached", "byte 10 bit 1; set in every second of a battery-pack session (25,039 of them, 24 Oct to 12 Nov). Take ECG readings with the pack off"));
         r.add(row(S, "Optical gain word", String.format(Locale.UK, "0x%04X", R18Codec.u16(f, 75)), "bytes 75 and 76, the only live one of three: bits 4-7 photodiode offsets, 8-11 green LED step, 12-15 saturation flags (decoded in the Heart section)"));
@@ -385,7 +391,8 @@ final class StrapData {
             }
             q.close();
             long[] pw = DayLog.r26Count(c);      // 0.119.0 (SL13): the pulse-wave snapshots now kept in table r26 (30 days); this runs on the "strapdata" thread
-            r.add(row(G, "Pulse-wave snapshots", PulseWave.countLine(pw[0], pw[1], null), "layout 26: the strap's 25 Hz green pulse wave, 18 to 40 s a snapshot, " + pw[2] + " seconds kept (30 days)"));
+            // was: r.add(row(G, "Pulse-wave snapshots", PulseWave.countLine(pw[0], pw[1], null), "layout 26: the strap's 25 Hz green pulse wave, 18 to 40 s a snapshot, " + pw[2] + " seconds kept (30 days)"));      // 0.144.0 TEXTS (was)
+            r.add(row(G, "Pulse-wave snapshots", PulseWave.countLine(pw[0], pw[1], null), "layout 26: the strap's 25 Hz green pulse wave, 40 s a snapshot, every 20 min (15 after a forced one), started up to 80 s early at a still moment; " + pw[2] + " seconds kept (30 days)"));      // 0.144.0 TEXTS
         } catch (Throwable ignored) { }
         return r;
     }
@@ -605,6 +612,7 @@ final class StrapData {
                         st.add(Math.min(3, st.size()), row("STATUS", "Sensor chip (AFE)", ah.status(), det));
                         AfeHealthPrefs.save(a, ah);
                     } catch (Throwable t) { st.add(row("STATUS", "Sensor chip (AFE)", "could not be read", UxKit.research(a) ? String.valueOf(t) : "Part of this page did not load; the rest works.")); }
+                    try { st.add(Math.min(4, st.size()), row("STATUS", "Optical settings applied", AfeApply.rowValue(), AfeApply.rowNote())); } catch (Throwable ignored) { }      // 0.144.0 AFEAPPLY: the newest analysed reading's check (memory only)
                     rows.addAll(st);
                     try {      // 0.108.0: STORAGE block from the newest GET_DATA_RANGE answer (read only, nothing is sent)
                         android.content.SharedPreferences bp = a.getSharedPreferences("backlog", Context.MODE_PRIVATE);

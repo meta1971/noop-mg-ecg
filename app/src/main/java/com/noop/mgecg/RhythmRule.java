@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (ECG) OVERNIGHT 5 (P1b; agents beatbench and corpus): E1 EARLY_SHORT 0.82 -> 0.80 and EARLY_CHAIN (the pause after an early beat does not block the next early beat: bigeminy / trigeminy chains) for the early flags and count; the E2 uneven check still drops the union of the 0.82 flags (EARLY_SHORT_UNEVEN, kept by name) and the 0.80 flags. His 578 readings (386 heart): 0 words worse, 1 false 'Early beats' fixed (29 Nov 03:47), 8 / 8 analysable true early beats kept, 9 false flags removed (2 / 2 with H10 cover confirmed false), HR / RMSSD / AF state unchanged 578 / 578. PhysioNet held-out halves: V beats caught +36 % (MIT MLII 994 -> 1,351 of 2,723), PPV .853 -> .886, false early 4.02 -> 3.85 per 1,000 N, S caught 168 -> 167 (MIT) and 75 -> 68 of 235 (Icentia); sinus 'Regular' counts unchanged on MIT / AFDB / Icentia (noise bench at R / noise ratio 11.5: 37 -> 38); OVERNIGHT 6 (review145c NIT 1): this header line reworded; words differ from base in 12 of 2,288 windows (5 better, 6 worse, all from the 0.80 cut).
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 5): strapNote words: the strap's result 6 is WHOOP's "Inconclusive" (StrapVerdict), not "irregular" (constant STRAP_INCONCLUSIVE,
 //   STRAP_IRREGULAR kept as its old name). strapNote has no caller in the app at 0.122.0 (words only).
 // FILE VERSION 0.109.0 (3 Dec 2026, builder B1): NEW, pure Java (no Android). The rhythm word and the early-beat count of a reading, X11 R1 (+ R1d):
@@ -34,7 +35,12 @@ final class RhythmRule {
 
     // ---- E1
     /** Early beat: short interval below EARLY_SHORT x L, then a pause above EARLY_PAUSE x L; L = centred median of up to EARLY_REF_SIDE each side (>= EARLY_MIN_REF). */
-    static final double EARLY_SHORT = 0.82, EARLY_PAUSE = 1.08;
+    // was: static final double EARLY_SHORT = 0.82, EARLY_PAUSE = 1.08;      // 0.145.0 ECG (was)
+    static final double EARLY_SHORT = 0.80, EARLY_PAUSE = 1.08;      // 0.145.0 ECG: P1b: 0.82 -> 0.80 (MIT-BIH / Icentia11k, fitted on odd records, tested on even and back)
+    /** P1b: the E2 uneven check still drops the beats this older cut flags (with the 0.80 flags, the union), so no interval between 0.80 and 0.82 of L counts as uneven. */      // 0.145.0 ECG
+    static final double EARLY_SHORT_UNEVEN = 0.82;      // 0.145.0 ECG
+    /** P1b: an interval that is the pause after an early beat (flag at i - 2) does not block the next early beat (bigeminy / trigeminy chains). false = as 0.109.0. */      // 0.145.0 ECG
+    static final boolean EARLY_CHAIN = true;      // 0.145.0 ECG
     static final int EARLY_REF_SIDE = 4, EARLY_MIN_REF = 2;
     // ---- E2
     static final double UNEVEN_FRAC = 0.10;
@@ -97,7 +103,8 @@ final class RhythmRule {
                 for (int q = i + 2; q < Math.min(to, i + 2 + EARLY_REF_SIDE); q++) buf[c++] = rr[q];
                 if (c < EARLY_MIN_REF) continue;
                 double L = NnFilter.median(buf, c);
-                if (rr[i] < shortFrac * L && rr[i + 1] > pauseFrac * L && (i == from || rr[i - 1] <= pauseFrac * L)) f[i] = true;
+                // was: if (rr[i] < shortFrac * L && rr[i + 1] > pauseFrac * L && (i == from || rr[i - 1] <= pauseFrac * L)) f[i] = true;      // 0.145.0 ECG (was)
+                if (rr[i] < shortFrac * L && rr[i + 1] > pauseFrac * L && (i == from || rr[i - 1] <= pauseFrac * L || (EARLY_CHAIN && i - 2 >= from && f[i - 2]))) f[i] = true;      // 0.145.0 ECG: P1b: EARLY_CHAIN
             }
         }
         return f;
@@ -131,6 +138,8 @@ final class RhythmRule {
         int n = rr == null ? 0 : rr.length;
         t.early = earlyFlags(rr, bounds, shortFrac, pauseFrac);
         for (boolean x : t.early) if (x) t.earlyCount++;
+        boolean[] dropE = earlyFlags(rr, bounds, EARLY_SHORT_UNEVEN, pauseFrac);      // 0.145.0 ECG: P1b: the uneven check drops the union of the 0.82 and the early flags
+        for (int q = 0; q < dropE.length && q < t.early.length; q++) dropE[q] |= t.early[q];      // 0.145.0 ECG
         if (n == 0) return t;
         int[] b = NnFilter.safeBounds(bounds, n);
         double[] v = new double[n];
@@ -139,7 +148,8 @@ final class RhythmRule {
         for (int r = 0; r + 1 < b.length; r++) {
             int from = b[r], to = b[r + 1], m = 0;
             for (int i = from; i < to; i++) {
-                boolean drop = (bad != null && i < bad.length && bad[i]) || t.early[i] || (i > from && t.early[i - 1]);
+                // was: boolean drop = (bad != null && i < bad.length && bad[i]) || t.early[i] || (i > from && t.early[i - 1]);      // 0.145.0 ECG (was)
+                boolean drop = (bad != null && i < bad.length && bad[i]) || dropE[i] || (i > from && dropE[i - 1]);      // 0.145.0 ECG
                 if (!drop) v[m++] = rr[i];
             }
             if (m < UNEVEN_MIN_RUN) continue;

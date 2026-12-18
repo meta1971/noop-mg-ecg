@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H (BuildConfig.COPY_H) never scans for straps: choose() says 'This copy records the Polar H10 only.' and returns; a guard line before the startScan call too; addr / serial treat copy H like copy B / C (no built-in strap A address or serial: noStrapChosen() is true; copyhaudit fix). A no-op in copies A, B and C.
 // FILE VERSION 0.77.0 (21 Nov 2026): copy C (CopyB.C) never offers strap B (names ending with B_NAME_TAIL) and never auto-picks by tail; copy A and copy B unchanged. FILE VERSION 0.74.0 (21 Nov 2026): copy B knows the last four characters of strap B's label (B_NAME_TAIL): when exactly one strap in range has a name ending with them, Choose strap picks it without a list; several, only those are listed; none, the list is as before. Not a hard lock (the advertised name form of strap B is not in the files held), and no serial or address is compiled in. FILE VERSION 0.70.0 (17 Nov 2026): which strap this copy of the app talks to, chosen at run time (addendum 197.4: "a third strap needs no rebuild").
 // Copy A (the normal build) keeps the strap typed into MainActivity unless the owner chooses another; copy B (CopyB.B) has NO strap until the owner
 // picks one from a list of the straps in range (Today > the link chip > Change strap, or the "No strap chosen" card). The pick is two strings in the
@@ -88,9 +89,11 @@ final class StrapLock {
 
     private static SharedPreferences prefs(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
 
-    static String addr(Context c, String dflt) { return pick(prefs(c).getString("addr", ""), dflt, CopyB.B); }
+    // was: static String addr(Context c, String dflt) { return pick(prefs(c).getString("addr", ""), dflt, CopyB.B); }      // 0.145.0 COPYH (was)
+    static String addr(Context c, String dflt) { return pick(prefs(c).getString("addr", ""), dflt, CopyB.B || BuildConfig.COPY_H); }      // 0.145.0 COPYH: copyhaudit fix: copy H has no built-in strap (strap A's MAC is never returned; noStrapChosen() is true)
 
-    static String serial(Context c, String dflt) { return pick(prefs(c).getString("serial", ""), dflt, CopyB.B); }
+    // was: static String serial(Context c, String dflt) { return pick(prefs(c).getString("serial", ""), dflt, CopyB.B); }      // 0.145.0 COPYH (was)
+    static String serial(Context c, String dflt) { return pick(prefs(c).getString("serial", ""), dflt, CopyB.B || BuildConfig.COPY_H); }      // 0.145.0 COPYH
 
     /** True when the owner has chosen a strap in this copy. */
     static boolean has(Context c) {
@@ -106,6 +109,7 @@ final class StrapLock {
 
     /** Scans for 8 s for straps in range, lists them strongest first, saves the one tapped and starts or restarts the link. done runs after a choice. */
     static void choose(final Activity a, final Runnable done) {
+        if (BuildConfig.COPY_H) { toast(a, CopyB.H10_ONLY); return; }      // 0.145.0 COPYH: copy H: no strap scan
         if (!permitted(a)) return;
         BluetoothManager bm = (BluetoothManager) a.getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter ad = bm == null ? null : bm.getAdapter();
@@ -120,6 +124,7 @@ final class StrapLock {
         ScanFilter f = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(UUID.fromString(Protocol.SERVICE))).build();
         ScanSettings ss = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
         try {
+            if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
             sc.startScan(Collections.singletonList(f), ss, cb);
         } catch (Throwable t) {
             toast(a, "Could not scan: " + t.getClass().getSimpleName());

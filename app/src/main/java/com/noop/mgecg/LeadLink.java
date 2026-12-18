@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H sends no lead-run broadcast to another copy (send, sendStatus, sendPulled and sendLive return at once; copyhaudit fix). A no-op in A, B and C.
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -66,6 +67,7 @@ final class LeadLink {
 
     /** 0.107.0: the packet goes only to the other installed copies of its run (TriGo.straps) and to the home copy (homePkg, the tapped copy that shows the result); homePkg null = every other installed copy (as 0.104.0). */
     static String send(Context c, LeadPacket p, String homePkg) {
+        if (BuildConfig.COPY_H) return "";      // 0.145.0 COPYH
         StringBuilder to = new StringBuilder();
         try {
             byte[] b = p.toBytes();
@@ -97,6 +99,7 @@ final class LeadLink {
 
     /** 0.108.0: the same with contactS = seconds recorded with contact so far (extra contact_s; -1 = not sent). */
     static void sendStatus(Context c, String homePkg, String run, long triAt, String state, int contact, int openS, int clean, int elS, int packet, int contactS) {
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
         try {
             if (c == null || !TriGo.isCopy(homePkg) || homePkg.equals(c.getPackageName()) || triAt <= 0L || !LeadText.isState(state)) return;
             Intent it = new Intent(ACTION_STATUS).setComponent(new ComponentName(homePkg, RECEIVER)).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
@@ -148,6 +151,7 @@ final class LeadLink {
 
     /** A copy of a run tells the home copy its automatic Full pull is saved (ok, the zip's file name and size) or failed (why). Same action, permission and receiver as the status. Never throws. */
     static void sendPulled(Context c, String homePkg, String run, long triAt, boolean ok, String name, long bytes, String why) {
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
         try {
             if (c == null || !TriGo.isCopy(homePkg) || homePkg.equals(c.getPackageName()) || triAt <= 0L) return;
             Intent it = new Intent(ACTION_STATUS).setComponent(new ComponentName(homePkg, RECEIVER)).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
@@ -181,6 +185,7 @@ final class LeadLink {
 
     /** A recording copy of a run tells the home copy its live contact (nothing when this copy is the home copy or home is not one of the three). Never throws. */
     static void sendLive(Context c, String homePkg, String run, long triAt, boolean live, boolean leadOn, int openS, int beats, int contactS, double[] g, PostureCheck.Verdict pv) {
+        if (BuildConfig.COPY_H) return;      // 0.145.0 COPYH
         try {
             if (c == null || !TriGo.isCopy(homePkg) || homePkg.equals(c.getPackageName()) || triAt <= 0L) return;
             String ver = BuildConfig.VERSION_NAME == null ? "" : BuildConfig.VERSION_NAME;      // no package-manager call once a second on the main thread

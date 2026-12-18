@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (EARLYCUE) the early 'likely unreadable' cue: CUE (EarlyCue) is fed every live R16 frame at the top of feedFrame (one try / catch line; its show / clear line goes to the app log) and reset with the reading (reset()). Nothing else in the file changes: the trace, the beats, the counters and the notes are as before.
 // FILE VERSION 0.119.0 (6 Dec 2026, lead agent): LEAD_ACCEPT (live counters, notes and page heart rate only): (1) the candidate apex is the largest deviation from its PR level, not from zero (a baseline offset picked the wrong side of small or biphasic QRS on leads II / III / -I: tiny heights, flipped signs); (2) the height rule uses min(p90 of the candidate heights, median of the last 16 accepted beats), so artefacts no longer lift the bar over the beats; (3) when the tallest candidate of a 0.35 s group fails, the second tallest gets its turn; (4) a candidate at the expected time (last beat + median R-R +- 15 %, 8 beats known) skips the personal-template veto (his lead-I wrist beat is the wrong shape on other leads and in motion); (5) NO-HEART GUARD: from the 8th accepted beat a candidate needs a detector energy of 8 x (on time: 3 x) the median energy of the 2 s before it (no-heart 5-25 Hz noise reaches 7-11 x, true beats 13-500 x on every usable lead); (6) without a personal template, a candidate earlier than 0.6 x the median R-R and smaller than 0.8 x the last beat is a T wave; (7) the take-over of the peak level counts huge peaks 0.25 s apart only (one contact artefact took it over and blinded the detector for 10-15 s). HR_TRUST: medianRrS() (the page heart rate, live QT) is NaN unless the beats agree: in shape (8 or more of the last 16 with a shape value: half correlate 0.8 or more with the running median beat) or, before that, in rhythm (60 % of the last R-R within 15 % of their median). LiveBeatReplay on 15 pulls (13 held + L1 A/C): see the lead agent's report.
 // FILE VERSION 0.118.0 (6 Dec 2026, live agent): LEVEL_STALE_DECAY: the QRS detector's peak level also falls (x 0.7 a second, as before) when no candidate of at least half of it refreshed it for 4 s, not only after 4 s with no peak at all. Cause (p97, l7b/A): the level starts at the largest energy of the first 2 s, which holds the strap's start-up step (sample 23 of the first record, 263k-303k on 4 of 13 held pulls; p97 302,533 = 14 x its median beat); one silent-second decay left the threshold at 0.1 x 211,773 = 21,177 = the median beat energy (21,157): about half the beats crossed it, which kept the 4 s silence rule from firing, and none reached half the level to update it (0.46.0 rule). p97: peaks 46 -> 94, report beats found 33 -> 79 of 79, live 8-25 Hz noise 93.5 -> 15.2 uV (report 15). Live counters and notes change; nothing else.
 // FILE VERSION 0.117.0 (6 Dec 2026): live coach counters only: lastN, lastFrN, lastRailN (the newest frame's samples, fast-recovery and rail counts, counted in the existing sample loop) and offSec (frames with 90 % or more of the samples off since resetContact). process(), the detector and every output unchanged.
@@ -208,8 +209,10 @@ final class Live500 {
     }
     private static Snap snapCopy(Snap a) { Snap c = new Snap(); c.sessionMs = a.sessionMs; c.verdictMs = a.verdictMs; c.hrvMs = a.hrvMs; c.beats = a.beats; c.peaks = a.peaks; c.clean = a.clean; c.verdictCode = a.verdictCode; c.verdictHr = a.verdictHr; c.verdictMask = a.verdictMask; c.hrvVal = a.hrvVal; return c; }
 
+    static final EarlyCue CUE = new EarlyCue();      // 0.144.0 EARLYCUE: the early 'likely unreadable' cue (display only; fed below, read by EcgPage)
     static void reset() {
         if (sessionMs > 0) prevSnap = snapNow();      // 0.109.0 (X7-6)
+        try { CUE.reset(); } catch (Throwable ignored) { }      // 0.144.0 EARLYCUE: a new reading, a new cue
         synchronized (LOCK) {
             nAbs = 0; procUpTo = 0; primed = false; haveOffset = false; frames = 0; lastFrameMs = 0; lastCounter = -1; nextDue = Double.NaN; lastDueMs = 0;
             front.clear(); band.clear(); z1 = 0; z2 = 0; java.util.Arrays.fill(ebuf, 0); esum = 0; eidx = 0; ninit = 0; lastPeak = -1_000_000_000L; lastLevelAt = -1_000_000_000L; lastBigAt = -1_000_000_000L; bigCount = 0;
@@ -363,6 +366,7 @@ final class Live500 {
     /** Adds one live raw frame (the whole 1,584-byte frame). Returns the number of samples taken in, 0 if the frame was not usable. */
     static int feedFrame(byte[] f, long arrivalMs) {
         if (f == null || f.length < 1584 || (f[9] & 0xFF) != 16) return 0;
+        try { CUE.feed(f); String cl = CUE.takeLog(); if (cl != null) MainActivity.appLog(cl); } catch (Throwable ignored) { }      // 0.144.0 EARLYCUE: every frame (a status-only frame is a gap for it); display and log only
         int n = (f[32] & 0xFF) | ((f[33] & 0xFF) << 8);
         if (n < 1 || n > 500) return 0;
         { int off = 0, tot = 0; for (int k = 0; k < n; k += 10) { tot++; if ((f[34 + 3 * k] & 0x80) == 0) off++; } if (tot > 0) { if (off * 10 >= tot * 9) { openRun++; offSec++; } else { openRun = 0; if (off == 0) everOn = true; } } }

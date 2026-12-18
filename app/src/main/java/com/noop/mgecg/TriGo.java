@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H (MG Heart H10) is never part of a TRI-GO: chain() gives no other copy in copy H, so it never makes another installed copy read its strap (copyhaudit fix). A no-op in A, B and C.
 // FILE VERSION 0.136.0 (12 Dec 2026, part L): run family LB, "Bridge, lying down" (leadmatrix/recommendation.md; the 4-device evening): codes LBV1 .. LBV6 (lbSite(), LB_RUNS; base() "LB"; isRun; isBridgeRun),
 //   PLACEMENT OF 13 DEC (decided; clasp on the pod, the wire-free "drawn-in bridge", ergo2/solution.md section 3): A = lead I from the left upper arm (band level with the nipple, pod turned toward the
 //   breastbone; right INDEX on the clasp; at V2 the band slides up to just below the armpit fold and the right MIDDLE finger takes it), B = V<k> minus RA (pod taped at V<k>, clasp up through a towel with a
@@ -248,6 +249,7 @@ final class TriGo {
 
     /** 0.107.0: the same, only the copies the run uses (run "" = a plain TRI-GO: every installed copy). */
     static String chain(String self, boolean[] installed, String run) {
+        if (BuildConfig.COPY_H) return "";      // 0.145.0 COPYH: copy H starts no other copy
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < PKGS.length; i++) {
             if (PKGS[i].equals(self)) continue;

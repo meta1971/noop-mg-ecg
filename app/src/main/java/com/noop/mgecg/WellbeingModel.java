@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) words only: 'quiet stretches in bed' (night rule 16 credits stretches of any length under 3 h; was 'short quiet stretches').
 // FILE VERSION 0.71.3 (20 Nov 2026): wording only: the "counted" line now says the hours are the Sleep page's own figure. The nights passed in are RhythmData.Bundle.nights.
 // FILE VERSION 0.58.0 (15 Nov 2026): NEW. The opinions of the wellbeing page, worked out from the nights the sleep screen already finds (SleepRegularity.Night: bed, wake, minutes asleep). Pure Java, no Android, tested off the phone
 // against the real nights. Rules: a figure is only shown if it is counted from the data; a pattern needs 5 nights each way (fewer is labelled "early signal"); a low night is called information, never a grade.
@@ -121,7 +122,8 @@ final class WellbeingModel {
 
         // ---- the main opinion
         String why = "Why it matters: in 79,666 UK adults, regular sleepers had 38% lower depression risk and 33% lower anxiety risk than irregular ones, whatever their hours. An association, not proof.";
-        String counted = " Hours are the Sleep page's own figure for that night: the strap's sleep state plus short quiet stretches in bed.";
+        // was: String counted = " Hours are the Sleep page's own figure for that night: the strap's sleep state plus short quiet stretches in bed.";      // 0.144.0 TEXTS (was)
+        String counted = " Hours are the Sleep page's own figure for that night: the strap's sleep state plus quiet stretches in bed.";      // 0.144.0 TEXTS
         if (run >= 3) {
             String[] nw = {"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"};
             o.headline = "Up at " + clock(lastWake) + " " + (run < nw.length ? nw[run] : String.valueOf(run)) + " mornings running.";

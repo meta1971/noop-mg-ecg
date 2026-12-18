@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (EFFORT) the Effort ring draws motion-only minutes (pulse lock lost, zoned from movement: TodayModel.minuteLoad2) grey, and its legend and description say so.
 // FILE VERSION 0.128.0 (10 Dec 2026): words only: the Stress ring says "7-day average N" (stressSub; it was "usual N", but that number is the plain average of the 7 days before
 //   yesterday, not the 30-day middle half); Fatigue lane chips print their points with one decimal (fatChip) as the Fatigue page and Z do. Ring geometry and every number unchanged.
 // FILE VERSION 0.127.0 (9 Dec 2026): (agent E) the burn-rate ring's needs (EnergyRing, Activity page), all additive and off by default, so every older ring draws operation for operation as before
@@ -421,15 +422,19 @@ final class LaneRingLayout {
         m.t0 = StageRingLayout.clock(day.dayStart, m.tz); m.t1 = "now";
         m.lanes = new Lane[] { new Lane("Zone 4–5", "4", HOT), new Lane("Zone 3", "3", MID), new Lane("Zone 2", "2", CALM), new Lane("Zone 1", "1", SAND) };
         double[] load = new double[4]; int[] mins = new int[4];
-        byte[] z = day.zoneByMin; boolean[] wk = day.walkByMin;
+        // was: byte[] z = day.zoneByMin; boolean[] wk = day.walkByMin;      // 0.145.0 EFFORT (was)
+        byte[] z = day.zoneByMin; boolean[] wk = day.walkByMin; boolean[] mob = day.motionByMin;      // 0.145.0 EFFORT
         int n = z == null ? 0 : z.length;
         for (int i = 0; i < n; ) {
             int lane = laneOfZone(z[i]);
             if (lane < 0) { i++; continue; }
-            boolean w = wk != null && i < wk.length && wk[i];
-            int j = i + 1; while (j < n && laneOfZone(z[j]) == lane && (wk != null && j < wk.length && wk[j]) == w) j++;
+            // was: boolean w = wk != null && i < wk.length && wk[i];      // 0.145.0 EFFORT (was)
+            boolean w = wk != null && i < wk.length && wk[i]; boolean mo = mob != null && i < mob.length && mob[i];      // 0.145.0 EFFORT
+            // was: int j = i + 1; while (j < n && laneOfZone(z[j]) == lane && (wk != null && j < wk.length && wk[j]) == w) j++;      // 0.145.0 EFFORT (was)
+            int j = i + 1; while (j < n && laneOfZone(z[j]) == lane && (wk != null && j < wk.length && wk[j]) == w && (mob != null && j < mob.length && mob[j]) == mo) j++;      // 0.145.0 EFFORT
             long s = day.dayStart + 60L * i, e = Math.min(day.dayStart + 60L * j, (long) m.a1);
-            if (e > s) m.blocks.add(new Blk(s, e, lane, !w, Float.NaN));
+            // was: if (e > s) m.blocks.add(new Blk(s, e, lane, !w, Float.NaN));      // 0.145.0 EFFORT (was)
+            if (e > s) m.blocks.add(mo ? new Blk(s, e, lane, !w, Float.NaN, MOTION_GREY, 1f) : new Blk(s, e, lane, !w, Float.NaN));      // 0.145.0 EFFORT
             for (int q = i; q < j; q++) { mins[lane]++; load[lane] += z[q]; }
             i = j;
         }
@@ -440,10 +445,14 @@ final class LaneRingLayout {
         m.legend = "From " + (m.t0) + " (waking, or 04:00), just right of 12 o'clock, clockwise to now; the ticks are clock hours. Each heart-rate zone has its own lane, zones 4 and 5 "
                 + "nearest the sphere; zone 0 (under " + z1 + " bpm) adds nothing and is left empty. Striped: walking minutes (100 or more steps), zoned at heart rate minus 24. "
                 + "% = share of today's effort load. " + NO_TRUTH;
+        int mz = 0; if (mob != null && z != null) for (int i = 0; i < Math.min(z.length, mob.length); i++) if (mob[i] && z[i] >= 1) mz++;      // 0.145.0 REVIEWFIX: review 145 F3: the motion-only minutes drawn (zone 1 or more)
+        if (day.motionMin > 0) m.legend = m.legend.replace("% = share of today's effort load. ", "Grey: " + day.motionMin + " min counted from movement only (pulse lock lost), " + mz + " of them at zone 1 or more (grey). % = share of today's effort load. ");      // 0.145.0 EFFORT
         m.desc = "Effort " + m.big + " of 21 today. Zones 4 and 5 " + hm(mins[0] * 60L) + ", zone 3 " + hm(mins[1] * 60L) + ", zone 2 " + hm(mins[2] * 60L) + ", zone 1 " + hm(mins[3] * 60L) + ".";
+        if (day.motionMin > 0) m.desc += " " + day.motionMin + " minutes from movement only.";      // 0.145.0 EFFORT
         return m;
     }
     static int laneOfZone(int z) { return z >= 4 ? 0 : z == 3 ? 1 : z == 2 ? 2 : z == 1 ? 3 : -1; }
+    static final int MOTION_GREY = 0xFF8A93A0;      // 0.145.0 EFFORT: motion-only minutes on the Effort ring
 
     // ------------------------------------------------------------------ ACTIVE: moving / still / asleep by the minute, 04:00 to now
     static Model active(ActivityPlus.DayStats s, long nowTs, int movingMin, int goalMin, TimeZone tz) {

@@ -11,10 +11,15 @@ import java.util.List;
  * state, restless spells, heart rate (overall and by hour), overnight RMSSD from the strap's R-R words, breathing rate
  * from the R-R tachogram (matched a WHOOP 5 at 9.4 per minute over one 3.5 h stretch), skin temperature, and the
  * byte-82 measurement windows. A night is flagged PARTIAL when the log starts or ends while the band is still in
- * sleep, because the totals then cover only the logged part. NO sleep stages: state UP means arm movement while
- * lying down (heart rate and posture stay as in sleep), not standing, and no staging method has been validated
+ // was: * sleep, because the totals then cover only the logged part. NO sleep stages: state UP means arm movement while      // 0.144.0 TEXTS (was)
+ * sleep, because the totals then cover only the logged part. NO sleep stages: state UP starts after a whole-body movement      // 0.144.0 TEXTS
+ // was: * lying down (heart rate and posture stay as in sleep), not standing, and no staging method has been validated      // 0.144.0 TEXTS (was)
+ * and holds at least 13.5 min before sleep resumes (10.5 before awake; heart rate mostly as in sleep), and no staging method has been validated      // 0.144.0 TEXTS
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.144.0 (17 Dec 2026): (REVIEWFIX) words only (review 144): describe() says the strap waits at least 10.5 min of stillness (as SETTLE_NOTE).
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) words only: state UP starts after a whole-body movement and holds at least 13.5 min before sleep resumes (10.5 before awake) (class comment, describe() 'up N min', the Series comment); SETTLE_NOTE 'at least 10.5 minutes' (the strap's state-1-to-2 wait: 21 ticks of 30 s). No value changes.
+// FILE VERSION 0.144.0 (17 Dec 2026): (RULE16) night rule 16 (DayLog.NIGHT_RULE 16, RhythmData.REST_RULE 6), agent deepsleep 17 Dec: the 0.32.0 credit of a non-SLEEP stretch between the first and last SLEEP second drops the 30-min cap (span < CREDIT_MAX_S = NIGHT_JOIN_S, 3 h), allows at most min(5 %, 90 s) walking seconds (byte 63 > 0) and compares its median byte-22 heart rate with the LOCAL sleep heart rate + 3 bpm (median of SLEEP seconds within 1,800 s either side, >= 300 values, else the night's SLEEP median; was the night's SLEEP median + 6). On his 78 nights (Java harness, after the p60 stager): 11 nights change (10 up, 1 down), +5.4 min a night on average, max +68.5 min. Nothing else in the file changes.
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 N3: BR_NIGHT_CHECK says whose beats were checked against what: 'the method was checked on public recordings (chest ECG beats) against a breathing sensor: 96 % within 1 a minute; on your H10 nights it matched the chest strap's beats in 98 %' (the 96 % is the method on other people's chest-ECG beats, est2 95.8 %; on his optical beats the check was against the H10's beats, 97.8 %; both numbers unchanged). Its users (DayBreath.HOW, Explain) reworded to fit. Text only; no value, rule or stored field changes.
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 BREATHV2) night rule 15 (DayLog.NIGHT_RULE 15), NIGHTBR167 ADOPT M1 (pre-registered, his 7 scored H10 nights) + the B164 PhysioNet benchmark (real respiration reference). Per 5-min window of breathAll's grid the OPTICAL estimate is now BreathEst.opticalWindowF2 (the same gate-ok asleep intervals, 20 % local filter, count and gap rules and Welch spectrum; the peak picked on power x f^2 in bins 10 .. min(0.45 Hz, 0.45 x the window's heart rate), i.e. 4.7 a minute up to 0.45 x HR; CLEAR = peak / median > 8 and not the band's first bin; brHr: the window's heart rate = 60000 / median of its filtered intervals, else the strap's 1-s heart rate median of its asleep seconds); if it is not clear, the WRIST estimate counts when clear (BreathEst.gravityWindow on asleep seconds, app band, ratio > 4: unchanged). The night value = BreathEst.nightMedianOfHourly of the counted windows (median of the per-hour medians, hour = floor(start / 3600), wall-clock UTC hours = UK clock hours; NaN under 3 windows). brAll keeps every window's three estimates (optical f^2 src 0, wrist src 1, and the 0.140.0 optical app-band estimate as BR_SRC_APP = 2, a reference that is never counted and equals breathing() bit for bit). brWindows / brCi / brByHour / brShare / brSource / the chart follow the counted windows as before. Measured: optical f^2 against the H10's f^2 within 1 a minute in 97.8 % of 185 windows (nb167, his nights); on PhysioNet sleep (ECG beats, real respiration) 95.8 % of clear windows (est2, bin 10); wrist (app band) against the H10's f^2: 88.4 % of all 276 clear wrist windows but 72.3 % of the 101 where it counts (optical f^2 not clear; nb167 grid) and 77.3 % of 75 on the app's own windows (wire harness, 16 Dec, POST HOC): the screens give the counted figure. Wired on his 7 scored H10 nights (wire harness): night value against truth A mean |bias| 0.36 a minute (0.140.0: 0.83), mean -0.05.
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) sleep audit of 15 Dec (8 H10 nights + 74 nights), owner 'Sleep analysis is so important in our apk': (A) settleMin is the strap's own stillness wait before it calls sleep (state 1 lasts >= 630 s; 89 % of 74 nights at 9-12 min), so every screen words it SETTLE_LABEL / SETTLE_NOTE (settleText) and describe() says so; the number is unchanged. (B) rmFirst3 / rmLast3 by the night value's rule (rmssdSpan: gated intervals, 5 % keep share, pooled; was IrregularWatch's 20 % window rule, 1.0-2.0x the night figure); never stored or exported. (D) brShare(n): the share of the night's asleep 5-min windows (>= BR_ASLEEP_S asleep seconds) with a counted breathing value (RecoveryV2's breathing quality). (E) brSource(n): 'from beats' / 'from wrist movement' / 'from beats and wrist movement' (brLabel, brSourceTail for the screens). (F) series(): the chart's optical breathing intervals are the night's asleep seconds only (asleepOnly), as the night value; the chart grid is unchanged. No stored value, export column or night rule changes (DayLog.NIGHT_RULE stays 14).
@@ -458,6 +463,35 @@ final class SleepNight {
         return n == null || !n.partial ? "" : String.format(java.util.Locale.UK, "Part of this night is missing: the strap logged %.0f %% of it.", Math.floor(n.coveragePct));
     }
 
+    // 0.144.0 RULE16 begin
+    // ------------------------------------------------------------------ 0.144.0 (17 Dec 2026): night rule 16, the 0.32.0 credit with a local heart-rate reference and no 30-min cap (agent deepsleep)
+    /** A non-SLEEP stretch between the first and last SLEEP second is judged only when it spans under this long (3 h = NIGHT_JOIN_S; was 1800 s). */
+    static final long CREDIT_MAX_S = NIGHT_JOIN_S;
+    /** Its median heart rate (byte 22) must be at most the local sleep heart rate + this (bpm); was the night's SLEEP median + 6.0. */
+    static final double CREDIT_HR_DELTA = 3.0;
+    /** The local sleep heart rate: SLEEP records within this long before the stretch's first record or after its last. */
+    static final long CREDIT_LOCAL_S = 1800L;
+    /** ... with at least this many heart rates (byte 22 > 0); fewer: the night's SLEEP median. */
+    static final int CREDIT_LOCAL_MIN = 300;
+    /** Share of the stretch's records with byte 63 > 0 (walking) allowed: 5 % (0.32.0, unchanged). */
+    static final double CREDIT_MOVE_SHARE = 0.05;
+    /** ... and at most this many such records (90 = 5 % of the old 1800-s cap: a stretch with a real get-up, 2 min or more of walking, is not credited whatever its length). */
+    static final int CREDIT_MOVE_MAX_S = 90;
+
+    /** The median byte-22 heart rate (> 0) of the SLEEP records with ts in [ts[k2] - CREDIT_LOCAL_S, ts[k2]) or (ts[j], ts[j] + CREDIT_LOCAL_S]; the night's (night) when fewer than
+     *  CREDIT_LOCAL_MIN. ts strictly ascending, so records k2 - 1800 .. j + 1800 hold every candidate. */
+    static double localSleepHr(List<byte[]> recs, long[] ts, int[] st, int k2, int j, double night) {
+        int n = ts.length, q0 = (int) Math.max(0L, k2 - CREDIT_LOCAL_S), q1 = (int) Math.min((long) n - 1, j + CREDIT_LOCAL_S);
+        double[] fh = new double[Math.max(0, q1 - q0 + 1)]; int fn = 0;
+        for (int q = q0; q <= q1; q++) {
+            if (q >= k2 && q <= j) continue;
+            if (st[q] != 2 || (q < k2 ? ts[k2] - ts[q] : ts[q] - ts[j]) > CREDIT_LOCAL_S) continue;
+            int h = R18Codec.hr(recs.get(q)); if (h > 0) fh[fn++] = h;
+        }
+        return fn >= CREDIT_LOCAL_MIN ? median(fh, 0, fn) : night;
+    }
+
+    // 0.144.0 RULE16 end
     /** Records must be sorted by time and cover the night with a little margin either side. */
     static Night analyse(List<byte[]> recs) { return analyse(recs, 0L, 0L); }
 
@@ -488,6 +522,7 @@ final class SleepNight {
         // 0.32.0: the band's SLEEP state alone undercounts (on 1 Nov it gave 7.25 h of a 9.11 h night although the only real wake was about 30 minutes at 02:30). A stretch of STILL or UP seconds
         // between the first and the last SLEEP second counts as sleep when it is at most 30 minutes long, the wrist is quiet (5 % or less of its seconds moving) and its heart rate is within 6 bpm of
         // the night's SLEEP median. Settling before the first SLEEP second and the last minutes are never credited.
+        // 0.144.0 RULE16: night rule 16 replaces the 30-minute cap and the night-median test: under 3 h, walking at most min(5 %, 90 s), heart rate within 3 bpm of the local sleep heart rate (SLEEP seconds within 30 min either side).
         double[] sh = new double[asleep]; int sc = 0;
         for (int k = bed; k <= end && sc < sh.length; k++) if (st[k] == 2) { int h0 = R18Codec.hr(recs.get(k)); if (h0 > 0) sh[sc++] = h0; }
         // 0.121.0: the asleep mask, per second from bed (SLEEP records now, credited runs below), plus TAIL_S seconds after the end (records there: present, not asleep)
@@ -501,10 +536,12 @@ final class SleepNight {
                 if (st[k2] != 2) {
                     int j = k2; while (j + 1 <= last && st[j + 1] != 2) j++;
                     int rl = j - k2 + 1;
-                    if (rl <= 1800 && ts[j] - ts[k2] <= 1800) {
+                    // was: if (rl <= 1800 && ts[j] - ts[k2] <= 1800) {      // 0.144.0 RULE16 (was)
+                    if (ts[j] - ts[k2] < CREDIT_MAX_S) {      // 0.144.0 RULE16: no 30-min cap (the 3-h guard never bites on his 78 nights)
                         int mv = 0, nh = 0; double[] hh = new double[rl];
                         for (int q = k2; q <= j; q++) { if (R18Codec.u8(recs.get(q), 63) > 0) mv++; int h1 = R18Codec.hr(recs.get(q)); if (h1 > 0) hh[nh++] = h1; }
-                        if (nh >= rl / 2 && mv <= 0.05 * rl && median(hh, 0, nh) <= hrSleep + 6.0) { credit += rl; for (int q = k2; q <= j; q++) mk[(int) (ts[q] - ts[bed])] = M_ASLEEP; }      // 0.121.0: in the mask too
+                        // was: if (nh >= rl / 2 && mv <= 0.05 * rl && median(hh, 0, nh) <= hrSleep + 6.0) { credit += rl; for (int q = k2; q <= j; q++) mk[(int) (ts[q] - ts[bed])] = M_ASLEEP; }      // 0.121.0: in the mask too      // 0.144.0 RULE16 (was)
+                        if (nh >= rl / 2 && mv <= Math.min(CREDIT_MOVE_SHARE * rl, CREDIT_MOVE_MAX_S) && median(hh, 0, nh) <= localSleepHr(recs, ts, st, k2, j, hrSleep) + CREDIT_HR_DELTA) { credit += rl; for (int q = k2; q <= j; q++) mk[(int) (ts[q] - ts[bed])] = M_ASLEEP; }      // 0.144.0 RULE16: local reference + 3, walking <= min(5 %, 90 s); 0.121.0: in the mask too
                     }
                     k2 = j + 1;
                 } else k2++;
@@ -1071,7 +1108,8 @@ final class SleepNight {
      *  every screen: label, short label (tight rows), the one-line note. */
     static final String SETTLE_LABEL = "Still before sleep was called";
     static final String SETTLE_SHORT = "Still before sleep";
-    static final String SETTLE_NOTE = "The strap waits about 10 minutes of stillness before it calls sleep, so this is not how fast you fell asleep.";
+    // was: static final String SETTLE_NOTE = "The strap waits about 10 minutes of stillness before it calls sleep, so this is not how fast you fell asleep.";      // 0.144.0 TEXTS (was)
+    static final String SETTLE_NOTE = "The strap waits at least 10.5 minutes of stillness before it calls sleep, so this is not how fast you fell asleep.";      // 0.144.0 TEXTS
 
     /** (A) '12 min' (settleMin rounded); a dash without a night or a value. */
     static String settleText(Night n) { return n == null || Double.isNaN(n.settleMin) ? "—" : Math.round(n.settleMin) + " min"; }
@@ -1200,8 +1238,10 @@ final class SleepNight {
         s.append(String.format(java.util.Locale.US, "  %s %.1f h, asleep %.1f h (%.0f%%), %s\n",
                 n.partialStart ? "logged" : "in bed", n.tibH, n.tstH, n.effPct,
                 // was: n.partialStart ? "settle-in not known" : String.format(java.util.Locale.US, "settled in %.0f min", n.settleMin)));      // 0.141.0 SLEEPPOLISH (was)
-                n.partialStart ? "time still before sleep not known" : String.format(java.util.Locale.US, "still %.0f min before the strap called sleep (it waits about 10 min of stillness; not how fast you fell asleep)", n.settleMin)));      // 0.141.0 SLEEPPOLISH (A)
-        s.append(String.format(java.util.Locale.US, "  not asleep while in bed: still %.0f min, awake %.0f min, arm movement %.0f min\n", n.minStill, n.minWake, n.minUp));
+                // was: n.partialStart ? "time still before sleep not known" : String.format(java.util.Locale.US, "still %.0f min before the strap called sleep (it waits about 10 min of stillness; not how fast you fell asleep)", n.settleMin)));      // 0.141.0 SLEEPPOLISH (A)      // 0.144.0 REVIEWFIX (was)
+                n.partialStart ? "time still before sleep not known" : String.format(java.util.Locale.US, "still %.0f min before the strap called sleep (it waits at least 10.5 min of stillness; not how fast you fell asleep)", n.settleMin)));      // 0.141.0 SLEEPPOLISH (A)      // 0.144.0 REVIEWFIX: review 144: the same number as SETTLE_NOTE
+        // was: s.append(String.format(java.util.Locale.US, "  not asleep while in bed: still %.0f min, awake %.0f min, arm movement %.0f min\n", n.minStill, n.minWake, n.minUp));      // 0.144.0 TEXTS (was)
+        s.append(String.format(java.util.Locale.US, "  not asleep while in bed: still %.0f min, awake %.0f min, up %.0f min\n", n.minStill, n.minWake, n.minUp));      // 0.144.0 TEXTS
         if (!Double.isNaN(n.wasoMin)) s.append(String.format(java.util.Locale.US, "  after first sleep: awake %.0f min, %s%s\n", n.wasoMin, wokeWords(n.woke5),      // 0.121.0 (review: 'woke once', not 'woke 1 times'; 'confidence', not 'sure')
                 n.stagerApplied ? String.format(java.util.Locale.US, "; V3 wake at 60 %% confidence or more took %.0f min off asleep (frame alone: %.1f h, awake %.0f min)", n.stagerWakeMin, n.tstFrameH, n.wasoFrameMin) : ""));
         s.append("  restless: ");
@@ -1244,7 +1284,8 @@ final class SleepNight {
         int n;                         // number of minutes
         float[] hr, rmssd, br, skin;   // NaN where there is no value (rmssd and br hold the 5-minute window value in each of its minutes)
         boolean[] brWrist = new boolean[0];      // 0.141.0 BREATHFUSE: true in the minutes whose br comes from wrist movement (a wrist-gravity window where the optical one is not clear)
-        byte[] state;                  // -1 no data, else 0 WAKE, 1 STILL, 2 SLEEP, 3 UP (arm movement)
+        // was: byte[] state;                  // -1 no data, else 0 WAKE, 1 STILL, 2 SLEEP, 3 UP (arm movement)      // 0.144.0 TEXTS (was)
+        byte[] state;                  // -1 no data, else 0 WAKE, 1 STILL, 2 SLEEP, 3 UP (after a whole-body movement)      // 0.144.0 TEXTS
         Night night;
         int index, count;              // this night's place among all nights found (0 = oldest)
         String title = "", report = "";

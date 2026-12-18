@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (DAILY) D1 HR TRUST BY TIME SINCE LOCK (agent dailyA, 17 Dec; 33 h awake with a Polar H10, both halves: the strap's held number within 5 bpm 88 % in the first 10 s after losing lock, 71 % at 10-30 s, 55-62 % after): Data.nowSinceLock = seconds since the newest record with the pulse lock held (bytes 108 / 109 not 0x80; 0 = the newest record is locked; -1 = none in the last LOCK_SCAN_S), read with the newest record (substr of rec, read only); trustLevel / trustTag / liveTrustTag: lock held or lost <= 10 s normal, 10-30 s ' · estimate', over 30 s grey + ' · estimate, pulse lock lost N min' (N s under a minute). Text / colour only.
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) the latest night joins d.nights through TodayModel.latestStat (statOf plus the in-memory breathing share for Recovery v2's breathing quality rule), so the ring's last night and Today's recovery read alike. Nothing else changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): (DAYLIVE) Data.breath = today's still-stretch breathing (DayBreath) from the last 24 h of per-second records, worked out in load() by dayBreath():
 //   the same read-only query as DayLog.today ('SELECT rec FROM r18 WHERE ts >= ? ...'), and only when a newer record or a new local day arrived (DayBreath keeps one result);
@@ -62,6 +63,7 @@ final class HealthModel {
         int nowHr;                                   // latest per-second heart rate, 0 when none
         long nowTs;
         int nowB108 = NO_B108;                       // 0.140.0 (LIVETRUST): byte 108 (int8, pulse SNR; -128 = lock lost) of that newest record; NO_B108 when unknown
+        long nowSinceLock = -2;      // 0.145.0 DAILY: D1: seconds since the pulse lock was last held at the newest record (0 = locked now; -1 = not within LOCK_SCAN_S; -2 = unknown)
         // sleep stages for the latest night (estimate)
         List<SleepStager.Segment> stages = new ArrayList<>();
         long[] stageSecs = new long[4];              // wake, light, deep, rem
@@ -345,6 +347,34 @@ final class HealthModel {
     /** Review 140 (M5): the tag beside a LIVE heart rate (liveMs): only when the newest pulled record (recTs, unix s) is within 60 s of that live sample, else none. */
     static String liveLockTag(int b108, long liveMs, long recTs) { return recTs > 0L && Math.abs(liveMs / 1000L - recTs) <= 60L ? lockTag(b108) : ""; }
 
+    // 0.145.0 DAILY begin
+    /** D1: how far back load() looks for a locked second (2 h). */
+    static final long LOCK_SCAN_S = 7200L;
+    /** D1: seconds since the newest locked record: ts / lost newest first, n of them; 0 when the newest is locked, -1 when none is, -2 when n = 0 (unknown). */
+    static long sinceLock(long[] ts, boolean[] lost, int n) {
+        if (n <= 0) return -2L;
+        for (int i = 0; i < n; i++) if (!lost[i]) return Math.max(0L, ts[0] - ts[i]);
+        return -1L;
+    }
+    /** D1: 0 normal (lock held, or lost 10 s or less), 1 estimate (10-30 s), 2 grey (over 30 s, or not held in the whole scan); -2 (no data) = 0. */
+    static int trustLevel(long sinceS) { if (sinceS == -2L) return 0; if (sinceS < 0) return 2; return sinceS <= 10L ? 0 : sinceS <= 30L ? 1 : 2; }
+    /** D1: the words after the heart rate: '  \u00b7  pulse locked' (held now), '' (lost 10 s or less), '  \u00b7  estimate' (10-30 s), '  \u00b7  estimate, pulse lock lost N s / N min' (over 30 s; over 2 h: '120+ min'). */
+    static String trustTag(long sinceS) {
+        if (sinceS == -2L) return "";
+        if (sinceS == 0L) return "  \u00b7  pulse locked";
+        int lv = trustLevel(sinceS);
+        if (lv == 0) return "";
+        if (lv == 1) return "  \u00b7  estimate";
+        String n = sinceS < 0 ? (LOCK_SCAN_S / 60L) + "+ min" : sinceS < 60L ? sinceS + " s" : (sinceS / 60L) + " min";
+        return "  \u00b7  estimate, pulse lock lost " + n;
+    }
+    /** D1: beside a LIVE heart rate (liveMs) only when the newest record (recTs) is within 60 s of it (review 140 M5's rule), else ''. */
+    static String liveTrustTag(long sinceS, long liveMs, long recTs) { return recTs > 0L && Math.abs(liveMs / 1000L - recTs) <= 60L ? trustTag(sinceS) : ""; }
+    /** D1: grey the shown number (live: only when the newest record is within 60 s of the live sample). */
+    static boolean greyHr(long sinceS, boolean live, long liveMs, long recTs) { if (live && !(recTs > 0L && Math.abs(liveMs / 1000L - recTs) <= 60L)) return false; return trustLevel(sinceS) == 2; }
+    static final String LOCK_INFO = "When the strap loses the pulse lock (movement), the number is the strap's held estimate. Against a chest strap it was within 5 bpm 88 % of the time in the first 10 s after losing lock, 71 % at 10-30 s and 55-62 % after that (33 h awake with a Polar H10, both halves).";
+
+    // 0.145.0 DAILY end
     // ------------------------------------------------------------------ database wrapper (call off the main thread)
     static Data load(Context c, int maxHr, double goalH) {
         RingRules.read(c);                                                   // 0.123.0: the Research switch (Recovery v1) before any recovery is worked out
@@ -361,6 +391,9 @@ final class HealthModel {
             if (newest > 0) {
                 q = db.rawQuery("SELECT hr, rec FROM r18 WHERE ts = ?", new String[] {String.valueOf(newest)});
                 if (q.moveToFirst()) { d.nowHr = q.getInt(0); d.nowB108 = b108Of(q.getBlob(1)); }      // 0.140.0 (LIVETRUST): and its pulse lock byte
+                q.close();      // 0.145.0 DAILY: D1: the last LOCK_SCAN_S seconds, newest first (bytes 108-109; read only)
+                q = db.rawQuery("SELECT ts, substr(rec, 109, 2) FROM r18 WHERE ts > ? ORDER BY ts DESC", new String[] {String.valueOf(newest - LOCK_SCAN_S)});      // 0.145.0 DAILY
+                { long[] lt = new long[q.getCount()]; boolean[] ll = new boolean[lt.length]; int kk = 0; while (kk < lt.length && q.moveToNext()) { byte[] b = q.isNull(1) ? null : q.getBlob(1); lt[kk] = q.getLong(0); ll[kk] = b != null && b.length == 2 && ((b[0] & 0xff) == 0x80 || (b[1] & 0xff) == 0x80); kk++; } d.nowSinceLock = sinceLock(lt, ll, kk); }      // 0.145.0 DAILY
                 q.close();
                 // zones, min, mean and max over the last 24 h (0.122.0: every record, for the steps of each minute; zones walking-corrected by zonesFor)
                 q = db.rawQuery("SELECT ts, hr, steps FROM r18 WHERE ts >= ? ORDER BY ts", new String[] {String.valueOf(newest - 86400L)});
@@ -483,6 +516,7 @@ final class HealthModel {
             List<byte[]> recs = new ArrayList<>(); while (q.moveToNext()) recs.add(q.getBlob(0)); q.close();
             SleepNight.Night n = SleepNight.analyse(recs); if (n == null) return null;
             Data d = new Data(); d.nowHr = base.nowHr; d.nowTs = base.nowTs; d.nowB108 = base.nowB108; d.zoneSec = base.zoneSec; d.hr24Min = base.hr24Min; d.hr24Max = base.hr24Max; d.hr24Mean = base.hr24Mean;
+            d.nowSinceLock = base.nowSinceLock;      // 0.145.0 DAILY: D1: carried with the newest record
             d.lastSeven = base.lastSeven; d.lastSevenBed = base.lastSevenBed; d.nights = base.nights; d.stress = base.stress; d.readings = base.readings;
             d.stressV2 = base.stressV2; d.stress3 = base.stress3; d.stressSrc = base.stressSrc; d.dayLoads = base.dayLoads; d.recNights = base.recNights; d.fat = base.fat;      // 0.123.0
             System.arraycopy(base.rings, 0, d.rings, 0, d.rings.length);

@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.145.0 (17 Dec 2026): (NIGHTZ) OVERNIGHT 2 (agent nightz): an 'HRV STEADINESS (7 NIGHTS) · RESEARCH' card above NIGHTS (HrvSteady.line / NOTE: 100 x SD / mean of ln night RMSSD, 5 or more nights in the last 7 days, against his own usual band). Text only.
 // FILE VERSION 0.130.0 (11 Dec 2026): (TRENDSSTALL) show() no longer calls TrendSeries.rhythm on the main thread: the Sleep pulse scatter is read on its own thread ("trends-rhythm") and added to the night series before a second render (7 Dec 20:29: 12.6 s main-thread stall in ensureTable, A748.3).
 // FILE VERSION 0.129.0 (10 Dec 2026): (MEANING 0.129.0, builder M) the Trends ring page (show(a, d, true)) gets 'WHAT THE NUMBERS MEAN' under the ring card (RingMeaning.trends, refilled with the ring's model on each redraw); nothing else changes.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) usualOf passes the series' decimals: inside / outside judged at the printed precision (UsualRule).
@@ -208,6 +209,10 @@ final class TrendsScreen {
         final LinearLayout sumCard = card(a); final TextView sumHead = HeartGraph.label(a, "YOUR PATTERN", 11, MUT, 400); final TextView sumBody = HeartGraph.label(a, "", 14, INK, 400); sumBody.setLineSpacing(0, 1.3f);
         sumCard.addView(sumHead); sumCard.addView(sumBody, HeartGraph.lp(a, -1, -2, 8)); col.addView(sumCard, HeartGraph.lp(a, -1, -2, 14));
 
+        try { LinearLayout hs = new LinearLayout(a); hs.setOrientation(LinearLayout.VERTICAL); hs.setBackground(HealthViews.glass(a, 22)); int hp = Math.round(16 * a.getResources().getDisplayMetrics().density); hs.setPadding(hp, hp, hp, hp);      // 0.145.0 NIGHTZ
+              hs.addView(HeartGraph.label(a, "HRV STEADINESS (7 NIGHTS) \u00b7 RESEARCH", 11, MUT, 400)); long hnow = Math.max(d.nowTs, System.currentTimeMillis() / 1000L);      // 0.145.0 NIGHTZ
+              TextView hl = HeartGraph.label(a, HrvSteady.line(Trends.allNights(d), hnow), 13, INK, 400); hl.setLineSpacing(0, 1.25f); hs.addView(hl, HeartGraph.lp(a, -1, -2, 8));      // 0.145.0 NIGHTZ
+              TextView hn = HeartGraph.label(a, HrvSteady.NOTE, 11.5f, MUT, 400); hn.setLineSpacing(0, 1.2f); hs.addView(hn, HeartGraph.lp(a, -1, -2, 6)); col.addView(hs, HeartGraph.lp(a, -1, -2, 14)); } catch (Throwable ignored) { }      // 0.145.0 NIGHTZ
         col.addView(HeartGraph.label(a, "NIGHTS", 11, MUT, 400), HeartGraph.lp(a, -1, -2, 20));
         final LinearLayout nightsBox = new LinearLayout(a); nightsBox.setOrientation(LinearLayout.VERTICAL); col.addView(nightsBox, HeartGraph.lp(a, -1, -2, 8));
         col.addView(HeartGraph.label(a, "ECG READINGS", 11, MUT, 400), HeartGraph.lp(a, -1, -2, 20));

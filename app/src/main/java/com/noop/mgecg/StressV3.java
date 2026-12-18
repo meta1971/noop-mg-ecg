@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (REVIEWFIX) review 145: F1 load() extends stress_min under MIN_LOCK (single flight: the 90-s stuck guard or RingDetail / StressFullActivity can no longer start a second 14-day read); F5 brLine labels the day breathing '(not checked)'; NIT 6 hrvLine words 'HRV points in K min, from N still minutes today (10 needed for a day reading)' (no score change).
+// FILE VERSION 0.145.0 (17 Dec 2026): (STILLDAY) the HRV parts by day come from STILL minutes only: MinuteAgg keeps a minute's beat-interval pairs (sign 2, HRV) and its breathing beats only when the minute passes StillGate (wrist still: byte 63 = 0 in 90 % of its 60 s, median dyn_g <= 0.015 g, awake state 0 / 1 in 80 %, wrist angle steady within 10 degrees, pulse lock held in 80 %); MIN_RULE 1 -> 2 empties stress_min once and rebuilds it from r18 (the existing rule path; hr, steps, arm work and the other columns are made as before). Result.stillMin (today's awake minutes with STILL_PAIRS, 40, or more kept pairs; dayval tweak: only such minutes enter the day HRV window, which needs DAY_HRV_MIN_PAIRS 180, was 120), hrvMeasMin (minutes with an HRV value), brTodayN (minutes with a breathing value); hrvLine / brLine say how many still minutes each part is based on, or 'too few' instead of a number. The heart-rate sign (1) and the score's rules are unchanged.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): WIRED IN (RingRules.STRESS_V3): the Stress ring, its page, StressFullActivity, RingDetail and Fatigue v2's day stress read v3; load(db)
 //   keeps the minutes of the last 14 days in table stress_min (MIN_RULE; the first run reads 14 days of r18 records once, then only the new minutes) and scores them. VO2 max keeps
 //   stress v2's still baseline (HealthModel.Data.stressV2, Ame's decision 7 Dec). Still OPEN from STR3: no run on his export yet, no daytime H10 check of HRV / breathing, the 15 C
@@ -87,6 +89,8 @@ final class StressV3 {
     static final int SMOOTH_MIN = 3;
     /** Why a minute is less certain (bit flags). */
     static final int U_FEW = 1, U_LOCK = 2, U_LOAD = 4, U_WALK = 8, U_NOMOT = 16;
+    static final int STILL_PAIRS = 40;      // 0.145.0 STILLDAY: dayval tweak (was 20): a still minute counts for the HRV coverage, and enters the day HRV window, with 40 or more kept beat pairs (two thirds of a minute's beats at 60 bpm)
+    static final int DAY_HRV_MIN_PAIRS = 180;      // 0.145.0 STILLDAY: dayval tweak: the day HRV value (5 minutes centred, still minutes only) needs 180 kept pairs (was HRV_MIN_PAIRS 120; against the H10 on 26 days awake, median |error| 4.8 -> 4.2 ms, bias +2.1 -> +0.3, 45 % fewer values); NightHrvCheck keeps its own 150
 
     static String levelOf(int s) { return StressModel.levelOf(s); }
     static int laneOf(int s) { return s < 0 ? -1 : s >= 50 ? 0 : s >= 20 ? 1 : 2; }       // ring lanes: 0 high, 1 medium, 2 low
@@ -128,6 +132,7 @@ final class StressV3 {
         final List<Minute> minutes = new ArrayList<>();     // today's minutes, dayStart..now, scored or not
         final List<Minute> all = new ArrayList<>();         // every minute of the window
         final List<Day> days = new ArrayList<>();           // 04:00-to-04:00 summaries, oldest first, today last
+        int stillMin, hrvMeasMin, brTodayN;      // 0.145.0 STILLDAY: today's awake still minutes (STILL_PAIRS or more kept pairs), minutes with an HRV value, minutes with a breathing value
         String level() { return levelOf(today); }
     }
 
@@ -141,12 +146,15 @@ final class StressV3 {
         private final double[] diffs = new double[600]; private int nd;
         private final double[] beatT = new double[600]; private int nb; private double chainT; private long chainS = Long.MIN_VALUE;
         private int steps;
+        private final StillGate.Win still = new StillGate.Win(60);      // 0.145.0 STILLDAY: the minute's still / awake / locked test
 
         void feed(byte[] f) {
             if (!R18Codec.isR18(f)) return;
             long ts = R18Codec.ts(f), m = ts / 60L * 60L;
             if (m != cur) { flush(); cur = m; k = 0; sec = 0; sleep = 0; lost = 0; moving = 0; gn = 0; skinN = 0; ambN = 0; gx = gy = gz = skin = amb = 0; nd = 0; nb = 0; steps = 0; }
+            if (sec == 0) still.reset(cur);      // 0.145.0 STILLDAY
             sec++;
+            still.add(f);      // 0.145.0 STILLDAY
             steps += MgCalibrations.stepDelta(prevT, prevS, ts, R18Codec.steps(f)); prevT = ts; prevS = R18Codec.steps(f);
             int h = R18Codec.hr(f); if (h > 30 && h < 230 && k < hrs.length) hrs[k++] = h;
             if (R18Codec.state(f) == 2) sleep++;
@@ -181,8 +189,11 @@ final class StressV3 {
             if (gn > 0) { M.gx = (float) (gx / gn); M.gy = (float) (gy / gn); M.gz = (float) (gz / gn); }
             if (skinN > 0) M.skin = (float) (skin / skinN);
             if (ambN > 0) M.amb = (float) (amb / ambN);
-            if (nd > 0) { double[] d = Arrays.copyOf(diffs, nd); Arrays.sort(d); M.pairs = nd; M.dMed = (float) (nd % 2 == 1 ? d[nd / 2] : 0.5 * (d[nd / 2 - 1] + d[nd / 2])); }
-            if (nb >= LiveBreath.MIN_BEATS && M.mot < 0.10 && steps < 5) { LiveBreath.Est e = LiveBreath.estimate(Arrays.copyOf(beatT, nb), nb); if (e != null) M.br = (float) e.perMin; }
+            boolean stillOk = still.still();      // 0.145.0 STILLDAY: pairs and breathing beats only from a still, awake, locked minute (StillGate R1-R5)
+            // was: if (nd > 0) { double[] d = Arrays.copyOf(diffs, nd); Arrays.sort(d); M.pairs = nd; M.dMed = (float) (nd % 2 == 1 ? d[nd / 2] : 0.5 * (d[nd / 2 - 1] + d[nd / 2])); }      // 0.145.0 STILLDAY (was)
+            if (stillOk && nd > 0) { double[] d = Arrays.copyOf(diffs, nd); Arrays.sort(d); M.pairs = nd; M.dMed = (float) (nd % 2 == 1 ? d[nd / 2] : 0.5 * (d[nd / 2 - 1] + d[nd / 2])); }      // 0.145.0 STILLDAY
+            // was: if (nb >= LiveBreath.MIN_BEATS && M.mot < 0.10 && steps < 5) { LiveBreath.Est e = LiveBreath.estimate(Arrays.copyOf(beatT, nb), nb); if (e != null) M.br = (float) e.perMin; }      // 0.145.0 STILLDAY (was)
+            if (stillOk && nb >= LiveBreath.MIN_BEATS && M.mot < 0.10 && steps < 5) { LiveBreath.Est e = LiveBreath.estimate(Arrays.copyOf(beatT, nb), nb); if (e != null) M.br = (float) e.perMin; }      // 0.145.0 STILLDAY
             out.add(M);
         }
         List<Minute> finish() { flush(); cur = Long.MIN_VALUE; sec = 0; return out; }
@@ -313,8 +324,10 @@ final class StressV3 {
         for (int i = 0; i < n; i++) {
             Minute m = ms.get(i); if (!m.quiet() || Float.isNaN(m.hr)) continue;
             int pairs = 0; List<double[]> w = new ArrayList<>();
-            for (int j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) { Minute p = ms.get(j); if (Math.abs(p.t - m.t) > 120 || p.pairs == 0 || Float.isNaN(p.dMed)) continue; pairs += p.pairs; w.add(new double[] { p.dMed, p.pairs }); }
-            if (pairs < HRV_MIN_PAIRS) continue;
+            // was: for (int j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) { Minute p = ms.get(j); if (Math.abs(p.t - m.t) > 120 || p.pairs == 0 || Float.isNaN(p.dMed)) continue; pairs += p.pairs; w.add(new double[] { p.dMed, p.pairs }); }      // 0.145.0 STILLDAY (was)
+            for (int j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) { Minute p = ms.get(j); if (Math.abs(p.t - m.t) > 120 || p.pairs < STILL_PAIRS || Float.isNaN(p.dMed)) continue; pairs += p.pairs; w.add(new double[] { p.dMed, p.pairs }); }      // 0.145.0 STILLDAY: dayval tweak: only minutes with STILL_PAIRS (40) or more kept pairs enter the day HRV window (H10, 26 days awake: bias +2.1 -> +0.3 ms with DAY_HRV_MIN_PAIRS)
+            // was: if (pairs < HRV_MIN_PAIRS) continue;      // 0.145.0 STILLDAY (was)
+            if (pairs < DAY_HRV_MIN_PAIRS) continue;      // 0.145.0 STILLDAY: dayval tweak: 180 pairs (was HRV_MIN_PAIRS 120)
             Collections.sort(w, new Comparator<double[]>() { @Override public int compare(double[] a, double[] b) { return Double.compare(a[0], b[0]); } });
             double half = pairs / 2.0, acc = 0, dm = w.get(w.size() - 1)[0]; for (double[] x : w) { acc += x[1]; if (acc >= half) { dm = x[0]; break; } }
             double r = 1.4826 * dm, rc2 = Math.sqrt(Math.max(r * r - HRV_FLOOR_MS * HRV_FLOOR_MS, 0.09 * r * r));
@@ -330,6 +343,7 @@ final class StressV3 {
         { double[] bv = new double[n]; int c = 0, ct = 0; double[] bt = new double[n];
           for (Minute m : ms) if (m.awake && !m.waking && !Float.isNaN(m.br)) { bv[c++] = m.br; if (m.t >= dayStart) bt[ct++] = m.br; }
           if (c >= 30) R.brUsual = median(bv, c); if (ct >= 5) R.brToday = median(bt, ct); }
+        R.brTodayN = 0; for (Minute m : ms) if (m.awake && !m.waking && !Float.isNaN(m.br) && m.t >= dayStart) R.brTodayN++;      // 0.145.0 STILLDAY: = ct above (today's minutes with a breathing value)
 
         // score every awake minute
         for (int i = 0; i < n; i++) {
@@ -350,6 +364,7 @@ final class StressV3 {
             m.score = s;
         }
 
+        for (Minute m : ms) if (m.awake && !m.waking && m.t >= dayStart && m.t <= now) { if (m.pairs >= STILL_PAIRS) R.stillMin++; if (!Float.isNaN(m.lnHrv)) R.hrvMeasMin++; }      // 0.145.0 STILLDAY: coverage of the HRV part
         // today, yesterday, the week before (= v2's windows), the days
         long sumT = 0; int cT = 0; long sumY = 0; int cY = 0; long sumW = 0; int cW = 0;
         for (Minute m : ms) {
@@ -371,6 +386,22 @@ final class StressV3 {
         return R;
     }
 
+    // 0.145.0 STILLDAY begin
+    /** The stress page's HRV row: how many still minutes today the HRV part is based on (StillGate), or 'too few' instead of a number. */
+    static String hrvLine(Result r) {
+        if (r == null) return "\u2014";
+        String s = StillGate.basedOn(r.stillMin, StillGate.HRV_MIN_STILL);
+        if (r.stillMin >= StillGate.HRV_MIN_STILL) return s + ": HRV worked out in " + r.hrvMeasMin + " min, points in " + r.hrvMin + " min";
+        return "HRV points in " + r.hrvMin + " min, from " + r.stillMin + (r.stillMin == 1 ? " still minute" : " still minutes") + " today (" + StillGate.HRV_MIN_STILL + " needed for a day reading)";      // 0.145.0 REVIEWFIX: review 145 NIT 6 words (the HRV sign still scores; no score change)
+    }
+    /** The stress page's breathing row (shown, not counted): today's value with the still minutes it is based on, or 'too few' instead of a number. */
+    static String brLine(Result r) {
+        if (r == null) return "\u2014";
+        String u = Double.isNaN(r.brUsual) ? "not known" : String.format(java.util.Locale.UK, "%.1f", r.brUsual);
+        if (Double.isNaN(r.brToday) || r.brTodayN < StillGate.BR_MIN_STILL) return StillGate.basedOn(r.brTodayN, StillGate.BR_MIN_STILL) + " (usual " + u + ")";
+        return String.format(java.util.Locale.UK, "%.1f a minute (not checked), ", r.brToday) + StillGate.basedOn(r.brTodayN, StillGate.BR_MIN_STILL) + " (usual " + u + ")";      // 0.145.0 REVIEWFIX: review 145 F5 (day breathing not checked against a chest reference)
+    }
+    // 0.145.0 STILLDAY end
     static double clamp01(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
     private static int hourOf(TimeZone tz, long t) { return (int) ((((t + off(tz, t)) % 86400L) + 86400L) % 86400L / 3600L); }
     private static double[] medMad(List<Double> l) { double[] v = new double[l.size()]; for (int i = 0; i < v.length; i++) v[i] = l.get(i); double md = median(v, v.length); double[] a = new double[v.length]; for (int i = 0; i < v.length; i++) a[i] = Math.abs(v[i] - md); return new double[] { md, 1.4826 * median(a, a.length) }; }
@@ -507,13 +538,15 @@ final class StressV3 {
 
     // ------------------------------------------------------------------ database (Android; worker threads only)
     /** The rule the stored minutes (stress_min) were made with; a different number empties the table once. 1 = MinuteAgg of 0.123.0. */
-    static final int MIN_RULE = 1;
+    // was: static final int MIN_RULE = 1;      // 0.145.0 STILLDAY (was)
+    static final int MIN_RULE = 2;      // 0.145.0 STILLDAY: 2 = pairs and breathing beats from still minutes only (StillGate); a different number empties stress_min once (rebuilt from r18)
     static final String SQL_MIN = "CREATE TABLE IF NOT EXISTS stress_min (t INTEGER PRIMARY KEY, sec INTEGER, hr_n INTEGER, steps INTEGER, hr REAL, mot REAL, gx REAL, gy REAL, gz REAL, "
             + "pairs INTEGER, d_med REAL, br REAL, skin REAL, amb REAL, lost REAL, awake INTEGER, walk INTEGER)";
 
     private static Object nz(float v) { return Float.isNaN(v) ? null : (Object) Double.valueOf(v); }
     private static float fl(Cursor q, int i) { return q.isNull(i) ? Float.NaN : (float) q.getDouble(i); }
 
+    private static final Object MIN_LOCK = new Object();      // 0.145.0 REVIEWFIX: review 145 F1: single flight of the stress_min extend step (the first open after MIN_RULE 2 reads 14 days of r18)
     /**
      * Extends the stored minutes with the new seconds (the first run reads the whole 14-day window of r18 records once, streamed; later runs from the last stored minute less 2,
      * fed from 10 minutes earlier so the step counter and the interval filter are warm) and scores the window. nights: the stored nights (their median resting rate is the
@@ -524,6 +557,7 @@ final class StressV3 {
         if (nights != null && !nights.isEmpty()) { List<Double> l = new ArrayList<>(); for (TodayModel.NightStat s : nights) if (!Double.isNaN(s.hrLow5)) l.add(s.hrLow5);
             if (!l.isEmpty()) { double[] v = new double[l.size()]; for (int i = 0; i < v.length; i++) v[i] = l.get(i); Arrays.sort(v); low = v[v.length / 2]; } }
         long windowStart = newest - WINDOW_DAYS * 86400L;
+        synchronized (MIN_LOCK) {      // 0.145.0 REVIEWFIX: review 145 F1: one stress_min extend at a time (a second caller waits, then reads only the new minutes)
         db.execSQL(SQL_MIN);
         db.execSQL("CREATE TABLE IF NOT EXISTS stress_min_rule (v INTEGER)");
         int rule = 0; Cursor rq = db.rawQuery("SELECT MAX(v) FROM stress_min_rule", null); try { if (rq.moveToFirst() && !rq.isNull(0)) rule = rq.getInt(0); } finally { rq.close(); }
@@ -544,6 +578,7 @@ final class StressV3 {
             db.execSQL("DELETE FROM stress_min WHERE t < ?", new Object[] { windowStart - 86400L });
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
+        }      // 0.145.0 REVIEWFIX: end of the MIN_LOCK block
         List<Minute> all = new ArrayList<>();
         Cursor r = db.rawQuery("SELECT t, sec, hr_n, steps, hr, mot, gx, gy, gz, pairs, d_med, br, skin, amb, lost, awake, walk FROM stress_min WHERE t >= ? ORDER BY t", new String[] { String.valueOf(windowStart) });
         try {

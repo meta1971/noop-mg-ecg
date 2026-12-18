@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (STILLDAY) R5 = pulse lock held (StillGate.lockLost: byte 109 / 108 not 0x80) in >= 80 % of a window's seconds, so a still window is still, awake AND locked (StillGate's one test; Result.lockRejected counts the windows it drops). Coverage in still minutes: Result.todayStillMin = the minutes today's still stretches span, todayValuedMin = those of the stretches with a value; the sub-line says 'N still min' after the stretches, and with under StillGate.BR_MIN_STILL (5) valued still minutes today it says 'too few still minutes' instead of today's number (the Latest 2-minute entry stays); the detail says so too.
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 F1 / F2 / N2 / N3 / N5 (this file was never released, so it is edited directly; the 0.141.0 BREATHV2 file is git ee6a34c).
 //   F1: HOW no longer says that a number only shows when you have been still (true by day, not live): 'By day it only shows after 2 still minutes. Moving, turning your wrist and
 //   working with your hands stop it.' ('talking' left out: no day rule sees it) and a live line 'Live cannot tell whether you are moving: a live number while you move, talk or work is
@@ -89,6 +90,8 @@ final class DayBreath {
         final List<Win> windows = new ArrayList<>();      // every still-awake 2-minute window of the last 24 h, oldest first
         final List<Stretch> stretches = new ArrayList<>();      // the still stretches, oldest first
         int angleRejected;                                // windows that passed R1-R3 but not R4 (the wrist turned)
+        int lockRejected;      // 0.145.0 STILLDAY: windows that passed R1 and R3 but not R5 (pulse lock lost in more than 20 % of the seconds)
+        int todayStillMin, todayValuedMin;      // 0.145.0 STILLDAY: the minutes today's still stretches span, and those of the stretches with a value (what the day value is based on)
         Win latest;                                       // the newest window with a value, null when none
         double todayMedian = Double.NaN;                  // today's value: median of the window values of today's stretches (NaN with none)
         int todayCount;                                   // the windows with a value in today's stretches
@@ -125,6 +128,7 @@ final class DayBreath {
     }
 
     private static final int F_STILL = 1, F_AWAKE = 2;
+    private static final int F_LOCK = 4;      // 0.145.0 STILLDAY: R5, pulse lock held in this second
 
     /** One pass over the records: the few fields the windows need, per second (about 41 bytes a second, so a day is ~3.5 MB, not 86,400 record copies). */
     static final class Acc {
@@ -139,7 +143,8 @@ final class DayBreath {
             if (n > 0 && t <= ts[n - 1]) sorted = false;
             ts[n] = t;
             int st = R18Codec.state(f);
-            fl[n] = (byte) ((R18Codec.u8(f, 63) == 0 ? F_STILL : 0) | (st == 0 || st == 1 ? F_AWAKE : 0));
+            // was: fl[n] = (byte) ((R18Codec.u8(f, 63) == 0 ? F_STILL : 0) | (st == 0 || st == 1 ? F_AWAKE : 0));      // 0.145.0 STILLDAY (was)
+            fl[n] = (byte) ((R18Codec.u8(f, 63) == 0 ? F_STILL : 0) | (st == 0 || st == 1 ? F_AWAKE : 0) | (StillGate.lockLost(f) ? 0 : F_LOCK));      // 0.145.0 STILLDAY
             hr[n] = (byte) R18Codec.hr(f);
             dyn[n] = R18Codec.f32(f, 41);
             g[0][n] = R18Codec.f32(f, 45); g[1][n] = R18Codec.f32(f, 49); g[2][n] = R18Codec.f32(f, 53);
@@ -214,6 +219,7 @@ final class DayBreath {
             r.endTs = endTs; r.dayStart = dayStartOf(nowSec, tz); r.yesterdayStart = dayStartOf(r.dayStart - 1, tz);
             long s0 = Math.floorDiv(endTs - SPAN_S + STEP_S - 1, (long) STEP_S) * STEP_S;      // the first grid start inside the 24 h
             int needStill = (int) Math.ceil(STILL_SHARE * WIN - 1e-9), needAwake = (int) Math.ceil(AWAKE_SHARE * WIN - 1e-9);
+            int needLock = StillGate.need(StillGate.LOCK_SHARE, WIN);      // 0.145.0 STILLDAY: R5, 96 of 120 seconds
             double[] bt = new double[4 * n], bv = new double[4 * n];
             int nb = beats(bt, bv);
             float[] dv = new float[WIN + 1];
@@ -228,6 +234,8 @@ final class DayBreath {
                     if ((fl[i] & F_AWAKE) != 0) awake++;
                 }
                 if (still < needStill || awake < needAwake) continue;                    // R1, R3
+                int lock = 0; for (int i = p; i < q; i++) if ((fl[i] & F_LOCK) != 0) lock++;      // 0.145.0 STILLDAY
+                if (lock < needLock) { r.lockRejected++; continue; }      // 0.145.0 STILLDAY: R5
                 for (int i = p; i < q; i++) { float x = dyn[i]; if (!Float.isNaN(x) && !Float.isInfinite(x) && nd < dv.length) dv[nd++] = x; }
                 if (nd == 0) continue;
                 Arrays.sort(dv, 0, nd);
@@ -250,6 +258,7 @@ final class DayBreath {
             List<Double> vs = new ArrayList<>();
             for (Stretch st : r.today()) for (Win w : st.windows) if (w.hasValue()) vs.add(w.value);      // today's value: the readings of today's stretches (the same rule as today())
             r.todayCount = vs.size(); r.todayMedian = median(vs);
+            for (Stretch st : r.today()) { r.todayStillMin += st.minutes(); if (st.valued > 0) r.todayValuedMin += st.minutes(); }      // 0.145.0 STILLDAY
             for (Stretch st : r.today()) if (st.agree) r.todayAgree++;
             return r;
         }
@@ -326,7 +335,12 @@ final class DayBreath {
     static String stretchLine(Stretch s, TimeZone tz) { return hm(s.start, tz) + "-" + hm(s.end, tz) + "  " + kindWords(s); }
 
     /** Today's value: one decimal from 3 values on, else whole numbers; a dash with none. */
-    static String todayText(Result r) { return r == null || r.todayCount == 0 ? "\u2014" : r.todayCount >= 3 ? rate1(r.todayMedian) : rate0(r.todayMedian); }
+    // was: static String todayText(Result r) { return r == null || r.todayCount == 0 ? "\u2014" : r.todayCount >= 3 ? rate1(r.todayMedian) : rate0(r.todayMedian); }      // 0.145.0 STILLDAY (was)
+    static String todayText(Result r) { return r == null || r.todayCount == 0 || !enoughToday(r) ? "\u2014" : r.todayCount >= 3 ? rate1(r.todayMedian) : rate0(r.todayMedian); }      // 0.145.0 STILLDAY: a dash with too few still minutes
+    /** Enough still minutes today for a day value (StillGate.BR_MIN_STILL). */      // 0.145.0 STILLDAY
+    static boolean enoughToday(Result r) { return r != null && r.todayValuedMin >= StillGate.BR_MIN_STILL; }      // 0.145.0 STILLDAY
+    /** ', N still min' after the stretches. */      // 0.145.0 STILLDAY
+    static String stillMin(int min) { return ", " + min + " still min"; }      // 0.145.0 STILLDAY
 
     /** The words after a day or live number that has not been checked on him (review 141 F2; DAY_CHECK / LiveBreathRolling.LIVE_CHECK give the public-recordings figures). */
     static final String NOT_CHECKED = "not checked";
@@ -343,8 +357,11 @@ final class DayBreath {
         }
         if (r != null) {
             int st = r.stillToday(), sv = r.todayValued();
-            if (r.todayCount > 0) parts.add("today " + todayText(r) + " (" + NOT_CHECKED + ") from " + stretches(sv));
-            else if (st > 0) parts.add("today " + stretches(st) + ", no clear rhythm yet");
+            // was: if (r.todayCount > 0) parts.add("today " + todayText(r) + " (" + NOT_CHECKED + ") from " + stretches(sv));      // 0.145.0 STILLDAY (was)
+            if (r.todayCount > 0 && enoughToday(r)) parts.add("today " + todayText(r) + " (" + NOT_CHECKED + ") from " + stretches(sv) + stillMin(r.todayValuedMin));      // 0.145.0 STILLDAY
+            else if (r.todayCount > 0) parts.add("today " + StillGate.basedOn(r.todayValuedMin, StillGate.BR_MIN_STILL).replace(" today", ""));      // 0.145.0 STILLDAY: 'too few still minutes (3; needs 5)', no number
+            // was: else if (st > 0) parts.add("today " + stretches(st) + ", no clear rhythm yet");      // 0.145.0 STILLDAY (was)
+            else if (st > 0) parts.add("today " + stretches(st) + stillMin(r.todayStillMin) + ", no clear rhythm yet");      // 0.145.0 STILLDAY
         }
         if (nightText != null && !nightText.isEmpty() && !"\u2014".equals(nightText)) parts.add("last night " + nightText);
         if (parts.isEmpty()) return "No value yet: it needs you to keep still, awake, for 2 minutes. Tap for how it works";
@@ -395,7 +412,9 @@ final class DayBreath {
             int none = r.todayOf(K_NONE);
             if (none > 0) b.append(", ").append(none).append(" with no clear rhythm");
             b.append(".\n");
-            if (r.todayCount > 0) b.append("Today's value: ").append(todayText(r)).append(" a minute, the middle of ").append(r.todayCount).append(r.todayCount == 1 ? " 2-minute reading" : " 2-minute readings").append(".\n");
+            // was: if (r.todayCount > 0) b.append("Today's value: ").append(todayText(r)).append(" a minute, the middle of ").append(r.todayCount).append(r.todayCount == 1 ? " 2-minute reading" : " 2-minute readings").append(".\n");      // 0.145.0 STILLDAY (was)
+            if (r.todayCount > 0 && enoughToday(r)) b.append("Today's value: ").append(todayText(r)).append(" a minute, the middle of ").append(r.todayCount).append(r.todayCount == 1 ? " 2-minute reading" : " 2-minute readings").append(", ").append(StillGate.basedOn(r.todayValuedMin, StillGate.BR_MIN_STILL)).append(".\n");      // 0.145.0 STILLDAY
+            else if (r.todayCount > 0) b.append("No day value: ").append(StillGate.basedOn(r.todayValuedMin, StillGate.BR_MIN_STILL)).append(".\n");      // 0.145.0 STILLDAY
             else b.append("No value today yet.\n");
         }
         b.append('\n').append(HOW);

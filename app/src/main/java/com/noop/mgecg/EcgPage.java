@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) the strap's check on the status line and the done card passes the ECG's own heart rate (Labels.ecgHr(Live500.medianRrS())) to Labels.strapCheck / StrapVerdict.describe, which add one sentence when the strap's heart-rate byte is more than 5 bpm away; the heart-rate ring's 'strap 70' reads 'strap 70, off' then. Text only.
+// FILE VERSION 0.144.0 (17 Dec 2026): (EARLYCUE) the early cue (EarlyCue, fed in Live500) takes the coach's place on the status line and the live tip card while it is on: 'Likely unreadable.' in rose, with a short what-to-do line (cueText; research mode adds the check value). It never covers the urgent hints (no data, no contact, resetting, buzz, moving): only NOISY or a calmer hint, or none. finishReading() writes the cue's summary line to the app log (EARLY_CUE p5=... at=... shown=... cleared=... iv=...). Nothing is stored: no note key, no column, no export.
 // FILE VERSION 0.136.0 (12 Dec 2026, part L): leadStart("LB") asks where strap B is taped (TriGo.lbWhere) and starts LBV1 .. LBV6 through the same cuff question and TRI-GO; the strap position picker gains
 //   Chest V1, Chest V3 and Thigh L (the positions the Bridge runs set; the pos note is a free name: no format change). Nothing else changes.
 // FILE VERSION 0.127.0 (9 Dec 2026): simCueBig(big, small) for the Scale lab's held-level run: the read number and its countdown in large type over one small line. Nothing else changes.
@@ -1328,8 +1330,10 @@ final class EcgPage {
             try { coachKind = coach.step(coachSnap(now, el, n825, nz)); } catch (Throwable e) { fail("coach", e); }
             String[] ct = coachText(coachKind); txt = "\u25cf  " + ct[0]; colr = coachColour(coachKind);
             final boolean resU = UxKit.research(a);
+            { String[] cq = cueText(coachKind, Live500.CUE.showing(), resU, Live500.CUE.decidedMedian); if (cq != null) { txt = "\u25cf  " + cq[0]; colr = ROSE; } }      // 0.144.0 EARLYCUE: the early cue over NOISY or calmer hints
             int pg = Live500.lastProgress, cd = Live500.lastCode; String strap = "";
-            if (cd != 0 && pg == 100) strap = resU ? "Strap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask) : Labels.strapCheck(cd, Live500.lastAvgHr, Live500.lastMask);
+            // was: if (cd != 0 && pg == 100) strap = resU ? "Strap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask) : Labels.strapCheck(cd, Live500.lastAvgHr, Live500.lastMask);      // 0.144.0 HRTEXT (was)
+            if (cd != 0 && pg == 100) strap = resU ? "Strap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask, Labels.ecgHr(Live500.medianRrS())) : Labels.strapCheck(cd, Live500.lastAvgHr, Live500.lastMask, Labels.ecgHr(Live500.medianRrS()));      // 0.144.0 HRTEXT: the ECG's heart rate beside the strap's byte
             else if (pg <= 100) strap = (resU ? "Strap's own check: analysing " : "The strap's rhythm check: ") + pg + " %" + (resU && Live500.lastMask != 0 ? " (" + StrapVerdict.reasons(Live500.lastMask) + ")" : "");
             stTitle.setText(txt); stTitle.setTextColor(colr); stSub.setText(strap); strapLine.setText(strap);
             if (!Double.isNaN(b[1])) {
@@ -1506,12 +1510,14 @@ final class EcgPage {
         setStat(live2Beats, String.valueOf(Live500.cleanBeats()), "");
         setStat(live2Hrv, LiveScreenLogic.hrv(Live500.hrvMs, Live500.hrvVal), "ms");
         int kind = coachKind;      // 0.117.0 (F6): the coach's hint (stepped once a second in update()), in place of LiveScreenLogic.tip
+        String[] cq = cueText(kind, Live500.CUE.showing(), UxKit.research(a), Live500.CUE.decidedMedian); if (cq != null) kind = CUE_KIND;      // 0.144.0 EARLYCUE: the cue takes the card (a key of its own, so the card is redrawn when it comes and goes; coachColour gives rose, the icon '!')
         if (kind != live2TipKind) {
             live2TipKind = kind;
             int c = coachColour(kind);
             live2TipIcon.setText(kind == CoachRules.GOOD || kind == CoachRules.ENOUGH ? "✓" : kind == CoachRules.SETTLING || kind == CoachRules.NONE ? "…" : "!"); live2TipIcon.setTextColor(c);
             GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor((c & 0x00FFFFFF) | 0x1A000000); g.setStroke(Math.max(1, dp(1)), (c & 0x00FFFFFF) | 0x66000000); live2TipIcon.setBackground(g);
-            String[] ct = coachText(kind); live2TipT.setText(ct[0]); live2TipB.setText(ct[1]); live2TipB.setVisibility(ct[1].isEmpty() ? View.GONE : View.VISIBLE);
+            // was: String[] ct = coachText(kind); live2TipT.setText(ct[0]); live2TipB.setText(ct[1]); live2TipB.setVisibility(ct[1].isEmpty() ? View.GONE : View.VISIBLE);      // 0.144.0 EARLYCUE (was)
+            String[] ct = cq != null ? cq : coachText(kind); live2TipT.setText(ct[0]); live2TipB.setText(ct[1]); live2TipB.setVisibility(ct[1].isEmpty() ? View.GONE : View.VISIBLE);      // 0.144.0 EARLYCUE
         }
         if (now - live2LinkMs > 2000L) {
             live2LinkMs = now;
@@ -1550,6 +1556,17 @@ final class EcgPage {
             default: return ROSE;
         }
     }
+    // 0.144.0 EARLYCUE begin
+    /** The live tip card's key while the early cue holds it (not a CoachRules kind). */
+    static final int CUE_KIND = 100;
+    static final String CUE_TITLE = "Likely unreadable.", CUE_BODY = "Muscle noise is too high for the strap's check. Let the hand go loose, or stop and start again.";
+    /** {title, body} while the early cue is on and the coach shows NOISY or a calmer hint (or none); null otherwise, so the coach's own words stand (no data, no contact,
+     *  resetting, buzz and moving always win). Research mode adds the check value ' (check 0.41)'. Pure. */
+    static String[] cueText(int coachKind, boolean cue, boolean research, double check) {
+        if (!cue || !(coachKind == CoachRules.NONE || coachKind >= CoachRules.NOISY)) return null;
+        return new String[] { CUE_TITLE, CUE_BODY + (research && !Double.isNaN(check) ? String.format(Locale.UK, " (check %.2f)", check) : "") };
+    }
+    // 0.144.0 EARLYCUE end
     /** "Signal noise 27 µV (good up to 27 µV)": the 8-25 Hz noise between the beats against the page's own good level. Pure. */
     static String noiseLine(double uv) { return "Signal noise " + Labels.uv(uv) + " (good up to " + Labels.uv(CoachRules.BAND_GOOD) + ")"; }
 
@@ -1637,6 +1654,7 @@ final class EcgPage {
         try { leadAsks = LeadRun.end(a, d, startSec, cuffAsk && BpCapture.offerOn(a) ? new Runnable() { @Override public void run() { BpCapture.after(a, startSec); } } : null); } catch (Throwable e) { fail("lead packet", e); }      // 0.104.0: the packet of a lead run (built off the main thread from the live raw file)
         LiveMeasure.Out o = null; double[] b = null; int vc = 0;
         final Live500.Snap ls = Live500.snapFor(startMs);      // 0.109.0 (X7-6): this reading's own counters and verdict, also after a reset in the middle of the page
+        try { MainActivity.appLog(Live500.CUE.logLine()); } catch (Throwable ignored) { }      // 0.144.0 EARLYCUE: the reading's cue summary (app log only; nothing stored)
         try { InReadingProbe.writeNotes(d, startSec, startMs); } catch (Throwable ignored) { }      // 0.112.0: opcode_probe_reading yes | no and its steps, so this reading can be compared with unarmed ones
         try {
             o = LiveMeasure.last(); if (o == null) { try { o = LiveMeasure.compute(Live500.windowsCopy(), Live500.medianRrS()); } catch (Throwable ignored) { } }
@@ -1680,7 +1698,8 @@ final class EcgPage {
         try {
             if (b == null) b = new double[] { Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN };
             final boolean resF = UxKit.research(a);      // 0.117.0 (F4): the strap's check in plain words in Simple mode (Labels.strapCheck), the 0.116.0 line in Research
-            String verdict = vc != 0 ? (resF ? "Strap verdict: " + StrapVerdict.describe(vc, ls.verdictHr, ls.verdictMask) : Labels.strapCheck(vc, ls.verdictHr, ls.verdictMask)) : (dur < 42 ? "No strap verdict yet: the reading was " + String.format(Locale.UK, "%.0f", dur) + " s (the strap needs about 41 s from Start, 37 s of it in unbroken contact)" : "No strap verdict (contact was broken before it finished, or it was stopped too early)");
+            // was: String verdict = vc != 0 ? (resF ? "Strap verdict: " + StrapVerdict.describe(vc, ls.verdictHr, ls.verdictMask) : Labels.strapCheck(vc, ls.verdictHr, ls.verdictMask)) : (dur < 42 ? "No strap verdict yet: the reading was " + String.format(Locale.UK, "%.0f", dur) + " s (the strap needs about 41 s from Start, 37 s of it in unbroken contact)" : "No strap verdict (contact was broken before it finished, or it was stopped too early)");      // 0.144.0 HRTEXT (was)
+            String verdict = vc != 0 ? (resF ? "Strap verdict: " + StrapVerdict.describe(vc, ls.verdictHr, ls.verdictMask, Labels.ecgHr(Live500.medianRrS())) : Labels.strapCheck(vc, ls.verdictHr, ls.verdictMask, Labels.ecgHr(Live500.medianRrS()))) : (dur < 42 ? "No strap verdict yet: the reading was " + String.format(Locale.UK, "%.0f", dur) + " s (the strap needs about 41 s from Start, 37 s of it in unbroken contact)" : "No strap verdict (contact was broken before it finished, or it was stopped too early)");      // 0.144.0 HRTEXT
             double rr = Live500.medianRrS();
             String hrTxt = Double.isNaN(rr) ? "--" : String.valueOf(Math.round(60.0 / rr));
             if (!Double.isNaN(rr)) lastHr = hrTxt;
@@ -1694,7 +1713,8 @@ final class EcgPage {
             stTitle.setText(verdict); stTitle.setTextColor(INK); stSub.setText(line1); stSub.setVisibility(line1.isEmpty() ? View.GONE : View.VISIBLE);
             boolean haveNoise = !Double.isNaN(b[1]);
             String lvl = !haveNoise ? "" : b[1] <= 27 ? "good" : b[1] <= 40 ? "fair" : "noisy";
-            setRing(0, hrFrac(hrTxt), ROSE, hrTxt, "HEART RATE", vc != 0 ? "strap " + ls.verdictHr : "median beat gap");
+            // was: setRing(0, hrFrac(hrTxt), ROSE, hrTxt, "HEART RATE", vc != 0 ? "strap " + ls.verdictHr : "median beat gap");      // 0.144.0 HRTEXT (was)
+            setRing(0, hrFrac(hrTxt), ROSE, hrTxt, "HEART RATE", vc != 0 ? "strap " + ls.verdictHr + (Labels.strapHrOff(ls.verdictHr, Labels.ecgHr(rr)) ? ", off" : "") : "median beat gap");      // 0.144.0 HRTEXT: "strap 70, off" when the byte is more than 5 bpm from the ECG
             setRing(1, ls.hrvMs != 0 ? clamp01(ls.hrvVal / 100.0) : 0f, BLUE, ls.hrvMs != 0 ? String.valueOf(ls.hrvVal) : "--", "STRAP HRV", ls.hrvMs != 0 ? String.format(Locale.UK, "ms, from %.0f s", (ls.hrvMs - ls.sessionMs) / 1000.0) : "not released");
             setRing(2, haveNoise ? clamp01(1.0 - b[1] / 60.0) : 0f, !haveNoise ? MUT : b[1] <= 27 ? GREEN : b[1] <= 40 ? GOLD : ROSE, haveNoise ? String.format(Locale.UK, "%.0f", b[1]) : "--", "NOISE", haveNoise ? "\u00b5V, " + lvl : "\u00b5V");
             drawRings();

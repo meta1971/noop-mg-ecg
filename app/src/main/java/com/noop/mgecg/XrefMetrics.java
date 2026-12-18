@@ -1,12 +1,14 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) words only: the strap's heart rate trails about 7 to 9 s (was 'about 7 s'; +6 s against the H10 R-R file, which itself trails the H10 ECG by 2.68 s). LAG_S = 7 and every number unchanged.
 // FILE VERSION 0.129.0 (10 Dec 2026, XREF review): words: 'a strap move', 'the pulse under the strap' (a copy may sit on an ankle or arm, not a wrist); the breath rule in its own
 //   helper (breaths: 2-10 s between up-crossings). Numbers unchanged.
 // FILE VERSION 0.129.0 (10 Dec 2026, XREF): NEW (builder X). The five 'More from your data' estimates of the Recovery sphere page. Pure Java (no Android classes): tested off the phone
 //   with synthetic fixtures (XrefMetricsTest) and checked against the design scripts (xref/dip2.py, arousal7b.py, rsa.py, hrr.py, pat.py) on the owner's 3-10 Dec strap records outside
 //   the repository. Inputs: the MG strap's own per-second records (R18; no chest strap) and, for the pulse arrival, one ECG reading's R16 samples and R20 green-light samples.
 //   Nothing is stored, sent to the strap or changed here. Each rule is one HOW_* line (the detail page prints it); too little data gives NaN with enough = false ('not enough data').
-//   R18 bytes read: 22 heart rate (smoothed by the strap, trails the ECG by about 7 s; 0 = none), 23 beat-interval count, 24-31 four interval slots (u16, ms), 41-44 acceleration step
+// was: //   R18 bytes read: 22 heart rate (smoothed by the strap, trails the ECG by about 7 s; 0 = none), 23 beat-interval count, 24-31 four interval slots (u16, ms), 41-44 acceleration step      // 0.144.0 TEXTS (was)
+//   R18 bytes read: 22 heart rate (smoothed by the strap, trails the ECG by about 7 to 9 s; 0 = none), 23 beat-interval count, 24-31 four interval slots (u16, ms), 41-44 acceleration step      // 0.144.0 TEXTS
 //   (float32, g), 81 bits 4-5 sleep state (2 = asleep; 0 awake, 1 settling), 108 pulse-strength index (int8; -128 = pulse lock lost).
 
 import java.util.ArrayList;
@@ -26,7 +28,8 @@ final class XrefMetrics {
             + "median per 5 minutes asleep and still (90 % or more of the seconds asleep and under 0.03 g, 10 breaths or more), median of those 5-minute stretches 23:00–07:00.";
     static final String HOW_SETTLE = "Burst = 30 s or more of 5-second average movement over 0.10 g after a still spell (60 % of the minute before under 0.05 g), then rest (70 % of the next 2 minutes under 0.05 g), "
             + "with the pulse-locked heart rate rising more than 5 bpm over its 2 minutes before. Seconds from the stop until 10 s in a row within 5 bpm of that start; median of the day 07:00–21:00. "
-            + "The strap's heart rate trails about 7 s, so this includes that lag.";
+            // was: + "The strap's heart rate trails about 7 s, so this includes that lag.";      // 0.144.0 TEXTS (was)
+            + "The strap's heart rate trails about 7 to 9 s, so this includes that lag.";      // 0.144.0 TEXTS
     static final String HOW_PAT = "ECG R peak (5–30 Hz) to the foot of the green-light pulse under the strap (where the tangent at its steepest rise meets the low point before it), beat by beat, "
             + "from the strap's own ECG and pulse records of that reading, both on the strap's sample clock; median of the still beats (no movement noted in that second or the next).";
     static final String MIN_DIP = "Needs 2 hours of 5-minute stretches at night and 10 still minutes by day.";

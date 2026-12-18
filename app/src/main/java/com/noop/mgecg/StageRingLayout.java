@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (REM) beatSourceLine: which beats staged the night ('Stages worked out with H10 chest beats' / '... with strap beats'), read from SleepStagerV3.Result.sources (the stager is unchanged). Agent remhrv, 17 Dec (OBSERVED): with H10 R-R against strap beats only, REM moved 34.1 -> 24.0 % (31 Oct) and 22.0 -> 13.3 % (12 Dec), epoch agreement .75-.91. The 'with strap beats only REM would read X %' part is not built: it needs a second stager run per night (about a second each), not cheap.
 // FILE VERSION 0.120.0 (7 Dec 2026, review): fromV3 / sureSecs: V3's blocks as drawn, and their seconds at 60 % or more, for THE WHOLE NIGHT row and the stage confidence card.
 // FILE VERSION 0.120.0 (7 Dec 2026): (SL11c) sleep stager V3 is the main estimate: HATCH_V3 legends read 'Hatched: the method is less certain here (below 60 %).' on the
 //   ring and the hypnogram (Research adds the hatched share as its own sentence); the chips' third line reads 'Confidence 60 % or more: N %' (agreeLine(pct, mode)).
@@ -276,6 +277,15 @@ final class StageRingLayout {
     static final int HATCH_AGREE = 0, HATCH_V3 = 1, HATCH_SECOND = 2;
 
     /** The sentence under the ring. research: also how the stripes are made and the share striped. */
+    // 0.145.0 REM begin
+    /** The line under the Rest page's stages: which beats the stager used (SleepStagerV3.Result.sources names them 'beat intervals (H10)' / '(optical)'); null when not known. */
+    static String beatSourceLine(String sources) {
+        if (sources == null) return null;
+        if (sources.contains("beat intervals (H10)")) return "Stages worked out with H10 chest beats. Stage estimates move with the beat source: on 2 checked nights REM read 9 to 10 points lower with strap beats only.";
+        if (sources.contains("beat intervals (optical)")) return "Stages worked out with strap beats.";
+        return null;
+    }
+    // 0.145.0 REM end
     static String ringLegend(boolean research, int unsurePct) { return ringLegend(research, unsurePct, HATCH_AGREE); }
 
     static String ringLegend(boolean research, int unsurePct, int mode) {

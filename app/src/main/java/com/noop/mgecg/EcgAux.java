@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (AFEAPPLY) attach0 runs AfeApply.check on the reading's records (R20 optical against R18 requested settings) and keeps the result in memory for the Strap data row 'Optical settings applied' (AfeApply.note); one try / catch line, display only, nothing stored. Nothing else changes.
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): the wrist-motion trace of the report reads only the samples an R21 record holds (AuxSummary.r21Samples); attach() also lays the R18 per-second records on the strip (StrapDecode.attachR18) and rewrites the report when any were found.
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -123,6 +124,7 @@ final class EcgAux {
             s.pulseShow = best(s.pulseStats, 2);
         }
         if (anyM) s.motionMg = m;
+        try { AfeApply.note(s.startUnix, AfeApply.check(recs)); } catch (Throwable ignored) { }      // 0.144.0 AFEAPPLY: optical settings asked vs used, newest reading in memory (Strap data row)
         boolean anyO = false;
         try { anyO = StrapDecode.attachR18(s, recs); } catch (Throwable ignored) { }      // 0.109.0 (X7-8): optical pulse rate and wrist movement per second (R18) for the strap card
         final EcgR16Analyzer.Result rr = EcgR16Analyzer.lastResult;

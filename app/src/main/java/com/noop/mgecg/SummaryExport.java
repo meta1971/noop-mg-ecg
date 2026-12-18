@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) one comment only: 25 pulse-wave samples a second (the first and 24 differences). No column, header or value changes.
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST, REBUILDLOG) LOG_TOKENS takes SELFTEST (the SELFTEST, SELFTEST_AUTO and SELFTEST_ROW lines) and NIGHT_REBUILD, so the app_log_key_lines.txt of the next export shows them. Only the token list: no column, no file, no other line changes. The original line is kept as a 'was142' comment (UpdateCheckTest.un142 restores it).
 // FILE VERSION 0.140.0 (15 Dec 2026): (1) mg_strap_events.csv holds EVERY strap event id: the log rows no longer leave out 3 (battery), 29 (condition report), 63 (extended battery) and
 //   124 (skipEvent keeps nothing out; 0.137.0 stores 3 / 110 / 120 / 124 in daylog.db, but the export read only the log and dropped 3 / 63 there, so the 24h exports of 14 Dec had none);
@@ -95,7 +96,8 @@ final class SummaryExport {
     static final class Rows {
         private Rows() {}
 
-        static final String V26_HEADER = "ts,idx,run_number,level_u32,level,first,last,min,max,mean,sd,sum,mean_abs_step,acc_step_g,gain_word,poor_signal,good_pulse,mode10,"      // 0.53.6: named after decode log 169.2 (24 pulse-wave samples a second, 40 s every 20 minutes)
+        // was: static final String V26_HEADER = "ts,idx,run_number,level_u32,level,first,last,min,max,mean,sd,sum,mean_abs_step,acc_step_g,gain_word,poor_signal,good_pulse,mode10,"      // 0.53.6: named after decode log 169.2 (24 pulse-wave samples a second, 40 s every 20 minutes)      // 0.144.0 TEXTS (was)
+        static final String V26_HEADER = "ts,idx,run_number,level_u32,level,first,last,min,max,mean,sd,sum,mean_abs_step,acc_step_g,gain_word,poor_signal,good_pulse,mode10,"      // 0.53.6: named after decode log 169.2 (25 pulse-wave samples a second: the first and 24 differences, 40 s every 20 minutes)      // 0.144.0 TEXTS
                 + "r18_hr,r18_det106,r18_psnr108,r18_psnr109";
         static final String V16_HEADER = "ts,sub_s,idx,b10,quality,b22,result,state,progress,mask,avg_hr,live_hr,hrv,n_leadoff,lead_i,lead_q,"
                 + "contact_frac,fastrec_frac,hf_uv";

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H, the fourth copy (gradle assembleDebug -PcopyH=1: com.noop.mgecg.h, 'MG Heart H10', versionName ending -H): H = BuildConfig.COPY_H; SFX = 'H' (its own Download folders, so its backups and exports never mix with copy A's); B stays B or C (H chooses no strap). H10_ONLY = the line strap screens show in copy H.
 // FILE VERSION 0.77.0 (21 Nov 2026): copy C, the third copy, built with  gradle assembleDebug -PcopyC=1  (applicationId com.noop.mgecg.c, "MG Heart C", versionName ending -C, folder suffix C).
 // B is true in copy B AND copy C (both choose their strap at run time and share nothing with copy A); C is true only in copy C; SFX is "" in A, "B" in B, "C" in C.
 // FILE VERSION 0.70.0 (17 Nov 2026): the second copy of the app, for a second strap (addendum 197.4, 198.7 and 265).
@@ -14,7 +15,12 @@ final class CopyB {
 
     /** 0.77.0: True only in the copy built with -PcopyC=1 (BuildConfig.COPY_C). */
     static final boolean C = BuildConfig.COPY_C;
+      // 0.145.0 COPYH
+    /** 0.145.0 COPYH: true only in the copy built with -PcopyH=1 (BuildConfig.COPY_H): the Polar H10 only copy; it never scans for, connects to or pairs with a WHOOP strap. */      // 0.145.0 COPYH
+    static final boolean H = BuildConfig.COPY_H;      // 0.145.0 COPYH
+    static final String H10_ONLY = "This copy records the Polar H10 only.";      // 0.145.0 COPYH
 
     /** "" in copy A, "B" in copy B, "C" in copy C (0.77.0): appended to every shared Download folder name (MGbackup -> MGbackupB). */
-    static final String SFX = C ? "C" : (B ? "B" : "");
+    // was: static final String SFX = C ? "C" : (B ? "B" : "");      // 0.145.0 COPYH (was)
+    static final String SFX = H ? "H" : (C ? "C" : (B ? "B" : ""));      // 0.145.0 COPYH: "H" in copy H
 }

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) comments only: R26 byte 21 = burst counter (+1 a burst, 1 after wrist-on), byte 22 always 0 (219,190 of 219,190); byte 82 = 1 is a still / usable gate (acc step <= 0.030 g and byte 81 = 0), not a waveform check. No code change.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N2) Snapshot.pi = the run's own perfusion index (NightPerfusion: the Rest page's Research line compares nights with it). Nothing else changes.
 // FILE VERSION 0.119.0 (6 Dec 2026): NEW (SL13). The pulse wave of the strap's own R26 snapshots (25 Hz green, 18-40 s a run, sent in every history pull,
 //   also outside ECG), now kept in daylog.db table r26 (DayLog.ingest, 30 days). Per run: beat-by-beat pulse amplitude (AC), level (DC, cross-checked with
@@ -20,7 +21,8 @@ import java.util.Map;
 import java.util.TimeZone;
 
 /**
- * R26 (88 B, decode log 669): byte 10 mode flags, 11-14 record counter, 15-18 strap second, 19-20 sub-second (1/32768 s), 21-22 run number, 23-26 first
+ // was: * R26 (88 B, decode log 669): byte 10 mode flags, 11-14 record counter, 15-18 strap second, 19-20 sub-second (1/32768 s), 21-22 run number, 23-26 first      // 0.144.0 TEXTS (was)
+ * R26 (88 B, decode log 669): byte 10 mode flags, 11-14 record counter, 15-18 strap second, 19-20 sub-second (1/32768 s), 21 burst counter (+1 a burst, 1 after the strap goes on the wrist), 22 always 0, 23-26 first      // 0.144.0 TEXTS
  * green sample (int32), 27-74 24 int16 differences (25 samples a second = every other sample of R20 green block 0 slot A, 2,526 of 2,538 held samples equal),
  * 75-78 acc_step_g (f32, = R18 @41), 79-80 gain word (= R18 75-76: bits 8-11 green LED step, 4-7 photodiode offsets in 8 uA steps, 12-15 saturation),
  * 81 = R18 byte 81. Records of a run follow each other at exactly 1 s, so the run is one continuous 25 Hz series.
@@ -315,7 +317,8 @@ final class PulseWave {
         int run = -1, records, gainWord, beats, quality;
         double dur, hr, ac, dc, pi, ledMa, acPerMa, rise, width, br, brDom, brDepth;
         double acUa = Double.NaN, dc26 = Double.NaN, dc18 = Double.NaN, dcUa = Double.NaN;      // AC and DC in uA; dc26 from the R26 level + gain-word offset, dc18 from R18 byte 107
-        double strapOk = Double.NaN;                                                               // share of records with byte 82 = 1 (the strap's own waveform acceptance)
+        // was: double strapOk = Double.NaN;                                                               // share of records with byte 82 = 1 (the strap's own waveform acceptance)      // 0.144.0 TEXTS (was)
+        double strapOk = Double.NaN;                                                               // share of records with byte 82 = 1 (1 whenever the wrist is still, acceleration step <= 0.030 g, and byte 81 = 0: a still / usable gate, not a waveform check)      // 0.144.0 TEXTS
         double cCov, cReg, cAmp, cMot, cSat;
         double[] ibis = new double[0];
         List<Beat> beatList = new ArrayList<>();

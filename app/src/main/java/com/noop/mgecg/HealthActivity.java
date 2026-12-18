@@ -1,5 +1,14 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (DAILY) D1 the strap heart rate on Today's HEART RATE NOW card and the Heart tab says how long the pulse lock has been lost (HealthModel.trustTag: held or lost 10 s or less normal, 10-30 s ' · estimate', over 30 s grey + ' · estimate, pulse lock lost N min'); the heart-now rows give the measured trust (HealthModel.LOCK_INFO). D2 a coverage line under HEART RATE NOW: 'Pulse locked X % of awake time today · N still minutes' (TodayModel.coverLine; still minutes = stress v3's StillGate count). Text / colour only.
+// FILE VERSION 0.145.0 (17 Dec 2026): (REM) the Rest page says under the stages which beats staged the night (StageRingLayout.beatSourceLine: H10 chest beats or strap beats), when stager V3 drives the night; and adds NightCpc's 'HEART-BREATHING COUPLING · H10 · RESEARCH' card (nights with 2 h or more of H10 ECG; hidden otherwise).
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H (CopyB.H): the Today page with no strap record says 'This copy records the Polar H10 only.' (CopyB.H10_ONLY); copyhaudit fixes: no logger banner ('Turn on the day logger') and turnOnLogger() only says the line.
+// FILE VERSION 0.145.0 (17 Dec 2026): (REVIEWFIX) review 145: F3 the effort note's chest-strap loads in full words (still and light 0, arm work 0.01, walking 0.12; running 3 a choice); NIT 7 copy H shows no NO RECORDS YET card; NIT 10 onDestroy calls DayPulse.drop().
+// FILE VERSION 0.145.0 (17 Dec 2026): (BURSTS) the Today page shows DAYTIME PULSE SNAPSHOTS under HEART RATE NOW (DayPulse.add: today's R26 bursts from waking or 04:00 to the newest record, each with time, pulse, RMSSD, breathing and quality, a small chart; hidden with no burst).
+// FILE VERSION 0.145.0 (17 Dec 2026): (EFFORT) effort with its trust split: the Today EFFORT card adds 'N min from movement (pulse lock lost)' and fillEffort shows the split (TodayModel.splitText: heart-rate minutes and load from seconds with the pulse lock held, motion-only minutes and load where it was lost, by movement band) and the rule; motion-only minutes are grey on the Effort ring (LaneRingLayout.effort).
+// FILE VERSION 0.145.0 (17 Dec 2026): (STILLDAY) the Stress page (fillStressV3): the HRV row says how many still minutes today the HRV part is based on ('based on N still minutes today: HRV worked out in M min, points in K min', or 'too few still minutes today (N; needs 10)'), and the breathing row likewise (StressV3.hrvLine / brLine; still = StillGate: wrist still, awake, pulse locked).
+// FILE VERSION 0.144.0 (17 Dec 2026): (ECGRING) the ECG card on Today (ecgHeroCard): the picture left of the heart rate is the reading's own ECG round a ring in the other rings' style (EcgRing; his words 17 Dec 18:03 'Use the ECG waveform round the circumference, like the other rings') with its own short caption; the beat disc and its caption stay as the fallback when the reading has no averaged beat. The heart rate, beats, clean and timing lines are unchanged. Display only.
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) the Sleep page (fillSleep) says night rule 16 in plain words (quiet still or up stretches under 3 h, at most 90 s walking, heart rate within 3 bpm of the sleep heart rate around them; was 30 min / 6 bpm), that the strap's state comes from movement alone, how long the up state lasts once on (nap note), and where the strap sits (one placement note). Text only.
 // FILE VERSION 0.142.0 (16 Dec 2026): (GAPLINE) the HEART RATE, LAST 24 HOURS card has one plain line under its legend: the hours with a stored heart rate and, roughly (15-minute bins), each stretch of 30 minutes or more with little or none (GapLine, from the bin counts HeartGraph.load makes; no new query, nothing stored or exported). Three lines tagged '// 0.142.0 GAPLINE' (UpdateCheckTest.un142 strips them: the 0.141.0 file byte for byte).
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 F2 / N5 / N7: the HEART RATE NOW row's live breathing value reads '13 a minute (estimate; not yet checked on you)' (LiveBreathRolling.kvText; the row's stale 'last 5 min' comment corrected: the label is 'Breathing (live, last minute)'); Today's Breathing row and the Breathing dialog give their clock times in DayBreath.LONDON, the zone of their day boundary (HealthModel.dayBreath), not the phone's zone. Text only; no layout change.
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) sleep audit of 15 Dec: (A) 'Time to settle' / 'Settled after' / '(settling N min)' now read SleepNight.SETTLE_LABEL 'Still before sleep was called' with SETTLE_NOTE (the strap waits about 10 minutes of stillness before it calls sleep; not how fast you fell asleep); (C) Recovery v2's page lists HR settling under SHOWN, NOT COUNTED (weight 0) with RecoveryV2.SETTLE_WHY, the other weights / 0.95, and the quality words from RecoveryV2.qualityText (D); (E) the night breathing rows carry their source (SleepNight.brLabel / brSourceTail: 'from beats and wrist movement'), and the Breathing dialog adds it after last night's value; the Today 'Last night' row and the Breathing row are tight one-line rows and stay as they were. Rest's first / last 3 h HRV now come by the night value's rule (SleepNight, B). Research toggle words for v2's parts.
@@ -164,6 +173,7 @@ public class HealthActivity extends Activity {
                 int h = shownHr(liveData);
                 liveNum.setText(h > 0 ? String.valueOf(h) : "\u2014");
                 liveUnit.setText("  " + shownLabel(liveData));
+                liveNum.setTextColor(UxKit.muted(HealthActivity.this, shownGrey(liveData) ? MUT : INK));      // 0.145.0 DAILY: D1: grey after 30 s without the pulse lock
             }
             applyLink();
             if (tab == 0) updateSyncStrip();                      // 0.20.0
@@ -172,6 +182,7 @@ public class HealthActivity extends Activity {
                 int hh = shownHr(data);
                 todayHrNum.setText(hh > 0 ? hh + " bpm" : "\u2014");
                 todayHrSub.setText(shownLabel(data).replace("bpm, ", "") + todayHrSubTail);
+                todayHrNum.setTextColor(UxKit.muted(HealthActivity.this, shownGrey(data) ? MUT : INK));      // 0.145.0 DAILY
             }
             ui.postDelayed(this, 2000L);
         }
@@ -360,10 +371,14 @@ public class HealthActivity extends Activity {
         return d == null ? 0 : d.nowHr;
     }
 
+    /** D1: the shown heart rate in grey when the pulse lock has been lost for over 30 s (live: only when the newest record is within 60 s of the live sample). */      // 0.145.0 DAILY
+    private boolean shownGrey(HealthModel.Data d) { if (d == null || d.nowTs <= 0) return false; LiveHr.Sample s = LiveHr.latest(); boolean live = s != null && System.currentTimeMillis() - s.ms < 90000L; return HealthModel.greyHr(d.nowSinceLock, live, live ? s.ms : 0L, d.nowTs); }      // 0.145.0 DAILY
     private String shownLabel(HealthModel.Data d) {
-        String lock = d == null ? "" : HealthModel.lockTag(d.nowB108);      // 0.140.0 (LIVETRUST): the newest per-second record's pulse lock (byte 108)
+        // was: String lock = d == null ? "" : HealthModel.lockTag(d.nowB108);      // 0.140.0 (LIVETRUST): the newest per-second record's pulse lock (byte 108)      // 0.145.0 DAILY (was)
+        String lock = d == null ? "" : HealthModel.trustTag(d.nowSinceLock);      // 0.145.0 DAILY: D1: by the time since the pulse lock was last held (bytes 108 / 109)
         LiveHr.Sample s = LiveHr.latest();
-        if (s != null && System.currentTimeMillis() - s.ms < 90000L) return "bpm, " + LiveHr.ageText(s) + (d == null ? "" : HealthModel.liveLockTag(d.nowB108, s.ms, d.nowTs));      // review 140 (M5): only when the record is within 60 s of the live sample
+        // was: if (s != null && System.currentTimeMillis() - s.ms < 90000L) return "bpm, " + LiveHr.ageText(s) + (d == null ? "" : HealthModel.liveLockTag(d.nowB108, s.ms, d.nowTs));      // review 140 (M5): only when the record is within 60 s of the live sample      // 0.145.0 DAILY (was)
+        if (s != null && System.currentTimeMillis() - s.ms < 90000L) return "bpm, " + LiveHr.ageText(s) + (d == null ? "" : HealthModel.liveTrustTag(d.nowSinceLock, s.ms, d.nowTs));      // 0.145.0 DAILY: D1: review 140 M5's 60-s rule kept
         if (d != null && d.nowHr > 0 && d.nowTs > 0) return "bpm, logged " + ago(d.nowTs) + lock;
         return "bpm";
     }
@@ -802,7 +817,8 @@ public class HealthActivity extends Activity {
     private int dpi(float v) { return Math.round(dp(this, v)); }
 
     /** 0.129.0 (XREF, optional): a More-from-your-data page left open is closed with this page (no leaked window). */
-    @Override protected void onDestroy() { try { XrefCard.dismissAll(this); } catch (Throwable ignored) { } super.onDestroy(); }
+    // was: @Override protected void onDestroy() { try { XrefCard.dismissAll(this); } catch (Throwable ignored) { } super.onDestroy(); }      // 0.145.0 BURSTS (was)
+    @Override protected void onDestroy() { try { XrefCard.dismissAll(this); } catch (Throwable ignored) { } try { DayPulse.drop(); NightCpc.drop(); } catch (Throwable ignored) { } super.onDestroy(); }      // 0.145.0 BURSTS: review 145 NIT 10: a queued pulse-snapshot (and coupling, REM) fill lets go of this page
 
     private TextView tv(String s, float sp, int color, int weight) {
         TextView t = new TextView(this);
@@ -1318,6 +1334,7 @@ public class HealthActivity extends Activity {
 
     /** The two ways the all-day log silently stops: the day logger is switched off, or the strap has gone quiet. Null when all is well. */
     private View loggerBanner(long ageSec) {
+        if (BuildConfig.COPY_H) return null;      // 0.145.0 COPYH: copyhaudit fix: no 'Turn on the day logger' card in copy H
         if (CopyB.B && !StrapLock.has(this)) {      // 0.70.0: copy B has no strap until the owner picks one
             LinearLayout c = card(16);
             c.addView(caps("NO STRAP CHOSEN"));
@@ -1354,6 +1371,7 @@ public class HealthActivity extends Activity {
     }
 
     private void turnOnLogger() {
+        if (BuildConfig.COPY_H) { android.widget.Toast.makeText(this, CopyB.H10_ONLY, android.widget.Toast.LENGTH_LONG).show(); return; }      // 0.145.0 COPYH: copyhaudit fix: no strap logger in copy H
         DayLog.setEnabled(this, true);
         DayLogService.start(this);
         MainActivity.startLinkHost(this);      // 0.15.0: invisible, no screen change
@@ -2139,6 +2157,8 @@ public class HealthActivity extends Activity {
             kv(c, nm[z] + "  " + (z == 0 ? "under " + (Math.round(50 * day.maxHr / 100f)) : a + " to " + b) + " bpm  (x" + z + ")", day.zoneMin[z] + " min");
         }
         kv(c, "Load points (minutes x zone weight)", String.format(Locale.UK, "%.1f", day.trimp));      // 0.128.0 review: the sphere chip's name and one decimal
+        kv(c, "Where the load comes from", TodayModel.splitText(day.hrMin, day.trimpHr, day.motionMin, day.trimpMotion));      // 0.145.0 EFFORT
+        note(c, "Heart-rate minutes use only the seconds where the strap held its pulse lock (it holds and smooths its heart-rate number while the lock is lost, 7 to 9 s late). A minute with fewer than " + TodayModel.HR_LOCK_SEC + " such seconds is counted from movement instead: still, light movement, arm work, walking or running, at what your chest strap measured on a work day (14 Dec: still and light 0, arm work 0.01, walking 0.12 of a zone point a minute; running 3 is a choice, no running minute was measured), moved toward the average zone of your own heart-rate minutes of that kind today the more of them there are (with " + Math.round(TodayModel.CAL_PRIOR_MIN) + " of them it is half way). Those that reach zone 1 or more are grey on the Effort ring.");      // 0.145.0 EFFORT
         note(c, "Effort = 21 x (1 - e^(-load / 150)). A minute counts when the strap logged at least 20 heart-rate seconds in it; its median sets the zone from your maximum heart rate of " + day.maxHr + " bpm (" + HrProfile.source(this) + "). A minute of 100 or more steps is zoned at its heart rate minus 24, as on the Activity screen (the strap read 24 bpm high in sustained walking against a chest strap): " + day.walkCorrectedMin + " minutes today.");
         kv(c, "Steps (estimate)", String.valueOf(day.steps));
         kv(c, "Strap step counter", day.stepsRaw + "  (the estimate weights each minute by its pace: the wrist over-counts when you are not walking steadily)");
@@ -2326,9 +2346,11 @@ public class HealthActivity extends Activity {
         c.addView(caps("WHAT IT USED TODAY"), lp(-2, -2, 14));
         kv(c, "Arm work bands (your 60 / 80 / 93 %)", Double.isNaN(v.motEdges[0]) ? "not enough yet" : String.format(Locale.UK, "%.0f / %.0f / %.0f %% of seconds", 100 * v.motEdges[0], 100 * v.motEdges[1], 100 * v.motEdges[2]));
         kv(c, "Posture offset", v.postureOn ? String.format(Locale.UK, "on (%.0f bpm between your two wrist positions)", v.postureSplitBpm) : "off (not enough of a difference)");
-        kv(c, "Minutes with HRV points", HealthModel.hmShort(v.hrvMin * 60L));
+        // was: kv(c, "Minutes with HRV points", HealthModel.hmShort(v.hrvMin * 60L));      // 0.145.0 STILLDAY (was)
+        kv(c, "HRV part (still minutes only)", StressV3.hrvLine(v));      // 0.145.0 STILLDAY
         kv(c, "Minutes with skin-cooling points", HealthModel.hmShort(v.skinMin * 60L));
-        kv(c, "Breathing (shown, not counted)", Double.isNaN(v.brToday) ? "\u2014" : String.format(Locale.UK, "%.1f a minute (usual %s)", v.brToday, Double.isNaN(v.brUsual) ? "not known" : String.format(Locale.UK, "%.1f", v.brUsual)));
+        // was: kv(c, "Breathing (shown, not counted)", Double.isNaN(v.brToday) ? "\u2014" : String.format(Locale.UK, "%.1f a minute (usual %s)", v.brToday, Double.isNaN(v.brUsual) ? "not known" : String.format(Locale.UK, "%.1f", v.brUsual)));      // 0.145.0 STILLDAY (was)
+        kv(c, "Breathing (shown, not counted; still minutes only)", StressV3.brLine(v));      // 0.145.0 STILLDAY
         if (v.fallback) note(c, "Too few minutes in the movement cells yet: the baseline is the provisional one from your nights' resting heart rate.");
         rows(c, Explain.stressV3());
     }
@@ -2409,7 +2431,8 @@ public class HealthActivity extends Activity {
         if (day.napH > 0) {                                                                   // 0.44.0: naps since waking; the night's efficiency, HRV and recovery stay night-only
             for (long[] nb : day.naps) kv(c, "Nap " + hhmm(nb[0]) + " to " + hhmm(nb[1]), HealthModel.hmShort(nb[2]));
             kv(c, "Night plus naps (the sleep ring)", HealthModel.hm(n.tstH + day.napH) + (Double.isNaN(day.sleepPct) ? "" : "  (" + Math.round(day.sleepPct) + " %)"));
-            note(c, "A nap is a stretch of the band's SLEEP state of at least 20 minutes (gaps up to 10 minutes merged) that starts more than 30 minutes after the night ended. Getting up during the night does not end it: while the strap still shows its sleep session (its 'up' state), a later sleep within 3 hours stays part of the same night. Efficiency, heart rate, HRV and recovery use the night only. The 20 minute limit is a first guess.");
+            // was: note(c, "A nap is a stretch of the band's SLEEP state of at least 20 minutes (gaps up to 10 minutes merged) that starts more than 30 minutes after the night ended. Getting up during the night does not end it: while the strap still shows its sleep session (its 'up' state), a later sleep within 3 hours stays part of the same night. Efficiency, heart rate, HRV and recovery use the night only. The 20 minute limit is a first guess.");      // 0.144.0 TEXTS (was)
+            note(c, "A nap is a stretch of the band's SLEEP state of at least 20 minutes (gaps up to 10 minutes merged) that starts more than 30 minutes after the night ended. Getting up during the night does not end it: while the strap still shows its sleep session (its 'up' state), a later sleep within 3 hours stays part of the same night (the up state, once on, lasts at least 10.5 minutes, 13.5 when sleep resumes after it). Efficiency, heart rate, HRV and recovery use the night only. The 20 minute limit is a first guess.");      // 0.144.0 TEXTS
         }
         kv(c, "Efficiency", Math.round(n.effPct) + " %");
         if (!Double.isNaN(n.wasoMin) && n.woke5 >= 0) {                                       // 0.121.0 (SLP60): replace 'Awake in bed (not counted as sleep)'; restless spells go to Research
@@ -2423,7 +2446,8 @@ public class HealthActivity extends Activity {
         if (!Double.isNaN(n.hrFirst3) || !Double.isNaN(n.hrLast3)) kv(c, "Heart rate, first 3 h / last 3 h", (Double.isNaN(n.hrFirst3) ? "-" : String.valueOf(Math.round(n.hrFirst3))) + " / " + (Double.isNaN(n.hrLast3) ? "-" : String.valueOf(Math.round(n.hrLast3))) + " bpm");
         if (!Double.isNaN(n.rmFirst3) || !Double.isNaN(n.rmLast3)) kv(c, "HRV (optical RMSSD), first 3 h / last 3 h", (Double.isNaN(n.rmFirst3) ? "-" : String.valueOf(Math.round(n.rmFirst3))) + " / " + (Double.isNaN(n.rmLast3) ? "-" : String.valueOf(Math.round(n.rmLast3))) + " ms");
         note(c, n.stagerApplied ? SLEEP_P60_NOTE
-                : "Asleep counts the strap's SLEEP state plus quiet STILL or UP stretches of 30 minutes or less inside the night (wrist still, heart rate within 6 bpm of your sleep rate). The stages below are a separate estimate and can differ by 20 to 30 minutes.");
+                // was: : "Asleep counts the strap's SLEEP state plus quiet STILL or UP stretches of 30 minutes or less inside the night (wrist still, heart rate within 6 bpm of your sleep rate). The stages below are a separate estimate and can differ by 20 to 30 minutes.");      // 0.144.0 TEXTS (was)
+                : "Asleep counts the strap's SLEEP state plus quiet STILL or UP stretches of under 3 hours inside the night (wrist still, walking in at most 5 % of it and never more than 90 s, heart rate within 3 bpm of your sleep heart rate in the 30 minutes either side). The stages below are a separate estimate and can differ by 20 to 30 minutes.");      // 0.144.0 TEXTS: night rule 16; 0.144.0 REVIEWFIX: the walking limit min(5 %, 90 s) in words
         // was: kv(c, "Time to settle", Math.round(n.settleMin) + " min");      // 0.141.0 SLEEPPOLISH (was)
         kv(c, SleepNight.SETTLE_LABEL, SleepNight.settleText(n)); note(c, SleepNight.SETTLE_NOTE);      // 0.141.0 SLEEPPOLISH (A): audit Q1, the strap's own ~10.5-min stillness wait
         kv(c, "In bed but still / awake / up", Math.round(n.minStill) + " / " + Math.round(n.minWake) + " / " + Math.round(n.minUp) + " min");
@@ -2436,7 +2460,9 @@ public class HealthActivity extends Activity {
         if (!Double.isNaN(n.skinMedian)) kv(c, "Skin temperature", String.format(Locale.UK, "%.1f \u00b0C (%.1f to %.1f, asleep after the warm-up)", n.skinMedian, n.skinMin, n.skinMax));
         if (day.spo2 != null && day.spo2.validWindows > 0) kv(c, "SpO2 (sleep-only windows)", day.spo2.median + " %  (" + day.spo2.validWindows + " windows)");
         kv(c, "Records present", Math.round(n.coveragePct) + " %" + (n.partialStart || n.partialEnd ? "  (partial night)" : ""));
-        note(c, "From the strap's own sleep state (awake, still, sleep, up): an envelope, not a stage split. The Rest tab shows the estimated stages.");
+        // was: note(c, "From the strap's own sleep state (awake, still, sleep, up): an envelope, not a stage split. The Rest tab shows the estimated stages.");      // 0.144.0 TEXTS (was)
+        note(c, "From the strap's own sleep state (awake, still, sleep, up), which it works out from movement alone: an envelope, not a stage split. The Rest tab shows the estimated stages.");      // 0.144.0 TEXTS
+        note(c, "Where the strap sits changes the night (17 Dec, your straps): on an ankle it calls sleep while you sit still in the evening; on the right wrist getting up can drop it to awake and split the night; the left wrist came nearest the chest-strap night.");      // 0.144.0 TEXTS: placement note (any copy)
         rows(c, Explain.sleepRing(day.sleepGoalH));
     }
 
@@ -2456,12 +2482,14 @@ public class HealthActivity extends Activity {
             try { col.addView(quickRow(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.117.0 (F5)
             View emptyBanner = loggerBanner(0L);      // 0.74.0: copy B with no strap chosen shows its Choose strap card here too (it used to be hidden behind this early return)
             if (emptyBanner != null) col.addView(emptyBanner, lp(-1, -2, 12));
+            if (CopyB.H) { TextView ho = tv(CopyB.H10_ONLY + " Open the day logger and use its POLAR H10 section; the export sends the H10 files.", 13, INK, 400); col.addView(ho, lp(-1, -2, 12)); }      // 0.145.0 COPYH
             LinearLayout c = card(18);
             c.addView(caps("NO RECORDS YET"));
             TextView t = tv("Turn on the day logger and pull the strap's history. This screen fills in from the strap's own per-second records.", 14, MUT, 400);
             t.setPadding(0, dpi(8), 0, 0);
             c.addView(t);
-            col.addView(c, lp(-1, -2, 18));
+            // was: col.addView(c, lp(-1, -2, 18));      // 0.145.0 COPYH (was)
+            if (!CopyB.H) col.addView(c, lp(-1, -2, 18));      // 0.145.0 COPYH: review 145 NIT 7: copy H shows no 'NO RECORDS YET: turn on the day logger' card
             col.addView(pillButton("Open the day logger", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(HealthActivity.this, DayLogActivity.class)); } }), lp(-1, dpi(46), 14));
             col.addView(rowCard("Strap data", "Every value the strap sends while worn: link, clock, storage, firmware, events (works before the first record)",
                     new View.OnClickListener() { @Override public void onClick(View v) { StrapData.show(HealthActivity.this); } }), lp(-1, -2, 12));      // 0.74.0
@@ -2651,9 +2679,12 @@ public class HealthActivity extends Activity {
         todayHrSub = tv(shownLabel(d).replace("bpm, ", "") + (n != null && !Double.isNaN(day.restingHr) ? "  \u00b7  resting " + Math.round(day.restingHr) + " last night" : ""), 11, MUT, 400);      // 0.122.0: the night's resting rate
         todayHrSubTail = (n != null && !Double.isNaN(day.restingHr) ? "  \u00b7  resting " + Math.round(day.restingHr) + " last night" : "");
         nowCard.addView(todayHrSub, lp(-2, -2, 4));
+        { String cov = TodayModel.coverLine(day.awakeSec, day.lockedSec, d.stress3 != null ? d.stress3.stillMin : -1); if (cov != null) nowCard.addView(tv(cov, 11, MUT, 400), lp(-2, -2, 3)); }      // 0.145.0 DAILY: D2: the coverage line; D1: grey at first draw too
+        todayHrNum.setTextColor(UxKit.muted(this, shownGrey(d) ? MUT : INK));      // 0.145.0 DAILY
         nowCard.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { go(1); } });
         expandable("t_hr", nowCard, new Filler() { @Override public void fill(LinearLayout p) { fillHrNow(p); } });
         col.addView(nowCard, lp(-1, -2, 12));
+        try { DayPulse.add(this, col, day.dayStart, day.newestTs + 1); } catch (Throwable ignored) { }      // 0.145.0 BURSTS: today's 40-s pulse bursts (R26): pulse, RMSSD, breathing, quality
 
         col.addView(caps("INSIGHTS"), lp(-2, -2, 18));      // 0.65.0: wellbeing and insights on the home page (they were a card in You in 0.64.0)
         col.addView(rowCard("Wellbeing", "Sleep rhythm, calm minute, good things, if-then plans, your week, work-day load",
@@ -2677,7 +2708,8 @@ public class HealthActivity extends Activity {
         efh.addView(tv(String.format(Locale.UK, "%.1f of 21", day.effort), 13, INK, 600));
         efc.addView(efh);
         efc.addView(new TodayActivity.ZoneBar(this, day.zoneMin), lp(-1, dpi(10), 10));      // 0.122.0 (B122-R): the effort's own zones and window (it drew the 24-hour seconds)
-        efc.addView(tv("Minutes in heart-rate zones since " + hhmm(day.dayStart) + ", weighted into a 0 to 21 effort." + (day.steps > 0 ? " About " + day.steps + " steps (estimate)." : "") + (HrProfile.zonesUnreliable(this) ? " Zones from the age formula: " + HrProfile.MED_LABEL + "." : "") + " This is not WHOOP's strain.", 11, MUT, 400), lp(-2, -2, 8));
+        // was: efc.addView(tv("Minutes in heart-rate zones since " + hhmm(day.dayStart) + ", weighted into a 0 to 21 effort." + (day.steps > 0 ? " About " + day.steps + " steps (estimate)." : "") + (HrProfile.zonesUnreliable(this) ? " Zones from the age formula: " + HrProfile.MED_LABEL + "." : "") + " This is not WHOOP's strain.", 11, MUT, 400), lp(-2, -2, 8));      // 0.145.0 EFFORT (was)
+        efc.addView(tv("Minutes in heart-rate zones since " + hhmm(day.dayStart) + ", weighted into a 0 to 21 effort." + (day.motionMin > 0 ? " " + day.motionMin + " min from movement only (pulse lock lost, heart rate not trusted)." : "") + (day.steps > 0 ? " About " + day.steps + " steps (estimate)." : "") + (HrProfile.zonesUnreliable(this) ? " Zones from the age formula: " + HrProfile.MED_LABEL + "." : "") + " This is not WHOOP's strain.", 11, MUT, 400), lp(-2, -2, 8));      // 0.145.0 EFFORT
         expandable("t_effort", efc, new Filler() { @Override public void fill(LinearLayout p) { TodayModel.Day dd = data == null ? null : data.day; if (dd != null) fillEffort(p, dd); } });
         col.addView(efc, lp(-1, -2, 12));
 
@@ -2755,6 +2787,7 @@ public class HealthActivity extends Activity {
         big.addView(num);
         TextView unit = tv("  " + shownLabel(d), 14, MUT, 400);
         liveNum = num; liveUnit = unit; liveData = d;
+        num.setTextColor(UxKit.muted(this, shownGrey(d) ? MUT : INK));      // 0.145.0 DAILY: D1: the Heart tab's latest value grey after 30 s without the pulse lock
         unit.setPadding(0, 0, 0, dpi(8));
         big.addView(unit);
         big.addView(spacer());
@@ -3292,9 +3325,12 @@ public class HealthActivity extends Activity {
                 if (!l.ok()) { dynCap.setText(l.err == null ? "Nothing to draw." : (UxKit.research(HealthActivity.this) ? l.err : "The strip could not be drawn; the report itself is safe.")); dynCap.setMinLines(1); dynStrip.setVisibility(View.GONE); dynLeg.setVisibility(View.GONE); return; }
                 if (l.g != null) beatsTv.setText(l.g.beats + " beats, " + (l.g.earlyCount == 0 ? "none early" : l.g.earlyCount + " early"));
                 cleanTv.setText(EcgBoard.fmtMs(l.cleanS) + " of " + EcgBoard.fmtMs(l.totalS) + " s clean");
-                if (l.seqMs.length >= 5) discBox.addView(new EcgBoard.BeatDiscView(HealthActivity.this, l.seqMs, l.seqEarly), new LinearLayout.LayoutParams(-1, -1));
+                // was: if (l.seqMs.length >= 5) discBox.addView(new EcgBoard.BeatDiscView(HealthActivity.this, l.seqMs, l.seqEarly), new LinearLayout.LayoutParams(-1, -1));      // 0.144.0 ECGRING (was)
+                View ecgRing = null; try { ecgRing = EcgRing.view(HealthActivity.this, l.seqMs, l.seqEarly, l.avg); } catch (Throwable ignored) { }      // 0.144.0 ECGRING: this reading's own ECG round the ring (the beat disc when it cannot be drawn)
+                if (ecgRing != null) discBox.addView(ecgRing, new LinearLayout.LayoutParams(-1, -1)); else if (l.seqMs.length >= 5) discBox.addView(new EcgBoard.BeatDiscView(HealthActivity.this, l.seqMs, l.seqEarly), new LinearLayout.LayoutParams(-1, -1));      // 0.144.0 ECGRING
                 boolean anyEarly = false; for (boolean e : l.seqEarly) if (e) anyEarly = true;
-                dynCap.setText("One dot is one beat, the first at the centre. A bigger dot is a longer gap, so breathing shows as rings. Grey outlines were not measured." + (anyEarly ? " A white ring is an early beat." : ""));
+                // was: dynCap.setText("One dot is one beat, the first at the centre. A bigger dot is a longer gap, so breathing shows as rings. Grey outlines were not measured." + (anyEarly ? " A white ring is an early beat." : ""));      // 0.144.0 ECGRING (was)
+                dynCap.setText(ecgRing != null ? EcgRing.caption(EcgRing.layout(l.seqMs, l.seqEarly, EcgRing.MAX_PER_TURN), anyEarly) : "One dot is one beat, the first at the centre. A bigger dot is a longer gap, so breathing shows as rings. Grey outlines were not measured." + (anyEarly ? " A white ring is an early beat." : ""));      // 0.144.0 ECGRING: the ring's own short caption
                 EcgBoard.StripView sv = new EcgBoard.StripView(HealthActivity.this, false, 0, 170);
                 sv.setData(l.winMv, l.winQ, l.winBeats, l.winStart, 0);
                 sv.onTap = new Runnable() { @Override public void run() { openWide(r0.file); } };
@@ -3886,6 +3922,7 @@ public class HealthActivity extends Activity {
         if (!Double.isNaN(n.wasoMin) && n.woke5 >= 0) { TextView wl = tv(SleepNight.wakeLine(n), 13.5f, INK, 400); wl.setGravity(Gravity.CENTER); wl.setLineSpacing(0, 1.2f); col.addView(wl, lp(-1, -2, 10)); }      // 0.121.0 (SLP60)
         if (n.partial) { TextView pt = tv(SleepNight.partialNote(n), 12.5f, GOLD, 400); pt.setGravity(Gravity.CENTER); col.addView(pt, lp(-1, -2, 6)); }      // 0.122.0 (F5): the strap did not log part of the night
         if (!nightB.isEmpty()) { col.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 12)); TextView slg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); slg.setLineSpacing(0, 1.2f); slg.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(slg, lp(-1, -2, 8)); }
+        if (!nightB.isEmpty() && d.stagesFromV3 && d.stagesV3 != null) { String bsl = StageRingLayout.beatSourceLine(d.stagesV3.sources); if (bsl != null) { TextView bst = tv(bsl, 11.5f, MUT, 400); bst.setLineSpacing(0, 1.2f); bst.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(bst, lp(-1, -2, 6)); } }      // 0.145.0 REM: which beats staged the night (agent remhrv: the beat source moves REM by up to 10 points)
         if (d.day.napH > 0) { TextView napT = tv("Nap " + HealthModel.hmShort((long) (d.day.napH * 3600)), 13, BLUE, 600); napT.setGravity(Gravity.CENTER); col.addView(napT, lp(-1, -2, 12)); }
         if (rangeC != null) col.addView(rangeC, lp(-1, -2, 12));
         long tot = 0;
@@ -4050,6 +4087,7 @@ public class HealthActivity extends Activity {
             col.addView(so, lp(-1, -2, 12));
         }
         if (UxKit.research(this)) NightPerfusion.add(this, col, n.bedTs, n.endTs);      // 0.122.0 (B122-N2): 'Pulse-wave snapshots: N · perfusion vs usual' + chart, only with 3 runs or more
+        try { NightCpc.add(this, col, n.bedTs, n.endTs); } catch (Throwable ignored) { }      // 0.145.0 REM: 'HEART-BREATHING COUPLING · H10 · RESEARCH' (SleepCpc), only on nights with 2 h or more of H10 ECG
         // ---- this week: average sleep, sleep debt and bedtime spread
         List<TodayModel.NightStat> wk = Trends.allNights(d);
         if (wk.size() >= 2) {
