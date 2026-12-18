@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) renewed on purpose: the two reads of DayLogActivity.java go through UpdateCheckTest.un145 first (copy H's two guard lines, checked by Build145Test), so the 0.135.0 / 0.137.0 pins stand.
 // FILE VERSION 0.142.0 (16 Dec 2026): the pinned files are read with the 0.142.0 lines taken out first (UpdateCheckTest.bytes142: DayLog, MainActivity, SummaryExport, HealthActivity); no pin value changed.
 // FILE VERSION 0.141.0 (16 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 15 (0.141.0 BREATHV2: night breathing by NIGHTBR167 M1); NightBreathFuseTest.unv2 strips it back to the BREATHFUSE file (915464655d...); nothing else changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 14 (0.141.0 BREATHFUSE: night breathing with wrist-gravity windows); NightBreathFuseTest strips it back to the 0.140.0 file; nothing else changed.
@@ -280,7 +281,8 @@ public final class H10AccTest {
     static final String TAG = "// 0.137.0 ACC";
 
     static void recorderSource() throws Exception {
-        String src = H10RecTest.strip(new String(Files.readAllBytes(T.repo(SRC + "DayLogActivity.java").toPath()), StandardCharsets.UTF_8), H10RetryTest.TAG, null, null, null);      // 0.140.0: the H10RETRY insertions out first (H10RetryTest checks them)
+        // was: String src = H10RecTest.strip(new String(Files.readAllBytes(T.repo(SRC + "DayLogActivity.java").toPath()), StandardCharsets.UTF_8), H10RetryTest.TAG, null, null, null);      // 0.140.0: the H10RETRY insertions out first (H10RetryTest checks them)      // 0.145.0 COPYH (was)
+        String src = H10RecTest.strip(UpdateCheckTest.un145(new String(Files.readAllBytes(T.repo(SRC + "DayLogActivity.java").toPath()), StandardCharsets.UTF_8)), H10RetryTest.TAG, null, null, null);      // 0.145.0 COPYH: the 0.145.0 COPYH guards out first (Build145Test checks them); the 0.140.0 H10RETRY insertions out as before
         String srcAcc = H10RecTest.strip(src, H10RecTest.TAG, null, null, null);      // 0.139.0: the H10 memory backup's insertions (tagged '0.139.0 H10REC'; H10RecTest checks them) out first
         List<String> kept = new ArrayList<>(), single = new ArrayList<>(); StringBuilder blocks = new StringBuilder(); boolean in = false; int nBlocks = 0;
         for (String ln : srcAcc.split("\n", -1)) {
@@ -385,7 +387,8 @@ public final class H10AccTest {
         File[] fs = dir.listFiles(); Arrays.sort(fs);
         for (File f : fs) if (f.getName().endsWith(".java") && !f.getName().equals("H10Acc.java") && NoDeleteGuardTest.codeOf(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)).contains("H10Acc.")) users.add(f.getName());
         T.eq("only the H10 recorder uses H10Acc", Arrays.asList("DayLogActivity.java"), users);
-        String dl = T.text(SRC + "DayLogActivity.java"), insText = inserted(dl);
+        // was: String dl = T.text(SRC + "DayLogActivity.java"), insText = inserted(dl);      // 0.145.0 COPYH (was)
+        String dl = UpdateCheckTest.un145(T.text(SRC + "DayLogActivity.java")), insText = inserted(dl);      // 0.145.0 COPYH
         for (String bad : new String[] { "MainActivity", "Protocol.", "StrapLock", "puffin", "DayLog.", "StrapEvents", "0xAA" })
             T.ok("the recorder's ACC insertions name no strap code: '" + bad + "'", !NoDeleteGuardTest.codeOf(insText).contains(bad));
     }

@@ -7,13 +7,14 @@ AJ="$1"
 HERE=app/src/test/java/com/noop/mgecg
 OUT="${MG_TEST_OUT:-/tmp/mg_tests_out}"
 rm -rf "$OUT"; mkdir -p "$OUT/main" "$OUT/test" "$OUT/stub/com/noop/mgecg" || exit 2
-# stand-in for the BuildConfig class Gradle generates (copy A values; the code only reads these four)
+# stand-in for the BuildConfig class Gradle generates (copy A values; the code only reads these five; 0.145.0 COPYH: COPY_H)
 cat > "$OUT/stub/com/noop/mgecg/BuildConfig.java" <<'JAVA'
 package com.noop.mgecg;
 public final class BuildConfig {
     private BuildConfig() {}
     public static final boolean COPY_B = false;
     public static final boolean COPY_C = false;
+    public static final boolean COPY_H = false;
     public static final int VERSION_CODE = 0;
     public static final String VERSION_NAME = "ci";
 }

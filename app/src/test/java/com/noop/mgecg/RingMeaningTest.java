@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (STILLDAY) the source guard reads each file through UpdateCheckTest.un145 (the 0.145.0 lines out, as every other strip chain), so its 0.128.0 pins stand: fillStressV3 (STILLDAY rows), fillEffort / todayTab / LaneRingLayout.effort (EFFORT, BURSTS, COPYH lines) changed only by tagged lines.
+// FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) the fillSleep guard hash renewed on purpose (ae6b02c1b9a01036 -> 507f9af36d4efa34, after the review's walking-limit wording): the Sleep page's rule-16 sentence, movement-alone note, nap note and placement note (tagged lines only; Build144Test pins their text). Nothing else changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): (SLEEPPOLISH) renewed on purpose: the sphere's Recovery weights text (HR settling 0, shown, not counted; the five others / 0.95) and the guard hashes of fillRecovery (settle label + note, breathing label), fillRecoveryV2 (weight-0 parts under SHOWN, NOT COUNTED, breathing source tail, quality words) and fillSleep (settle label + note, breathing label); SleepPolishTest checks the new lines and strips HealthActivity.java back to its earlier SHA-256.
 // FILE VERSION 0.141.0 (15 Dec 2026): (DAYLIVE) the todayTab() guard hash renewed on purpose: Today's Breathing row (one added line, see GUARD). Nothing else changed.
 
@@ -576,7 +578,7 @@ public final class RingMeaningTest {
             { "HealthActivity.java", "private void fillFatigue(LinearLayout c,", "db3e9463ced619f4", "0" },
             { "HealthActivity.java", "private void fillFatigueV2(LinearLayout c,", "7d0de1d8b6b3b3ad", "0" },
             { "HealthActivity.java", "private void fillHeartWatch(LinearLayout c,", "d8b082fc222dae30", "0" },
-            { "HealthActivity.java", "private void fillSleep(LinearLayout c,", "ae6b02c1b9a01036", "0" },      // 0.141.0 (SLEEPPOLISH): hash renewed on purpose (was f0adbe72ae79eb5d): three lines, the settle row and the no-mask awake row read SleepNight.SETTLE_LABEL / settleText with SETTLE_NOTE, the breathing row SleepNight.brLabel (each old line kept as a was-comment)
+            { "HealthActivity.java", "private void fillSleep(LinearLayout c,", "507f9af36d4efa34", "0" },      // 0.144.0 REVIEWFIX: hash renewed on purpose (was 86381c9e9b7ea575): the rule-16 sentence says the walking limit as min(5 %, 90 s). 0.144.0 TEXTS: hash renewed on purpose (was ae6b02c1b9a01036): the rule-16 sentence, the movement-alone note, the nap note's up-state length and the placement note (four tagged lines, three was-lines; nothing else). 0.141.0 (SLEEPPOLISH): hash renewed on purpose (was f0adbe72ae79eb5d): three lines, the settle row and the no-mask awake row read SleepNight.SETTLE_LABEL / settleText with SETTLE_NOTE, the breathing row SleepNight.brLabel (each old line kept as a was-comment)
             { "HealthActivity.java", "private View todayTab()", "8694197d50bb8522", "0" },      // 0.141.0 (DAYLIVE): hash renewed on purpose: one line added after the 'Last night' row block, col.addView(breathRow(d), lp(-1, -2, 10)) (Today's Breathing row; DayBreathTest checks its place); nothing else in the member changed (git diff 2523a39). Before: 0.131.0 (HOMEORDER): hash renewed on purpose: the quickRow() (Start ECG + last reading) line moved from under the greeting to under the You slept card; nothing else in the member changed (git diff 2b2cce5)
             { "TrendsScreen.java", "static void show(final Activity a, final HealthModel.Data d, boolean ring)", "ac8ff9c76323af3b", "1" },      // 0.130.0 (TRENDSSTALL): hash renewed on purpose: the rhythm call left the main thread (one line out before the first render, one background-thread block in after it); nothing else in the member changed (git diff 2b2cce5)
             { "LaneRingLayout.java", "static List<Op> render(Model m,", "dd4aa5ed06709c81", "0" },      // 0.131.0 (RINGSIZE): hash renewed on purpose: the one geom( call takes m.page && labels (thicker bands on a ring page's big ring; false for every other ring, so RingOpsTest's frozen draw steps are unchanged); nothing else in the member changed (git diff 2b2cce5)
@@ -609,7 +611,8 @@ public final class RingMeaningTest {
         String base = System.getProperty("meaning.base", ""); boolean print = "1".equals(System.getProperty("meaning.print"));
         int checked = 0;
         for (String[] g : GUARD) {
-            String cur = T.text("app/src/main/java/com/noop/mgecg/" + g[0]).replace("\r\n", "\n");
+            // was: String cur = T.text("app/src/main/java/com/noop/mgecg/" + g[0]).replace("\r\n", "\n");      // 0.145.0 STILLDAY (was)
+            String cur = UpdateCheckTest.un145(T.text("app/src/main/java/com/noop/mgecg/" + g[0]).replace("\r\n", "\n"));      // 0.145.0 STILLDAY: the 0.145.0 lines out first
             String now = "*".equals(g[1]) ? cur : method(cur, g[1]);
             if ("1".equals(g[3])) {
                 int want = g[1].startsWith("private View ringPageView") ? 2 : g[1].startsWith("static void show(") ? 3 : -1;

@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) renewed on purpose: the versionName line has four forms (copy H, 'MG Heart H10', '-pro-H', first); copy H carries the same version.
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -47,11 +48,17 @@ public final class SourceGuardTest {
         boolean haveCode = vc.find();
         T.ok("versionCode found in defaultConfig", haveCode);
         int code = haveCode ? Integer.parseInt(vc.group(1)) : -1;
-        Matcher vn = Pattern.compile("versionName copyC \\? '([0-9.]+)-pro-C' : \\(copyB \\? '([0-9.]+)-pro-B' : '([0-9.]+)-pro'\\)").matcher(g);
-        T.ok("versionName line has the A, B and C forms", vn.find());
-        String ver = vn.find(0) ? vn.group(3) : "?";
-        T.eq("copy B and copy A carry the same version", ver, vn.find(0) ? vn.group(2) : "");
-        T.eq("copy C and copy A carry the same version", ver, vn.find(0) ? vn.group(1) : "");
+        // was: Matcher vn = Pattern.compile("versionName copyC \\? '([0-9.]+)-pro-C' : \\(copyB \\? '([0-9.]+)-pro-B' : '([0-9.]+)-pro'\\)").matcher(g);      // 0.145.0 COPYH (was)
+        Matcher vn = Pattern.compile("versionName copyH \\? '([0-9.]+)-pro-H' : \\(copyC \\? '([0-9.]+)-pro-C' : \\(copyB \\? '([0-9.]+)-pro-B' : '([0-9.]+)-pro'\\)\\)").matcher(g);      // 0.145.0 COPYH: renewed on purpose: four forms, H first
+        // was: T.ok("versionName line has the A, B and C forms", vn.find());      // 0.145.0 COPYH (was)
+        T.ok("versionName line has the A, B, C and H forms", vn.find());      // 0.145.0 COPYH
+        // was: String ver = vn.find(0) ? vn.group(3) : "?";      // 0.145.0 COPYH (was)
+        String ver = vn.find(0) ? vn.group(4) : "?";      // 0.145.0 COPYH
+        // was: T.eq("copy B and copy A carry the same version", ver, vn.find(0) ? vn.group(2) : "");      // 0.145.0 COPYH (was)
+        T.eq("copy B and copy A carry the same version", ver, vn.find(0) ? vn.group(3) : "");      // 0.145.0 COPYH
+        // was: T.eq("copy C and copy A carry the same version", ver, vn.find(0) ? vn.group(1) : "");      // 0.145.0 COPYH (was)
+        T.eq("copy C and copy A carry the same version", ver, vn.find(0) ? vn.group(2) : "");      // 0.145.0 COPYH
+        T.eq("copy H and copy A carry the same version", ver, vn.find(0) ? vn.group(1) : "");      // 0.145.0 COPYH
         List<String> head = new ArrayList<>(); List<Integer> codes = new ArrayList<>();
         Pattern hp = Pattern.compile("^// ([0-9]+\\.[0-9]+\\.[0-9]+) \\(versionCode (\\d+)");
         for (String line : g.split("\r?\n")) { Matcher m = hp.matcher(line); if (m.find()) { head.add(m.group(1)); codes.add(Integer.parseInt(m.group(2))); } }
@@ -68,7 +75,9 @@ public final class SourceGuardTest {
         String[] pure = { "AfScreen", "RecoveryV2", "FatigueV2", "SleepStager", "UsualRule", "LinkState", "BtStuckTracker", "Protocol", "BeatBank",
                 "RrHygiene", "SleepNight", "SleepStagerV3", "TrendStats", "Baseline", "SleepDebt", "SelfTestLogic", "DailySphere", "WakeHold",
                 "HoldRun", "LadderFit", "RailRung", "StrapCorners", "OffSkinGate",      // 0.127.0: the Scale lab's new pure classes
-                "NavRules" };      // 0.128.0: Back and notification targets
+                // was: "NavRules" };      // 0.128.0: Back and notification targets      // 0.145.0 FLATGUARD (was)
+                "NavRules",      // 0.128.0: Back and notification targets      // 0.145.0 FLATGUARD: OVERNIGHT 3: the 0.145.0 pure classes (the flat-gravity guard, the HRV steadiness line, the still test, the coupling maths)
+                "MotionSanity", "HrvSteady", "StillGate", "SleepCpc" };      // 0.145.0 FLATGUARD
         for (String cls : pure) {
             File f = T.repo("app/src/main/java/com/noop/mgecg/" + cls + ".java");
             if (!f.exists()) { T.ok(cls + " exists", false); continue; }

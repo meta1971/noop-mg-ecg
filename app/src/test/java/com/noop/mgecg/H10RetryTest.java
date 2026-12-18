@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) renewed on purpose: the read of DayLogActivity.java goes through UpdateCheckTest.un145 first (copy H's two guard lines, checked by Build145Test).
 // FILE VERSION 0.140.0 (15 Dec 2026): NEW. H10 LOGGER RESILIENCE (the owner's request of 14 Dec 10:56). H10Retry's rules (keep the session after its first ECG frame, backoff 5 / 10 / 20 / 40 /
 // 60 s, the count back to 1 after an accepted ECG start or in a new session, the log / panel words) and source guards of the recorder (DayLogActivity.java): the change is insertions only
 // (stripping the '0.140.0 H10RETRY' lines and blocks gives the 0.139.0 file byte for byte, SHA-256), failStop's first statement hands a session that has recorded to retrySetup, which
@@ -92,7 +93,8 @@ public final class H10RetryTest {
     static String strip(String src, String tag, List<String> single, int[] nBlocks, StringBuilder blocks) { return H10RecTest.strip(src, tag, single, blocks, nBlocks); }
 
     static void source() throws Exception {
-        String src = T.text(SRC + "DayLogActivity.java");
+        // was: String src = T.text(SRC + "DayLogActivity.java");      // 0.145.0 COPYH (was)
+        String src = UpdateCheckTest.un145(T.text(SRC + "DayLogActivity.java"));      // 0.145.0 COPYH
         List<String> single = new ArrayList<>(); int[] nb = { 0 }; StringBuilder blocks = new StringBuilder();
         String kept = strip(src, TAG, single, nb, blocks);
         T.eq("DayLogActivity.java with the H10RETRY insertions stripped = 0.139.0 byte for byte (SHA-256)", DAYLOG_0139_SHA, sha(kept.getBytes(StandardCharsets.UTF_8)));

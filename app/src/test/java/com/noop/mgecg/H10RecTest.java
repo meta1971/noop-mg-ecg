@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) renewed on purpose: the read of DayLogActivity.java goes through UpdateCheckTest.un145 first (copy H's two guard lines, checked by Build145Test).
 // FILE VERSION 0.142.0 (16 Dec 2026): the UNCHANGED pins are read with the 0.142.0 lines taken out first (UpdateCheckTest.bytes142); no pin value changed.
 // FILE VERSION 0.141.0 (16 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 15 (0.141.0 BREATHV2: night breathing by NIGHTBR167 M1); NightBreathFuseTest.unv2 strips it back to the BREATHFUSE file (915464655d...); nothing else changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): (SLEEPPOLISH) NightHrvCheck.java pin renewed on purpose for the candidate night-HRV line (item G; tagged 0.141.0 SLEEPPOLISH; SleepPolishTest strips it back to 0f6a6635..., the 0.138.0 file); its H10 file selection (h10FileIn, stamp) is unchanged. golden.txt follows H10FreezeTest.GOLDEN_TXT_SHA.
@@ -690,7 +691,8 @@ public final class H10RecTest {
     }
 
     static void source() throws Exception {
-        String src = strip(T.text(SRC + "DayLogActivity.java"), H10RetryTest.TAG, null, null, null);      // 0.140.0: the H10RETRY insertions out first (H10RetryTest checks them)
+        // was: String src = strip(T.text(SRC + "DayLogActivity.java"), H10RetryTest.TAG, null, null, null);      // 0.140.0: the H10RETRY insertions out first (H10RetryTest checks them)      // 0.145.0 COPYH (was)
+        String src = strip(UpdateCheckTest.un145(T.text(SRC + "DayLogActivity.java")), H10RetryTest.TAG, null, null, null);      // 0.145.0 COPYH: the 0.145.0 COPYH guards out first, then the H10RETRY insertions
         List<String> single = new ArrayList<>(); StringBuilder blocks = new StringBuilder(); int[] nb = { 0 };
         String kept = strip(src, TAG, single, blocks, nb);
         T.eq("H10REC blocks: file header, the glue", 2, nb[0]);

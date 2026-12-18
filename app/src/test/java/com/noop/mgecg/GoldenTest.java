@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (STILLDAY) golden.txt renewed on purpose: three NEW keys (Dump of StressV3.Result's new fields: stress.brTodayN = 0, stress.hrvMeasMin = 161, stress.stillMin = 391) and, from the dayval tweak (the day HRV window takes only minutes with 40 or more pairs and needs 180 pairs, was 120), three stress values: stress.hrvMin 21 -> 20, stress.days.14.mean and stress.dayMean14 22.5217 -> 22.5064; and, from OVERNIGHT 5 (ECG P1b: early-beat chains also leave the uneven check), the synthetic irregular ECG's ecg.irregular.timing.unevenOf 167 -> 165 and unevenShare .7066 -> .7152 (still uneven); every one of the other 1,570 values is unchanged.
 import java.io.File;
 import java.io.PrintWriter;
 import java.util.ArrayList;

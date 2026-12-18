@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.145.0 (17 Dec 2026): (STILLDAY) renewed on purpose: 5 (byte 108 = 0x80 in every 6th second, not every 3rd: R5 now drops a window whose lock is lost in more than 20 % of its seconds; new 5b checks that drop), 13 and 15 (the sub-line says ', N still min' after the stretches; under 5 valued still minutes 'too few still minutes (N; needs 5)' instead of today's number; the detail's today's value says what it is based on).
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141. Pins renewed on purpose: 9 and 10 (N2: a still stretch is today's when it ENDS after London midnight, and today's
 // value takes the readings of today's stretches: the 26-h still day's one stretch gives 1439 of today's readings, not 479; 23:00-01:00 is 1 of today's stretches with 119, not 0 with
 // 59); 13's sub-lines (F2: 'Now 14 a minute (live, not checked)', 'Latest ... (still 2 min to 10:00, not checked)', 'today 15.0 (not checked) from ...'; last night unlabelled), the
@@ -172,16 +173,21 @@ public final class DayBreathTest {
 
         // 5. gate-fail seconds are left out: their intervals carry a stronger 9-a-minute rhythm that would win if they were used
         int[][] b15 = beats(T0, T0 + 1800, 923, 40, 0.25), b9 = beats(T0, T0 + 1800, 923, 120, 0.15);
-        List<byte[]> r5 = new ArrayList<>(), r5x = new ArrayList<>(), r5c = new ArrayList<>();
+        // was: List<byte[]> r5 = new ArrayList<>(), r5x = new ArrayList<>(), r5c = new ArrayList<>();      // 0.145.0 STILLDAY (was)
+        List<byte[]> r5 = new ArrayList<>(), r5x = new ArrayList<>(), r5c = new ArrayList<>(), r5y = new ArrayList<>();      // 0.145.0 STILLDAY
         for (long s = T0; s < T0 + 1800; s++) {
             int i = (int) (s - T0); boolean fail = i % 3 == 0;
             byte[] f = rec(s, fail ? b9[i] : b15[i]); if (fail) f[33] = (byte) 0x30; r5.add(f);
-            byte[] g = rec(s, fail ? b9[i] : b15[i]); if (fail) g[108] = (byte) 0x80; r5x.add(g);
+            // was: byte[] g = rec(s, fail ? b9[i] : b15[i]); if (fail) g[108] = (byte) 0x80; r5x.add(g);      // 0.145.0 STILLDAY (was)
+            boolean fail6 = i % 6 == 0; byte[] g = rec(s, fail6 ? b9[i] : b15[i]); if (fail6) g[108] = (byte) 0x80; r5x.add(g);      // 0.145.0 STILLDAY: renewed on purpose: lock lost in 1 of 6 seconds (17 %, R5 keeps the window); every 3rd second (33 %) goes to r5y
+            byte[] g3 = rec(s, fail ? b9[i] : b15[i]); if (fail) { g3[108] = (byte) 0x80; g3[109] = (byte) 0x80; } r5y.add(g3);      // 0.145.0 STILLDAY
             r5c.add(rec(s, b9[i]));
         }
         DayBreath.Result d5 = run(r5, NOW), d5x = run(r5x, NOW), d5c = run(r5c, NOW);
         T.ok("5: byte 33 high nibble set: those seconds left out (15, not 9; " + valued(d5) + " of " + d5.windows.size() + " valued)", valued(d5) > 20 && allValuedNear(d5, 15, 0.5));
         T.ok("5: byte 108 = 0x80: those seconds left out (15, not 9)", valued(d5x) > 20 && allValuedNear(d5x, 15, 0.5));
+        DayBreath.Result d5y = run(r5y, NOW); T.ok("5b: R5: pulse lock lost in 1 of 3 seconds: no still window (" + d5y.windows.size() + ", dropped " + d5y.lockRejected + ")", d5y.windows.isEmpty() && d5y.lockRejected > 20);      // 0.145.0 STILLDAY
+        T.eq("5b: R5 needs 96 of 120 seconds locked", 96, StillGate.need(StillGate.LOCK_SHARE, DayBreath.WIN));      // 0.145.0 STILLDAY
         T.ok("5: control: the same 9-a-minute beats gate-ok give 9", allNear(d5c, 9, 0.5));
         List<byte[]> r5b = still15(T0, T0 + 1800); for (byte[] f : r5b) f[33] = (byte) 0x10;
         DayBreath.Result d5b = run(r5b, NOW);
@@ -300,18 +306,24 @@ public final class DayBreathTest {
 
         // 13. the words: coverage in words, no number without one to trust; the checks as the brief words them
         BreathEst.Est live = new BreathEst.Est(); live.perMin = 13.6; live.clear = true;
-        T.eq("13: sub-line, live (0.141.0 REVIEWFIX F2: renewed on purpose, the unchecked numbers labelled, last night's not)", "Now 14 a minute (live, not checked) · today 15.0 (not checked) from 1 still stretch · last night 10.3", DayBreath.subLine(d1, live, "10.3", TZ));
-        T.eq("13: sub-line, no live: the latest 2-minute value with its end time (F2: renewed on purpose)", "Latest 15 a minute (still 2 min to 10:00, not checked) · today 15.0 (not checked) from 1 still stretch · last night 10", DayBreath.subLine(d1, null, "10", TZ));
-        T.eq("13: sub-line, only wrist stretches: no number, the coverage in words", "today 1 still stretch, no clear rhythm yet", DayBreath.subLine(d6w, null, "—", TZ));
+        // was: T.eq("13: sub-line, live (0.141.0 REVIEWFIX F2: renewed on purpose, the unchecked numbers labelled, last night's not)", "Now 14 a minute (live, not checked) · today 15.0 (not checked) from 1 still stretch · last night 10.3", DayBreath.subLine(d1, live, "10.3", TZ));      // 0.145.0 STILLDAY (was)
+        T.eq("13: sub-line, live (0.145.0 STILLDAY: renewed on purpose, the still minutes after the stretches)", "Now 14 a minute (live, not checked) · today 15.0 (not checked) from 1 still stretch, 120 still min · last night 10.3", DayBreath.subLine(d1, live, "10.3", TZ));      // 0.145.0 STILLDAY
+        // was: T.eq("13: sub-line, no live: the latest 2-minute value with its end time (F2: renewed on purpose)", "Latest 15 a minute (still 2 min to 10:00, not checked) · today 15.0 (not checked) from 1 still stretch · last night 10", DayBreath.subLine(d1, null, "10", TZ));      // 0.145.0 STILLDAY (was)
+        T.eq("13: sub-line, no live: the latest 2-minute value with its end time (0.145.0 STILLDAY: renewed on purpose)", "Latest 15 a minute (still 2 min to 10:00, not checked) · today 15.0 (not checked) from 1 still stretch, 120 still min · last night 10", DayBreath.subLine(d1, null, "10", TZ));      // 0.145.0 STILLDAY
+        // was: T.eq("13: sub-line, only wrist stretches: no number, the coverage in words", "today 1 still stretch, no clear rhythm yet", DayBreath.subLine(d6w, null, "—", TZ));      // 0.145.0 STILLDAY (was)
+        T.eq("13: sub-line, only wrist stretches: no number, the coverage in words (0.145.0 STILLDAY: renewed on purpose, its still minutes)", "today 1 still stretch, 30 still min, no clear rhythm yet", DayBreath.subLine(d6w, null, "—", TZ));      // 0.145.0 STILLDAY
         T.eq("13: sub-line, the latest from yesterday (F2: renewed on purpose)", "Latest 15 a minute (still 2 min to 01:00 yesterday, not checked) · last night 11", DayBreath.subLine(d10s, null, "11", TZ));
-        T.ok("13: sub-line, two values: whole number (F2: renewed on purpose)", DayBreath.subLine(run(seg(T0, T0 + 180), NOW), null, "—", TZ).endsWith("today 15 (not checked) from 1 still stretch"));
-        T.ok("13: sub-line, many values: one decimal, stretches counted (F2: renewed on purpose)", DayBreath.subLine(d8, null, "—", TZ).endsWith("today 12.0 (not checked) from 2 still stretches"));
+        // was: T.ok("13: sub-line, two values: whole number (F2: renewed on purpose)", DayBreath.subLine(run(seg(T0, T0 + 180), NOW), null, "—", TZ).endsWith("today 15 (not checked) from 1 still stretch"));      // 0.145.0 STILLDAY (was)
+        T.ok("13: sub-line, two values in 3 still minutes: too few, no number (0.145.0 STILLDAY: renewed on purpose; was a whole number)", DayBreath.subLine(run(seg(T0, T0 + 180), NOW), null, "—", TZ).endsWith("today too few still minutes (3; needs 5)") && DayBreath.todayText(run(seg(T0, T0 + 180), NOW)).equals("—"));      // 0.145.0 STILLDAY
+        // was: T.ok("13: sub-line, many values: one decimal, stretches counted (F2: renewed on purpose)", DayBreath.subLine(d8, null, "—", TZ).endsWith("today 12.0 (not checked) from 2 still stretches"));      // 0.145.0 STILLDAY (was)
+        T.ok("13: sub-line, many values: one decimal, stretches and their still minutes counted (0.145.0 STILLDAY: renewed on purpose)", DayBreath.subLine(d8, null, "—", TZ).endsWith("today 12.0 (not checked) from 2 still stretches, 30 still min"));      // 0.145.0 STILLDAY
         T.eq("13: nothing at all", "No value yet: it needs you to keep still, awake, for 2 minutes. Tap for how it works", DayBreath.subLine(null, null, "—", TZ));
         String det = DayBreath.detail(d8, null, LiveBreathRolling.DETAIL_LABEL, LiveBreathRolling.NEEDS, "10.3", TZ);
         T.ok("13: detail lists each stretch with its times: beats and the wrist flag, beats, no rhythm", det.contains("08:00-08:10  15 a minute  beats, agrees with wrist movement\n") && det.contains("08:13-08:33  12 a minute  beats\n")
                 && det.contains("08:36-08:46  —  no clear rhythm from your beats\n") && !det.contains("a minute  wrist movement"));
         T.ok("13: detail: coverage", det.contains("Today: 3 still stretches (40 min), 2 with a value from your beats (1 of them agree with wrist movement), 1 with no clear rhythm."));
-        T.ok("13: detail: today's value", det.contains("Today's value: 12.0 a minute, the middle of 26 2-minute readings."));
+        // was: T.ok("13: detail: today's value", det.contains("Today's value: 12.0 a minute, the middle of 26 2-minute readings."));      // 0.145.0 STILLDAY (was)
+        T.ok("13: detail: today's value (0.145.0 STILLDAY: renewed on purpose, what it is based on)", det.contains("Today's value: 12.0 a minute, the middle of 26 2-minute readings, based on 30 still minutes today."));      // 0.145.0 STILLDAY
         T.ok("13: detail: live dash with the reason (0.141.0 REVIEWFIX F1: renewed on purpose)", det.startsWith("Live (last minute): — needs 1 minute of steady beats; only meaningful while you keep still\n"));
         T.ok("13: detail: last night", det.contains("Last night (asleep): 10.3 a minute"));
         String dd = DayBreath.detail(d6w, live, LiveBreathRolling.DETAIL_LABEL, "", "—", TZ);
@@ -352,13 +364,16 @@ public final class DayBreathTest {
         long m0 = t(2026, 12, 15, 23, 50), m1 = t(2026, 12, 16, 0, 20);
         DayBreath.Result dm = DayBreath.compute(seg(m0, m1), m1 - 1, m1 + 600, TZ);
         T.ok("15: 23:50-00:20, now 00:30: one stretch, today's, 29 readings, all today's (" + dm.stretches.size() + " / " + dm.stillToday() + " / " + dm.todayValued() + " / " + dm.todayCount + ")", dm.stretches.size() == 1 && dm.stillToday() == 1 && dm.todayValued() == 1 && dm.todayCount == 29 && dm.windows.size() == 29);
-        T.eq("15: its sub-line: the stretch counted, no '0 still stretches'", "Latest 15 a minute (still 2 min to 00:20, not checked) · today 15.0 (not checked) from 1 still stretch", DayBreath.subLine(dm, null, "—", TZ));
+        // was: T.eq("15: its sub-line: the stretch counted, no '0 still stretches'", "Latest 15 a minute (still 2 min to 00:20, not checked) · today 15.0 (not checked) from 1 still stretch", DayBreath.subLine(dm, null, "—", TZ));      // 0.145.0 STILLDAY (was)
+        T.eq("15: its sub-line: the stretch counted, no '0 still stretches' (0.145.0 STILLDAY: renewed on purpose)", "Latest 15 a minute (still 2 min to 00:20, not checked) · today 15.0 (not checked) from 1 still stretch, 30 still min", DayBreath.subLine(dm, null, "—", TZ));      // 0.145.0 STILLDAY
         String dmd = DayBreath.detail(dm, null, LiveBreathRolling.DETAIL_LABEL, "", "—", TZ);
         T.ok("15: its detail: listed under today, with today's value", dmd.contains("TODAY'S STILL STRETCHES (2 minutes or more)\n23:50-00:20  15 a minute  beats\n") && dmd.contains("Today: 1 still stretch (30 min), 1 with a value from your beats (0 of them agree with wrist movement).")
-                && dmd.contains("Today's value: 15.0 a minute, the middle of 29 2-minute readings.") && !dmd.contains("none yet today"));
+                // was: && dmd.contains("Today's value: 15.0 a minute, the middle of 29 2-minute readings.") && !dmd.contains("none yet today"));      // 0.145.0 STILLDAY (was)
+                && dmd.contains("Today's value: 15.0 a minute, the middle of 29 2-minute readings, based on 30 still minutes today.") && !dmd.contains("none yet today"));      // 0.145.0 STILLDAY
         DayBreath.Result dl = DayBreath.compute(seg(t(2026, 12, 15, 23, 31), t(2026, 12, 16, 0, 1)), t(2026, 12, 16, 0, 1) - 1, t(2026, 12, 16, 0, 5), TZ);
         T.ok("15: 23:31-00:01 (only its last window, 23:59-00:01, crosses midnight): today's, all 29 readings (the start rule gave none, so a value with '0 still stretches' or a stretch with 'no value today')",
-                dl.stillToday() == 1 && dl.todayValued() == 1 && dl.todayCount == 29 && DayBreath.subLine(dl, null, "—", TZ).equals("Latest 15 a minute (still 2 min to 00:01, not checked) · today 15.0 (not checked) from 1 still stretch"));
+                // was: dl.stillToday() == 1 && dl.todayValued() == 1 && dl.todayCount == 29 && DayBreath.subLine(dl, null, "—", TZ).equals("Latest 15 a minute (still 2 min to 00:01, not checked) · today 15.0 (not checked) from 1 still stretch"));      // 0.145.0 STILLDAY (was)
+                dl.stillToday() == 1 && dl.todayValued() == 1 && dl.todayCount == 29 && DayBreath.subLine(dl, null, "—", TZ).equals("Latest 15 a minute (still 2 min to 00:01, not checked) · today 15.0 (not checked) from 1 still stretch, 30 still min"));      // 0.145.0 STILLDAY
         DayBreath.Result de = DayBreath.compute(seg(t(2026, 12, 15, 23, 30), t(2026, 12, 16, 0, 0)), t(2026, 12, 16, 0, 0) - 1, t(2026, 12, 16, 0, 10), TZ);
         T.ok("15: 23:30-00:00 (ends at midnight: no second after it): yesterday's, nothing today", de.stretches.size() == 1 && de.stillToday() == 0 && de.todayValued() == 0 && de.todayCount == 0 && Double.isNaN(de.todayMedian)
                 && DayBreath.subLine(de, null, "—", TZ).equals("Latest 15 a minute (still 2 min to 00:00 yesterday, not checked)") && DayBreath.detail(de, null, LiveBreathRolling.DETAIL_LABEL, "", "—", TZ).contains("STILL STRETCHES IN THE LAST 24 HOURS (none yet today)"));

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (RULE16) unrf calls UpdateCheckTest.un144 first and v2sources reads DayLog through it, so every SHA pin stands; DayLog.NIGHT_RULE 16 renewed on purpose.
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141. unrf() is REVIEWFIX's strip-back (TAG3: its lines out, its was-lines restored); rfsources() checks that it gives
 // SleepNight / Explain / HealthActivity / RecoveryV2 / LiveHr back as git ee6a34c byte for byte (DayBreath and LiveBreathRolling, never released, are edited directly: FILE VERSION
 // lines only), N3's night check words and every code use of SleepNight.BR_NIGHT_CHECK (4: its definition, DayBreath.HOW, Explain twice). v2sources() and sources() now take the
@@ -754,7 +755,7 @@ public final class NightBreathFuseTest {
         String be = T.text(SRC + "BreathEst.java");
         T.eq("BreathEst.java = est2's file (BREATHV2 adds nothing to it; SHA-256)", BREATHEST_EST2, sha(be));
         T.ok("BreathEst.java: no BREATHV2 line", !be.contains(TAG2));
-        String dl = T.text(SRC + "DayLog.java"), sn = T.text(SRC + "SleepNight.java");
+        String dl = UpdateCheckTest.un144(T.text(SRC + "DayLog.java")), sn = T.text(SRC + "SleepNight.java");      // 0.144.0: un144 first
         T.ok("DayLog: NIGHT_RULE 15 line", dl.contains("    static final int NIGHT_RULE = 15;      // 0.141.0 BREATHV2: 15 = night breathing by NIGHTBR167 M1 (optical f^2 window clear > 8, else wrist clear > 4; the median of the hourly medians); stored nights rebuilt once\n"));
         T.ok("DayLog: rule 14 kept as a was-line", dl.contains("    // was: NIGHT_RULE = 14;      // 0.141.0 BREATHFUSE: 14 = "));
         T.eq("DayLog: one NIGHT_RULE definition", 1, count(dl, "static final int NIGHT_RULE = "));
@@ -782,6 +783,7 @@ public final class NightBreathFuseTest {
      *  back into the old line. Gives SleepNight / Explain / HealthActivity / RecoveryV2 / LiveHr as git ee6a34c byte for byte; v2sources(), sources(), SleepNightSplitTest and
      *  SleepPolishTest call it before unv2 / unpolish. */
     static String unrf(String src) {
+        src = UpdateCheckTest.un144(src);      // 0.144.0: its edits out first
         String[] ln = src.split("\n", -1); StringBuilder o = new StringBuilder(); boolean in = false, first = true;
         String was = "      // " + TAG3 + " (was)";
         for (String s : ln) {
@@ -864,7 +866,7 @@ public final class NightBreathFuseTest {
         String sn = SleepPolishTest.unpolish(unv2(unrf(T.text(SRC + "SleepNight.java")))), dl = unv2(UpdateCheckTest.un142(T.text(SRC + "DayLog.java"))), cv = T.text(SRC + "SleepChartView.java");      // 0.142.0: its DayLog lines out first;      // 0.141.0 SLEEPPOLISH: its lines out first; 0.141.0 BREATHV2: its lines out before that (v2sources checks them); 0.141.0 REVIEWFIX: its lines out before both (rfsources checks them)
         T.eq("SleepNight.java with the BREATHFUSE lines and block taken out and the was-lines restored = 0.140.0 (SHA-256)", SLEEPNIGHT_0140, sha(unfuse(sn)));
         T.eq("DayLog.java with the BREATHFUSE lines taken out and the was-line restored = 0.140.0 (SHA-256)", DAYLOG_0140, sha(unfuse(dl)));
-        T.eq("DayLog.NIGHT_RULE (0.141.0 BREATHV2: 15; the BREATHFUSE line 14 is its was-line)", 15, DayLog.NIGHT_RULE);
+        T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: renewed on purpose; un144 gives the BREATHV2 15 back)", 16, DayLog.NIGHT_RULE);      // 0.144.0 RULE16: renewed on purpose
         T.ok("DayLog: NIGHT_RULE 14 line as asked", dl.contains("    static final int NIGHT_RULE = 14;      // 0.141.0 BREATHFUSE: 14 = night breathing = optical clear windows plus wrist-gravity clear windows where optical is not clear; stored nights rebuilt once\n"));
         T.ok("DayLog: rule 13 kept as a was-line", dl.contains("    // was: NIGHT_RULE = 13;      // 0.138.0 SPLITFIX: 13 = "));
         T.eq("DayLog: one NIGHT_RULE definition", 1, count(dl, "static final int NIGHT_RULE = "));

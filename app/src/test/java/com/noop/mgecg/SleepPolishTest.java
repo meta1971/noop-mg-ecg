@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.144.0 (17 Dec 2026): (RULE16, TEXTS, REVIEWFIX) pins renewed on purpose: DayLog.NIGHT_RULE 16 (RULE16); SETTLE_NOTE 'at least 10.5 minutes' (TEXTS) and describe()'s 'at least 10.5 min' (REVIEWFIX); DayLog is read through UpdateCheckTest.un144 for the rule-14 check. Every SHA pin stands (un142 calls un144 first).
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141: sources() takes the REVIEWFIX lines out first (NightBreathFuseTest.unrf, then unv2, then unpolish), so every
 // before-hash stands except DayBreath.java's, renewed on purpose (d4660d22... -> cf2ce196...): DayBreath was edited directly by REVIEWFIX (never released: F1 HOW day / live
 // lines, F2 sub-line labels, N2 today = stretches that end after midnight, N3 night line, N5 calendar 'yesterday'). (C) also pins N10: SETTLE_WHY says 'mostly very early or very
@@ -118,7 +119,7 @@ public final class SleepPolishTest {
     static void settleWords() throws Exception {
         T.eq("A: label", "Still before sleep was called", SleepNight.SETTLE_LABEL);
         T.eq("A: short label (tight rows)", "Still before sleep", SleepNight.SETTLE_SHORT);
-        T.eq("A: the one-line note", "The strap waits about 10 minutes of stillness before it calls sleep, so this is not how fast you fell asleep.", SleepNight.SETTLE_NOTE);
+        T.eq("A: the one-line note (0.144.0 TEXTS: renewed on purpose, 'about 10' -> 'at least 10.5' minutes: the strap's 21-tick wait)", "The strap waits at least 10.5 minutes of stillness before it calls sleep, so this is not how fast you fell asleep.", SleepNight.SETTLE_NOTE);
         SleepNight.Night m = new SleepNight.Night(); m.settleMin = 10.5;
         T.eq("A: settleText 10.5 min -> '11 min' (value unchanged, rounded as before)", "11 min", SleepNight.settleText(m));
         T.eq("A: settleText without a night", "—", SleepNight.settleText(null));
@@ -132,8 +133,8 @@ public final class SleepPolishTest {
         if (n == null) return;
         T.near("A: settleMin = the state-1 wait (630 s)", 10.5, n.settleMin, 1e-9);
         String d = SleepNight.describe(n, NightBreathFuseTest.fmt("EEE d MMM HH:mm"), NightBreathFuseTest.fmt("HH:mm"));
-        T.ok("A: SLEEP REPORT: 'still 11 min before the strap called sleep (it waits about 10 min of stillness; not how fast you fell asleep)'",
-                d.contains("still 11 min before the strap called sleep (it waits about 10 min of stillness; not how fast you fell asleep)"));
+        T.ok("A: SLEEP REPORT: 'still 11 min before the strap called sleep (it waits at least 10.5 min of stillness; not how fast you fell asleep)' (0.144.0 REVIEWFIX: renewed on purpose, 'about 10' -> 'at least 10.5', as SETTLE_NOTE)",
+                d.contains("still 11 min before the strap called sleep (it waits at least 10.5 min of stillness; not how fast you fell asleep)"));      // 0.144.0 REVIEWFIX: renewed on purpose
         T.ok("A: SLEEP REPORT: no 'settled in'", !d.contains("settled in") && !d.contains("settle-in"));
         SleepNight.Night p = new SleepNight.Night(); p.bedTs = BED; p.endTs = BED + 3600; p.tibH = 1; p.tstH = 1; p.effPct = 100; p.settleMin = 4; p.partialStart = true;
         String dp = SleepNight.describe(p, NightBreathFuseTest.fmt("EEE d MMM HH:mm"), NightBreathFuseTest.fmt("HH:mm"));
@@ -514,8 +515,8 @@ public final class SleepPolishTest {
             T.eq(f[0] + " unchanged by this build (SHA-256)", f[1], sha(s));
             T.ok(f[0] + ": no SLEEPPOLISH line", !s.contains(TAG));
         }
-        T.eq("DayLog.NIGHT_RULE 15 (0.141.0 BREATHV2 raised it; SLEEPPOLISH itself changed no night rule: NightBreathFuseTest.unv2 gives the 14 back)", 15, DayLog.NIGHT_RULE);
-        T.ok("DayLog without the BREATHV2 lines: NIGHT_RULE 14, as SLEEPPOLISH left it", NightBreathFuseTest.unv2(T.text(SRC + "DayLog.java")).contains("    static final int NIGHT_RULE = 14;      // 0.141.0 BREATHFUSE:"));
+        T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: renewed on purpose; SLEEPPOLISH itself changed no night rule)", 16, DayLog.NIGHT_RULE);      // 0.144.0 RULE16: renewed on purpose
+        T.ok("DayLog without the BREATHV2 lines: NIGHT_RULE 14, as SLEEPPOLISH left it", NightBreathFuseTest.unv2(UpdateCheckTest.un144(T.text(SRC + "DayLog.java"))).contains("    static final int NIGHT_RULE = 14;      // 0.141.0 BREATHFUSE:"));
         String dl = T.text(SRC + "DayLog.java");
         T.ok("night_stats layout unchanged", dl.contains("CREATE TABLE IF NOT EXISTS night_stats (bed INTEGER PRIMARY KEY, tst_h REAL, hr_low5 REAL, rmssd REAL, skin REAL, br REAL, spo2 INTEGER)"));
         String sn = T.text(SRC + "SleepNight.java"); int b0 = sn.indexOf("// " + TAG + " begin"), b1 = sn.indexOf("// " + TAG + " end");
