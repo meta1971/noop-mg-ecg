@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.1 (19 Dec 2026): (NO62) opcode 62 (GET_AFE_PARAMETERS) leaves the allow-list: refused on every path (A970: on 19 Dec 04:15, as on 5 Dec, GET 62 reads were the last thing sent before strap A's sensor chip stopped taking its settings; Restart strap cleared it on 6 Dec).
 // FILE VERSION 0.146.0 (18 Dec 2026): (SENDGATE) NEW. F1: the one allow-list every strap command passes, whatever path builds it. Pure Java (no Android), tested off the phone.
 //
 // WHY: until 0.145.0 the app had a DENY list (MainActivity.isForbiddenOpcode) that left 14, 15, 33, 48, 61, 103, 119 and 120 open, and 17 direct writers that skipped it (CMDV 18 Dec).
@@ -14,7 +15,8 @@ public final class SendGate {
     static final int TYPE_COMMAND = 0x23;
 
     /** Allowed on every path: the opcodes of the app's live send paths (CMDV 18 Dec, code call sites of 0.145.0). */
-    static final int[] ALLOWED = { 1, 2, 3, 10, 11, 19, 20, 22, 23, 26, 34, 40, 42, 44, 62, 66, 67, 69, 76, 80, 81, 82, 84, 98, 106,
+    // was: static final int[] ALLOWED = { 1, 2, 3, 10, 11, 19, 20, 22, 23, 26, 34, 40, 42, 44, 62, 66, 67, 69, 76, 80, 81, 82, 84, 98, 106,      // 0.146.1 NO62 (was)
+    static final int[] ALLOWED = { 1, 2, 3, 10, 11, 19, 20, 22, 23, 26, 34, 40, 42, 44, 66, 67, 69, 76, 80, 81, 82, 84, 98, 106,      // 0.146.1 NO62: 62 out (A970)
             115, 116, 117, 118, 121, 123, 124, 125, 126, 127, 128, 139, 141, 145 };
     /** Allowed only when the caller says the send comes from its guarded path: 29 (the user-confirmed restart), 147 / 151 / 152 (a read probe's own send). */
     static final int[] GUARDED = { 29, 147, 151, 152 };

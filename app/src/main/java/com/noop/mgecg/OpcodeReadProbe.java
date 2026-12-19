@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.1 (19 Dec 2026): (NO62) allows(62) follows SendGate (refused since 0.146.1, A970): the 62 steps are skipped (not sent), not logged as strap silence.
 // FILE VERSION 0.111.0 (4 Dec 2026): read-only opcode probe, the second step after AfeReadProbe (0.106.0). Pure Java (no Android types except java.io.File), tested off the phone against a fake strap.
 //
 // WHY: the 0.106.0 probe sent EMPTY bodies and only opcodes named in the official app's enum. NOOP's firmware-derived command matrix (docs/PROTOCOL_COMMANDS.md, WHOOP 5/MG fw 50.42.1.0) lists
@@ -24,6 +25,7 @@ public final class OpcodeReadProbe {
 
     /** The only opcodes this probe sends. */
     static boolean allows(int op) {
+        if (op == 62 && !SendGate.allows(62, false)) return false;      // 0.146.1 NO62: 62 is refused by SendGate, so its steps are skipped here, not sent and counted as silence (review N2)
         switch (op) { case 1: case 2: case 11: case 26: case 40: case 42: case 44: case 62: case 67: case 76: case 80: case 84: case 98: case 141: case 147: case 152: return true; default: return false; }
     }
     /** For MainActivity.isForbiddenOpcode: exactly the two GET opcodes at or above 146, only inside the probe's own send (the flag is set around io.send), never from the console boxes. */

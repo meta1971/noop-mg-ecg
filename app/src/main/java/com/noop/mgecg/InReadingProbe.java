@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.1 (19 Dec 2026): (NO62) allows(62) follows SendGate (refused since 0.146.1, A970): the 62 steps are skipped (not sent), not logged as strap silence; start() refuses while 62 is refused (its 1-s reads are 62).
 // FILE VERSION 0.146.0 (18 Dec 2026): (INREAD1HZ) C2: the tracker reads 62 ch 1 set 1 every 1 s (was 2 s), the extras still every 10 s (every 10th tick, was 5th), step cap 880 (was 800; FIX146: 880, not 950, after SMOKE146 S8: a 900-s reading stops the probe near 182 KB, under the Full pull's 200,000-byte limit for this file; the cap writes an INREAD_CAP key line). Nothing else changed.
 // FILE VERSION 0.112.0 (5 Dec 2026): read-only opcode probe that runs INSIDE one ECG reading (armed by Health > You > Research and tests > RESEARCH > "Read opcodes during the next reading (read-only)"). Pure Java (no Android types except java.io.File), tested off the phone against a fake strap.
 //
@@ -46,6 +47,7 @@ public final class InReadingProbe {
 
     /** The only opcodes this probe sends. */
     static boolean allows(int op) {
+        if (op == 62 && !SendGate.allows(62, false)) return false;      // 0.146.1 NO62: 62 is refused by SendGate, so its steps are skipped here, not sent and counted as silence (review N2)
         switch (op) { case 11: case 26: case 62: case 84: case 147: case 152: return true; default: return false; }
     }
 
@@ -137,6 +139,7 @@ public final class InReadingProbe {
      * Nothing is sent before t0 + 12 s.
      */
     static synchronized InReadingProbe start(java.io.File dir, Io io, long t0, String appVersion) {
+        if (!SendGate.allows(62, false)) { lastRefusal = "off since 0.146.1: its 1-s reads are opcode 62, refused (A970)"; return null; }      // 0.146.1 NO62: not armed (review D4)
         if (active()) { lastRefusal = "an in-reading probe is already running"; return null; }
         try {
             if (!io.connected()) { lastRefusal = "the strap is not connected"; return null; }

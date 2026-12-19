@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.1 (19 Dec 2026): (NO62, AFEWATCH) NO62: windowProbe146 starts no WIN / NIGHT17 / STATE plan (they read opcode 62; nothing sent, no line); SendGate refuses 62 everywhere. AFEWATCH: after every pull afeWatch1461 runs AfeWatch on the pull's records and the event-123 sub-4 rows of its span: AFE_WATCH lines and the Home banner (AfeHealthPrefs.saveWatch) when strap's sensor chip stops taking its settings (A970).
 // FILE VERSION 0.146.0 (18 Dec 2026): (SENDGATE, D1, CATCH, PROBE62, A2, RWAIT, LEN81, NIGHTCON, B8, GLUE, RAWPAUSE) L-BLE. F1: ONE send gate: every direct write of the command characteristic (17 sites) passes SendGate.allowsFrame first (a refused frame: SENDGATE line, not written, the queued op ends), isForbiddenOpcode ends in the SendGate allow-list (14 / 15 / 33 / 48 / 61 / 103 / 119 / 120 and every custom frame type refused; 29 / 147 / 151 / 152 only on their guarded paths, decided when the frame is queued), the five 119 buttons are no longer added. D1: the raw capture sends 81 [02][u32 LE ms] (at most 600 s a send, again every 590 s while it runs) and checks its stop (82 reply result 1, else once more). The SpO2 window jobs after every pull (A1 catch, A5 slot test, B4 report capture: one exact alarm 7102), the window probes (A3 T-60 / T+10, NIGHT17; B6 PACK; B8 STATE at live wrist / charger / battery events), A4 awake test, A2 15-min night pulls and no pull next to a planned catch, B7 decode self-check, B1 night console, the timed captures' hold of other paths' 81 / 82 / 106, the reading start waiting (shown, cancellable) for a capture that ends within 122 s, the reading's 81 length worked out when it is sent, GuidedTest.Hooks and BatteryRunner.Host, statics for HealthActivity (spo2CatchSetEnabled / Status / AwakeTest / A4Passed, guidedHooks, slotTestArm, requestWindowProbe). No new strap write opcode; copy H: every entry returns first. FIX146 (reviews 146 + SMOKE146): guided scoring on a worker; window jobs and their probes stand aside while a guided window test runs; the TRI-GO / lead-run press never waits and no capture starts during a shared-start countdown; a re-sent raw 81 that started a timer gets 106 again; a reading pauses the raw capture (its own 82) and resumes it after; the guided pull interval expires (planned end + 30 min) and is cleared at start without a run; A4 counted over consecutive pulls; a late capture closer never re-arms holds; a live event 120 / WRIST_ON recomputes the report job only (stale / missing plan recomputed); READING_R20_CUT; the TX lines after the gate; one wake lock per request kind.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H (MG Heart H10, BuildConfig.COPY_H) never scans for, connects to, pairs with or pulls from a WHOOP strap: one guard line returns at once at each entry (connectBondedResearchStrap, scan, runPassiveAdvertScan, startLinkHost, requestPull, requestPullUser) and right before each connectGatt / startScan / createBond call. COPY_H is a compile-time false in copies A, B and C, so their code is unchanged (Build145Test: the file without the 0.145.0 lines = the file before this build, and every 0.145.0 line here is such a guard).
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST) one line at the end of the startup-diag thread (initRawLogFile): SelfTest.autoRunIfDue(this), the self-test run once per update; tagged '// 0.142.0 AUTOTEST' (UpdateCheckTest.un142 strips it: the 0.141.0 file byte for byte). No strap, BLE or storage change.
@@ -12269,6 +12270,7 @@ public class MainActivity extends NewLookActivity {
             night17_146(c, p, snap, nowMs);
             planJobs146(c, p, nowS, nowMs);
             decodeCheck146(c, snap, nowMs);
+            afeWatch1461(c, snap);      // 0.146.1 AFEWATCH: is the sensor chip still taking its settings (A970)
             spo2Calc146(snap);      // 0.146.0 SPO2CALC: A7 rows of this pull's red / infrared seconds (catches, A4, slot test, guided captures) for the Rest card and the export
         } catch (Throwable t) { logRaw("CATCH_ERROR after the pull: " + t); }
         mainH.post(() -> { try { GuidedTest.afterPull(guidedHooks(MainActivity.this)); } catch (Throwable t) { logRaw("GTEST_ERROR afterPull " + t); } });
@@ -12501,6 +12503,30 @@ public class MainActivity extends NewLookActivity {
         for (DecodeCheck.Result r : rs) if (r.n > 0) appendFile146(DecodeCheck.FILE, DecodeCheck.CSV_HEADER, DecodeCheck.csvRow(nowMs, r));
     }
 
+    // 0.146.1 AFEWATCH begin
+    /** 0.146.1 (A970): AfeWatch on this pull's records and the event-123 sub-4 rows of its span (state between pulls in prefs afe_watch); AFE_WATCH lines; a flag sets the Home banner
+     *  (AfeHealthPrefs, hidden after Restart strap), a cleared flag sets the state back to OK. Database thread; sends nothing. */
+    private void afeWatch1461(Context c, java.util.List<byte[]> snap) {
+        try {
+            long[] span = Spo2Glue.r18Span(snap);
+            if (span == null) return;
+            android.content.SharedPreferences sp = c.getSharedPreferences(AfeWatch.PREFS, android.content.Context.MODE_PRIVATE);
+            AfeWatch.State st = AfeWatch.State.decode(sp.getString("state", ""));
+            String re = AfeWatch.rearm(st, c.getSharedPreferences(AfeHealthPrefs.P, android.content.Context.MODE_PRIVATE).getLong("restart_ms", 0L));      // review B3: Restart strap re-arms
+            if (re != null) logRaw(re);
+            long judgeFrom = span[1] - 2L * 86400L, pend = AfeWatch.oldestPending(st);      // review N5: 2 days at most; review R2: back to the oldest pending change
+            long from = Math.max(judgeFrom, pend > 0L ? Math.min(span[0], pend) : span[0]) - AfeWatch.MATCH_S - 2L;
+            java.util.List<Long> s4 = new java.util.ArrayList<Long>();
+            for (StrapEvents.Raw r : StrapEvents.raw(c, 123, from, span[1] + AfeWatch.MATCH_S + 2L, 20000)) if (AfeWatch.isSub4(r.in)) s4.add(r.ts);
+            AfeWatch.Out o = AfeWatch.step(st, snap, s4, System.currentTimeMillis(), judgeFrom);
+            sp.edit().putString("state", st.encode()).apply();
+            for (String l : o.lines) logRaw(l);
+            if (o.startFlag || o.cleared || (st.flagged && o.refresh))      // review B1: the state after the whole pull; fresh evidence refreshes the banner
+                AfeHealthPrefs.saveWatch(c, st.flagged, st.flagged ? AfeWatch.banner(ExportMark.copyLetter(c), st.flagTs) : "");
+        } catch (Throwable t) { logRaw(AfeWatch.TOKEN + " error " + t); }
+    }
+
+    // 0.146.1 AFEWATCH end
     /** 0.146.0 (A7, wave 3): the phone's SpO2 from this pull's R20 red / infrared seconds (Spo2Calc, 'formula not yet checked'), appended to spo2_calc.csv (TestFiles exports it as
      *  mg_spo2_calc.csv; HealthActivity's Rest SpO2 card reads it beside the strap's byte 82) with one SPO2_CALC key line. Nothing without such seconds. Database thread; append only. */
     private void spo2Calc146(java.util.List<byte[]> snap) {
@@ -12517,6 +12543,7 @@ public class MainActivity extends NewLookActivity {
     // ---------------------------------------------------------------- A3 / B6 / B8: window probes
     private String windowProbe146(String plan, String trigger, boolean duringCap) {
         if (BuildConfig.COPY_H) return "copy H uses no strap";
+        if (WindowProbe.off1461(plan)) return WindowProbe.OFF1461;      // 0.146.1 NO62: the WIN / NIGHT17 / STATE plans read opcode 62 (A970): not started, no line
         String b = !linked146() ? "not connected" : busyWhy146(duringCap, false);
         String r = b.isEmpty() ? WindowProbe.start(windowIo146(duringCap), plan, trigger) : b;
         if (!r.isEmpty()) logRaw(WindowProbe.TOKEN + " plan=" + plan + " trigger=" + WindowProbe.clean(trigger) + " not_started=" + WindowProbe.clean(r));
@@ -12776,6 +12803,7 @@ public class MainActivity extends NewLookActivity {
             if (BuildConfig.COPY_H) return 1;
             MainActivity m = link146();
             if (m == null || !m.linked146()) return 1;
+            if (WindowProbe.off1461(kind)) return 3;      // 0.146.1 NO62: an off plan is refused (review N1), not 'busy'
             if (GuidedTest.P_WIN.equals(kind) || GuidedTest.P_STATE.equals(kind) || GuidedTest.P_PACK.equals(kind)) return m.windowProbe146(kind, "GTEST", false).isEmpty() ? 0 : 2;
             if (!m.busyWhy146(false, false).isEmpty()) return 2;
             if (GuidedTest.P_BATT.equals(kind)) { m.sendPuffinPayload(26, new byte[0], "GET_BATTERY_LEVEL [GTEST]"); return 0; }

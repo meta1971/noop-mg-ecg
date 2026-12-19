@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.1 (19 Dec 2026): (NO62) off1461 / OFF1461: the WIN, NIGHT17 and STATE plans read opcode 62 and are off (MainActivity asks before it starts one; PACK = 151 only stays). The plans and the engine are unchanged.
 // FILE VERSION 0.146.0 (18 Dec 2026): (PROBE62) NEW. A3 / B6 / B8: read-only front-end reads around the strap's SpO2 windows, once a night, for the battery pack and at wrist / charger
 // events. The OpcodeReadProbe pattern: pure Java (no Android types), its own Io, one GET at a time, tested off the phone against a fake strap. Nothing is ever written to the strap.
 //
@@ -80,6 +81,11 @@ public final class WindowProbe {
 
     private static Step afe(int ch, int set) { return new Step(62, afeBody(ch, set), "GET_AFE_PARAMETERS(62) ch " + ch + " set " + set, ch, set); }
 
+    // 0.146.1 NO62 begin
+    /** 0.146.1 (A970): the plans that read opcode 62 are off (SendGate refuses 62 on every path); PACK (151 only) stays. */
+    static final String OFF1461 = "off since 0.146.1: opcode 62 reads are not sent (A970)";
+    static boolean off1461(String planName) { return WIN.equals(planName) || NIGHT17.equals(planName) || STATE.equals(planName); }
+    // 0.146.1 NO62 end
     /** The steps of a plan (empty for an unknown name). */
     static java.util.List<Step> plan(String name) {
         java.util.List<Step> s = new java.util.ArrayList<Step>();
