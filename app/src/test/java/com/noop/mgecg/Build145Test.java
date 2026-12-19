@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.1 (19 Dec 2026): (VERSION) renewed on purpose: the version check reads 0.146.1 / 271.
 // FILE VERSION 0.146.0 (18 Dec 2026): (VERSION) renewed on purpose: the version check reads 0.146.0 / 270 (the 0.145.0 history line stays under the 0.146.0 one). No other check changed.
 // FILE VERSION 0.145.0 (17 Dec 2026): NEW. The guards and checks of build 0.145.0 (versionCode 269), which supersedes the never-uploaded 0.144.0 and contains all of it. Synthetic data only.
 import java.nio.charset.StandardCharsets;
@@ -131,7 +132,8 @@ public final class Build145Test {
         // ---- (3) version
         String bg = T.text("app/build.gradle");
         // was: T.ok("version 0.145.0, code 269, four names", bg.contains("versionCode 269") && bg.contains("'0.145.0-pro'") && bg.contains("'0.145.0-pro-B'") && bg.contains("'0.145.0-pro-C'") && bg.contains("'0.145.0-pro-H'"));      // 0.146.0 VERSION (was)
-        T.ok("version 0.146.0, code 270, four names (0.146.0 VERSION: renewed on purpose; 0.146.0 contains all of 0.145.0)", bg.contains("versionCode 270") && bg.contains("'0.146.0-pro'") && bg.contains("'0.146.0-pro-B'") && bg.contains("'0.146.0-pro-C'") && bg.contains("'0.146.0-pro-H'"));      // 0.146.0 VERSION
+        // was: T.ok("version 0.146.0, code 270, four names (0.146.0 VERSION: renewed on purpose; 0.146.0 contains all of 0.145.0)", bg.contains("versionCode 270") && bg.contains("'0.146.0-pro'") && bg.contains("'0.146.0-pro-B'") && bg.contains("'0.146.0-pro-C'") && bg.contains("'0.146.0-pro-H'"));      // 0.146.0 VERSION      // 0.146.1 VERSION (was)
+        T.ok("version 0.146.1, code 271, four names (0.146.0 VERSION: renewed on purpose; 0.146.0 contains all of 0.145.0)", bg.contains("versionCode 271") && bg.contains("'0.146.1-pro'") && bg.contains("'0.146.1-pro-B'") && bg.contains("'0.146.1-pro-C'") && bg.contains("'0.146.1-pro-H'"));      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)
         T.ok("history: the 0.145.0 line first, the 0.144.0 line under it", bg.indexOf("\n// 0.145.0 (versionCode 269): ") > 0 && bg.indexOf("// 0.145.0 (versionCode 269): ") < bg.indexOf("// 0.144.0 (versionCode 268): "));
         String hl = bg.substring(bg.indexOf("// 0.145.0 (versionCode 269): "), bg.indexOf('\n', bg.indexOf("// 0.145.0 (versionCode 269): ")));
         for (String w : new String[] { "Do items 1-3 in the build", "Maybe an idea to make an Apk just for the H10", "Look deeper on all fronts", "supersedes", "never-uploaded 0.144.0", "STILLDAY", "BURSTS", "EFFORT", "COPYH", "FREEZE", "KNOWN RISKS" })

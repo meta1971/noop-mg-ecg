@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.1 (19 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.146.1 / 271; tagged() reads the file with the 0.146.1 lines out first (UpdateCheckTest.un1461).
 // FILE VERSION 0.146.0 (18 Dec 2026): (VERSION) NEW. The guards of build 0.146.0 (versionCode 270): (1) un146 unit cases; (2) every file 0.146.0 touches, main and test, with the 0.146.0 lines out
 //   (UpdateCheckTest.un146) = git e83c46c byte for byte (SHA-256); (3) FILE VERSION 0.146.0 headers on the new files; (4) deny-lists: no strap, BLE, database-write, prefs-write or file-write call in the
 //   0.146.0 lines of the files outside the strap link (named exemptions only), none in the new files (append-only file writers), the old display texts only in was-lines; (5) files that must stay
@@ -95,7 +96,8 @@ public final class Build146Test {
     /** The code of the 0.146.0 lines of a file (tagged lines and block lines; not the was-lines, not the headers), the tag comment and comment lines dropped. */
     static String tagged(String t) {
         StringBuilder b = new StringBuilder(); boolean in = false;
-        for (String l : t.split("\n", -1)) {
+        // was: for (String l : t.split("\n", -1)) {      // 0.146.1 VERSION (was)
+        for (String l : UpdateCheckTest.un1461(t).split("\n", -1)) {      // 0.146.1 VERSION: the 0.146.1 lines out first (renewed on purpose)
             if (l.startsWith("// FILE VERSION 0.146.0")) continue;
             if (l.matches("\\s*// 0\\.146\\.0 [A-Z0-9]+ begin\\s*")) { in = true; continue; }
             if (l.matches("\\s*// 0\\.146\\.0 [A-Z0-9]+ end\\s*")) { in = false; continue; }
@@ -170,9 +172,11 @@ public final class Build146Test {
 
         // ---- (6) version
         String bg = T.text("app/build.gradle");
-        T.ok("version 0.146.0, code 270, four names", bg.contains("versionCode 270") && bg.contains("'0.146.0-pro'") && bg.contains("'0.146.0-pro-B'") && bg.contains("'0.146.0-pro-C'") && bg.contains("'0.146.0-pro-H'"));
+        // was: T.ok("version 0.146.0, code 270, four names", bg.contains("versionCode 270") && bg.contains("'0.146.0-pro'") && bg.contains("'0.146.0-pro-B'") && bg.contains("'0.146.0-pro-C'") && bg.contains("'0.146.0-pro-H'"));      // 0.146.1 VERSION (was)
+        T.ok("version 0.146.1, code 271, four names", bg.contains("versionCode 271") && bg.contains("'0.146.1-pro'") && bg.contains("'0.146.1-pro-B'") && bg.contains("'0.146.1-pro-C'") && bg.contains("'0.146.1-pro-H'"));      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)
         { String vn = "", vc = ""; for (String l : bg.split("\n")) { if (l.trim().startsWith("versionName copyH ?")) vn = l; if (l.contains("targetSdk 34; versionCode")) vc = l; }
-          T.ok("defaultConfig: the versionName line holds only 0.146.0 and the versionCode line 270 (" + vc.trim() + ")", vn.contains("'0.146.0-pro'") && !vn.contains("0.145.0") && vc.trim().endsWith("versionCode 270")); }
+          // was: T.ok("defaultConfig: the versionName line holds only 0.146.0 and the versionCode line 270 (" + vc.trim() + ")", vn.contains("'0.146.0-pro'") && !vn.contains("0.145.0") && vc.trim().endsWith("versionCode 270")); }      // 0.146.1 VERSION (was)
+          T.ok("defaultConfig: the versionName line holds only 0.146.1 and the versionCode line 271 (" + vc.trim() + ")", vn.contains("'0.146.1-pro'") && !vn.contains("0.146.0") && vc.trim().endsWith("versionCode 271")); }      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)
         T.ok("history: the 0.146.0 line first, the 0.145.0 line under it", bg.indexOf("\n// 0.146.0 (versionCode 270): ") > 0 && bg.indexOf("// 0.146.0 (versionCode 270): ") < bg.indexOf("// 0.145.0 (versionCode 269): "));
         String hl = bg.substring(bg.indexOf("// 0.146.0 (versionCode 270): "), bg.indexOf('\n', bg.indexOf("// 0.146.0 (versionCode 270): ")));
         for (String w : new String[] { "Build 146.0", "recommended set", "SendGate", "Spo2Catch", "GuidedTest", "Spo2Night", "Spo2Calc", "formula not yet checked", "FREEZE", "KNOWN RISKS", "no INTERNET" })

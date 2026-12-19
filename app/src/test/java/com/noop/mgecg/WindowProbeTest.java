@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.1 (19 Dec 2026): (NO62) renewed on purpose: 62 refused by SendGate (A970); off1461 covers WIN / NIGHT17 / STATE, PACK reads no 62.
 // FILE VERSION 0.146.0 (18 Dec 2026): (PROBE62) NEW. WindowProbe against a fake strap: the four plans (WIN 20, NIGHT17 17, PACK 1, STATE 13) with their exact GET bodies, the whitelist and
 // GET-only bodies, one command at a time in order, the csv lines (header, values, echo check, 151 masked), the 151 / 152 guard only inside the probe's own send, the stops (3 silent steps,
 // busy, a send that throws, a dropped link), one probe at a time, the B8 event triggers.
@@ -81,7 +82,10 @@ public final class WindowProbeTest {
         T.ok("62 channel 9 / setting 25 refused", !WindowProbe.permitted(62, WindowProbe.afeBody(9, 1)) && !WindowProbe.permitted(62, WindowProbe.afeBody(1, 25)));
         T.ok("84 / 151 / 152 need [01]; 34 empty; null refused", !WindowProbe.permitted(84, new byte[] { 0 }) && !WindowProbe.permitted(151, new byte[] { 1, 1 }) && !WindowProbe.permitted(34, new byte[] { 0 }) && WindowProbe.permitted(34, new byte[0]) && !WindowProbe.permitted(62, null));
         T.ok("a non-whitelisted opcode is refused whatever its body", !WindowProbe.permitted(119, new byte[] { 1 }) && !WindowProbe.permitted(147, new byte[] { 1 }));
-        T.ok("every whitelisted opcode passes SendGate (151 / 152 guarded)", SendGate.allows(34, false) && SendGate.allows(62, false) && SendGate.allows(84, false) && SendGate.allows(151, true) && SendGate.allows(152, true));
+        // was: T.ok("every whitelisted opcode passes SendGate (151 / 152 guarded)", SendGate.allows(34, false) && SendGate.allows(62, false) && SendGate.allows(84, false) && SendGate.allows(151, true) && SendGate.allows(152, true));      // 0.146.1 NO62 (was)
+        T.ok("every whitelisted opcode but 62 passes SendGate (151 / 152 guarded; 62 refused since 0.146.1)", SendGate.allows(34, false) && !SendGate.allows(62, false) && SendGate.allows(84, false) && SendGate.allows(151, true) && SendGate.allows(152, true));      // 0.146.1 NO62: renewed on purpose
+        T.ok("0.146.1 NO62: WIN / NIGHT17 / STATE off (they read 62), PACK not, unknown not", WindowProbe.off1461(WindowProbe.WIN) && WindowProbe.off1461(WindowProbe.NIGHT17) && WindowProbe.off1461(WindowProbe.STATE) && !WindowProbe.off1461(WindowProbe.PACK) && !WindowProbe.off1461("X") && !WindowProbe.off1461(null));      // 0.146.1 NO62
+        boolean pack62 = false; for (WindowProbe.Step s : WindowProbe.plan(WindowProbe.PACK)) pack62 |= s.op == 62; T.ok("0.146.1 NO62: the plan left on (PACK) reads no 62", !pack62);      // 0.146.1 NO62
         T.ok("file name probe62_<yyyyMMdd>.csv", WindowProbe.fileName(1797000000000L).matches("probe62_20[0-9]{6}\\.csv"));
     }
 

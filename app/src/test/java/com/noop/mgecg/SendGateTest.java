@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.1 (19 Dec 2026): (NO62) renewed on purpose: 62 is off the allow-list (A970); the probes' own 62 steps are refused (new check), the rest of the probe check as before.
 // FILE VERSION 0.146.0 (18 Dec 2026): (SENDGATE) NEW. DELTA (BLE N5): non-frame bytes are refused (fail closed); the builders all give AA 01 frames. F1 SendGate: the allow-list is exactly the BRIEF's (CMDV call-site census of 0.145.0), the guarded four pass only on their path, every
 // newly refused opcode is refused, frames are judged by type 0x23 and opcode byte 10 as Protocol / MainActivity build them, custom frame types are refused; MainActivity scan: every literal
 // opcode in a live (non-dev-view) send path is allowed, every refused literal sits in a dev-view method listed here, the read probes' own lists pass with their guard.
@@ -19,7 +20,8 @@ public final class SendGateTest {
 
     static final String SRC = "app/src/main/java/com/noop/mgecg/";
     /** BRIEF 0.146.0: the allow-list (CMDV, code call sites). */
-    static final int[] BRIEF_ALLOWED = { 1, 2, 3, 10, 11, 19, 20, 22, 23, 26, 34, 40, 42, 44, 62, 66, 67, 69, 76, 80, 81, 82, 84, 98, 106, 115, 116, 117, 118, 121, 123, 124, 125, 126, 127, 128, 139, 141, 145 };
+    // was: static final int[] BRIEF_ALLOWED = { 1, 2, 3, 10, 11, 19, 20, 22, 23, 26, 34, 40, 42, 44, 62, 66, 67, 69, 76, 80, 81, 82, 84, 98, 106, 115, 116, 117, 118, 121, 123, 124, 125, 126, 127, 128, 139, 141, 145 };      // 0.146.1 NO62 (was)
+    static final int[] BRIEF_ALLOWED = { 1, 2, 3, 10, 11, 19, 20, 22, 23, 26, 34, 40, 42, 44, 66, 67, 69, 76, 80, 81, 82, 84, 98, 106, 115, 116, 117, 118, 121, 123, 124, 125, 126, 127, 128, 139, 141, 145 };      // 0.146.1 NO62: 62 out (A970)
     static final int[] BRIEF_GUARDED = { 29, 147, 151, 152 };
     /** BRIEF / SPEC F1: the opcodes refused from 0.146.0 that were open before (or in dev-view paths). */
     static final int[] NEWLY_REFUSED = { 14, 15, 33, 48, 61, 63, 68, 79, 97, 103, 107, 108, 119, 120, 146, 153, 154, 160 };
@@ -83,9 +85,11 @@ public final class SendGateTest {
     }
 
     static void probes() {
+        T.ok("0.146.1 NO62: opcode 62 refused on both paths, as a frame too", !SendGate.allows(62, false) && !SendGate.allows(62, true) && !SendGate.allowsFrame(new byte[] { (byte) 0xAA, 1, 16, 0, 0, 1, 0, 0, 0x23, 5, 62, 2, 0, 0, 0, 1, 0, 0, 0 }, false));      // 0.146.1 NO62
         int bad = 0; StringBuilder who = new StringBuilder();
         for (int op = 0; op < 256; op++) {
             boolean g = op == 147 || op == 151 || op == 152;
+            if (op == 62) continue;      // 0.146.1 NO62: the probes keep their 62 steps, SendGate refuses them (checked below)
             if (OpcodeReadProbe.allows(op) && !SendGate.allows(op, g)) { bad++; who.append(" OpcodeReadProbe:").append(op); }
             if (InReadingProbe.allows(op) && !SendGate.allows(op, g)) { bad++; who.append(" InReadingProbe:").append(op); }
             if (WindowProbe.allows(op) && !SendGate.allows(op, g)) { bad++; who.append(" WindowProbe:").append(op); }
