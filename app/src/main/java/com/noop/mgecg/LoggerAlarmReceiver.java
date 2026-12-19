@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (CATCH, GTEST) the two new exact alarms (LoggerAlarm 7102 SPO2_CATCH, 7103 GTEST_TICK) are dispatched first by their action (MainActivity.spo2CatchAlarm / gtestAlarm) and return: they do not re-arm or run the 15-minute work, which keeps its own alarm and its steps in the same order.
 // FILE VERSION 0.140.0 (15 Dec 2026): each run also leaves a 'LOGGER_ALARM ...' line in the app log (LoggerWatch decides: every run that finds the service restarted, no strap link loop,
 //   a late alarm or a good link without pulls; otherwise once an hour), held in preferences (loggerwatch / held) while no screen holds the link loop and written by the next run that has
 //   one. 14 Dec: copies B and C were silent 16:34-20:48 with nothing in their export to say why. It also asks MainActivity to stop a timed raw motion capture that is past its time
@@ -14,6 +15,7 @@ import android.content.SharedPreferences;
 /** Every 15 minutes: note that the alarm ran, read why the process last ended, start the logger service if it is not running, check for stale data, arm the next alarm. */
 public class LoggerAlarmReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
+        if (dispatch146(c, i)) return;      // 0.146.0 CATCH: the SpO2 window job and guided-test alarms (their own action), not the 15-minute work
         final PendingResult pr = goAsync();
         final Context app = c.getApplicationContext();
         new Thread(new Runnable() {
@@ -38,6 +40,17 @@ public class LoggerAlarmReceiver extends BroadcastReceiver {
         }, "logger-alarm").start();
     }
 
+    // 0.146.0 CATCH begin
+    /** 0.146.0: true when the intent is one of the two new alarms (handled here, on the main thread: MainActivity posts the work to the screen that holds the strap link). */
+    static boolean dispatch146(Context c, Intent i) {
+        String act = i == null ? null : i.getAction();
+        if (act == null) return false;
+        Context app = c.getApplicationContext();
+        if (LoggerAlarm.ACTION_CATCH.equals(act)) { try { MainActivity.spo2CatchAlarm(app); } catch (Throwable ignored) { } return true; }
+        if (LoggerAlarm.ACTION_GTEST.equals(act)) { try { MainActivity.gtestAlarm(app); } catch (Throwable ignored) { } return true; }
+        return false;
+    }
+    // 0.146.0 CATCH end
     /** 0.140.0: the LOGGER_ALARM line (LoggerWatch). Held lines go out first, as soon as a screen holds the link loop. Never throws. */
     static void watch(Context app) {
         try {

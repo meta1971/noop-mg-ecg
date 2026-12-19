@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (B9PULL) the Full pull of one reading also carries the ECG test battery's own files of that reading's session (BatteryRunner.pullMembers: battery_truth_ / battery_frames_ / battery_score_<session>.csv, battery_bank.csv, battery_run.csv, each up to 4 MB) and the guided tests' files (test_<id>_<start>.csv, _score.txt) written from 2 h before the reading to a day after it (up to 2 MB each), with one manifest line. Read only; no other file changes.
+// FILE VERSION 0.146.0 (18 Dec 2026): (C1, B9EXPORT) every Full pull (one reading, the lead-run pull through LeadPull, and Send all new) also carries events_db.csv: this copy's own strap events from daylog.db for the reading (60 s before its start to 900 s after it, every id; the columns of the export's mg_strap_events.csv), so 118 / 119 reach the pull in copies B and C too; build() adds the ECG test battery's battery_*.csv files of the reading (TestFiles.pullMembers). Nothing is sent to the strap; no file, column or folder renamed.
 // FILE VERSION 0.129.0 (10 Dec 2026, review fix S 6): the unknown_frames_ files of the reading's days are read from their zip too when packed (the day window no
 //   longer has to match KeepRules.keepFramesDay).
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) the app logs the nightly archive packed are read from their zip too (same write-time window, name order with the folder's),
@@ -188,11 +190,77 @@ final class ReadingPull {
             byte[] rn = out.get("reading_notes.txt");
             if (rn != null && iv != null) { String ns = new String(rn, "UTF-8"); out.put("reading_notes.txt", (ns + (ns.endsWith("\n") ? "" : "\n") + stNote + "," + CrossChecks.INTEGRITY_KEY + "," + iv.replace(',', ';') + "\n").getBytes("UTF-8")); }
         } catch (Throwable ignored) { }
+        // 0.146.0 B9EXPORT begin
+        // FIX146 (review R3): the battery files go in once, from the B9PULL block below (BatteryRunner.pullMembers: this reading's own session files); the date-window battery_*.csv
+        // (TestFiles.pullMembers) put unrelated files into the next day's pulls and a second manifest line, so it is no longer added here.
+        // 0.146.0 B9EXPORT end
+        // 0.146.0 B9PULL begin
+        try {      // the battery session's own files of this reading (BatteryRunner, P3) and the guided tests' files around it (GuidedTest, P4); names already in the pull are kept
+            int nb = 0, nt = 0;
+            for (Map.Entry<String, byte[]> e : BatteryRunner.pullMembers(dir, (long) t0).entrySet()) if (!out.containsKey(e.getKey())) { out.put(e.getKey(), e.getValue()); nb++; }
+            File[] tf = dir.listFiles();
+            if (tf != null) { Arrays.sort(tf); for (File f : tf) { String n = f.getName(); long mt = f.lastModified() / 1000L; if (TestFiles.isTest(n) && !out.containsKey(n) && f.length() < 2000000L && mt >= t0 - 7200 && mt - 86400 <= t1) { out.put(n, Files.readAllBytes(f.toPath())); nt++; } } }
+            if (nb + nt > 0) { byte[] mf = out.get("manifest.txt"); if (mf != null) out.put("manifest.txt", (new String(mf, "UTF-8") + "research files (0.146.0): " + nb + " of the ECG test battery's session, " + nt + " of the guided tests\n").getBytes("UTF-8")); }
+            if (nb > 0) { byte[] rd = out.get("README.txt"); if (rd != null) out.put("README.txt", (new String(rd, "UTF-8") + TestFiles.PULL_README).getBytes("UTF-8")); }      // FIX146: the README line once, with the session's files
+        } catch (Throwable ignored) { }
+        // 0.146.0 B9PULL end
         return out;
     }
 
     private static long parseLong(String s) { try { return Long.parseLong(s); } catch (NumberFormatException e) { return -1; } }
 
+    // 0.146.0 C1 begin
+    /** 0.146.0 (C1): events_db.csv = this copy's own strap events from daylog.db (table strap_events, every id) for one reading: strap time from EV_BEFORE_S before its start to
+     *  EV_AFTER_S after it (to EV_TAIL_S after its end when the reading is longer); the columns of the export's mg_strap_events.csv (SummaryExport.Rows.EVENT_HEADER, rows by
+     *  Rows.dbEventRow, src db). Why (SPEC C1, OBSERVED): every copy stores 118 / 119 in the table, but the log-based events.txt of copies B and C held none. Read only. */
+    static final long EV_BEFORE_S = 60L, EV_AFTER_S = 900L, EV_TAIL_S = 60L;
+    static final int EV_MAX_ROWS = 20000;
+
+    /** Pure: {from, to} strap seconds of the events window from manifest.txt ('reading start (strap time, unix): ' and 'reading end: '), or null when the start is not there. */
+    static long[] eventWindow(String manifest) {
+        if (manifest == null) return null;
+        long t0 = numAfter(manifest, "reading start (strap time, unix): "), t1 = numAfter(manifest, "\nreading end: ");
+        if (t0 <= 0L) return null;
+        return new long[] { t0 - EV_BEFORE_S, Math.max(t0 + EV_AFTER_S, t1 > 0L ? t1 + EV_TAIL_S : 0L) };
+    }
+    private static long numAfter(String s, String key) {
+        int a = s.indexOf(key); if (a < 0) return -1L; a += key.length(); int b = a;
+        while (b < s.length() && Character.isDigit(s.charAt(b))) b++;
+        return b > a ? parseLong(s.substring(a, b)) : -1L;
+    }
+
+    /** Pure: the file text, header + one row per stored event in the order given (the table's columns ts, id, ms, inner, dec). */
+    static String eventsDbCsv(long[] ts, int[] id, long[] ms, String[] inner, String[] dec, int n) {
+        StringBuilder b = new StringBuilder(SummaryExport.Rows.EVENT_HEADER).append('\n');
+        for (int i = 0; i < n; i++) b.append(SummaryExport.Rows.dbEventRow(ms[i], ts[i], id[i], StrapEvents.name(id[i]), inner[i], dec[i])).append('\n');
+        return b.toString();
+    }
+
+    /** Adds events_db.csv and its manifest and README lines to one reading's files (the window from its manifest). No table yet = a header-only file. Never throws. */
+    static void addEventsDb(android.content.Context c, LinkedHashMap<String, byte[]> files) {
+        try {
+            byte[] mf = files.get("manifest.txt"); long[] w = mf == null ? null : eventWindow(new String(mf, "UTF-8"));
+            if (w == null) return;
+            long[] ts = new long[64], ms = new long[64]; int[] id = new int[64]; String[] in = new String[64], dec = new String[64]; int n = 0; String note;
+            try {
+                android.database.Cursor q = DayLog.db(c).rawQuery("SELECT ts, id, ms, inner, dec FROM strap_events WHERE ts BETWEEN ? AND ? ORDER BY ts, id LIMIT " + EV_MAX_ROWS, new String[] { String.valueOf(w[0]), String.valueOf(w[1]) });
+                try {
+                    while (q.moveToNext()) {
+                        if (n == ts.length) { int m = n * 2; ts = Arrays.copyOf(ts, m); ms = Arrays.copyOf(ms, m); id = Arrays.copyOf(id, m); in = Arrays.copyOf(in, m); dec = Arrays.copyOf(dec, m); }
+                        ts[n] = q.getLong(0); id[n] = q.getInt(1); ms[n] = q.getLong(2); in[n] = q.getString(3); dec[n] = q.getString(4); n++;
+                    }
+                } finally { q.close(); }
+                note = n + " stored strap events";
+            } catch (RuntimeException e) { n = 0; note = "no strap events table in daylog.db"; }
+            files.put("events_db.csv", eventsDbCsv(ts, id, ms, in, dec, n).getBytes("UTF-8"));
+            files.put("manifest.txt", (new String(mf, "UTF-8") + "events_db.csv: " + note + " (this copy's daylog.db, every event id, strap time " + w[0] + " to " + w[1] + ")\n").getBytes("UTF-8"));
+            byte[] rd = files.get("README.txt");
+            if (rd != null) files.put("README.txt", (new String(rd, "UTF-8") + EVENTS_DB_README).getBytes("UTF-8"));
+        } catch (Throwable ignored) { }
+    }
+
+    static final String EVENTS_DB_README = "events_db.csv (from app 0.146.0): the strap events this copy of the app stored in its database (daylog.db, table strap_events) for this reading, every event id, from 60 s before the reading start to 900 s after it (to 60 s after its end when longer), strap time; the columns of mg_strap_events.csv in the export (src db: log_ms = when the app stored it, payload rebuilt from the stored body, sub-second 0). events.txt comes from the app log and can miss events (copies B and C had no 118 / 119 there).\n";
+    // 0.146.0 C1 end
     static final String README = "Columns and units (all times are strap time, unix seconds).\n"
         + "ecg_500hz_live.csv: the live 500 Hz ECG (layout 16), microvolts at 0.06358 uV per count (from app 0.53.0; earlier pulls used 0.0621); lead_on 1 = electrode contact, fast_recovery 1 = the strap's recovery flag, rail 1 = amplifier limit; quality = the strap's 0 to 3 per second.\n"
         + "ecg_100hz_filtered_live.csv: the strap's own filtered 100 Hz stream (layout 17), 1 uV per count.\n"
@@ -256,6 +324,7 @@ final class ReadingPull {
                     byte[] mf = files.get("manifest.txt");
                     if (mf != null) files.put("manifest.txt", (new String(mf, "UTF-8") + AnrTrace.manifestLine(anr) + "\n").getBytes("UTF-8"));
                 } catch (Throwable ignored) { }
+                addEventsDb(a, files);      // 0.146.0 C1: events_db.csv, this copy's stored strap events of the reading (never throws)
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
                 try (ZipOutputStream z = new ZipOutputStream(bo)) { z.setLevel(6); for (Map.Entry<String, byte[]> e : files.entrySet()) { z.putNextEntry(new ZipEntry(e.getKey())); z.write(e.getValue()); z.closeEntry(); } }
                 String stamp = html.getName().replaceAll("[^0-9]", ""); String name = "MG_full_pull_" + (stamp.length() > 10 ? stamp.substring(0, 10) : stamp) + ".zip";
@@ -292,6 +361,7 @@ final class ReadingPull {
                             z.setLevel(6);
                             for (File html : htmls) {
                                 LinkedHashMap<String, byte[]> files = build(html.getParentFile(), html, ver, copy, "full_pull_batch");
+                                addEventsDb(a, files);      // 0.146.0 C1
                                 String stamp = html.getName().replaceAll("[^0-9]", ""); String pre = "MG_" + (stamp.length() > 10 ? stamp.substring(0, 10) : stamp) + "/";
                                 for (Map.Entry<String, byte[]> e : files.entrySet()) { z.putNextEntry(new ZipEntry(pre + e.getKey())); z.write(e.getValue()); z.closeEntry(); }
                                 files.clear();

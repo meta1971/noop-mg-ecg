@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.146.0 (18 Dec 2026): (E1REM, F2A) two calls only: a night staged by the night_stats rebuild also keeps its REM latency in SleepArch's display cache (preferences rem_lat; the table and its values are unchanged), and after the NIGHT_REBUILD done line the self-test runs once by itself (SelfTest.autoAfterRebuild). NIGHT_RULE stays 16.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) in copy H the strap day logger is never on: enabled() is false and setEnabled() does nothing, so no MG logger service, alarm or boot restart (copyhaudit fix); the Polar H10 recorder runs DayLogService on its own (PolarH10.wanted), whose notification still carries a 'Pull now' action that does nothing in copy H (MainActivity.requestPull returns; DayLogService untouched, review 145 NIT 7). A no-op in A, B and C.
 // FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) words only: the night report says the strap's states come from movement alone, the 10.5-min stillness wait, what the up state is and how long it lasts, and night rule 16's credit in plain words (replacing the old arm wording and 'quiet still stretches').
 // FILE VERSION 0.144.0 (17 Dec 2026): (RULE16) NIGHT_RULE 16: stored nights are rebuilt once with SleepNight night rule 16 (the in-night credit of a quiet non-SLEEP stretch: no 30-min cap, under 3 h, walking <= min(5 %, 90 s), heart rate within 3 bpm of the local sleep heart rate); the NIGHT_REBUILD start / done lines of 0.142.0 log it. Nothing else in the rebuild path changes.
@@ -589,6 +590,7 @@ final class DayLog {
                     s = TodayModel.statOf(n, n.spo2);                         // 0.122.0 (rule 9): the night's own SpO2 (Spo2's rule over its asleep seconds; the vitals follow the p60 mask)
                     s.bed = cc[0];
                     TodayModel.stagesInto(s, n, v3);                          // 0.123.0 (rule 11): V3's stage minutes under the p60 rule
+                    SleepArch.noteRemLatency(c, n, v3);      // 0.146.0 E1REM: the night's REM latency (the Rest page's rule) into the display cache for the 14-night median; night_stats unchanged
                     ContentValues v = new ContentValues();
                     v.put("bed", s.bed);
                     if (!Double.isNaN(s.tstH)) v.put("tst_h", s.tstH);
@@ -610,6 +612,7 @@ final class DayLog {
             }
             clearNewRange(c, fresh);                                      // 0.122.0 (F7)
             if (rebuildFrom >= 0) rebuildLog(c, SelfTestLogic.nightRebuildLine("done", rebuildFrom, NIGHT_RULE, rebuilt, (System.nanoTime() - rebuildT0) / 1000000L));      // 0.142.0 REBUILDLOG
+            if (rebuildFrom >= 0) SelfTest.autoAfterRebuild(c);      // 0.146.0 F2A: once per rebuild, after its done line (own daemon thread, 5 s later)
         // was142: } catch (Throwable ignored) { }
         } catch (Throwable t) { if (rebuildFrom >= 0) { try { rebuildLog(c, SelfTestLogic.nightRebuildLine("error " + t.getClass().getSimpleName(), rebuildFrom, NIGHT_RULE, rebuilt, (System.nanoTime() - rebuildT0) / 1000000L)); } catch (Throwable ignored) { } } }      // 0.142.0 REBUILDLOG
         return out;

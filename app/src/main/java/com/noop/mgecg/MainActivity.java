@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (SENDGATE, D1, CATCH, PROBE62, A2, RWAIT, LEN81, NIGHTCON, B8, GLUE, RAWPAUSE) L-BLE. F1: ONE send gate: every direct write of the command characteristic (17 sites) passes SendGate.allowsFrame first (a refused frame: SENDGATE line, not written, the queued op ends), isForbiddenOpcode ends in the SendGate allow-list (14 / 15 / 33 / 48 / 61 / 103 / 119 / 120 and every custom frame type refused; 29 / 147 / 151 / 152 only on their guarded paths, decided when the frame is queued), the five 119 buttons are no longer added. D1: the raw capture sends 81 [02][u32 LE ms] (at most 600 s a send, again every 590 s while it runs) and checks its stop (82 reply result 1, else once more). The SpO2 window jobs after every pull (A1 catch, A5 slot test, B4 report capture: one exact alarm 7102), the window probes (A3 T-60 / T+10, NIGHT17; B6 PACK; B8 STATE at live wrist / charger / battery events), A4 awake test, A2 15-min night pulls and no pull next to a planned catch, B7 decode self-check, B1 night console, the timed captures' hold of other paths' 81 / 82 / 106, the reading start waiting (shown, cancellable) for a capture that ends within 122 s, the reading's 81 length worked out when it is sent, GuidedTest.Hooks and BatteryRunner.Host, statics for HealthActivity (spo2CatchSetEnabled / Status / AwakeTest / A4Passed, guidedHooks, slotTestArm, requestWindowProbe). No new strap write opcode; copy H: every entry returns first. FIX146 (reviews 146 + SMOKE146): guided scoring on a worker; window jobs and their probes stand aside while a guided window test runs; the TRI-GO / lead-run press never waits and no capture starts during a shared-start countdown; a re-sent raw 81 that started a timer gets 106 again; a reading pauses the raw capture (its own 82) and resumes it after; the guided pull interval expires (planned end + 30 min) and is cleared at start without a run; A4 counted over consecutive pulls; a late capture closer never re-arms holds; a live event 120 / WRIST_ON recomputes the report job only (stale / missing plan recomputed); READING_R20_CUT; the TX lines after the gate; one wake lock per request kind.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H (MG Heart H10, BuildConfig.COPY_H) never scans for, connects to, pairs with or pulls from a WHOOP strap: one guard line returns at once at each entry (connectBondedResearchStrap, scan, runPassiveAdvertScan, startLinkHost, requestPull, requestPullUser) and right before each connectGatt / startScan / createBond call. COPY_H is a compile-time false in copies A, B and C, so their code is unchanged (Build145Test: the file without the 0.145.0 lines = the file before this build, and every 0.145.0 line here is such a guard).
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST) one line at the end of the startup-diag thread (initRawLogFile): SelfTest.autoRunIfDue(this), the self-test run once per update; tagged '// 0.142.0 AUTOTEST' (UpdateCheckTest.un142 strips it: the 0.141.0 file byte for byte). No strap, BLE or storage change.
 // 0.140.0 RAWCAP begin (file header). The 0.140.0 change is insertions only: every line tagged '0.140.0 RAWCAP' after '//' and every block between the begin / end lines (RawCaptureTest strips them and gets 0.137.0's file back byte for byte).
@@ -879,6 +880,7 @@ public class MainActivity extends NewLookActivity {
                     }
                 } catch (Throwable ignored) { }
                 try { inReadingDisarm("disconnected"); } catch (Throwable ignored) { }      // 0.112.0: the in-reading probe switch goes off and a running probe ends
+                try { WindowProbe.onDisconnected(); } catch (Throwable ignored) { }      // 0.146.0 PROBE62: a running window probe ends
                 updateStatus("○ DISCONNECTED");
 
                 boolean directEasyFailed = easyConnectPending && !passiveConnectPending;
@@ -1009,6 +1011,7 @@ public class MainActivity extends NewLookActivity {
 
                 enqueue(() -> {
 
+                    if (gateRefuses(Protocol.clientHello(), "CLIENT_HELLO")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (onServicesDiscovered)
                     line("TX CLIENT_HELLO " +
                             "(confirmed write) - sent BEFORE " +
                             "subscribing, per #60's confirmed order");
@@ -1440,6 +1443,7 @@ public class MainActivity extends NewLookActivity {
             if (envType == 0x24) { try { AfeReadProbe.onReply(envCmd, value); } catch (Throwable ignored) { } }         // 0.106.0: read-only AFE GET probe (no-op when none runs)
             if (envType == 0x24) { try { OpcodeReadProbe.onReply(envCmd, value); } catch (Throwable ignored) { } }       // 0.111.0: read-only opcode probe (no-op when none runs)
             if (envType == 0x24) { try { inReadingReply(envCmd, value); } catch (Throwable ignored) { } }                 // 0.112.0: in-reading opcode probe (no-op unless armed or running)
+            if (envType == 0x24) { try { strapReply146(envCmd, value); } catch (Throwable ignored) { } }      // 0.146.0 PROBE62: the window probe's replies, the 81 / 82 replies of the timed captures and the raw capture (D1)
 
             if (envType == 0x2F) {
                 /*
@@ -3090,6 +3094,7 @@ public class MainActivity extends NewLookActivity {
 
             byte[] f = Protocol.puffinFrame(0x23, 121, arg, thisSeq);
 
+            if (gateRefuses(f, "GET_DEVICE_CONFIG_VALUE")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (getDeviceConfigValue)
             logRaw("TX GET_DEVICE_CONFIG_VALUE key=" + key +
                     " seq=0x" + String.format("%02X", thisSeq & 0xff) +
                     " raw=" + Protocol.hex(f));
@@ -3142,6 +3147,7 @@ public class MainActivity extends NewLookActivity {
 
             byte[] f = Protocol.puffinFrame(0x23, 128, arg, thisSeq);
 
+            if (gateRefuses(f, "GET_FF_VALUE")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (getFeatureFlagValue)
             logRaw("TX GET_FF_VALUE key=" + key +
                     " seq=0x" + String.format("%02X", thisSeq & 0xff) +
                     " raw=" + Protocol.hex(f));
@@ -4610,6 +4616,7 @@ public class MainActivity extends NewLookActivity {
 
             byte[] f = Protocol.puffinFrame(0x23, 69, arg, thisSeq);
 
+            if (gateRefuses(f, "DISABLE_ALARM")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendDisableAlarm)
             logRaw("TX DISABLE_ALARM raw=" + Protocol.hex(f));
             line("TX DISABLE_ALARM (cmd=69, never sent before now)");
 
@@ -4637,6 +4644,7 @@ public class MainActivity extends NewLookActivity {
 
             byte[] f = Protocol.puffinFrame(0x23, 3, new byte[]{(byte) val}, thisSeq);
 
+            if (gateRefuses(f, "TOGGLE_REALTIME_HR")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendToggleRealtimeHr)
             logRaw("TX TOGGLE_REALTIME_HR val=" + val +
                     " raw=" + Protocol.hex(f));
             line("TX TOGGLE_REALTIME_HR val=" + val +
@@ -4786,6 +4794,7 @@ public class MainActivity extends NewLookActivity {
 
             byte[] f = Protocol.puffinFrame(0x23, 119, arg, thisSeq);
 
+            if (gateRefuses(f, "SET_DEVICE_CONFIG_VALUE")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (setDeviceConfigValue)
             logRaw("TX SET_DEVICE_CONFIG_VALUE key=" + key +
                     " value=0x" + String.format("%02X", valueByte) +
                     " seq=0x" + String.format("%02X", thisSeq & 0xff) +
@@ -5782,8 +5791,9 @@ public class MainActivity extends NewLookActivity {
         if (QuietPhone.imuWanted(testGates)) {      // 0.57.0: also for the buzz guard (ring_guard, default on). 0.46.0 TEST, off unless switched on in You > Settings: ask the strap for its live accelerometer and gyro stream (NOOP's order that works on hardware, decode log 102: START_RAW_DATA 81 [01], then TOGGLE_IMU_MODE 106 [01 01]) once the ECG has settled; the frames are saved raw for decoding
             FrameMonitor.imuCapture = true; FrameMonitor.captureReset(); LiveMotion.reset();
             // 0.50.0: START_RAW_DATA revision 2 = [02][u32 LE duration ms] (planned length + 30 s, at most 600000; free reading 330000). Revision 1 has no duration and, per OpenStrap, runs 24 h (INFERRED; the 9 Nov stale stream). If no live IMU frame arrives 4 s after the ON command, revision 1 is tried once.
-            final int rawMs = Math.max(1000, Math.min(600000, (imuPlannedSec > 0 ? imuPlannedSec + 30 : 330) * 1000));
-            mainH.postDelayed(() -> { if (ecgSessionRunning) { imuRev = 2; imuRawMs = rawMs; logRaw("IMU_LIVE_TEST start (81 rev 2, ms=" + rawMs + ", then 106)"); sendPuffinPayload(81, new byte[] { 2, (byte) rawMs, (byte) (rawMs >> 8), (byte) (rawMs >> 16), (byte) (rawMs >> 24) }, "START_RAW_DATA [TEST IMU rev2 " + rawMs + " ms]"); } }, 15000);
+            // was: final int rawMs = Math.max(1000, Math.min(600000, (imuPlannedSec > 0 ? imuPlannedSec + 30 : 330) * 1000));      // 0.146.0 LEN81 (was)
+            // was: mainH.postDelayed(() -> { if (ecgSessionRunning) { imuRev = 2; imuRawMs = rawMs; logRaw("IMU_LIVE_TEST start (81 rev 2, ms=" + rawMs + ", then 106)"); sendPuffinPayload(81, new byte[] { 2, (byte) rawMs, (byte) (rawMs >> 8), (byte) (rawMs >> 16), (byte) (rawMs >> 24) }, "START_RAW_DATA [TEST IMU rev2 " + rawMs + " ms]"); } }, 15000);      // 0.146.0 LEN81 (was)
+            mainH.postDelayed(() -> { if (ecgSessionRunning) { final int rawMs = Math.max(1000, Math.min(600000, (imuPlannedSec > 0 ? imuPlannedSec + 30 : 330) * 1000)); imuRev = 2; imuRawMs = rawMs; logRaw("IMU_LIVE_TEST start (81 rev 2, ms=" + rawMs + ", then 106)"); sendPuffinPayload(81, new byte[] { 2, (byte) rawMs, (byte) (rawMs >> 8), (byte) (rawMs >> 16), (byte) (rawMs >> 24) }, "START_RAW_DATA [TEST IMU rev2 " + rawMs + " ms]"); } }, 15000);      // 0.146.0 LEN81: the length worked out when the 81 is sent (EcgPage sets imuPlannedSec when the reading has started: CMDV NEW 4)
             mainH.postDelayed(() -> { if (ecgSessionRunning) { imuCmdSent = true; sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON [TEST IMU]"); } }, 15600);
             mainH.postDelayed(() -> { if (ecgSessionRunning && LiveMotion.frames() == 0) { imuRev = 1; logRaw("IMU_LIVE_TEST rev 2 gave no live frames; revision 1 fallback"); sendPuffinPayload(81, new byte[] { 1 }, "START_RAW_DATA [TEST IMU rev1 fallback]"); mainH.postDelayed(() -> { if (ecgSessionRunning) sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON [TEST IMU rev1]"); }, 600); } }, 19800);
         }
@@ -6503,7 +6513,9 @@ public class MainActivity extends NewLookActivity {
         if (op >= 142 && op <= 144) return true;
         if (OpcodeReadProbe.passesGuard(op)) return false;       // 0.111.0: 147 and 152 (read-only GETs) only while the opcode probe runs
         if (InReadingProbe.passesGuard(op)) return false;        // 0.112.0: the same two, only inside the in-reading probe's own send
-        return op >= 146;
+        if (WindowProbe.passesGuard(op)) return false;      // 0.146.0 SENDGATE: 151 / 152 only inside the window probe's own send (A3 / B6)
+        // was: return op >= 146;      // 0.146.0 SENDGATE (was)
+        return !SendGate.allows(op, guardedPath(op));      // 0.146.0 SENDGATE: F1 the allow-list (CMDV call sites of 0.145.0): every other opcode is refused
     }
 
     /**
@@ -6521,6 +6533,7 @@ public class MainActivity extends NewLookActivity {
     /** 0.107.0: the log line alone (sendNamed and sendPuffinPayload keep their own on-screen BLOCKED line and TX_BLOCKED_FORBIDDEN_OPCODE). */
     private void logRefused(int op, String path) {
         try { logRaw("SEND_REFUSED op=" + op + " path=" + path); } catch (Throwable ignored) { }
+        try { logRaw(SendGate.refuseLine(op, path)); } catch (Throwable ignored) { }      // 0.146.0 SENDGATE: the key line of every refusal
     }
 
     /** 0.107.0: the same refusal for the console boxes, with a toast (UI thread). */
@@ -6543,18 +6556,22 @@ public class MainActivity extends NewLookActivity {
             logRaw("TX_BLOCKED_FORBIDDEN_OPCODE cmd=" + cmd + " name=" + name);
             return;
         }
-        if (RawCapture.holds(cmd, name, RawCapture.running(this, System.currentTimeMillis()))) { logRaw("CAPTURE_HOLD " + name + " not sent: the timed raw motion capture runs (a second start is not idempotent, a stop would end it)"); return; }      // 0.140.0 RAWCAP
+        // was: if (RawCapture.holds(cmd, name, RawCapture.running(this, System.currentTimeMillis()))) { logRaw("CAPTURE_HOLD " + name + " not sent: the timed raw motion capture runs (a second start is not idempotent, a stop would end it)"); return; }      // 0.140.0 RAWCAP      // 0.146.0 RAWPAUSE (was)
+        if (RawCapture.holds(cmd, name, RawCapture.running(this, System.currentTimeMillis()) && !rawPaused146)) { logRaw("CAPTURE_HOLD " + name + " not sent: the timed raw motion capture runs (a second start is not idempotent, a stop would end it)"); return; }      // 0.146.0 RAWPAUSE: not while the capture is paused for a reading (FIX146 BLE R2: the reading's own 81 / 82 / 106 pass)
+        if (capHolds146(cmd, name)) return;      // 0.146.0 CATCH: another path's 81 / 82 / 106 waits while a timed capture (catch, report capture, awake or guided test) runs; its own commands carry its label
         if (gatt == null || cmdWrite == null) {
             line("NOT CONNECTED");
             return;
         }
 
+        final boolean guarded146 = guardedPath(cmd);      // 0.146.0 SENDGATE: 29 / 147 / 151 / 152 pass only inside their guarded call: decided now, not when the queue writes the frame
         final int thisSeq = seq++;
 
         enqueue(() -> {
 
             byte[] f = Protocol.puffinFrame(0x23, cmd, payload, thisSeq);
 
+            if (gateRefuses(f, name, guarded146)) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendPuffinPayload)
             logRaw("TX name=" + name +
                     " cmd=0x" + String.format("%02X", cmd) +
                     " (puffin exact)" +
@@ -6592,6 +6609,7 @@ public class MainActivity extends NewLookActivity {
             byte[] f = Protocol.labradorBytes(
                     0x23, cmd, new byte[0], thisSeq);
 
+            if (gateRefuses(f, name)) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendZeroArg)
             logRaw("TX name=" + name +
                     " cmd=0x" + String.format("%02X", cmd) +
                     " (zero-arg)" +
@@ -7980,6 +7998,7 @@ public class MainActivity extends NewLookActivity {
 
         runSleepAnalysisAfterPull();
         runStoredEcgAnalysisIfPending();
+        try { afterPull146(); } catch (Throwable t) { logRaw("CATCH_ERROR " + t); }      // 0.146.0 CATCH: A1 / A3 / A4 / A5 / B4 / B7 and GuidedTest.afterPull after every pull end
 
         // every pull end path comes through here: release keep-screen-on
         // unless the ECG screen still needs it
@@ -8255,6 +8274,7 @@ public class MainActivity extends NewLookActivity {
             byte[] f = buildManualFrame(
                     0x23, thisSeq, cmd, b3AndPayload);
 
+            if (gateRefuses(f, name)) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendPullAckGenerationChecked)
             logRaw("TX (manual) name=" + name +
                     " cmd=0x" + String.format("%02X", cmd) +
                     " seq=0x" + String.format("%02X",
@@ -8686,6 +8706,7 @@ public class MainActivity extends NewLookActivity {
 
             byte[] f = Protocol.labrador(0x23, 117, 1, thisSeq);
 
+            if (gateRefuses(f, "START_FF_KEY_EXCHANGE")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendStartFfKeyExchange)
             logRaw("TX START_FF_KEY_EXCHANGE raw=" + Protocol.hex(f));
             line("TX START_FF_KEY_EXCHANGE (cmd=117, starts the walk - " +
                     "call once, then SEND_NEXT repeatedly)");
@@ -8715,6 +8736,7 @@ public class MainActivity extends NewLookActivity {
 
             byte[] f = Protocol.labrador(0x23, 118, 1, thisSeq);
 
+            if (gateRefuses(f, "SEND_NEXT_FF")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendNextFf)
             logRaw("TX SEND_NEXT_FF raw=" + Protocol.hex(f));
             line("TX SEND_NEXT_FF (cmd=118, no index - strap tracks " +
                     "its own cursor)");
@@ -8749,6 +8771,7 @@ public class MainActivity extends NewLookActivity {
 
             byte[] f = Protocol.labrador(0x23, 115, 1, thisSeq);
 
+            if (gateRefuses(f, "START_DEVICE_CONFIG_KEY_EXCHANGE")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendStartDeviceConfigKeyExchange)
             logRaw("TX START_DEVICE_CONFIG_KEY_EXCHANGE raw=" +
                     Protocol.hex(f));
             line("TX START_DEVICE_CONFIG_KEY_EXCHANGE (cmd=115, " +
@@ -8779,6 +8802,7 @@ public class MainActivity extends NewLookActivity {
 
             byte[] f = Protocol.labrador(0x23, 116, 1, thisSeq);
 
+            if (gateRefuses(f, "SEND_NEXT_DEVICE_CONFIG")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendNextDeviceConfig)
             logRaw("TX SEND_NEXT_DEVICE_CONFIG raw=" + Protocol.hex(f));
             line("TX SEND_NEXT_DEVICE_CONFIG (cmd=116, no index)");
 
@@ -9813,6 +9837,7 @@ public class MainActivity extends NewLookActivity {
             byte[] f = buildManualFrame(
                     0x23, thisSeq, cmd, b3AndPayload);
 
+            if (gateRefuses(f, name)) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendManualCommand)
             logRaw("TX (manual) name=" + name +
                     " cmd=0x" + String.format("%02X", cmd) +
                     " seq=0x" + String.format("%02X",
@@ -9949,6 +9974,7 @@ public class MainActivity extends NewLookActivity {
                             arg,
                             thisSeq);
 
+            if (gateRefuses(f, name)) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendNamed)
             logRaw("TX name=" + name +
                     " type=0x" + String.format("%02X", type) +
                     " cmd=0x" + String.format("%02X", opcode) +
@@ -10063,6 +10089,7 @@ public class MainActivity extends NewLookActivity {
              */
             byte[] f = Protocol.puffinFrame(0x23, 0x0A, body, thisSeq);
 
+            if (gateRefuses(f, "SET_CLOCK")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendRealSetClock)
             logRaw("TX SET_CLOCK (corrected 8-byte) sub=" + (subOn ? "on" : "off") + " ms=" + (nowMsSet % 1000L) + " epoch=" + epochNow +
                     " seq=0x" + String.format("%02X", thisSeq & 0xff) +
                     " raw=" + Protocol.hex(f));
@@ -10121,6 +10148,7 @@ public class MainActivity extends NewLookActivity {
                     0, 0, 0, 0 };
             byte[] f = Protocol.puffinFrame(type, cmd, clockBody, thisSeq);
 
+            if (gateRefuses(f, "SET_CLOCK GUESS")) { opDone(); return; }      // 0.146.0 SENDGATE: F1, the one gate before the write (FIX146: decided before the TX lines; a refusal logs SENDGATE only) (sendClockGuess)
             logRaw("TX SET_CLOCK_GUESS type=0x" +
                     String.format("%02X", type) +
                     " cmd=0x" + String.format("%02X", cmd) +
@@ -10554,6 +10582,7 @@ public class MainActivity extends NewLookActivity {
         if (kept != null && kept != this) { headless = null; kept.retireHeadless("a new screen opened"); noteLink("rebuilt", true); }
         else if (b == null) noteLink("fresh", true);          // nothing held a link: the process was new (killed, or first start)
         instance = this;
+        glueInit146();      // 0.146.0 GLUE: the B2 key-line sink, BatteryRunner's host (copy A), the guided test's pull interval
         mainH.postDelayed(dayLogTick, DayLog.enabled(this) ? 3000L : 20000L);   // 0.13.4: reconnect within seconds, not 20 s
 
         adapter =
@@ -10946,6 +10975,8 @@ public class MainActivity extends NewLookActivity {
             return;
         }
 
+        if (!ecgSessionRunning && readingWaits146()) return;      // 0.146.0 RWAIT: a timed capture that ends within 122 s: the start waits (shown, cancellable)
+        if (!ecgSessionRunning) rawPauseForReading146();      // 0.146.0 RAWPAUSE: FIX146 (BLE R2): a running raw capture is paused (its own 82) before the reading, resumed after it
         if (!ecgSessionRunning) {
             startEcgScreenSession();
         } else {
@@ -10976,6 +11007,7 @@ public class MainActivity extends NewLookActivity {
                 return;
             }
             if (headless == MainActivity.this && ecgSessionRunning) stopEcgBecauseScreenClosed();      // 0.22.1
+            tick146();      // 0.146.0 NIGHTCON: B1 the console kept while the day logger is on; B2 the day's unknown-frame count
             try { dayLogTickBody(); } catch (Throwable t) { logRaw("DAYLOG_TICK_ERROR " + t); }
             mainH.postDelayed(this, 60000L);
         }
@@ -11050,7 +11082,8 @@ public class MainActivity extends NewLookActivity {
         final MainActivity m = instance != null ? instance : headless;
         if (m == null || m.gatt == null || m.cmdWrite == null) return 1;
         if (m.ecgSessionRunning) return 2;
-        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active()) return 3;
+        // was: if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active()) return 3;      // 0.146.0 PROBE62 (was)
+        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active() || WindowProbe.active()) return 3;      // 0.146.0 PROBE62: one read probe at a time
         final java.io.File dir = m.getExternalFilesDir(null);
         m.mainH.post(new Runnable() { @Override public void run() {
             AfeReadProbe.start(dir, new AfeReadProbe.Io() {
@@ -11067,7 +11100,8 @@ public class MainActivity extends NewLookActivity {
         final MainActivity m = instance != null ? instance : headless;
         if (m == null || m.gatt == null || m.cmdWrite == null) return 1;
         if (m.ecgSessionRunning) return 2;
-        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active()) return 3;
+        // was: if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active()) return 3;      // 0.146.0 PROBE62 (was)
+        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active() || WindowProbe.active()) return 3;      // 0.146.0 PROBE62: one read probe at a time
         final java.io.File dir = m.getExternalFilesDir(null);
         m.mainH.post(new Runnable() { @Override public void run() {
             OpcodeReadProbe.start(dir, new OpcodeReadProbe.Io() {
@@ -11083,7 +11117,8 @@ public class MainActivity extends NewLookActivity {
     private int restartBlockedWhy(long now) {
         if (gatt == null || cmdWrite == null) return 1;
         if (ecgSessionRunning || LeadRun.active() || LeadRun.armPending(now)) return 2;
-        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active() || StrapConfigScan.active()) return 3;
+        // was: if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active() || StrapConfigScan.active()) return 3;      // 0.146.0 PROBE62 (was)
+        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active() || StrapConfigScan.active() || WindowProbe.active()) return 3;      // 0.146.0 PROBE62
         if (pullAckActive || pendingEcgStoredAnalysis) return 4;
         return StrapRestart.inFlight(now) ? 5 : 0;
     }
@@ -11405,8 +11440,10 @@ public class MainActivity extends NewLookActivity {
                 sendToggleRealtimeHr(1);
             }
             pullWatchdog(now, false);   // 0.26.0
-            long dueMs = DayLog.intervalMin(this) * 60000L;
-            if (now - DayLog.lastPullMs(this) >= dueMs) dayLogPullNow();
+            // was: long dueMs = DayLog.intervalMin(this) * 60000L;      // 0.146.0 A2 (was)
+            long dueMs = pullDueMs146();      // 0.146.0 A2: SleepPull: 15 min while the newest pulled R18 state is 1 / 2 / 3, a guided test's interval, else DayLog.intervalMin
+            // was: if (now - DayLog.lastPullMs(this) >= dueMs) dayLogPullNow();      // 0.146.0 A2 (was)
+            if (now - DayLog.lastPullMs(this) >= dueMs && !pullAvoid146()) dayLogPullNow();      // 0.146.0 A2: never within 120 s of a planned catch and its probes
         }
         DayLog.scanNewFiles(this);
         Daily.tick(this);   // 0.12.0: morning summary and strap-battery alert (own thread, at most every 10 minutes)
@@ -11628,6 +11665,7 @@ public class MainActivity extends NewLookActivity {
             sb.append(" payload=").append(Protocol.hex(payload));
             logRaw(sb.toString());
             StrapEvents.store(this, id, payload);   // 0.13.0: kept in daylog.db, 118 / 119 decoded on arrival
+            try { onStrapEvent146(id, payload); } catch (Throwable ignored) { }      // 0.146.0 B8: live events: 108 ends a timed capture, STATE reads at wrist / charger / battery-low, B4 re-anchor at 120 / WRIST_ON
         } catch (Throwable t) {
             logRaw("EVENT_LOG_ERROR " + t);
         }
@@ -11812,12 +11850,14 @@ public class MainActivity extends NewLookActivity {
         final MainActivity m = instance != null ? instance : headless;
         long now = System.currentTimeMillis();
         int r = RawCapture.startRefusal(DayLog.enabled(c), m != null && m.gatt != null && m.cmdWrite != null, !RawCapture.startable(RawCapture.state(c, now)), m != null && m.ecgSessionRunning, m != null && m.pullAckActive);
+        if (r == RawCapture.OK && m.capRunning(now)) r = RawCapture.ALREADY;      // 0.146.0 CATCH: not while a timed capture runs
         if (r != RawCapture.OK) return r;
         int min = RawCapture.duration(minutes);
         RawCapture.begin(m, now, min);
         m.mainH.removeCallbacks(m.rawCapResend);
         m.rawCapLog("CAPTURE_START", "user", now, min);
-        m.sendPuffinPayload(81, new byte[] { 1 }, "START_RAW_DATA " + RawCapture.LABEL);
+        // was: m.sendPuffinPayload(81, new byte[] { 1 }, "START_RAW_DATA " + RawCapture.LABEL);      // 0.146.0 D1 (was)
+        m.rawCap81("start");      // 0.146.0 D1: 81 [02][u32 LE ms] (at most 600 s, again every 590 s while it runs) instead of [01] (the strap's 24-h default)
         m.mainH.postDelayed(() -> m.sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON " + RawCapture.LABEL), 600);
         m.mainH.removeCallbacks(m.rawCapTimer);
         m.mainH.postDelayed(m.rawCapTimer, RawCapture.remainingMs(m, now) + 1000L);
@@ -11856,6 +11896,7 @@ public class MainActivity extends NewLookActivity {
                 mainH.removeCallbacks(rawCapTimer);
                 mainH.postDelayed(rawCapTimer, rem + 1000L);
                 if ("reconnect".equals(why)) logRaw("CAPTURE_CONTINUES after the reconnect: " + (rem / 60000L) + " min left; START not sent again");
+                if ("reconnect".equals(why) && rawResendAtMs146 == 0L) rawCap81("reconnect");      // 0.146.0 D1: no re-send armed (the app was restarted): the revision-2 send again (a running timer only answers result 0)
                 return;
             }
             if (st == RawCapture.RESEND) {
@@ -11895,6 +11936,8 @@ public class MainActivity extends NewLookActivity {
     private void rawCapStopPair() {
         sendPuffinPayload(106, new byte[] { 1, 0 }, "TOGGLE_IMU_MODE_OFF " + RawCapture.LABEL);
         mainH.postDelayed(() -> { if (!ecgSessionRunning) sendPuffinPayload(82, new byte[] { 1 }, "STOP_RAW_DATA " + RawCapture.LABEL); }, 400);
+        mainH.postDelayed(() -> { if (!ecgSessionRunning) rawStop82Sent146(); }, 399);      // 0.146.0 D1: the 82 is checked (its reply must say result 1, else it goes once more: CAPTURE_STOP_VERIFY)
+        rawResendStop146();      // 0.146.0 D1: no more revision-2 re-sends
     }
 
     /** The CAPTURE_ line with the flash backlog, written off the main thread (one database read: the newest event 29). */
@@ -11908,6 +11951,934 @@ public class MainActivity extends NewLookActivity {
         });
     }
     // 0.140.0 RAWCAP end
+    // 0.146.0 GLUE begin
+    // 0.146.0 (L-BLE): the strap glue of F1 (one send gate), D1 (capture revision 2, a checked stop), A1-A6 / B4 / B6 / B8 (SpO2 window jobs, window probes), A2 (night pulls), B7 (decode
+    // self-check), B1 (night console), the reading-waits-for-catch guard, GuidedTest.Hooks (P4) and BatteryRunner.Host (P3). Every strap command goes through sendPuffinPayload (the
+    // allow-list, the holds, the one write queue). The decisions are pure (Spo2Glue, Spo2Catch, SleepPull, WindowProbe, RawCapture: tested off the phone). Copy H: every entry returns first.
+
+    // ---------------------------------------------------------------- F1: one send gate
+    /** 0.146.0 (F1): the send comes from a guarded path (29 the restart, 147 / 151 / 152 inside a read probe's own send). Asked when the frame is queued: the guards are on only then. */
+    static boolean guardedPath(int op) { return StrapRestart.passesGuard(op) || OpcodeReadProbe.passesGuard(op) || InReadingProbe.passesGuard(op) || WindowProbe.passesGuard(op); }
+
+    /** 0.146.0 (F1): the gate in front of every direct write of the command characteristic. True = refused: the SENDGATE line, nothing written (the caller ends its queued op). */
+    private boolean gateRefuses(byte[] f, String name, boolean guarded) {
+        if (SendGate.allowsFrame(f, guarded)) return false;
+        String l = SendGate.refuseLine(f, name);
+        logRaw(l);
+        try { line("*** " + l + " (not on the 0.146.0 allow-list: never written) ***"); } catch (Throwable ignored) { }
+        return true;
+    }
+
+    private boolean gateRefuses(byte[] f, String name) { return gateRefuses(f, name, guardedPath(SendGate.opOf(f))); }
+
+    // ---------------------------------------------------------------- shared helpers
+    private static MainActivity link146() { return instance != null ? instance : headless; }
+    private static android.os.Handler ui146() { return new android.os.Handler(android.os.Looper.getMainLooper()); }
+    static final String CATCH_PREFS = "spo2_catch";
+    private static android.content.SharedPreferences cp146(Context c) { return c.getApplicationContext().getSharedPreferences(CATCH_PREFS, Context.MODE_PRIVATE); }
+
+    /** 0.146.0: the strap clock now (unix s) = phone clock + the last CLOCK_CHECK (prefs clockchk); NaN before any check. */
+    static double strapNowS(Context c) {
+        try {
+            android.content.SharedPreferences p = c.getSharedPreferences("clockchk", Context.MODE_PRIVATE);
+            if (p.getLong("at_ms", 0L) <= 0L) return Double.NaN;
+            return System.currentTimeMillis() / 1000.0 + p.getFloat("diff_s", 0f);
+        } catch (Throwable t) { return Double.NaN; }
+    }
+
+    /** For planning: strap minus phone in s (0 before any check: every pull sets the strap clock from the phone). */
+    static double strapMinusPhone(Context c) { double s = strapNowS(c); return Double.isNaN(s) ? 0.0 : s - System.currentTimeMillis() / 1000.0; }
+
+    private static long strapNowFloor(Context c) { return (long) Math.floor(System.currentTimeMillis() / 1000.0 + strapMinusPhone(c)); }
+
+    /** Appends one line to a file of the app folder (the header first when the file is new). Append only. */
+    private void appendFile146(String file, String header, String line) {
+        try {
+            java.io.File d = getExternalFilesDir(null);
+            if (d == null) return;
+            java.io.File f = new java.io.File(d, file);
+            boolean fresh = !f.exists() || f.length() == 0L;
+            try (java.io.FileWriter w = new java.io.FileWriter(f, true)) { if (fresh && header != null) w.write(header + "\n"); w.write(line + "\n"); }
+        } catch (Throwable ignored) { }
+    }
+
+    /** 0.146.0 (SPEC section 0): why no strap command may go out now ("" = free): a reading (or one waiting to start), a pull, the stored-ECG fetch, a raw capture, a timed capture
+     *  (unless skipCap: the window probe during a catch), a probe or scan (the window probe unless skipWindowProbe), a restart in flight. The link is checked by the callers. */
+    private String busyWhy146(boolean skipCap, boolean skipWindowProbe) {
+        long now = System.currentTimeMillis();
+        if (ecgSessionRunning) return "a reading runs";
+        if (readingWaitUntilMs > 0L) return "a reading waits to start";
+        if (LeadRun.armPending(now) || triArmedNow()) return "a shared start is armed";      // FIX146 (BLE B1): no capture / catch / probe starts during a TRI-GO / lead-run countdown
+        if (pullAckActive) return "a pull runs";
+        if (pendingEcgStoredAnalysis) return "the stored ECG is being fetched";
+        if (RawCapture.running(this, now)) return "the raw motion capture runs";
+        if (!skipCap && capRunning(now)) return "a timed capture runs (" + capLabel + ")";
+        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active() || StrapConfigScan.active()) return "a read probe runs";
+        if (!skipWindowProbe && WindowProbe.active()) return "a window probe runs";
+        if (StrapRestart.inFlight(now)) return "a strap restart is in flight";
+        return "";
+    }
+
+    private boolean linked146() { return gatt != null && cmdWrite != null; }
+
+    // ---------------------------------------------------------------- timed captures (81 revision 2, the strap's own timer)
+    static final int CAP_CATCH = 1, CAP_SLOT = 2, CAP_EV120 = 3, CAP_A4 = 4, CAP_GTEST = 5, OWN_RAWCAP = 9;
+    private volatile String capLabel = "";
+    private volatile long capStartMs, capUntilMs;
+    private volatile boolean capMotion, cap108;
+    private volatile int capOwner;
+    private volatile int last81Owner; private volatile long last81Ms;
+    private volatile int capMs146, capSeq146, capCloseFor146; private volatile String last81Why146 = "";      // FIX146: the timer asked (R9), the capture's number and the closer's (R7), why the raw 81 went (R1)
+    static volatile String catchLast146 = "";
+    private final Runnable capCloser = new Runnable() { @Override public void run() { capClose("timer"); } };
+
+    boolean capRunning(long now) { return capStartMs > 0L && now < capUntilMs; }
+    long capLeftMs(long now) { return capRunning(now) ? capUntilMs - now : 0L; }
+
+    /** One timed capture: 81 [02][u32 LE ms] (a motion capture adds 106 [01 01] 600 ms later), its closing check after closeAfterMs. "" = sent, else why not. Main thread. */
+    private String capStart(int owner, boolean motion, int ms, final String label, long closeAfterMs) {
+        if (BuildConfig.COPY_H) return "copy H uses no strap";
+        if (!linked146()) return "not connected";
+        String busy = busyWhy146(false, true);
+        if (!busy.isEmpty()) return busy;
+        long now = System.currentTimeMillis();
+        capOwner = owner; capMotion = motion; capLabel = label; cap108 = false; capStartMs = now; capUntilMs = now + closeAfterMs + 2000L;
+        capMs146 = ms; capSeq146++;
+        last81Owner = owner; last81Ms = now;
+        sendPuffinPayload(81, Spo2Catch.body(ms), "START_RAW_DATA rev2 " + ms + " ms " + label);
+        if (motion) mainH.postDelayed(() -> { if (capRunning(System.currentTimeMillis()) && label.equals(capLabel)) sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON " + label); }, 600);
+        mainH.removeCallbacks(capCloser);
+        capCloseFor146 = capSeq146; mainH.postDelayed(capCloser, closeAfterMs);
+        return "";
+    }
+
+    private void capClear() { capStartMs = 0L; capUntilMs = 0L; capLabel = ""; capMotion = false; mainH.removeCallbacks(capCloser); }
+
+    /** The closing check: the strap's live event 108 (optical back to 25 Hz) ended it by itself; else 82 [01] (a motion capture: 106 [01 00] first), labelled (CATCH_STOP_FORCED for a
+     *  catch). Inside a reading the stop waits in 15-s steps (as the raw capture's, review 140 H2). why "user" = the guided test's Stop: always sent. Main thread. */
+    private void capClose(String why) {
+        try {
+            if (capStartMs <= 0L) return;
+            final String label = capLabel; int owner = capOwner; long now = System.currentTimeMillis();
+            if (!"user".equals(why) && (capCloseFor146 != capSeq146 || Spo2Glue.closerStale(now, capUntilMs))) {      // FIX146 (BLE R7): a late closer never re-arms the holds inside a later reading
+                boolean imuOff = Spo2Glue.staleImuOff(capMotion, ecgSessionRunning, linked146());      // DELTA (D2): a motion capture's IMU mode still goes off (never inside a reading)
+                logRaw("CAPTURE_CLOSE_STALE " + label + " why=" + why + " late_s=" + Math.max(0L, now - capUntilMs) / 1000L + ": past its hold end, the strap's own timer ended it (holds not re-armed" + (imuOff ? "; 106 [01 00] only, IMU mode off)" : ", nothing sent)"));
+                if (imuOff) sendPuffinPayload(106, new byte[] { 1, 0 }, "TOGGLE_IMU_MODE_OFF " + label);
+                capClear(); return;
+            }
+            if (cap108 && !"user".equals(why)) { logRaw("CAPTURE_TIMED_END " + label + " ended by the strap (live event 108, rate 25) after " + (now - capStartMs) / 1000L + " s"); capClear(); return; }
+            if (!linked146()) { logRaw("CAPTURE_TIMED_END " + label + " why=" + why + ": not connected, the strap's own timer ends it"); capClear(); return; }
+            if (ecgSessionRunning) { capUntilMs = Math.max(capUntilMs, now + 20000L); mainH.removeCallbacks(capCloser); capCloseFor146 = capSeq146; mainH.postDelayed(capCloser, 15000L); return; }
+            String l = owner == CAP_CATCH ? Spo2Catch.T_STOP_FORCED + " " + label + " why=" + why + " (no live event 108 by start + 120 s)" : "CAPTURE_TIMED_STOP " + label + " why=" + why;
+            logRaw(l);
+            if (owner == CAP_CATCH) { catchLast146 = l; appendFile146(Spo2Catch.FILE, Spo2Catch.CSV_HEADER, Spo2Catch.csvRow(now, strapNowFloor(this), "STOP_FORCED", cp146(this).getInt("mode", 0) & 1, lastPlan146, -1L, 0, why)); }
+            if (capMotion) {
+                sendPuffinPayload(106, new byte[] { 1, 0 }, "TOGGLE_IMU_MODE_OFF " + label);
+                capUntilMs = now + 1500L; mainH.removeCallbacks(capCloser);
+                mainH.postDelayed(() -> { if (!ecgSessionRunning) sendPuffinPayload(82, new byte[] { 1 }, "STOP_RAW_DATA " + label); capClear(); }, 400);
+            } else { sendPuffinPayload(82, new byte[] { 1 }, "STOP_RAW_DATA " + label); capClear(); }
+        } catch (Throwable ignored) { }
+    }
+
+    /** sendPuffinPayload: another path's 81 / 82 / 106 waits while a timed capture runs (its own commands carry its label). */
+    private boolean capHolds146(int cmd, String name) {
+        String lab = capLabel;
+        if (!Spo2Glue.holds(cmd, name, lab, capRunning(System.currentTimeMillis()))) return false;
+        logRaw(Spo2Catch.T_HOLD + " " + name + " not sent: the timed capture " + lab + " runs (a second START is not idempotent, a stop would end it)");
+        return true;
+    }
+
+    // ---------------------------------------------------------------- replies and live events (RX thread)
+    /** Every command reply (type 0x24): the window probe, the 81 / 82 replies of the timed captures and of the raw capture (D1). */
+    private void strapReply146(int cmd, byte[] f) {
+        try { WindowProbe.onReply(cmd, f); } catch (Throwable ignored) { }
+        if (cmd == 81) { final long[] r = Spo2Glue.reply81(f); if (r != null) mainH.post(() -> on81Reply146(r)); }
+        else if (cmd == 82) { final int r = Spo2Glue.reply82(f); mainH.post(() -> on82Reply146(r)); }
+    }
+
+    private void on81Reply146(long[] r) {
+        long now = System.currentTimeMillis();
+        int owner = now - last81Ms <= 5000L ? last81Owner : 0;
+        if (owner == 0) return;
+        last81Owner = 0;
+        if (owner == OWN_RAWCAP) {
+            logRaw("CAPTURE_81_REPLY result=" + r[0] + " rev=" + r[1] + " ms=" + r[2]);
+            final String w81 = last81Why146;
+            if (Spo2Glue.imuAfter81(w81, r[0]) && !rawPaused146) mainH.postDelayed(() -> {      // FIX146 (BLE R1): a re-sent 81 that started a new timer gets 106 [01 01] again (raw motion), as every start pairs them
+                if (rawPaused146 || RawCapture.state(this, System.currentTimeMillis()) != RawCapture.RUNNING) return;
+                sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON " + RawCapture.LABEL + " (after the " + w81 + " 81)");
+                logRaw("CAPTURE_IMU_AGAIN why=" + w81 + ": 106 [01 01] after the 81 the strap took (result 1)");
+            }, 600);
+            rawCapResendAfterReply146((int) r[0], r[2]);
+            return;
+        }
+        logRaw("CATCH_81_REPLY owner=" + owner + " result=" + r[0] + " rev=" + r[1] + " ms=" + r[2] + (owner == CAP_A4 ? " (A4: result 1 with ms = the timer the strap took)" : ""));
+        if (owner == CAP_A4) cp146(this).edit().putLong("a4_reply_ms", r[0] == 1 ? r[2] : -r[2]).apply();
+    }
+
+    /** Live strap events (not those of a pull): event 108 rate 25 ends a timed capture early; B8 window-probe STATE reads at wrist / charger / battery-low events; B4 re-anchors at
+     *  event 120 and WRIST_ON. */
+    private void onStrapEvent146(int id, byte[] payload) {
+        if (BuildConfig.COPY_H || pullAckActive) return;
+        if (id == 108) { final int rate = Spo2Glue.ev108Rate(payload); if (rate > 0) mainH.post(() -> on108_146(rate)); }
+        final String tr = WindowProbe.stateTrigger(id, payload);
+        if (tr != null) for (final long d : WindowProbe.STATE_DELAYS_MS) mainH.postDelayed(() -> windowProbe146(WindowProbe.STATE, tr + "+" + d / 1000L, false), d);
+        if (id == 120 || id == 9) mainH.postDelayed(() -> DayLog.bg(() -> replanEv120_146()), 3000L);
+    }
+
+    private void on108_146(int rate) {
+        long now = System.currentTimeMillis();
+        logRaw("CATCH_EV108 rate=" + rate + " live" + (capRunning(now) ? " capture=" + capLabel + " at_s=" + (now - capStartMs) / 1000L : ""));
+        if (rate == 25 && capRunning(now) && now - capStartMs > 30000L) { cap108 = true; capClose("event108"); }
+    }
+
+    // ---------------------------------------------------------------- D1: the raw capture's revision-2 sends and checked stop
+    private volatile long rawResendAtMs146;
+    private final Runnable rawCapResend81 = new Runnable() { @Override public void run() { rawCap81("resend"); } };
+    private volatile boolean rawStopWait; private volatile int rawStopTry, rawStopResult = -1;
+    private final Runnable rawStopCheck = new Runnable() { @Override public void run() { rawStopVerify146(); } };
+
+    /** D1: 81 [02][u32 LE ms] for what is left (+ 30 s, at most 600 s); while one send cannot cover it, again in 590 s (and 1 s after a running timer's end, see the reply). Main thread. */
+    void rawCap81(String why) {
+        try {
+            long now = System.currentTimeMillis();
+            mainH.removeCallbacks(rawCapResend81); rawResendAtMs146 = 0L;
+            if (rawPaused146 && !"resume".equals(why)) return;      // FIX146 (BLE R2): paused for a reading: no 81 until the reading ended
+            if (RawCapture.state(this, now) != RawCapture.RUNNING) return;
+            long rem = RawCapture.remainingMs(this, now);
+            if (!linked146()) { rawResendAtMs146 = now + 30000L; mainH.postDelayed(rawCapResend81, 30000L); return; }
+            int ms = RawCapture.chunkMs(rem);
+            last81Owner = OWN_RAWCAP; last81Ms = now; last81Why146 = why;
+            sendPuffinPayload(81, RawCapture.body81(ms), "START_RAW_DATA rev2 " + ms + " ms " + RawCapture.LABEL);
+            if (!"start".equals(why)) logRaw("CAPTURE_RESEND why=" + why + " rev2 ms=" + ms + " left_min=" + rem / 60000L);
+            if (RawCapture.needsResend(rem)) { rawResendAtMs146 = now + RawCapture.RESEND_EVERY_MS; mainH.postDelayed(rawCapResend81, RawCapture.RESEND_EVERY_MS); }
+        } catch (Throwable ignored) { }
+    }
+
+    private void rawCapResendAfterReply146(int result, long ms) {
+        if (rawPaused146) return;      // FIX146: paused for a reading
+        long next = RawCapture.nextResendMs(result, ms), now = System.currentTimeMillis();
+        if (next >= RawCapture.RESEND_EVERY_MS || RawCapture.state(this, now) != RawCapture.RUNNING) return;
+        mainH.removeCallbacks(rawCapResend81); rawResendAtMs146 = now + next; mainH.postDelayed(rawCapResend81, next);
+        logRaw("CAPTURE_RESEND_FOLLOWUP the strap's timer still runs " + ms + " ms (a re-send does not restart it): sent again 1 s after it ends");
+    }
+
+    /** D1: no more re-sends (the stop pair goes out). */
+    private void rawResendStop146() { mainH.removeCallbacks(rawCapResend81); rawResendAtMs146 = 0L; }
+
+    /** D1: the raw capture's 82 goes out now (rawCapStopPair): its reply is awaited 3 s. */
+    private void rawStop82Sent146() { rawStopWait = true; rawStopTry = 1; rawStopResult = -1; mainH.removeCallbacks(rawStopCheck); mainH.postDelayed(rawStopCheck, RawCapture.STOP_VERIFY_MS + 400L); }
+
+    private void on82Reply146(int r) { if (rawStopWait && rawStopResult < 0) rawStopResult = r; }
+
+    private void rawStopVerify146() {
+        if (!rawStopWait) return;
+        int r = rawStopResult;
+        boolean again = r != 1 && rawStopTry == 1 && linked146() && !ecgSessionRunning;
+        logRaw(RawCapture.stopVerifyLine(rawStopTry, r, again));
+        if (again) { rawStopTry = 2; rawStopResult = -1; sendPuffinPayload(82, new byte[] { 1 }, "STOP_RAW_DATA " + RawCapture.LABEL + " (stop check, once more)"); mainH.postDelayed(rawStopCheck, RawCapture.STOP_VERIFY_MS); }
+        else rawStopWait = false;
+    }
+
+    // ---------------------------------------------------------------- FIX146 (BLE R2): the raw capture paused for a reading, resumed after it
+    private volatile boolean rawPaused146; private volatile long rawReadingEndMs146;
+    private final Runnable rawPauseCheck146 = new Runnable() { @Override public void run() { rawResumeStep146(); } };
+
+    /** onEcgStartStopTapped, right before a reading starts: a running raw capture is paused first with its own 82 [01] (CAPTURE_PAUSED_FOR_READING), so none of its 600-s timers can
+     *  end inside the reading (a timer end cuts the reading's R20); the reading's own 81 / 82 / 106 then pass. Its revision-2 chain goes again after the reading (CAPTURE_RESUMED). */
+    private void rawPauseForReading146() {
+        try {
+            if (BuildConfig.COPY_H) return;
+            long now = System.currentTimeMillis();
+            if (!Spo2Glue.pauseForReading(RawCapture.state(this, now) == RawCapture.RUNNING, rawPaused146) || !linked146()) return;
+            rawResendStop146();
+            rawPaused146 = true; rawReadingEndMs146 = 0L;
+            sendPuffinPayload(82, new byte[] { 1 }, "STOP_RAW_DATA " + RawCapture.LABEL + " (paused for a reading)");
+            logRaw("CAPTURE_PAUSED_FOR_READING left_min=" + RawCapture.remainingMs(this, now) / 60000L + ": the capture's own 82 first; its revision-2 chain goes again after the reading while its planned end is ahead");
+            mainH.removeCallbacks(rawPauseCheck146); mainH.postDelayed(rawPauseCheck146, 15000L);
+        } catch (Throwable ignored) { }
+    }
+
+    private void rawResumeStep146() {
+        try {
+            mainH.removeCallbacks(rawPauseCheck146);
+            long now = System.currentTimeMillis();
+            boolean reading = ecgSessionRunning || readingWaitUntilMs > 0L || pullAckActive || LeadRun.armPending(now) || triArmedNow();      // DELTA (D1): also the reading's stored-ECG pull (stop + 3 s) and a shared-start countdown
+            if (reading) rawReadingEndMs146 = 0L; else if (rawReadingEndMs146 == 0L) rawReadingEndMs146 = now;
+            int a = Spo2Glue.resumeAction(rawPaused146, reading, rawReadingEndMs146, now, RawCapture.state(this, now) == RawCapture.RUNNING);
+            if (a == Spo2Glue.RESUME_WAIT) { mainH.postDelayed(rawPauseCheck146, 5000L); return; }
+            rawPaused146 = false;
+            if (a != Spo2Glue.RESUME_NOW) { logRaw("CAPTURE_RESUMED none: the capture's planned end passed during the reading (its stop pair follows)"); return; }
+            if (!linked146()) { logRaw("CAPTURE_RESUMED deferred: not connected; the reconnect check sends the chain again"); return; }
+            logRaw("CAPTURE_RESUMED after the reading: " + RawCapture.remainingMs(this, now) / 60000L + " min left (81 revision 2, then 106 [01 01])");
+            rawCap81("resume");
+            mainH.postDelayed(() -> { if (!rawPaused146 && RawCapture.state(this, System.currentTimeMillis()) == RawCapture.RUNNING) sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON " + RawCapture.LABEL + " (resumed)"); }, 600);
+        } catch (Throwable ignored) { }
+    }
+
+    // ---------------------------------------------------------------- A1 / A3 / A4 / A5 / B4 / B7: after every pull
+    static volatile Spo2Catch.Plan lastPlan146;
+    static volatile java.util.List<byte[]> lastPull146 = new java.util.ArrayList<byte[]>();
+    static volatile int lastState146 = -1;
+    static volatile int gtPullEvery146 = 0;
+    static volatile long gtPullUntil146 = 0L;      // FIX146: the guided interval's expiry (phone ms): the test's planned end + 30 min
+
+    /** FIX146 (BLE R3 / TREE R1): a guided run is active (its pull interval may stand). */
+    private boolean gtRunActive146() { try { return GuidedTest.active(GuidedTest.current(guidedHooks(this))); } catch (Throwable t) { return false; } }
+
+    /** FIX146: the guided pull interval back to the normal plan (GTEST_PULL_EVERY cleared). */
+    private static void clearPullEvery146(Context c, String why) {
+        int was = gtPullEvery146;
+        gtPullEvery146 = 0; gtPullUntil146 = 0L;
+        try { c.getApplicationContext().getSharedPreferences("guided_test", Context.MODE_PRIVATE).edit().putInt("pull_every", 0).putLong("pull_every_until", 0L).apply(); } catch (Throwable ignored) { }
+        appLog("GTEST_PULL_EVERY cleared (was " + was + ") why=" + why.replace(' ', '_') + ": the logger's normal pulls again");
+    }
+    private long pullAvoidLogMs146; private int unk146 = -1;
+
+    /** recordPullOutcomeAndSummarize (every pull end): this pull's frames; 3 s later (its events are stored by then), on the database thread, the window plan, the jobs and their alarm,
+     *  the A4 / A5 scorers, the night's 17 GETs, the decode self-check; then GuidedTest.afterPull on the main thread. */
+    private void afterPull146() {
+        if (BuildConfig.COPY_H) return;
+        java.util.List<byte[]> s;
+        try { s = new java.util.ArrayList<byte[]>(historicalFragments); } catch (Throwable t) { try { s = new java.util.ArrayList<byte[]>(historicalFragments); } catch (Throwable t2) { s = new java.util.ArrayList<byte[]>(); } }
+        final java.util.List<byte[]> snap = s;
+        lastPull146 = snap;
+        mainH.postDelayed(() -> DayLog.bg(() -> pullWork146(snap)), 3000L);
+    }
+
+    /** The R18 records the plan needs: the last 14 h of DayLog r18 (only when the newest state is SLEEP: an entry can be hours old) and this pull's. */
+    private java.util.List<byte[]> planFrames146(Context c, java.util.List<byte[]> snap, long nowS, boolean withDb) {
+        java.util.List<byte[]> fr = new java.util.ArrayList<byte[]>();
+        if (withDb) { try { fr.addAll(DayLog.r18Source(c).between(nowS - 14L * 3600L, nowS + 600L)); } catch (Throwable ignored) { } }
+        if (snap != null) for (byte[] f : snap) if (Spo2Glue.isR18(f)) fr.add(f);
+        return fr;
+    }
+
+    private void pullWork146(java.util.List<byte[]> snap) {
+        try {
+            Context c = getApplicationContext();
+            long nowMs = System.currentTimeMillis(), nowS = strapNowFloor(c);
+            int snapSt = Spo2Glue.newestState(snap), st = snapSt >= 0 ? snapSt : lastState146;
+            Spo2Catch.Plan p = Spo2Catch.plan(planFrames146(c, snap, nowS, st == 2), nowS + 30L);
+            lastPlan146 = p;
+            if (p.lastState >= 0) { lastState146 = p.lastState; cp146(c).edit().putInt("last_state", p.lastState).apply(); }
+            logRaw(Spo2Catch.line(p));
+            appendFile146(Spo2Catch.FILE, Spo2Catch.CSV_HEADER, Spo2Catch.csvRow(nowMs, nowS, "PLAN", cp146(c).getInt("mode", 0) & 1, p, -1L, 0, p.ok ? "" : p.why));
+            a4Score146(c, snap, nowMs);
+            slotScore146(c, snap, nowS);
+            night17_146(c, p, snap, nowMs);
+            planJobs146(c, p, nowS, nowMs);
+            decodeCheck146(c, snap, nowMs);
+            spo2Calc146(snap);      // 0.146.0 SPO2CALC: A7 rows of this pull's red / infrared seconds (catches, A4, slot test, guided captures) for the Rest card and the export
+        } catch (Throwable t) { logRaw("CATCH_ERROR after the pull: " + t); }
+        mainH.post(() -> { try { GuidedTest.afterPull(guidedHooks(MainActivity.this)); } catch (Throwable t) { logRaw("GTEST_ERROR afterPull " + t); } });
+    }
+
+    /** The plan from the stored records alone (the switch turned on, the slot test armed): the jobs again. Database thread. */
+    private void replanFromStore146() {
+        try {
+            Context c = getApplicationContext(); long nowMs = System.currentTimeMillis(), nowS = strapNowFloor(c);
+            Spo2Catch.Plan p = Spo2Catch.plan(planFrames146(c, null, nowS, true), nowS + 30L);
+            lastPlan146 = p;
+            planJobs146(c, p, nowS, nowMs);
+        } catch (Throwable t) { logRaw("CATCH_ERROR replan: " + t); }
+    }
+
+    /** The jobs for the next window (A1 catch or A5 slot test) and the next report capture (B4), then their one alarm. */
+    private void planJobs146(Context c, Spo2Catch.Plan p, long nowS, long nowMs) { planJobs146(c, p, nowS, nowMs, false); }
+
+    /** ev120Only (FIX146, BLE R8): the report job again, the window job kept as it is (a live event 120 / WRIST_ON never rewrites it). A guided window test running its steps: no
+     *  window or report job (B2 / R4). A window already dispatched is not planned twice (job_win_done). */
+    private void planJobs146(Context c, Spo2Catch.Plan p, long nowS, long nowMs, boolean ev120Only) {
+        android.content.SharedPreferences sp = cp146(c);
+        String night = Spo2Glue.nightKey(nowMs, java.util.TimeZone.getDefault());
+        if (!night.equals(sp.getString("night", ""))) sp.edit().putString("night", night).putInt("n_tonight", 0).apply();
+        boolean on = sp.getBoolean("enabled", true), a4 = sp.getLong("a4_pass_ms", 0L) > 0L;
+        int mode = sp.getInt("mode", 0);
+        String gt = gtestWindow146(c);
+        StringBuilder why = new StringBuilder(), whyE = new StringBuilder();
+        Spo2Glue.Job w;
+        if (ev120Only) {
+            w = Spo2Glue.Job.decode(sp.getString("job_win", "")); why.append(sp.getString("why_win", ""));
+            if (w != null && Math.abs(w.windowS - sp.getLong("job_win_done", -1L)) <= 3L) { why.setLength(0); why.append("window " + w.windowS + " already dispatched"); w = null; }      // DELTA (N1): a job_win read just before its dispatch is never written back
+        }
+        else if (gt != null) { w = null; why.append("a guided window test runs (" + gt + ")"); }
+        else {
+            w = Spo2Glue.windowJob(p, on, a4, mode, sp.getInt("n_tonight", 0), sp.getBoolean("slot_armed", false), nowS, why);
+            if (w != null && Math.abs(w.windowS - sp.getLong("job_win_done", -1L)) <= 3L) { why.setLength(0); why.append("window " + w.windowS + " already dispatched"); w = null; }
+        }
+        Spo2Glue.Job e = gt != null ? null : (mode & 4) != 0 ? null : Spo2Glue.ev120Job(ev120Anchor146(c), nowS, p, on, a4, whyE);
+        if (gt != null) whyE.append("a guided window test runs (" + gt + ")");
+        String ow = sp.getString("job_win", ""), oe = sp.getString("job_ev120", ""), nw = w == null ? "" : w.encode(), ne = e == null ? "" : e.encode();
+        sp.edit().putString("job_win", nw).putString("job_ev120", ne).putString("why_win", why.toString()).putString("why_ev120", whyE.toString()).apply();
+        if (!ow.equals(nw) || !oe.equals(ne)) logRaw("CATCH_JOBS window=" + (w == null ? "none(" + why.toString().replace(' ', '_') + ")" : w.toString().replace(' ', '_')) + " ev120=" + (e == null ? "none(" + whyE.toString().replace(' ', '_') + ")" : e.toString().replace(' ', '_')));
+        armJobs146(c);
+    }
+
+    /** One SPO2_CATCH alarm for the earlier job (LoggerAlarm 7102); none when no job. */
+    private void armJobs146(Context c) {
+        android.content.SharedPreferences sp = cp146(c);
+        Spo2Glue.Job first = Spo2Glue.earliest(Spo2Glue.Job.decode(sp.getString("job_win", "")), Spo2Glue.Job.decode(sp.getString("job_ev120", "")));
+        if (first == null) { LoggerAlarm.cancelCatch(c); sp.edit().putLong("alarm_ms", 0L).apply(); return; }
+        long atMs = Math.max(System.currentTimeMillis() + 1000L, Math.round((Spo2Glue.alarmS(first) - strapMinusPhone(c)) * 1000.0));
+        boolean set = LoggerAlarm.scheduleCatch(c, atMs);
+        sp.edit().putLong("alarm_ms", set ? atMs : 0L).apply();
+    }
+
+    /** B4: the newest event 120 or WRIST_ON second stored (strap s), 0 without one. */
+    private static double ev120Anchor146(Context c) {
+        double a = 0;
+        try { StrapEvents.Raw r = StrapEvents.newest(c, 120); if (r != null) a = Math.max(a, r.ts); } catch (Throwable ignored) { }
+        try { StrapEvents.Raw r = StrapEvents.newest(c, 9); if (r != null) a = Math.max(a, r.ts); } catch (Throwable ignored) { }
+        return a;
+    }
+
+    /** B4: a live event 120 or WRIST_ON moved the anchor: the report job again. Database thread. */
+    private void replanEv120_146() {
+        try {
+            Context c = getApplicationContext(); long nowMs = System.currentTimeMillis(), nowS = strapNowFloor(c);
+            Spo2Catch.Plan p = lastPlan146;
+            if (p == null || nowS + 30L - p.now > PLAN_STALE_S146) {      // FIX146 (BLE R8): a missing or stale plan is recomputed from the newest stored records, never used as it is
+                p = Spo2Catch.plan(planFrames146(c, null, nowS, true), nowS + 30L);
+                logRaw("CATCH_EV120 replan: the window plan was " + (lastPlan146 == null ? "missing" : "stale") + ", recomputed from the newest stored records (" + Spo2Catch.line(p) + ")");
+                lastPlan146 = p;
+            }
+            planJobs146(c, p, nowS, nowMs, true);
+        } catch (Throwable ignored) { }
+    }
+    static final long PLAN_STALE_S146 = 2400L;
+
+    /** B2 / R4: the id of a guided window test (A5 / A6 / A6B / A6C) running its steps, else null. */
+    private String gtestWindow146(Context c) {
+        try { GuidedTest.Run r = GuidedTest.current(guidedHooks(c)); return GuidedTest.windowTestRunning(r) ? r.id : null; } catch (Throwable t) { return null; }
+    }
+
+    /** The SPO2_CATCH alarm (LoggerAlarmReceiver, main thread): a wake lock for the job's 3 minutes, then the due jobs on the screen that holds the strap link. */
+    static void spo2CatchAlarm(Context app) {
+        if (BuildConfig.COPY_H) return;
+        final MainActivity m = link146();
+        if (m == null) { appLog(Spo2Catch.T_SKIP + " alarm: no screen holds the strap link"); catchLast146 = "alarm with no strap link"; return; }
+        wakeFor146(app, 220000L);
+        m.mainH.post(() -> m.runDueJobs146());
+    }
+
+    private static android.os.PowerManager.WakeLock wake146, wakeGt146;
+    private static void wakeFor146(Context c, long ms) { wakeFor146(c, ms, false); }
+    /** FIX146 (BLE N1): one wake lock per request kind (catch alarm 220 s, guided tick 60 s): a short tick never cuts a running catch's hold time. */
+    private static void wakeFor146(Context c, long ms, boolean gtest) {
+        try {
+            synchronized (MainActivity.class) {
+                android.os.PowerManager.WakeLock w = gtest ? wakeGt146 : wake146;
+                if (w == null) {
+                    android.os.PowerManager pm = (android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE);
+                    if (pm == null) return;
+                    w = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, gtest ? "mgecg:gtest" : "mgecg:spo2catch"); w.setReferenceCounted(false);
+                    if (gtest) wakeGt146 = w; else wake146 = w;
+                }
+                w.acquire(ms);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** The jobs whose alarm time has come: each one's timeline (probes T - 60 / T + 10 for a catch, the start), then the alarm of the job left. Main thread. */
+    private void runDueJobs146() {
+        Context c = this; android.content.SharedPreferences sp = cp146(c);
+        long nowS = strapNowFloor(c); double d = strapMinusPhone(c);
+        Spo2Glue.Job w = Spo2Glue.Job.decode(sp.getString("job_win", "")), e = Spo2Glue.Job.decode(sp.getString("job_ev120", ""));
+        boolean any = false;
+        if (w != null && Spo2Glue.alarmS(w) <= nowS + 5L) { sp.edit().putString("job_win", "").putLong("job_win_done", w.windowS).apply(); timeline146(w, d); any = true; }
+        if (e != null && Spo2Glue.alarmS(e) <= nowS + 5L) { sp.edit().putString("job_ev120", "").apply(); timeline146(e, d); any = true; }
+        if (!any) logRaw("CATCH_ALARM early: nothing due yet (the alarm is set again)");
+        armJobs146(c);
+    }
+
+    private void timeline146(final Spo2Glue.Job j, double d) {
+        long now = System.currentTimeMillis();
+        if (j.kind == Spo2Glue.J_CATCH) {
+            long tMs = Math.round((j.windowS - d) * 1000.0);
+            long a = tMs - Spo2Glue.PROBE_BEFORE_S * 1000L - now, b = tMs + Spo2Glue.PROBE_AFTER_S * 1000L - now;
+            if (a > -15000L) mainH.postDelayed(() -> catchProbe146("T-60", false, j.windowS), Math.max(0L, a));
+            if (b > -15000L) mainH.postDelayed(() -> catchProbe146("T+10", true, j.windowS), Math.max(0L, b));
+        }
+        mainH.postDelayed(() -> jobStart146(j), Math.max(0L, Math.round((j.startS - d) * 1000.0) - now));
+    }
+
+    /** A catch's WIN probe, skipped while a guided window test runs its steps (FIX146 B2 / R4: the test probes its own windows). */
+    private void catchProbe146(String trigger, boolean duringCap, long windowS) {
+        String gt = gtestWindow146(this);
+        if (gt != null) { logRaw(Spo2Catch.T_SKIP + " PROBE window=" + windowS + " trigger=" + trigger + " reason=gtest id=" + gt); return; }
+        windowProbe146(WindowProbe.WIN, trigger, duringCap);
+    }
+
+    private boolean planHas146(long t) {
+        Spo2Catch.Plan p = lastPlan146;
+        if (p == null || !p.ok) return false;
+        for (long s : p.slots) if (Math.abs(s - t) <= 3L) return true;
+        return false;
+    }
+
+    /** A job's start: the checks again (late, switch, A4, the night's cap, the window still planned, busy), then the timed capture; CATCH_START / SLOT_TEST / CATCH_EV120 or CATCH_SKIP. */
+    private void jobStart146(Spo2Glue.Job j) {
+        Context c = this; android.content.SharedPreferences sp = cp146(c);
+        long nowMs = System.currentTimeMillis(), nowS = strapNowFloor(c);
+        int mode = sp.getInt("mode", 0);
+        String why = "";
+        if (!Spo2Glue.startable(j, nowS)) why = "late by " + (nowS - j.startS) + " s";
+        else if (!sp.getBoolean("enabled", true)) why = "catches off";
+        else if (sp.getLong("a4_pass_ms", 0L) <= 0L) why = "A4 not passed";
+        else if (j.kind == Spo2Glue.J_CATCH && sp.getInt("n_tonight", 0) >= Spo2Catch.MAX_PER_NIGHT) why = Spo2Catch.MAX_PER_NIGHT + " catches tonight";
+        else if (j.kind != Spo2Glue.J_EV120 && !planHas146(j.windowS)) why = "the window is no longer planned";
+        String gt = why.isEmpty() ? gtestWindow146(c) : null;
+        if (gt != null) why = "gtest";      // FIX146 (B2 / R4): a guided window test runs its steps: its own captures, not the app's
+        if (why.isEmpty()) {
+            int owner = j.kind == Spo2Glue.J_CATCH ? CAP_CATCH : j.kind == Spo2Glue.J_SLOT ? CAP_SLOT : CAP_EV120;
+            long close = j.kind == Spo2Glue.J_CATCH ? Spo2Glue.CATCH_CHECK_S * 1000L : j.ms + Spo2Glue.CLOSE_AFTER_MS;
+            why = capStart(owner, false, j.ms, j.label, close);
+        }
+        String l;
+        if (why.isEmpty()) {
+            if (j.kind == Spo2Glue.J_CATCH) sp.edit().putInt("n_tonight", sp.getInt("n_tonight", 0) + 1).apply();
+            if (j.kind == Spo2Glue.J_SLOT) sp.edit().putBoolean("slot_armed", false).putLong("slot_t", j.windowS).putLong("slot_sent_ms", nowMs).putString("slot_result", "").apply();
+            String tok = j.kind == Spo2Glue.J_CATCH ? Spo2Catch.T_START : j.kind == Spo2Glue.J_SLOT ? Spo2Catch.T_SLOT_TEST : Spo2Catch.T_EV120;
+            l = tok + " " + j.toString().replace(' ', '_') + " sent_strap_s=" + nowS + (j.kind == Spo2Glue.J_CATCH ? " n_tonight=" + sp.getInt("n_tonight", 0) : "");
+        } else l = gt != null ? Spo2Glue.gtestSkipLine(j.kind, j.windowS, gt) : Spo2Catch.T_SKIP + " " + Spo2Glue.kindName(j.kind) + " window=" + j.windowS + " why=" + why.replace(' ', '_');
+        logRaw(l); catchLast146 = l;
+        appendFile146(Spo2Catch.FILE, Spo2Catch.CSV_HEADER, Spo2Catch.csvRow(nowMs, nowS, why.isEmpty() ? Spo2Glue.kindName(j.kind) : "SKIP", mode & 1, lastPlan146, j.startS, j.ms, why.isEmpty() ? "window=" + j.windowS : why));
+    }
+
+    /** A4: the awake test's score from each pull until it is decided (the 60-s test: 40 raw optical frames within 70 s of the send; the long test: how long the frames lasted). */
+    private void a4Score146(Context c, java.util.List<byte[]> snap, long nowMs) {
+        android.content.SharedPreferences sp = cp146(c);
+        long send = sp.getLong("a4_send_s", -1L), sendMs = sp.getLong("a4_send_ms", 0L); int req = sp.getInt("a4_req_ms", 0);
+        if (send <= 0L || sp.getBoolean("a4_scored", false)) return;
+        String acc = Spo2Glue.a4Accumulate(sp.getString("a4_idx", ""), snap, send);      // FIX146 (BLE R5): the frames of one capture can split across pulls: counted over all of them
+        int n = Spo2Catch.a4Count(snap, send), best = Spo2Glue.a4Distinct(acc);
+        boolean covered = sp.getBoolean("a4_covered", false) || Spo2Glue.a4Covered(snap, send);
+        long last = Spo2Glue.r20LastTs(snap, send, send + req / 1000L + 120L), span = Math.max(sp.getLong("a4_span_s", -1L), last > 0L ? last - send : -1L);
+        android.content.SharedPreferences.Editor ed = sp.edit().putInt("a4_frames", best).putLong("a4_span_s", span).putString("a4_idx", acc).putBoolean("a4_covered", covered);
+        String l = null;
+        if (req <= Spo2Catch.A4_MS && best >= Spo2Catch.A4_MIN_FRAMES) { ed.putBoolean("a4_scored", true); if (sp.getLong("a4_pass_ms", 0L) <= 0L) ed.putLong("a4_pass_ms", nowMs); l = Spo2Catch.T_A4 + " pass frames=" + best + " (over the pulls; an 81 with no reading made the strap store raw optical data)"; }
+        else if (req <= Spo2Catch.A4_MS && covered) { ed.putBoolean("a4_scored", true); l = Spo2Catch.T_A4 + " not passed frames=" + best + " (the pulls cover the whole 70 s; 40 needed)"; }
+        else if (req > Spo2Catch.A4_MS && Spo2Glue.covers(snap, send + req / 1000L + 60L)) { ed.putBoolean("a4_scored", true); l = Spo2Catch.T_A4 + " long ms=" + req + " raw_optical_until_s=" + span + " frames_first_70s=" + best + (span > 0L && span < 700L ? " (the strap ended it near 600 s: a cap)" : ""); }
+        else if (nowMs - sendMs > 3L * 3600000L) { ed.putBoolean("a4_scored", true); l = Spo2Catch.T_A4 + " not passed frames=" + best + " (3 h of pulls)"; }
+        else if (n > 0) l = Spo2Catch.T_A4 + " counting frames=" + best + " span_s=" + span;
+        ed.apply();
+        if (l != null) { logRaw(l); catchLast146 = l; }
+    }
+
+    /** A5 scorer: once the records reach past the slot test's window, did the window show (b82 seconds) while the capture spanned it. */
+    private void slotScore146(Context c, java.util.List<byte[]> snap, long nowS) {
+        android.content.SharedPreferences sp = cp146(c);
+        long t = sp.getLong("slot_t", 0L);
+        if (t <= 0L || !sp.getString("slot_result", "").isEmpty()) return;
+        java.util.List<byte[]> fr = new java.util.ArrayList<byte[]>();
+        try { fr.addAll(DayLog.r18Source(c).between(t - 5L, t + 41L)); } catch (Throwable ignored) { }
+        if (snap != null) for (byte[] f : snap) if (Spo2Glue.isR18(f)) fr.add(f);
+        if (!Spo2Glue.covers(fr, t + 40L)) { if (nowS - t > 6L * 3600L) sp.edit().putString("slot_result", "no records of the window").apply(); return; }
+        int n = Spo2Glue.windowSeconds(fr, t);
+        String r = n > 0 ? "window shown under the capture (" + n + " s)" : "window skipped under the capture (0 s)";
+        sp.edit().putString("slot_result", r).apply();
+        String l = Spo2Catch.T_SLOT_TEST + " result window=" + t + " seconds=" + n + " " + r.replace(' ', '_'); logRaw(l); catchLast146 = l;
+    }
+
+    /** A3 NIGHT17: once a night, at the first pull with no SLEEP after a night with SLEEP. */
+    private void night17_146(Context c, Spo2Catch.Plan p, java.util.List<byte[]> snap, long nowMs) {
+        final android.content.SharedPreferences sp = cp146(c);
+        final String night = Spo2Glue.nightKey(nowMs, java.util.TimeZone.getDefault());
+        if (p != null && p.lastState == 2) { if (!night.equals(sp.getString("sleep_night", ""))) sp.edit().putString("sleep_night", night).apply(); return; }
+        if (!night.equals(sp.getString("sleep_night", "")) || night.equals(sp.getString("night17", "")) || Spo2Glue.r18Span(snap) == null || Spo2Glue.hasState(snap, 2)) return;
+        mainH.post(() -> { if (windowProbe146(WindowProbe.NIGHT17, "NIGHT", false).isEmpty()) sp.edit().putString("night17", night).apply(); });
+    }
+
+    /** B7: the decode identities on this pull's frames and the events of its span (DECODE_MISMATCH lines, decode_check.csv). Database thread. */
+    private void decodeCheck146(Context c, java.util.List<byte[]> snap, long nowMs) {
+        long[] span = Spo2Glue.r18Span(snap);
+        if (span == null) return;
+        java.util.List<DecodeCheck.Ev> ev = new java.util.ArrayList<DecodeCheck.Ev>();
+        for (int id : new int[] { 3, 11, 12, 29, 63, 120, 123 }) for (StrapEvents.Raw r : StrapEvents.raw(c, id, span[0] - (id == 3 ? DecodeCheck.EV3_MAX_AGE_S : 0L), span[1], 5000)) ev.add(new DecodeCheck.Ev(id, r.ts, r.in));
+        java.util.List<DecodeCheck.Result> rs = DecodeCheck.run(snap, ev);
+        for (String l : DecodeCheck.lines(rs)) logRaw(l);
+        for (DecodeCheck.Result r : rs) if (r.n > 0) appendFile146(DecodeCheck.FILE, DecodeCheck.CSV_HEADER, DecodeCheck.csvRow(nowMs, r));
+    }
+
+    /** 0.146.0 (A7, wave 3): the phone's SpO2 from this pull's R20 red / infrared seconds (Spo2Calc, 'formula not yet checked'), appended to spo2_calc.csv (TestFiles exports it as
+     *  mg_spo2_calc.csv; HealthActivity's Rest SpO2 card reads it beside the strap's byte 82) with one SPO2_CALC key line. Nothing without such seconds. Database thread; append only. */
+    private void spo2Calc146(java.util.List<byte[]> snap) {
+        try {
+            Spo2Calc.Result res = Spo2Calc.compute(snap);
+            if (res.secs.isEmpty()) return;
+            java.util.List<String> rows = Spo2Calc.csvRows(res);
+            if (!rows.isEmpty()) appendFile146(SPO2CALC_FILE146, Spo2Calc.CSV_HEADER, android.text.TextUtils.join("\n", rows));
+            logRaw(Spo2Calc.keyLine(res, Spo2Calc.agree(res, snap), Spo2Calc.strapNow(snap)));
+        } catch (Throwable t) { logRaw("SPO2_CALC error " + t); }
+    }
+    static final String SPO2CALC_FILE146 = "spo2_calc.csv";
+
+    // ---------------------------------------------------------------- A3 / B6 / B8: window probes
+    private String windowProbe146(String plan, String trigger, boolean duringCap) {
+        if (BuildConfig.COPY_H) return "copy H uses no strap";
+        String b = !linked146() ? "not connected" : busyWhy146(duringCap, false);
+        String r = b.isEmpty() ? WindowProbe.start(windowIo146(duringCap), plan, trigger) : b;
+        if (!r.isEmpty()) logRaw(WindowProbe.TOKEN + " plan=" + plan + " trigger=" + WindowProbe.clean(trigger) + " not_started=" + WindowProbe.clean(r));
+        return r;
+    }
+
+    /** The window probe's window on the app (as requestOpcodeProbe's): read-only GETs through sendPuffinPayload, refused when the link is down or a reading started. */
+    private WindowProbe.Io windowIo146(final boolean duringCap) {
+        final MainActivity m = this;
+        return new WindowProbe.Io() {
+            @Override public void send(int cmd, byte[] body, String name) {
+                if (!WindowProbe.permitted(cmd, body)) throw new IllegalStateException("not a window-probe GET");
+                if (!m.linked146()) throw new IllegalStateException("not connected");
+                if (m.ecgSessionRunning) throw new IllegalStateException("a reading started");
+                m.sendPuffinPayload(cmd, body, name);
+            }
+            @Override public void later(Runnable r, long ms) { m.mainH.postDelayed(r, ms); }
+            @Override public void cancel(Runnable r) { m.mainH.removeCallbacks(r); }
+            @Override public long now() { return System.currentTimeMillis(); }
+            @Override public long strapS() { double s = strapNowS(m); return Double.isNaN(s) ? -1L : (long) Math.floor(s); }
+            @Override public boolean busy() { return !m.linked146() || !m.busyWhy146(duringCap, true).isEmpty(); }
+            @Override public void append(String file, String header, String line) { m.appendFile146(file, header, line); }
+            @Override public void log(String line) { m.logRaw(line); }
+        };
+    }
+
+    /** B6 / any plan from a research row: "" when it started (copy H, no link, busy, unknown: the reason). */
+    static String requestWindowProbe(final String plan) {
+        if (BuildConfig.COPY_H) return "copy H uses no strap";
+        final MainActivity m = link146();
+        if (m == null || !m.linked146()) return "the strap is not connected";
+        String b = m.busyWhy146(false, false);
+        if (!b.isEmpty()) return b;
+        m.mainH.post(() -> m.windowProbe146(plan, "USER", false));
+        return "";
+    }
+
+    // ---------------------------------------------------------------- A2: the logger's pulls
+    /** A2: the next logger pull: a guided test's interval (n > 0; -1 = none), else SleepPull (15 min while the newest pulled R18 state is 1 / 2 / 3, else DayLog.intervalMin). */
+    private long pullDueMs146() {
+        int g = gtPullEvery146;
+        if (g != 0 && Spo2Glue.pullEvery(g, gtPullUntil146, System.currentTimeMillis(), gtRunActive146()) == 0) { clearPullEvery146(this, "expired or no guided run active"); g = 0; }      // FIX146 (BLE R3 / TREE R1): pulls never stop indefinitely
+        if (g < 0) return Long.MAX_VALUE / 4L;
+        if (g > 0) return g * 60000L;
+        return SleepPull.dueMs(DayLog.intervalMin(this), lastState146, false);
+    }
+
+    /** A2: no logger pull within 120 s of a planned window's probes and catch, while catches can run. */
+    private boolean pullAvoid146() {
+        Spo2Catch.Plan p = lastPlan146;
+        if (p == null || !p.ok || gtPullEvery146 != 0) return false;
+        android.content.SharedPreferences sp = cp146(this);
+        if (!sp.getBoolean("enabled", true) || sp.getLong("a4_pass_ms", 0L) <= 0L) return false;
+        boolean near = SleepPull.nearCatch(p, strapNowFloor(this));
+        long now = System.currentTimeMillis();
+        if (near && now - pullAvoidLogMs146 > 600000L) { pullAvoidLogMs146 = now; logRaw("DAYLOG_PULL_WAITS a planned SpO2 window (no pull within 120 s of its probes and catch)"); }
+        return near;
+    }
+
+    /** B1 and B2 at each day-log tick: the console is kept while the day logger is on; the day's unknown-frame count in prefs (frame_monitor, unknown_frames_<yyyyMMdd>). */
+    private void tick146() {
+        try {
+            FrameMonitor.keepConsole = DayLog.enabled(this);
+            int u = FrameMonitor.unknownToday();
+            String ud = FrameMonitor.unknownDay();      // wave 3: the names SummaryExport reads (UNKNOWN_PREFS "frame_monitor", UNKNOWN_KEY "unknown_frames_"); no row before the first unknown frame
+            if (u != unk146 && !ud.isEmpty()) { unk146 = u; getSharedPreferences(SummaryExport.UNKNOWN_PREFS, MODE_PRIVATE).edit().putInt(SummaryExport.UNKNOWN_KEY + ud, u).apply(); }
+        } catch (Throwable ignored) { }
+    }
+
+    /** onCreate: the B2 key-line sink, the battery runner's host (copy A), the guided test's pull interval and the last pulled state. */
+    private void glueInit146() {
+        if (BuildConfig.COPY_H) return;
+        try {
+            FrameMonitor.keyLog = new FrameMonitor.KeyLog() { @Override public void line(String s) { appLog(s); } };
+            Context app = getApplicationContext();
+            if (BatteryRunner.allowed() && BatteryRunner.host == null) BatteryRunner.setHost(new BatHost146(app));
+            gtPullEvery146 = app.getSharedPreferences("guided_test", MODE_PRIVATE).getInt("pull_every", 0);
+            gtPullUntil146 = app.getSharedPreferences("guided_test", MODE_PRIVATE).getLong("pull_every_until", 0L);
+            GuidedTest.Run gr = GuidedTest.current(guidedHooks(app));
+            if (gtPullEvery146 != 0 && Spo2Glue.pullEvery(gtPullEvery146, gtPullUntil146, System.currentTimeMillis(), GuidedTest.active(gr)) == 0) clearPullEvery146(app, "process start with no active guided run (or past its expiry)");      // FIX146 (BLE R3 / TREE R1)
+            if (GuidedTest.active(gr)) mainH.postDelayed(() -> { try { GuidedTest.tick(guidedHooks(app)); } catch (Throwable t) { appLog("GTEST_ERROR restart tick " + t); } }, 5000L);      // FIX146: the run's alarm set again after a restart
+            if (lastState146 < 0) lastState146 = cp146(app).getInt("last_state", -1);
+        } catch (Throwable ignored) { }
+    }
+
+    // ---------------------------------------------------------------- the reading-waits-for-catch guard
+    private volatile long readingWaitUntilMs; private long readingWaitBeganMs; private boolean readingWaitBypass;
+    private final Runnable readingWaitTick = new Runnable() { @Override public void run() { readingWaitStep146(); } };
+
+    /** onEcgStartStopTapped: true = this start does not run now: it waits (shown, cancellable) for a timed capture that ends within 122 s, or this tap cancelled such a wait. A long
+     *  capture or a lead run's shared start: the reading starts and the capture's hold keeps the reading's 81 / 82 / 106 out (as in 0.145.0). */
+    private boolean readingWaits146() {
+        if (BuildConfig.COPY_H) return false;
+        if (readingWaitBypass) { readingWaitBypass = false; return false; }
+        long now = System.currentTimeMillis();
+        if (readingWaitUntilMs > 0L) { readingWaitCancel146("tap on START"); return true; }
+        long left = capLeftMs(now);
+        boolean lead = LeadRun.active() || LeadRun.armPending(now) || LeadRun.firedWithin(now, 5000L);      // FIX146 (BLE B1): the TRI-GO / lead-run press comes right after LeadRun.fired, before begin()
+        int act = Spo2Glue.readingAction(left, lead);
+        if (act == Spo2Glue.START_NOW) return false;
+        if (act == Spo2Glue.START_HELD) {
+            logRaw("READING_DURING_CAPTURE " + capLabel + " left_s=" + left / 1000L + (lead ? " (shared start)" : "") + ": the reading starts; the capture's hold keeps the reading's 81 / 82 / 106 out");
+            long rdMs = (lead ? Math.max(30, LeadRun.armedStopS()) : 330) * 1000L, cut = Spo2Glue.r20CutAtS(now, capStartMs + capMs146 + 400L, rdMs);      // FIX146 (BLE R9)
+            if (cut > 0L) logRaw(Spo2Glue.r20CutLine(capLabel, cut, rdMs / 1000L, strapNowS(this)));
+            return false;
+        }
+        readingWaitUntilMs = now + left; readingWaitBeganMs = now;
+        logRaw("READING_WAITS " + capLabel + " left_s=" + left / 1000L);
+        try { Toast.makeText(this, Spo2Glue.waitText(capLabel, left), Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { }
+        readingWaitStep146();
+        return true;
+    }
+
+    private void readingWaitStep146() {
+        mainH.removeCallbacks(readingWaitTick);
+        if (readingWaitUntilMs <= 0L) return;
+        long now = System.currentTimeMillis(), left = capLeftMs(now);
+        if (left > 0L && now - readingWaitBeganMs < Spo2Glue.WAIT_MAX_MS + 10000L) {
+            String t = Spo2Glue.waitText(capLabel, left);
+            EcgPage.showWait(t);
+            try { if (ecgStatusText != null) ecgStatusText.setText(t); } catch (Throwable ignored) { }
+            mainH.postDelayed(readingWaitTick, 1000L);
+            return;
+        }
+        readingWaitUntilMs = 0L; EcgPage.showWait(null);
+        logRaw("READING_WAIT_END " + (left > 0L ? "waited " + (now - readingWaitBeganMs) / 1000L + " s: the reading starts" : "the capture ended: the reading starts"));
+        readingWaitBypass = true;
+        onEcgStartStopTapped();
+        readingWaitBypass = false;
+    }
+
+    private void readingWaitCancel146(String why) {
+        readingWaitUntilMs = 0L; mainH.removeCallbacks(readingWaitTick); EcgPage.showWait(null);
+        logRaw("READING_WAIT_CANCELLED why=" + why.replace(' ', '_'));
+        if (why.startsWith("tap on START")) { try { Toast.makeText(this, "Reading start cancelled", Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) { } }
+    }
+
+    /** EcgPage's cue pill: cancels a waiting reading start; true when there was one. Main thread. */
+    static boolean readingWaitCancel() {
+        MainActivity m = link146();
+        if (m == null || m.readingWaitUntilMs <= 0L) return false;
+        m.readingWaitCancel146("tap on the message");
+        return true;
+    }
+
+    // ---------------------------------------------------------------- statics for HealthActivity (wave 3)
+    /** A1: catches on / off and the start rule: mode 0 = T + 4; 1 = alternate T + 4 / T - 20; + 4 = no two-hour report captures (B4). Off cancels the pending jobs and their alarm. */
+    static void spo2CatchSetEnabled(Context c, boolean on, int mode) {
+        if (BuildConfig.COPY_H || c == null) return;
+        android.content.SharedPreferences sp = cp146(c);
+        sp.edit().putBoolean("enabled", on).putInt("mode", Math.max(0, mode)).apply();
+        appLog(Spo2Catch.T_PLAN + " switch=" + (on ? "on" : "off") + " mode=" + mode);
+        if (!on) { sp.edit().putString("job_win", "").putString("job_ev120", "").apply(); LoggerAlarm.cancelCatch(c); return; }
+        final MainActivity m = link146();
+        if (m != null) DayLog.bg(() -> m.replanFromStore146());
+    }
+
+    /** The research row's status: switch and mode, A4, tonight's count, the next jobs, the slot test, the last CATCH_ line. */
+    static String spo2CatchStatus(Context c) {
+        if (BuildConfig.COPY_H) return "Copy H uses no strap: no SpO2 window catches.";
+        if (c == null) return "";
+        android.content.SharedPreferences sp = cp146(c);
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        int n = Spo2Glue.nightKey(System.currentTimeMillis(), tz).equals(sp.getString("night", "")) ? sp.getInt("n_tonight", 0) : 0;
+        Spo2Glue.Job w = Spo2Glue.Job.decode(sp.getString("job_win", "")), e = Spo2Glue.Job.decode(sp.getString("job_ev120", ""));
+        String s = Spo2Glue.status(sp.getBoolean("enabled", true), sp.getInt("mode", 0), sp.getLong("a4_pass_ms", 0L), sp.getInt("a4_frames", -1), sp.getLong("a4_send_ms", 0L), sp.getInt("a4_req_ms", 0), n, w, e,
+                sp.getBoolean("slot_armed", false), sp.getString("slot_result", ""), catchLast146, tz);
+        if (w == null && !sp.getString("why_win", "").isEmpty()) s += "\nNo window job: " + sp.getString("why_win", "");
+        long span = sp.getLong("a4_span_s", -1L), rep = sp.getLong("a4_reply_ms", 0L);
+        if (sp.getInt("a4_req_ms", 0) > Spo2Catch.A4_MS && span > 0L) s += "\nA4 long test: raw optical frames until " + span + " s after the send";
+        if (rep != 0L) s += "\nA4 strap reply: " + (rep > 0L ? "timer taken, " + rep + " ms" : "refused, " + (-rep) + " ms left");
+        if (!LoggerAlarm.exactAllowed(c)) s += "\nExact alarms are not allowed for this app: window jobs may come late (a late catch is skipped).";
+        return s;
+    }
+
+    /** A4: one timed raw optical capture with no reading: 60,000 ms (first tap), 1,800,000 ms (second tap: does the strap cap a timer at 600 s?); a pull 20 s after its end scores it. */
+    static void spo2CatchAwakeTest(Context c, int ms) {
+        if (BuildConfig.COPY_H || c == null) return;
+        final int len = Math.max(1000, Math.min(1800000, ms));
+        final MainActivity m = link146();
+        if (m == null) { catchLast146 = Spo2Catch.T_A4 + " not sent: no screen holds the strap link"; return; }
+        m.mainH.post(() -> m.a4Start146(len));
+    }
+
+    private void a4Start146(int ms) {
+        long now = System.currentTimeMillis();
+        String r = capStart(CAP_A4, false, ms, Spo2Glue.A4_LABEL, ms + Spo2Glue.CLOSE_AFTER_MS);
+        String l;
+        if (r.isEmpty()) {
+            double sn = strapNowS(this);
+            cp146(this).edit().putLong("a4_send_s", Double.isNaN(sn) ? now / 1000L : (long) Math.floor(sn)).putLong("a4_send_ms", now).putInt("a4_req_ms", ms).putInt("a4_frames", -1)
+                    .putLong("a4_span_s", -1L).putLong("a4_reply_ms", 0L).putBoolean("a4_scored", false).putString("a4_idx", "").putBoolean("a4_covered", false).apply();
+            l = Spo2Catch.T_A4 + " sent ms=" + ms + " strap_s=" + (Double.isNaN(sn) ? "unknown" : String.valueOf((long) Math.floor(sn))) + " (no reading; the pull after it scores it)";
+            mainH.postDelayed(() -> { if (!pullAckActive && !ecgSessionRunning && !pendingEcgStoredAnalysis) { logRaw(Spo2Catch.T_A4 + " pull for the score"); dayLogPullNow(); } }, ms + 20000L);
+        } else l = Spo2Catch.T_A4 + " not sent: " + r;
+        logRaw(l); catchLast146 = l;
+    }
+
+    /** A4 passed (catches may run). */
+    static boolean spo2CatchA4Passed(Context c) { return c != null && !BuildConfig.COPY_H && cp146(c).getLong("a4_pass_ms", 0L) > 0L; }
+
+    /** A5: arms the slot-rule test once: the next window k >= 1 gets a 30-min capture started 300 s before it (SLOT_TEST), instead of its catch; the pull after it scores it. */
+    static void slotTestArm(Context c) {
+        if (BuildConfig.COPY_H || c == null) return;
+        cp146(c).edit().putBoolean("slot_armed", true).putLong("slot_t", 0L).putString("slot_result", "").apply();
+        appLog(Spo2Catch.T_SLOT_TEST + " armed (the next window k >= 1 of a night; needs the A4 pass)");
+        final MainActivity m = link146();
+        if (m != null) DayLog.bg(() -> m.replanFromStore146());
+    }
+
+    // ---------------------------------------------------------------- GuidedTest.Hooks (P4)
+    private static volatile GuidedTest.Hooks gtHooks146;
+
+    /** The guided tests' app side, one per process. Strap actions go to the screen that holds the strap link and refuse when none does (copy H: always). */
+    static GuidedTest.Hooks guidedHooks(Context c) {
+        GuidedTest.Hooks h = gtHooks146;
+        if (h == null) synchronized (MainActivity.class) {
+            if (gtHooks146 == null) {
+                GuidedTest.setWorker(java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "gtest-score"); t.setDaemon(true); return t; }));      // FIX146 (B1 / R6): the scorer's history and database reads off the main thread
+                gtHooks146 = new GtHooks146(c.getApplicationContext());
+            }
+            h = gtHooks146;
+        }
+        return h;
+    }
+
+    /** The GTEST_TICK alarm (LoggerAlarmReceiver, main thread): GuidedTest.tick. */
+    static void gtestAlarm(final Context app) {
+        if (BuildConfig.COPY_H) return;
+        wakeFor146(app, 60000L, true);
+        ui146().post(() -> { try { GuidedTest.tick(guidedHooks(app)); } catch (Throwable t) { appLog("GTEST_ERROR tick " + t); } });
+    }
+
+    static final class GtHooks146 implements GuidedTest.Hooks {
+        final Context app;
+        GtHooks146(Context a) { app = a; }
+        @Override public long nowMs() { return System.currentTimeMillis(); }
+        @Override public double nowStrapS() { return MainActivity.strapNowS(app); }
+        @Override public int capture(int kind, long ms, String label) {
+            if (BuildConfig.COPY_H) return 1;
+            MainActivity m = link146();
+            if (m == null) return 1;
+            String r = m.capStart(CAP_GTEST, kind == GuidedTest.MOTION, (int) Math.max(1000L, Math.min(Integer.MAX_VALUE, ms)), label, ms + Spo2Glue.CLOSE_AFTER_MS);
+            if (r.isEmpty()) return 0;
+            m.logRaw("GTEST_CAPTURE refused " + label + " why=" + r.replace(' ', '_'));
+            return r.equals("not connected") ? 1 : 2;
+        }
+        @Override public int stopCapture(String label) {
+            MainActivity m = link146();
+            if (BuildConfig.COPY_H || m == null) return 1;
+            long now = System.currentTimeMillis();
+            if (!m.capRunning(now) || (label != null && !m.capLabel.contains(label) && !label.contains(m.capLabel))) return 3;
+            m.capClose("user");
+            return 0;
+        }
+        @Override public int probe(String kind) {
+            if (BuildConfig.COPY_H) return 1;
+            MainActivity m = link146();
+            if (m == null || !m.linked146()) return 1;
+            if (GuidedTest.P_WIN.equals(kind) || GuidedTest.P_STATE.equals(kind) || GuidedTest.P_PACK.equals(kind)) return m.windowProbe146(kind, "GTEST", false).isEmpty() ? 0 : 2;
+            if (!m.busyWhy146(false, false).isEmpty()) return 2;
+            if (GuidedTest.P_BATT.equals(kind)) { m.sendPuffinPayload(26, new byte[0], "GET_BATTERY_LEVEL [GTEST]"); return 0; }
+            if (GuidedTest.P_R84.equals(kind)) { m.sendPuffinPayload(84, new byte[] { 1 }, "GET_BODY_LOCATION_AND_STATUS [GTEST]"); return 0; }
+            return 3;
+        }
+        @Override public int pullNow(final String why) {
+            if (BuildConfig.COPY_H) return 1;
+            final MainActivity m = link146();
+            if (m == null || !m.linked146()) return 1;
+            if (m.pullAckActive || m.ecgSessionRunning || m.pendingEcgStoredAnalysis) return 2;
+            m.mainH.post(() -> { m.logRaw("GTEST_PULL why=" + (why == null ? "" : why.replace(' ', '_'))); m.dayLogPullNow(); });
+            return 0;
+        }
+        @Override public void setPullEveryMin(int n) {
+            long until = n == 0 ? 0L : GuidedTest.pullEveryUntilMs(GuidedTest.current(this));      // FIX146 (BLE R3 / TREE R1): the override expires at the test's planned end + 30 min
+            gtPullEvery146 = n; gtPullUntil146 = until;
+            try { app.getSharedPreferences("guided_test", Context.MODE_PRIVATE).edit().putInt("pull_every", n).putLong("pull_every_until", until).apply(); } catch (Throwable ignored) { }
+        }
+        @Override public void scheduleAt(double strapS, String why) {
+            if (BuildConfig.COPY_H) return;
+            long at = Math.max(System.currentTimeMillis() + 1000L, Math.round((strapS - strapMinusPhone(app)) * 1000.0));
+            if (!LoggerAlarm.scheduleGtest(app, at)) appLog("GTEST_ALARM not set (" + (why == null ? "" : why.replace(' ', '_')) + ")");
+        }
+        @Override public void mark(final String text) {
+            final MainActivity m = link146();
+            if (m != null) m.mainH.post(() -> m.addEcgMark(text)); else appLog("ECG_MARK label=" + (text == null ? "" : text.replace(' ', '_')) + " (no link screen)");
+        }
+        @Override public void cue(String text, boolean vibrate, boolean beep) { cueNotify146(app, text, vibrate || beep); }
+        @Override public void log(String keyLine) { appLog(keyLine); }
+        @Override public int stateNow() { return lastState146; }
+        @Override public java.util.List<byte[]> lastPullFrames() { java.util.List<byte[]> l = lastPull146; return l == null ? new java.util.ArrayList<byte[]>() : l; }
+        @Override public java.util.List<byte[]> framesBetween(double fromS, double toS) {
+            java.util.List<byte[]> out = new java.util.ArrayList<byte[]>();
+            try {
+                ReadingFrames.Sets s = ReadingFrames.collect(app.getExternalFilesDir(null), fromS, toS);
+                for (java.util.List<byte[]> l : java.util.Arrays.asList(s.r18, s.r20, s.r21)) for (byte[] f : l) { long t = Spo2Glue.u32(f, 15); if (t >= fromS && t <= toS) out.add(f); }
+            } catch (Throwable ignored) { }
+            return out;
+        }
+        @Override public java.util.List<TestScore.Ev> eventsBetween(double fromS, double toS) {
+            java.util.List<TestScore.Ev> out = new java.util.ArrayList<TestScore.Ev>();
+            for (int id : new int[] { 3, 7, 8, 9, 10, 14, 108, 117, 118, 119, 120 }) for (StrapEvents.Raw r : StrapEvents.raw(app, id, (long) Math.floor(fromS), (long) Math.ceil(toS), 2000)) out.add(new TestScore.Ev(id, r.ts, r.in));
+            return out;
+        }
+        @Override public double[] spo2Plan() {
+            Spo2Catch.Plan p = lastPlan146;
+            if (p == null || !p.ok) return new double[0];
+            double[] d = new double[p.slots.length];
+            for (int i = 0; i < d.length; i++) d[i] = p.slots[i];
+            return d;
+        }
+        @Override public java.io.File dir() { return app.getExternalFilesDir(null); }
+        @Override public void save(String key, String value) { app.getSharedPreferences("guided_test", Context.MODE_PRIVATE).edit().putString(key, value).apply(); }
+        @Override public String load(String key) { return app.getSharedPreferences("guided_test", Context.MODE_PRIVATE).getString(key, null); }
+    }
+
+    /** A guided test's cue when its sheet is not in front: a notification (alert = sound and vibration; night steps quiet). */
+    private static void cueNotify146(Context c, String text, boolean alert) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null || text == null || text.isEmpty()) return;
+            String ch = alert ? "guided_test_alert" : "guided_test_quiet";
+            if (nm.getNotificationChannel(ch) == null) {
+                android.app.NotificationChannel nc = new android.app.NotificationChannel(ch, alert ? "Guided test cues" : "Guided test cues (quiet)", alert ? android.app.NotificationManager.IMPORTANCE_HIGH : android.app.NotificationManager.IMPORTANCE_LOW);
+                if (!alert) { nc.setSound(null, null); nc.enableVibration(false); }
+                nm.createNotificationChannel(nc);
+            }
+            Intent open = new Intent(c, HealthActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, 7104, open, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+            int nl = text.indexOf('\n');
+            android.app.Notification n = new android.app.Notification.Builder(c, ch).setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("Guided test")
+                    .setContentText(nl > 0 ? text.substring(0, nl) : text).setStyle(new android.app.Notification.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true).build();
+            nm.notify(7104, n);
+        } catch (Throwable ignored) { }
+    }
+
+    // ---------------------------------------------------------------- BatteryRunner.Host (P3, copy A)
+    static final class BatHost146 implements BatteryRunner.Host {
+        final Context app;
+        BatHost146(Context a) { app = a; }
+        @Override public boolean startSimReading(EcgBattery.Step step, EcgDesigns.Design d, long planMs, boolean thisPhonePlays) {
+            if (BuildConfig.COPY_H || !BatteryRunner.allowed()) return false;
+            EcgPage p = EcgPage.current;
+            if (p == null) return false;
+            if (step != null && step.straps > 1) appLog("BATTERY_HOST straps=" + step.straps + ": this strap only (no shared start from the battery)");
+            return p.batteryStart(step, d, planMs, thisPhonePlays);
+        }
+        @Override public boolean readingRunning() { EcgPage p = EcgPage.current; return (p != null && p.isRunning()) || MainActivity.readingRunning(); }
+        @Override public void armInReadingProbe() { app.getSharedPreferences("labrador_ecg_control", Context.MODE_PRIVATE).edit().putBoolean(IN_READING_KEY, true).apply(); }
+        @Override public void resetConsoleCaps() { FrameMonitor.resetConsoleCaps(); }
+        @Override public double strapNowS() { return MainActivity.strapNowS(app); }
+        @Override public java.util.List<StrapEvents.Raw> events(int id, long fromSec, long toSec) { return StrapEvents.raw(app, id, fromSec, toSec, 20); }
+        @Override public void requestPull() { final MainActivity m = link146(); if (m != null) m.mainH.post(() -> m.dayLogPullNow()); }
+        @Override public boolean strapBusy() { MainActivity m = link146(); return m != null && !m.busyWhy146(false, false).replace("a reading runs", "").isEmpty(); }
+        @Override public int batteryPct() { MainActivity m = link146(); return m == null ? -1 : m.lastBatteryPct; }
+        @Override public java.io.File dir() { return app.getExternalFilesDir(null); }
+        @Override public void later(Runnable r, long ms) { ui146().postDelayed(r, ms); }
+        @Override public void cue(String text) { EcgPage p = EcgPage.current; if (p != null) p.simCue(text); }
+        @Override public void logLine(String line) { appLog(line); }
+        @Override public boolean audioOut() { return SimLabSheet.wiredOut(app); }      // FIX146 (review R2)
+    }
+    // 0.146.0 GLUE end
     /** 0.46.0 TEST: undo the live IMU request after an ECG stop (106 [00 00], then STOP_RAW_DATA 82, which the official WHOOP Labs code sends, decode log 1121), and stop the raw capture. No-op unless the test switch is on. */
     private void imuTestStop() {
         try {
@@ -13657,7 +14628,7 @@ public class MainActivity extends NewLookActivity {
                         "by anyone - via the proven SET/GET(119/121) " +
                         "mechanism)",
                 v -> runR24R25R26ConfigProbe());
-        addToCurrentSection(r24r25r26Btn);
+        // was: addToCurrentSection(r24r25r26Btn);      // 0.146.0 SENDGATE (was)
 
         /*
          * Same three names, tried through the OTHER mechanism -
@@ -13775,7 +14746,7 @@ public class MainActivity extends NewLookActivity {
         Button ecgGateStartBtn = btn(
                 "ENABLE ECG GATE + START",
                 v -> enableEcgGateThenStart());
-        addToCurrentSection(ecgGateStartBtn);
+        // was: addToCurrentSection(ecgGateStartBtn);      // 0.146.0 SENDGATE (was)
 
         Button ecgGateSetGetBtn = btn(
                 "SET ECG GATE (confirmed-working mechanism)",
@@ -13839,18 +14810,18 @@ public class MainActivity extends NewLookActivity {
                 "DEVICE_CONFIG EXCHANGE DURING ACTIVE PULL (matches " +
                         "real app's successful timing)",
                 v -> runDeviceConfigDuringActivePull());
-        addToCurrentSection(deviceConfigDuringPullBtn);
+        // was: addToCurrentSection(deviceConfigDuringPullBtn);      // 0.146.0 SENDGATE (was)
 
         Button realAppSeqBtn = btn(
                 "REPLICATE REAL APP SEQUENCE (DISABLE_ALARM + " +
                         "TOGGLE_REALTIME_HR first, then device-config)",
                 v -> runRealAppSequenceReplication());
-        addToCurrentSection(realAppSeqBtn);
+        // was: addToCurrentSection(realAppSeqBtn);      // 0.146.0 SENDGATE (was)
 
         Button ecgGateValueTestBtn = btn(
                 "TEST ECG GATE VALUE: raw 0x01 vs ASCII '1'",
                 v -> testEcgGateValueConvention());
-        addToCurrentSection(ecgGateValueTestBtn);
+        // was: addToCurrentSection(ecgGateValueTestBtn);      // 0.146.0 SENDGATE (was)
 
         Button ecgFlagGuessSweepBtn = btn(
                 "SWEEP SPECULATIVE ECG FLAG NAMES (unconfirmed guesses)",

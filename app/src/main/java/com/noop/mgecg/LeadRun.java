@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (LEADFIX) firedWithin(now, ms): true for ms after the TRI-GO / lead-run start fired here (LeadRun.fired comes right before the START press, before begin()), so MainActivity's reading-wait guard sees the press as the shared start and never makes it wait. Nothing else changes.
 // FILE VERSION 0.136.0 (12 Dec 2026, H10): begin() in copy A (the copy that runs the Polar H10) notes the H10's state at the run's start: lead_h10_recording (yes | no), lead_h10_status
 // (H10Control.status, one line; its commas become ';' as in every note), lead_h10_file (the h10_ecg file being written, or none); worked out and written on a thread of its own (lead-h10),
 // log line LEAD_H10. Nothing else changes: the run still turns 'H10 with each reading' off for its 2 minutes (forceSettings), and an H10 started from the H10 card keeps recording through it.
@@ -91,6 +92,7 @@ final class LeadRun {
     static boolean armPending(long now) { return armAt > 0L && firedMs == 0L && !TriGo.expired(armAt, now); }
     static int armedStopS() { return armStopS; }
     static void fired(long now) { firedMs = now; }
+    static boolean firedWithin(long now, long ms) { return firedMs > 0L && now - firedMs >= 0L && now - firedMs < ms; }      // 0.146.0 LEADFIX: the shared start fired here within ms (the START press it makes runs right after LeadRun.fired)
     static boolean active() { return st.active(); }
     /** 0.123.0 (LEADUX): for the Lead runs page of the home copy (read only): the run that records here, its shared start and its seconds with contact (-1 when no run records). */
     static String runNow() { return st.active() ? run : ""; }

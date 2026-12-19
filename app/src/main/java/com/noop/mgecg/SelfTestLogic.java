@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (F2C, F2A) exits(..., installMs): process exits within 120 s of the app's install / update time (PackageInfo.lastUpdateTime) or with reason 15 / 16 (package changed / updated) are not counted ('N install exits skipped'); the 5-argument form is unchanged. rebuildAutoLine: the line of the self-test that runs once after a night rebuild. Pure.
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST, REBUILDLOG) autoDue / autoLine / detailLines (the self-test runs itself once per update and says why; a warned or failed row goes to the key log lines) and nightRebuildLine. Pure.
 // FILE VERSION 0.124.0 (8 Dec 2026): NEW (stability item 3). The rules of the one-tap self-test (You > Research and tests > SELF-TEST): what each check reads, when it passes, warns or fails,
 //   and the one line written to the app log. PURE JAVA (no Android): the readings come from SelfTest, which asks the phone; every rule here is tested on a computer (SelfTestLogicTest).
@@ -113,6 +114,33 @@ final class SelfTestLogic {
         return new Row("exits", "Process exits", OK, "no crash, ANR or system kill in the last 24 h" + tail);
     }
 
+    // 0.146.0 F2C begin
+    /** 0.146.0 (F2c): reasons 15 PACKAGE_STATE_CHANGE and 16 PACKAGE_UPDATED (ApplicationExitInfo, API 30 and up), and the window either side of the install / update time. */
+    static final int R_PACKAGE_STATE = 15, R_PACKAGE_UPDATED = 16;
+    static final long INSTALL_WINDOW_MS = 120_000L;
+
+    /** An exit caused by installing or updating the app: reason 15 / 16, or any other reason but a crash, native crash, ANR or start failure within INSTALL_WINDOW_MS of installMs
+     *  (PackageInfo.lastUpdateTime; 0 or less = unknown). A crash right after an update stays counted: that is what the test is for. */
+    static boolean installExit(int reason, long tsMs, long installMs) {
+        if (reason == R_PACKAGE_STATE || reason == R_PACKAGE_UPDATED) return true;
+        boolean crash = reason == R_CRASH || reason == R_CRASH_NATIVE || reason == R_ANR || reason == R_INIT_FAIL;
+        return !crash && installMs > 0L && Math.abs(tsMs - installMs) <= INSTALL_WINDOW_MS;
+    }
+
+    /** As exits(api, reasons, tsMs, n, nowMs), without the install exits (an update ends the running process; Android may record that as a kill): they are not counted, and the
+     *  detail ends '; N install exits skipped' when the last 7 days held any. installMs = PackageInfo.lastUpdateTime (0 = unknown: only reasons 15 / 16 are skipped). */
+    static Row exits(int api, int[] reasons, long[] tsMs, int n, long nowMs, long installMs) {
+        if (api < 30) return exits(api, reasons, tsMs, n, nowMs);
+        int m = 0, skipped = 0; int[] r = new int[Math.max(0, n)]; long[] t = new long[Math.max(0, n)];
+        for (int i = 0; i < n; i++) {
+            if (installExit(reasons[i], tsMs[i], installMs)) { if ((nowMs - tsMs[i]) / 1000L <= WEEK_S) skipped++; continue; }
+            r[m] = reasons[i]; t[m] = tsMs[i]; m++;
+        }
+        Row x = exits(api, r, t, m, nowMs);
+        return skipped == 0 ? x : new Row(x.id, x.label, x.status, x.detail + "; " + skipped + (skipped == 1 ? " install exit skipped" : " install exits skipped"));
+    }
+
+    // 0.146.0 F2C end
     /** last = the text CrashLog kept ("" = none); atMs = when. */
     static Row crash(String last, long atMs, long nowMs) {
         if (last == null || last.trim().isEmpty()) return new Row("crash", "Last crash", OK, "none recorded");
@@ -195,6 +223,20 @@ final class SelfTestLogic {
         return "NIGHT_REBUILD " + phase + " rule=" + from + "->" + to + ("start".equals(phase) ? "" : " nights=" + n + " ms=" + ms);
     }
 
+    // 0.146.0 F2A begin
+    /** 0.146.0 (F2a): the line of the self-test that runs once after a night rebuild finished ('NIGHT_REBUILD done ...'): one line, no newline, at most 300 characters. */
+    static String rebuildAutoLine(int storedNightRule, int nightRule, String rebuildDone) {
+        String r = rebuildDone == null || rebuildDone.trim().isEmpty() ? "none" : rebuildDone.trim().replace('\n', ' ');
+        String l = "SELFTEST_AUTO why=rebuild night_rule=" + storedNightRule + "/" + nightRule + " rebuild_last=" + r;
+        return l.length() > 300 ? l.substring(0, 300) : l;
+    }
+
+    /** Once per rebuild: due when the newest rebuild line is a 'done' line not tested yet (tested = the done line of the last such run in this process, null = none). */
+    static boolean rebuildTestDue(String rebuildLast, String tested) {
+        return rebuildLast != null && rebuildLast.startsWith("NIGHT_REBUILD done ") && !rebuildLast.equals(tested);
+    }
+
+    // 0.146.0 F2A end
     /** A plain text copy of the result, for the log or a message. */
     static String text(String version, String copy, long nowS, List<Row> rows) {
         StringBuilder b = new StringBuilder("Self-test ").append(clock(nowS)).append(", v").append(version).append(", copy ").append(copy).append(": ").append(statusWord(overall(rows))).append('\n');

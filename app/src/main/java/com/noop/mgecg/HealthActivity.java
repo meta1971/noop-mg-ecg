@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (E1REM, SPO2NIGHT, SPO2CALC, GTEST, CATCH, B5HINT) Rest page: the architecture card through SleepArch's Context form (the night's REM latency kept in the cache, the 14-night median shown, E1); research mode: the SpO2 card adds the night line of the strap's windows (Spo2Night, A8) and, where this night's red / infrared catches exist, the phone's SpO2 beside the strap's byte 82 on the same seconds, labelled 'formula not yet checked' (Spo2Calc rows in spo2_calc*.csv, read on a worker, A7). You > Research and tests > RESEARCH: 'Guided tests' (TestSheet, copies A / B / C, not in copy H), the SpO2 window catch rows, and in copies B / C a one-line hint to run the settings and opcode readers on that strap too (B5). Display only: no strap command, stored value or setting is changed by these lines.
 // FILE VERSION 0.145.0 (17 Dec 2026): (DAILY) D1 the strap heart rate on Today's HEART RATE NOW card and the Heart tab says how long the pulse lock has been lost (HealthModel.trustTag: held or lost 10 s or less normal, 10-30 s ' · estimate', over 30 s grey + ' · estimate, pulse lock lost N min'); the heart-now rows give the measured trust (HealthModel.LOCK_INFO). D2 a coverage line under HEART RATE NOW: 'Pulse locked X % of awake time today · N still minutes' (TodayModel.coverLine; still minutes = stress v3's StillGate count). Text / colour only.
 // FILE VERSION 0.145.0 (17 Dec 2026): (REM) the Rest page says under the stages which beats staged the night (StageRingLayout.beatSourceLine: H10 chest beats or strap beats), when stager V3 drives the night; and adds NightCpc's 'HEART-BREATHING COUPLING · H10 · RESEARCH' card (nights with 2 h or more of H10 ECG; hidden otherwise).
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H (CopyB.H): the Today page with no strap record says 'This copy records the Polar H10 only.' (CopyB.H10_ONLY); copyhaudit fixes: no logger banner ('Turn on the day logger') and turnOnLogger() only says the line.
@@ -4068,7 +4069,8 @@ public class HealthActivity extends Activity {
             else note(cf, "Totals are the app's estimate from heart rate and movement. Agreed minutes are where a second estimate gives the same stage (the all-sensor estimate when it ran, otherwise a second pass with the strap's beat intervals). Usual ranges (0.119.0): lab sleep studies scored to today's rules, men and women together - deep 3 to 28 % of sleep at 40-59 (10-30 % younger, 1-22 % from 60), REM 12 to 28 %; 146 lab nights at a mean age of 54 had deep at a median of 24 % and REM 19 %. On this strap the staging tends to over-call deep and REM, so read changes between nights rather than totals.");
             col.addView(cf, lp(-1, -2, 12));
             LinearLayout ar = card(16); ar.addView(caps(latest ? "ARCHITECTURE: LAST NIGHT" : "ARCHITECTURE: " + new SimpleDateFormat("EEE d MMM", Locale.UK).format(new Date(n.bedTs * 1000L)).toUpperCase(Locale.UK)));
-            for (String[] row : SleepArch.architectureRows(d, n.bedTs, n.endTs)) { if (row[0].equals("Read with care")) note(ar, row[1]); else kv(ar, row[0], row[1]); }
+            // was: for (String[] row : SleepArch.architectureRows(d, n.bedTs, n.endTs)) { if (row[0].equals("Read with care")) note(ar, row[1]); else kv(ar, row[0], row[1]); }      // 0.146.0 E1REM (was)
+            for (String[] row : SleepArch.architectureRows(this, d, n.bedTs, n.endTs)) { if (row[0].equals("Read with care")) note(ar, row[1]); else kv(ar, row[0], row[1]); }      // 0.146.0 E1REM: the Context form keeps this night's REM latency in the cache and shows the 14-night median
             col.addView(ar, lp(-1, -2, 12));
             col.addView(pillButton("Sleep architecture by night and alcohol check", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { if (data != null) SleepArch.show(HealthActivity.this, data); } }), lp(-1, dpi(48), 8));
         }
@@ -4083,6 +4085,10 @@ public class HealthActivity extends Activity {
             TextView t = tv(d.day.spo2.validWindows + " windows, " + d.day.spo2.min + " to " + d.day.spo2.max + "%. Windows below 94 %: " + Spo2.belowText(d.day.spo2, d.day.spo2.below94) + ". A count of 30-s windows, not time below 94 %. Not calibrated against an oximeter.", 12, MUT, 400);      // 0.122.0
             t.setPadding(0, dpi(8), 0, 0);
             so.addView(t);
+            // 0.146.0 SPO2NIGHT begin
+            if (UxKit.research(this) && n != null && n.spo2Night != null && !n.spo2Night.windows.isEmpty()) { TextView s8 = tv(n.spo2Night.text, 12, MUT, 400); s8.setLineSpacing(0, 1.2f); s8.setPadding(0, dpi(8), 0, 0); so.addView(s8); }      // A8: the night line of the strap's windows (Spo2Night), research mode
+            if (UxKit.research(this) && !BuildConfig.COPY_H && n != null) addPhoneSpo2(so, n.bedTs, n.endTs);      // A7: the phone's SpO2 beside the strap's, only where this night's catches left red / infrared rows
+            // 0.146.0 SPO2NIGHT end
             expandable("r_spo2", so, new Filler() { @Override public void fill(LinearLayout p) { fillSpo2Panel(p); } });
             col.addView(so, lp(-1, -2, 12));
         }
@@ -4107,6 +4113,66 @@ public class HealthActivity extends Activity {
         return pv;
     }
 
+    // 0.146.0 SPO2CALC begin
+    /** 0.146.0 (A7): the phone's SpO2 from the strap's red / infrared light of this night's catches, beside the strap's byte 82 on the same seconds, always 'formula not yet checked'
+     *  (Spo2Calc: no better than a constant 100 on the one held window). Read only, on a low-priority worker; the line stays hidden when the night has no such seconds. */
+    private void addPhoneSpo2(LinearLayout card, final long bed, final long end) {
+        final TextView t = tv("", 12, MUT, 400); t.setLineSpacing(0, 1.2f); t.setPadding(0, dpi(8), 0, 0); t.setVisibility(View.GONE); card.addView(t);
+        final Context app = getApplicationContext();
+        Thread th = new Thread(new Runnable() { @Override public void run() {
+            String s = null;
+            try { s = phoneSpo2Line(app.getExternalFilesDir(null), DayLog.db(app), bed, end); } catch (Throwable ignored) { }
+            final String line = s;
+            if (line == null) return;
+            runOnUiThread(new Runnable() { @Override public void run() { if (isFinishing() || isDestroyed()) return; t.setText(line); t.setVisibility(View.VISIBLE); } });
+        } }, "spo2-calc");
+        th.setDaemon(true); th.setPriority(Thread.MIN_PRIORITY); th.start();
+    }
+    /** The A7 line of a night, null without phone values: Spo2Calc rows (ts, rec_idx, r, r_4s, est_4s, pct_4s, note) of spo2_calc*.csv and test_*_spo2_calc.csv in dir with ts in [bed, end]
+     *  and a value (one per second), their median as Spo2Calc.text gives it, then the strap's byte 82 (70-100) of r18 on the same seconds: its median and the share within 1 point. */
+    static String phoneSpo2Line(java.io.File dir, android.database.sqlite.SQLiteDatabase db, long bed, long end) throws Exception {
+        java.io.File[] fs = dir == null ? null : dir.listFiles(); if (fs == null) return null;
+        java.util.TreeMap<Long, Integer> sec = new java.util.TreeMap<>();
+        for (java.io.File f : fs) {
+            String nm = f.getName();
+            if (!nm.endsWith(".csv") || !(nm.startsWith(SPO2CALC_FILE) || (nm.startsWith("test_") && nm.endsWith("_" + SPO2CALC_FILE + ".csv"))) || f.lastModified() < bed * 1000L || f.length() > 20_000_000L) continue;
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f));
+            try {
+                for (String ln = r.readLine(); ln != null; ln = r.readLine()) {
+                    String[] p = ln.split(",", -1); if (p.length < 6) continue;
+                    long ts; int pct;
+                    try { ts = Long.parseLong(p[0].trim()); pct = Integer.parseInt(p[5].trim()); } catch (NumberFormatException e) { continue; }
+                    if (ts >= bed && ts <= end && pct >= 0 && !sec.containsKey(ts)) sec.put(ts, pct);
+                }
+            } finally { r.close(); }
+        }
+        if (sec.isEmpty()) return null;
+        java.util.Map<Long, Integer> strap = new java.util.HashMap<>();
+        if (db != null) {
+            android.database.Cursor q = db.rawQuery("SELECT ts, b82 FROM r18 WHERE ts BETWEEN ? AND ?", new String[] { String.valueOf(sec.firstKey()), String.valueOf(sec.lastKey()) });
+            try { while (q.moveToNext()) strap.put(q.getLong(0), q.getInt(1)); } finally { q.close(); }
+        }
+        return phoneSpo2Text(sec, strap);
+    }
+
+    /** FIX146 (review NIT 1): the A7 line from the phone's seconds and the strap's byte 82 by second: the phone's value only beside the strap's on the SAME seconds (70-100); with no
+     *  such second the line says so and shows no phone value. Pure. */
+    static String phoneSpo2Text(java.util.SortedMap<Long, Integer> phone, java.util.Map<Long, Integer> strapB82) {
+        if (phone == null || phone.isEmpty()) return null;
+        Spo2Calc.Result res = new Spo2Calc.Result(); List<Integer> strap = new ArrayList<>(); int within = 0;
+        for (java.util.Map.Entry<Long, Integer> e : phone.entrySet()) {
+            Integer b = strapB82 == null ? null : strapB82.get(e.getKey());
+            if (b == null || b < Spo2Calc.PCT_LO || b > Spo2Calc.PCT_HI) continue;
+            Spo2Calc.Sec x = new Spo2Calc.Sec(); x.ts = e.getKey(); x.pct = e.getValue(); res.secs.add(x); strap.add(b); if (Math.abs(e.getValue() - b) <= 1) within++;
+        }
+        if (strap.isEmpty()) return "Red / infrared catches this night: " + phone.size() + " seconds; the strap gave no 70-100 value on those seconds, so the phone's estimate (" + Spo2Calc.LABEL + ") is not shown. Research only.";
+        List<Integer> ph = new ArrayList<>(); for (Spo2Calc.Sec x : res.secs) ph.add(x.pct);
+        res.median = Spo2Calc.medianInt(ph);
+        String st = String.format(Locale.UK, " beside the strap's own value on the same %d seconds: %d %% (phone within 1 point in %.0f %%)", strap.size(), Spo2Calc.medianInt(strap), 100.0 * within / strap.size());
+        return "Red / infrared catches this night: " + Spo2Calc.text(res) + st + ". Research only: the phone's formula is not checked against the strap or an oximeter.";
+    }
+    static final String SPO2CALC_FILE = "spo2_calc";
+    // 0.146.0 SPO2CALC end
     /** Reads the next older night in the background so the next swipe is instant (no redraw when it arrives). */
     private void prefetchNight(final long bed) {
         nightLoading = bed; final HealthModel.Data base = data; final double g = goal();
@@ -4442,12 +4508,72 @@ public class HealthActivity extends Activity {
                 } }, 1500L);
             } }), lp(-1, dpi(48), 10));
             TextView on = tv("Sends only read (GET) opcodes with the documented bodies: 26 battery (control), 11 and 147 clock, 1, 152 gyro status, 84, 141, 67, 2 / 76 / 80 and 40 / 42 / 44 / 98 with a revision body (expected unsupported) and 132 reads of 62 (AFE parameters: 6 channels x 22 settings). Nothing is written. Needs the strap connected and no reading running; the table goes into the Full pull as opcode_probe.txt.", 11.5f, MUT, 400); on.setLineSpacing(0, 1.2f); q.addView(on, lp(-1, -2, 6));
+            // 0.146.0 B6PACK begin
+            if (!BuildConfig.COPY_H) {      // B6: the battery pack read (151, read-only; copies A / B / C)
+                q.addView(pillButton("Read battery pack (read-only)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
+                    String r = MainActivity.requestWindowProbe("PACK");
+                    if (!r.isEmpty()) { android.widget.Toast.makeText(HealthActivity.this, "Not sent: " + r + ".", android.widget.Toast.LENGTH_SHORT).show(); return; }
+                    final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper()); final long t0 = System.currentTimeMillis();
+                    hh.postDelayed(new Runnable() { @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (WindowProbe.active() && System.currentTimeMillis() - t0 < 30000L) { hh.postDelayed(this, 1000L); return; }
+                        new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Battery pack").setMessage(WindowProbe.lastSummary + "\n\nThe reply (printable text masked) is in probe62_<date>.csv; the export carries it as mg_probe62.csv.").setPositiveButton("OK", null).show();
+                    } }, 1500L);
+                } }), lp(-1, dpi(48), 10));
+                TextView b6 = tv("Sends one read-only GET, 151 [01] (battery pack information), and keeps the strap's answer with its printable text masked. Nothing is written to the strap.", 11.5f, MUT, 400); b6.setLineSpacing(0, 1.2f); q.addView(b6, lp(-1, -2, 6));
+            }
+            // 0.146.0 B6PACK end
+            if (CopyB.B) { TextView b5 = tv("This copy's strap: run Read strap settings and Read opcodes once here too. Each goes into this copy's Full pull (strap_config.csv, opcode_probe.txt), so the settings of straps A, B and C can be laid side by side.", 11.5f, MUT, 400); b5.setLineSpacing(0, 1.2f); q.addView(b5, lp(-1, -2, 6)); }      // 0.146.0 B5HINT: copies B / C only
             q.addView(toggleRow("Read opcodes during the next reading (read-only)", ctl, MainActivity.IN_READING_KEY, false), lp(-1, dpi(52), 6));      // 0.112.0: one reading, then it switches itself off
             q.addView(toggleRow("Scale lab (S) in the ECG Lab", ctl, "research_lab_s", false), lp(-1, dpi(52), 6));
             TextView ln = tv("Adds \"S: Scale and corner (needs the divider)\" to ECG > Lab. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3).", 11.5f, MUT, 400); ln.setLineSpacing(0, 1.2f); q.addView(ln, lp(-1, -2, 2));
             final TextView cpV = tv(EcgScenario.copyShort(), 14, BLUE, 600);      // 0.116.0 (N3): this copy's strap corner, stored per copy
             q.addView(valueRow("Strap high-pass corner (this copy)", cpV, new View.OnClickListener() { @Override public void onClick(View v) { askCopyCorner(cpV); } }), lp(-1, dpi(52), 6));
             TextView cpn = tv(EcgScenario.copyNote(), 11.5f, MUT, 400); cpn.setLineSpacing(0, 1.2f); q.addView(cpn, lp(-1, -2, 2));
+            // 0.146.0 GTEST begin
+            if (!BuildConfig.COPY_H) {      // B9: the guided strap tests (copies A / B / C; copy H runs no strap test)
+                GuidedTest.Hooks g0 = null; try { g0 = MainActivity.guidedHooks(HealthActivity.this); } catch (Throwable ignored) { }
+                final GuidedTest.Hooks gh = g0;
+                q.addView(tv("GUIDED TESTS", 11f, MUT, 700), lp(-2, -2, 16));
+                q.addView(pillButton("Guided tests", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
+                    if (gh == null) { android.widget.Toast.makeText(HealthActivity.this, "Guided tests need the strap link of this build.", android.widget.Toast.LENGTH_SHORT).show(); return; }
+                    TestSheet.open(HealthActivity.this, gh);
+                } }), lp(-1, dpi(48), 6));
+                String gs = ""; try { gs = gh == null ? "" : TestSheet.summary(gh); } catch (Throwable ignored) { }
+                TextView gtn = tv((gs.isEmpty() ? "" : gs + ". ") + GTEST_NOTE, 11.5f, MUT, 400); gtn.setLineSpacing(0, 1.2f); q.addView(gtn, lp(-1, -2, 6));
+            }
+            // 0.146.0 GTEST end
+            // 0.146.0 CATCH begin
+            if (!BuildConfig.COPY_H) {      // A1 / A4 / A5: the SpO2 window catch (copies A / B / C)
+                q.addView(tv("SPO2 WINDOW CATCH", 11f, MUT, 700), lp(-2, -2, 16));
+                final SharedPreferences cps = getSharedPreferences(MainActivity.CATCH_PREFS, MODE_PRIVATE);
+                final TextView cst = tv(catchStatus(), 11.5f, MUT, 400); cst.setLineSpacing(0, 1.2f);
+                final TextView conV = tv(cps.getBoolean("enabled", true) ? "On" : "Off", 14, BLUE, 600), cmV = tv(catchModeText(cps.getInt("mode", 0)), 14, BLUE, 600), c120V = tv((cps.getInt("mode", 0) & 4) == 0 ? "On" : "Off", 14, BLUE, 600);
+                final Runnable crefresh = new Runnable() { @Override public void run() { if (isFinishing() || isDestroyed()) return; int md = cps.getInt("mode", 0); conV.setText(cps.getBoolean("enabled", true) ? "On" : "Off"); cmV.setText(catchModeText(md)); c120V.setText((md & 4) == 0 ? "On" : "Off"); cst.setText(catchStatus()); } };
+                final android.os.Handler ch = new android.os.Handler(android.os.Looper.getMainLooper());
+                q.addView(valueRow("SpO2 window catch", conV, new View.OnClickListener() { @Override public void onClick(View v) {
+                    MainActivity.spo2CatchSetEnabled(HealthActivity.this, !cps.getBoolean("enabled", true), cps.getInt("mode", 0)); crefresh.run(); ch.postDelayed(crefresh, 2000L); } }), lp(-1, dpi(52), 6));
+                q.addView(valueRow("Catch start", cmV, new View.OnClickListener() { @Override public void onClick(View v) {
+                    MainActivity.spo2CatchSetEnabled(HealthActivity.this, cps.getBoolean("enabled", true), cps.getInt("mode", 0) ^ 1); crefresh.run(); ch.postDelayed(crefresh, 2000L); } }), lp(-1, dpi(52), 0));
+                q.addView(valueRow("Capture around each 2-hour report (event 120)", c120V, new View.OnClickListener() { @Override public void onClick(View v) {
+                    MainActivity.spo2CatchSetEnabled(HealthActivity.this, cps.getBoolean("enabled", true), cps.getInt("mode", 0) ^ 4); crefresh.run(); ch.postDelayed(crefresh, 2000L); } }), lp(-1, dpi(52), 0));
+                final boolean a4 = MainActivity.spo2CatchA4Passed(HealthActivity.this);
+                q.addView(pillButton(a4 ? "Raw optical test again (1 min, awake)" : "Raw optical test (1 min, awake): needed before any catch", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
+                    MainActivity.spo2CatchAwakeTest(HealthActivity.this, 60000);
+                    android.widget.Toast.makeText(HealthActivity.this, "Asking the strap for 1 minute of raw optical data (no reading). Keep the strap on; the pull about 80 s later scores it.", android.widget.Toast.LENGTH_LONG).show();
+                    ch.postDelayed(crefresh, 2000L); ch.postDelayed(crefresh, 90000L); } }), lp(-1, dpi(48), 8));
+                if (a4) q.addView(pillButton("Raw optical test, 30 min (does the strap cap a timer at 10 min?)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
+                    MainActivity.spo2CatchAwakeTest(HealthActivity.this, 1800000);
+                    android.widget.Toast.makeText(HealthActivity.this, "Asking the strap for 30 minutes of raw optical data. The pulls after it show how long the frames lasted.", android.widget.Toast.LENGTH_LONG).show();
+                    ch.postDelayed(crefresh, 2000L); } }), lp(-1, dpi(48), 8));
+                if (a4) q.addView(pillButton("Slot-rule test at the next night's window (once)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
+                    MainActivity.slotTestArm(HealthActivity.this);
+                    android.widget.Toast.makeText(HealthActivity.this, "Armed: the next window after the first of a night gets one 30-minute capture from 5 minutes before it, instead of its catch.", android.widget.Toast.LENGTH_LONG).show();
+                    ch.postDelayed(crefresh, 2000L); } }), lp(-1, dpi(48), 8));
+                q.addView(cst, lp(-1, -2, 8));
+                TextView ctn = tv(CATCH_NOTE, 11.5f, MUT, 400); ctn.setLineSpacing(0, 1.2f); q.addView(ctn, lp(-1, -2, 6));
+            }
+            // 0.146.0 CATCH end
         } }, "Open");
         gR.body.addView(rf, lp(-1, -2, 10));
         NightHrvCard.add(this, gR.body);      // 0.121.0 (HRV2): Research card 'Night HRV check' (app vs HRV1 rule vs Polar H10, last 14 nights; measurement only, no HRV number or recovery changes)
@@ -4534,6 +4660,20 @@ public class HealthActivity extends Activity {
         return wrap(col);
     }
 
+    // 0.146.0 GTEST begin
+    static final String GTEST_NOTE = "Step-by-step strap tests with cues: charge, wear bench, fit with walking, metronome walk, forearm rolls vs taps, wrist on / off cycles, nap SpO2 and the slot rule. "
+            + "Each sends only reads and timed raw-data captures (the strap's own timer ends them), writes test_<test>_<time>.csv and a score file that the export carries, and ends with a result card "
+            + "(OBSERVED, or not enough data). Open the sheet to see what each needs and how long it takes.";
+    // 0.146.0 GTEST end
+    // 0.146.0 CATCH begin
+    private String catchStatus() { try { return MainActivity.spo2CatchStatus(this); } catch (Throwable t) { return ""; } }
+    static String catchModeText(int mode) { return (mode & 1) == 0 ? "window + 4 s" : "alternate + 4 s / - 20 s"; }
+    static final String CATCH_NOTE = "On by default, idle until the 1-minute raw optical test has passed. At each SpO2 window the strap's own sleep state predicts (19.5 minutes after it calls sleep, then every 20 minutes while it stays in sleep) the app asks the strap for 90 s "
+            + "of its raw red / infrared light (START_RAW_DATA with a 90-s timer; the strap's timer ends it, the app stops it if it did not), so the phone can work out its own SpO2 beside the strap's "
+            + "(formula not yet checked). At most 18 a night, about 0.3 MB each; needs the day logger on; never during a reading, a pull or another capture (a reading started during a catch waits for its end). "
+            + "Catch start 'alternate' (off by default: the slot rule is already confirmed 8 / 8) starts every second catch 20 s before its window, to see the window under a capture. The 2-hour report capture records 110 s around each event 120. "
+            + "The slot-rule test spans one window with a 30-minute capture, once. The plan and every catch go to the app log (CATCH_ lines) and to spo2_catch.csv, which the export carries.";
+    // 0.146.0 CATCH end
     static final String RESEARCH_ROW = "Research mode";
     static final String RESEARCH_NOTE = "On: research rows, strap tools and raw names. Off: everyday screens only. Restart strap stays either way.";
     /** 0.117.0 (F4): the Research mode switch, at the top of You > Settings (after this copy's card). Copies B and C are always in Research mode. */

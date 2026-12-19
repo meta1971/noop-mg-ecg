@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.146.0 (18 Dec 2026): (BATTERY) the ECG research battery: its row at the top of the chooser (copy A only; B / C / H none), battery readings (mode BatteryRunner.MODE 'K': startBattery, tick, finished hand over to BatteryRunner), the design played through playDirect from EcgDesigns (48 kHz, lead trim), C5: AudioTrack.getTimestamp polled every 100 ms while playDirect plays a reading (exact play stamps and the strap-clock mapping for BatteryScore), and the WAV fallback for battery readings when this phone has no wired / USB output (saved to Download/sim, the cue says play it on the rig phone). The D-G runs keep their behaviour.
 // FILE VERSION 0.127.0 (9 Dec 2026, review fixes L2): 'Use this K' is offered only when SimLadder.useBlock(result) allows it: never on a rail rung reading (note
 //   cellstep_rung; evidence for the gain only); the weekend runs' tick gets the reading's start (ScaleRunsSheet keeps it at the first tick).
 // FILE VERSION 0.127.0 (9 Dec 2026): the WEEKEND RUNS block at the top of the chooser (ScaleRunsSheet: the held-level run H0-H2 with HoldRun, the R2 ladder L with LadderFit,
@@ -63,6 +64,7 @@ final class SimLabSheet {
         TextView in = p.t("Known voltages through the divider give the scale (uV per count), the high-pass corner, linearity and the floor. Wiring: MG_simulator_test_v3.pdf (Part 2A, 2B, 3). One run per tap; the results are measurements of this wiring and are not applied.", 12, HealthViews.MUT, 400);
         in.setLineSpacing(0, 1.2f); box.addView(in, new LinearLayout.LayoutParams(-1, -2));
         final Dialog[] d = new Dialog[1];
+        if (BatteryRunner.allowed()) batteryRow(box, d);      // 0.146.0 BATTERY: the ECG research battery at the top (copy A only; B / C / H: no row)
         scale().rows(box, d);    // 0.127.0: the weekend runs (held-level run, R2 ladder, off-skin gate, strap corners)
         quickBlock(box, d);      // 0.69.0
         one().rows(box, d);      // 0.105.0: the meter run and the per-strap board
@@ -162,6 +164,7 @@ final class SimLabSheet {
         if (!active) return false;
         startMs = readingStartMs;
         int s = (int) (elMs / 1000);
+        if (mode == BatteryRunner.MODE) return batTick(elMs);      // 0.146.0 BATTERY
         if (ScaleRunsSheet.is(mode)) return scale().tick(mode, elMs, planMs, readingStartMs);      // 0.127.0 (L2: the reading's start, kept at its first tick)
         if (mode == LabQuick.ONE) { p.simCue(LabOne.cue(s, planMs)); return elMs >= planMs; }      // 0.105.0
         if (LabQuick.is(mode) && !oldPhone) { p.simCue(LabQuick.cue(mode, s, planMs)); return elMs >= planMs; }      // 0.69.0: gate (silent), isolation 1, C3 lift test
@@ -227,6 +230,7 @@ final class SimLabSheet {
     void finished(final long startSec, final File dir) {
         if (!active) return; active = false; stopAudio();
         final char m = mode;
+        if (m == BatteryRunner.MODE) { batFinished(startSec, dir); return; }      // 0.146.0 BATTERY
         if (ScaleRunsSheet.is(m)) { scale().finished(m, startSec, dir); return; }      // 0.127.0: the held-level run asks for its meter numbers first
         if (m == LabQuick.ONE) { one().afterRun(startSec, () -> analyseDirect(startSec, dir, m)); return; }      // 0.105.0: the four meter numbers first
         if (SimDirect.isDirect(m)) { analyseDirect(startSec, dir, m); return; }      // 0.52.1
@@ -489,13 +493,16 @@ final class SimLabSheet {
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(SR).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setBufferSizeInBytes(buf).setTransferMode(AudioTrack.MODE_STREAM).build();
             track = t; final int gen = ++playGen;
+            final EcgDesigns.Signal bat = tr.mode == BatteryRunner.MODE ? batSig : null; if (reading) stampReset();      // 0.146.0 C5
             new Thread(new Runnable() { @Override public void run() {
                 try {
                     long n = (long) (tr.seconds * SR); int chunk = SR / 10; float[] s = new float[chunk]; java.util.Random rng = new java.util.Random(7);
                     for (long i = 0; i < n && !stopAudio && gen == playGen; i += chunk) {
-                        int m = (int) Math.min(chunk, n - i); SimDirect.fill(tr, s, m, i, rng);
+                        // was: int m = (int) Math.min(chunk, n - i); SimDirect.fill(tr, s, m, i, rng);      // 0.146.0 BATTERY (was)
+                        int m = (int) Math.min(chunk, n - i); if (bat != null) EcgDesigns.fill48(bat, s, m, i, rng); else SimDirect.fill(tr, s, m, i, rng);      // 0.146.0 BATTERY
                         if (i == 0) { t.play(); if (reading) { long now = System.currentTimeMillis(); playRelS = (now - startMs) / 1000.0; double[] lf = FrameMonitor.lastLive16(); if (lf != null) playStrapS = lf[1] + (now - lf[0]) / 1000.0; } }
                         t.write(s, 0, m, AudioTrack.WRITE_BLOCKING);
+                        if (reading) stampPoll(t, bat, i + m);      // 0.146.0 C5
                     }
                 } catch (Throwable ignored) { }
                 try { t.stop(); t.release(); } catch (Throwable ignored) { }
@@ -749,4 +756,115 @@ final class SimLabSheet {
             final String fm = msg; a.runOnUiThread(() -> a.toast(fm));
         } }, "sim-wav").start();
     }
+    // 0.146.0 BATTERY begin
+    // ------------------------------------------------------------------ 0.146.0: the ECG research battery (BatteryRunner drives it; copy A only)
+    private volatile EcgDesigns.Signal batSig; private SimDirect.Track batTrack; private boolean batPlays, batFallback; private String batWav = "";
+    private volatile BatteryRunner.Stamps batStamps; private final List<double[]> stampRaw = new java.util.ArrayList<>(); private volatile boolean trimmed;
+
+    /** The chooser row: what the battery is and where it stands. */
+    private void batteryRow(LinearLayout box, final Dialog[] d) {
+        if (BuildConfig.COPY_H || !BatteryRunner.allowed()) return;
+        TextView bh = p.t("ECG RESEARCH BATTERY", 11, 0xFF6EC3FF, 600); bh.setLetterSpacing(0.12f); box.addView(bh, p.lp(-1, -2, 4));
+        guideRow(box, "Open the battery", "Seven sessions of known heartbeats played into the strap (and body readings), each scored against the strap's own 118 / 119 and its per-second bytes; every reading narrows the open decode rules. Read-only toward the strap: ordinary readings only.", BatterySheet.statusLine(), "Open", () -> { d[0].dismiss(); new BatterySheet(p, a, this).open(); });
+    }
+    /** True when this phone lists a wired or USB audio output (the battery's play mode). */
+    boolean wiredOut() { return hasWiredOut(); }
+    /** FIX146 (review R2): the same check from a Context (BatteryRunner.Host.audioOut, no sheet needed). */
+    static boolean wiredOut(android.content.Context c) {
+        try {
+            AudioManager am = (AudioManager) c.getSystemService(android.content.Context.AUDIO_SERVICE);
+            for (AudioDeviceInfo i : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) { int t = i.getType(); if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_USB_HEADSET || t == AudioDeviceInfo.TYPE_USB_DEVICE || t == AudioDeviceInfo.TYPE_USB_ACCESSORY || t == AudioDeviceInfo.TYPE_LINE_ANALOG) return true; }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    /** BatteryRunner.Host.startSimReading goes here: one free reading of planMs in battery mode. This phone plays the design when asked and it has a wired / USB output;
+     *  asked but no output: the step's WAV is saved to Download/sim and the cue says play it on the rig phone (ECGV: hasWiredOut is the caller's check). false = not started. */
+    boolean startBattery(EcgBattery.Step st, EcgDesigns.Design d, long planMs, boolean thisPhonePlays) {
+        if (BuildConfig.COPY_H || !BatteryRunner.allowed() || p.isRunning() || d == null) return false;
+        playGen++; if (mode == 'M') stopAudio();
+        batSig = d.audio ? new EcgDesigns.Signal(d) : null; batFallback = false; batWav = st == null ? "" : BatteryRunner.wavName(st, d);
+        batPlays = thisPhonePlays && batSig != null && hasWiredOut();
+        if (thisPhonePlays && batSig != null && !batPlays) { batFallback = true; final String nm = batWav; final EcgDesigns.Signal sg = batSig; new Thread(() -> saveStepWav(nm, sg), "battery-wav-1").start(); }
+        batTrack = new SimDirect.Track(); batTrack.mode = BatteryRunner.MODE; batTrack.seconds = batSig == null ? 0 : batSig.playSamples() / (double) SR;
+        oldPhone = batSig != null && !batPlays; internalAudio = batPlays; dtrack = null; batStamps = null; trimmed = false;
+        start(BatteryRunner.MODE, planMs);
+        return active;
+    }
+
+    private boolean batTick(long elMs) {
+        if (batPlays && track == null && !stopAudio && batSig != null && batTrack != null && elMs >= (long) (EcgBattery.AUDIO_AT_S * 1000)) playDirect(batTrack, true);
+        boolean stop = BatteryRunner.get().onTick(elMs, startMs);
+        if (batFallback && elMs < 8000) p.simCue("No wired or USB-C audio output on this phone: PLAY " + batWav + " (saved in Download/sim) on the rig phone now.");
+        return stop;
+    }
+
+    private void batFinished(long startSec, File dir) {
+        BatteryRunner.Stamps st = batStamps; EcgDesigns.Signal sg = batSig;
+        if (st != null) { if (sg != null) st.off48 = sg.off48; fitStamps(st, startSec); }
+        batSig = null; batTrack = null; batPlays = false;
+        BatteryRunner.get().onReadingEnd(startSec, dir, st);
+    }
+
+    /** C5: the time stamps of the reading's playback start again. */
+    private void stampReset() { synchronized (stampRaw) { stampRaw.clear(); } batStamps = new BatteryRunner.Stamps(); trimmed = false; }
+
+    /** C5: one AudioTrack.getTimestamp (every write, about every 100 ms): frame position, its nanoTime and the wall clock at that nanoTime. The first one of a battery reading
+     *  sets the lead trim (BatteryRunner.leadTrim) while the design's silence is still ahead. */
+    private void stampPoll(AudioTrack t, EcgDesigns.Signal bat, long written) {
+        try {
+            android.media.AudioTimestamp ts = new android.media.AudioTimestamp();
+            if (!t.getTimestamp(ts) || ts.framePosition <= 0) return;
+            long nowNs = System.nanoTime(), wall = System.currentTimeMillis();
+            double wallAt = wall - (nowNs - ts.nanoTime) / 1e6, frame0Wall = wallAt - ts.framePosition * 1000.0 / SR;
+            double[] lf = FrameMonitor.lastLive16();
+            synchronized (stampRaw) { if (stampRaw.size() < 4000) stampRaw.add(new double[] { ts.framePosition, ts.nanoTime, wallAt, lf == null ? Double.NaN : lf[0], lf == null ? Double.NaN : lf[1] }); }
+            if (bat != null && !trimmed) { trimmed = true; double el0 = (frame0Wall - startMs) / 1000.0; long off = BatteryRunner.get().leadTrim(el0, bat.silenceLeftS(written)); if (off != 0) bat.off48 = off; }
+        } catch (Throwable ignored) { }
+    }
+
+    /** C5: the stamps fitted (least squares nanoTime on frame position): nanoTime and reading second of audio sample 0, the sample clock in ppm, the strap clock at sample 0. */
+    private void fitStamps(BatteryRunner.Stamps st, long startSec) {
+        List<double[]> r; synchronized (stampRaw) { r = new java.util.ArrayList<>(stampRaw); }
+        st.n = r.size(); if (r.isEmpty()) return;
+        double sx = 0, sy = 0, sxx = 0, sxy = 0; for (double[] v : r) { sx += v[0]; sy += v[1]; sxx += v[0] * v[0]; sxy += v[0] * v[1]; }
+        int n = r.size(); double den = n * sxx - sx * sx, b = n >= 3 && den != 0 ? (n * sxy - sx * sy) / den : 1e9 / SR, a = (sy - b * sx) / n;
+        double[] off = new double[n]; for (int i = 0; i < n; i++) off[i] = r.get(i)[2] - r.get(i)[1] / 1e6;      // wall ms minus nano ms
+        java.util.Arrays.sort(off); double w0 = off[n / 2], wall0 = w0 + a / 1e6;
+        st.tsNs = Math.round(a); st.elAudio0S = (wall0 - startMs) / 1000.0; st.ppm = n >= 3 ? (1e9 / SR / b - 1) * 1e6 : Double.NaN;
+        double[] last = r.get(n - 1); if (!Double.isNaN(last[3])) st.strapS = last[4] + (wall0 - last[3]) / 1000.0;
+        for (int i = 0; i < n; i++) { double[] v = r.get(i); st.rows.append(startSec).append(",STAMP,").append(i).append(',').append(String.format(Locale.US, "%.0f", v[0])).append(',').append(String.format(Locale.US, "%.0f", v[1])).append(',').append(String.format(Locale.US, "%.3f", v[2])).append(",,\n"); }
+    }
+
+    /** Saves one step's WAV (16-bit mono 48 kHz, gen.to_wav's dither) to Download/sim; false on failure. Runs on the caller's thread. */
+    boolean saveStepWav(String name, EcgDesigns.Signal sg) {
+        try {
+            long n = sg.playSamples(); Uri u = newDownload(name, "audio/wav");
+            try (OutputStream o = a.getContentResolver().openOutputStream(u)) {
+                o.write(LabParts.wavHeader(n)); java.util.Random rng = new java.util.Random(7); int chunk = SR / 2; byte[] buf = new byte[2 * chunk];
+                for (long i = 0; i < n; i += chunk) { int k = (int) Math.min(chunk, n - i); EcgDesigns.pcm16(sg, buf, k, i, rng); o.write(buf, 0, 2 * k); }
+            }
+            finishDownload(u); return true;
+        } catch (Throwable e) { return false; }
+    }
+
+    /** The rig phone's files of a session: one WAV per fixed step (Bat_S<k>_<nn>_<design>.wav) and Bat_S<k>_truth.csv, in Download/sim; then done on the UI thread. */
+    void saveBatteryWavs(final int session, final Runnable done) {
+        a.toast("Saving the battery sounds (about a minute)...");
+        new Thread(new Runnable() { @Override public void run() {
+            String msg; int ok = 0; List<EcgBattery.Step> steps = BatteryRunner.wavSteps(EcgBattery.session(session));
+            try {
+                StringBuilder truth = new StringBuilder("file,design,beat,track_s,file_s,amp\n");
+                for (EcgBattery.Step st : steps) {
+                    EcgDesigns.Design d = EcgDesigns.get(st.designId).copy(); d.playS = EcgBattery.playS(st, d); String name = BatteryRunner.wavName(st, d);
+                    if (saveStepWav(name, new EcgDesigns.Signal(d))) ok++;
+                    for (int i = 0; i < d.bt.length; i++) truth.append(name).append(',').append(d.id).append(',').append(i).append(',').append(String.format(Locale.US, "%.6f,%.6f,%.4f", d.bt[i], d.bt[i] + EcgDesigns.LEAD_S, d.amp(i))).append('\n');
+                }
+                writeText(String.format(Locale.US, "Bat_S%d_truth.csv", session), truth.toString());
+                msg = "Saved " + ok + " of " + steps.size() + " battery sounds and the truth file in Download/sim. Copy them to the rig phone.";
+            } catch (Throwable e) { msg = "The battery sounds could not be saved (" + ok + " done): " + e.getClass().getSimpleName(); }
+            final String fm = msg; a.runOnUiThread(() -> { a.toast(fm); if (done != null) done.run(); });
+        } }, "battery-wav").start();
+    }
+    // 0.146.0 BATTERY end
 }

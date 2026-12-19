@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (UNKFRAME) B2: mg_export_info gets one row a day of unknown strap frames, unknown_frames_<yyyyMMdd>,<count> (the count FrameMonitor keeps, stored by MainActivity in prefs UNKNOWN_PREFS under UNKNOWN_KEY + day; days of the export's raw period; today's live count when higher). Pure helper unknownFrameRows; nothing else changes.
+// FILE VERSION 0.146.0 (18 Dec 2026): (TOKENS, B9EXPORT) the key lines of the app log also take TODAY_LOAD_STUCK and the new 0.146.0 lines (CATCH_, SPO2_, PROBE62, UNKNOWN_FRAME, DECODE_, GTEST_, SENDGATE, BATTERY_; a strap battery-level line still is not one); before export_info the research test files of the period are added when present (TestFiles.export: mg_spo2_catch.csv, mg_spo2_calc.csv, mg_probe62.csv, mg_decode_check.csv, mg_tests.csv, test_* / *_score.txt, battery_*.csv). Minutes, rows, columns and the events part unchanged.
 // FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) one comment only: 25 pulse-wave samples a second (the first and 24 differences). No column, header or value changes.
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST, REBUILDLOG) LOG_TOKENS takes SELFTEST (the SELFTEST, SELFTEST_AUTO and SELFTEST_ROW lines) and NIGHT_REBUILD, so the app_log_key_lines.txt of the next export shows them. Only the token list: no column, no file, no other line changes. The original line is kept as a 'was142' comment (UpdateCheckTest.un142 restores it).
 // FILE VERSION 0.140.0 (15 Dec 2026): (1) mg_strap_events.csv holds EVERY strap event id: the log rows no longer leave out 3 (battery), 29 (condition report), 63 (extended battery) and
@@ -687,6 +689,10 @@ final class SummaryExport {
                 try { events(app, rs, sink, info, PP); } catch (Throwable t) { sink.abort(); info.append("error_events,").append(Rows.q(String.valueOf(t))).append('\n'); }
             }
 
+            // 0.146.0 B9EXPORT begin
+            try { TestFiles.export(app, rs, sink, info); } catch (Throwable t) { sink.abort(); info.append("error_testfiles,").append(Rows.q(String.valueOf(t))).append('\n'); }      // research test files of the period, when present
+            // 0.146.0 B9EXPORT end
+            try { info.append(unknownFrameRows(app.getSharedPreferences(UNKNOWN_PREFS, Context.MODE_PRIVATE).getAll(), rs > 0 ? new SimpleDateFormat("yyyyMMdd", Locale.UK).format(new Date(rs * 1000L)) : "", FrameMonitor.unknownDay(), FrameMonitor.unknownToday())); } catch (Throwable ignored) { }      // 0.146.0 UNKFRAME: B2, unknown frames a day into export_info (read only)
             PP.part(np, np, names[np - 1]);
             sink.put("mg_export_info.csv", info.toString());
             long newest = 0L;
@@ -729,7 +735,27 @@ final class SummaryExport {
         return out;
     }
 
-    static final String[] LOG_TOKENS = {"HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",
+    // 0.146.0 UNKFRAME begin
+    /** 0.146.0 (B2): where MainActivity keeps the daily count of unknown strap frames (FrameMonitor.unknownToday() for FrameMonitor.unknownDay()): SharedPreferences UNKNOWN_PREFS, an int under UNKNOWN_KEY + yyyyMMdd. */
+    static final String UNKNOWN_PREFS = "frame_monitor", UNKNOWN_KEY = "unknown_frames_";
+    /** Pure: the export_info rows 'unknown_frames_<yyyyMMdd>,<count>' in day order, for the days from fromDay on (yyyyMMdd; empty or null = every stored day); today's live count is used
+     *  when it is higher than the stored one (the store lags the frames). Keys that are not UNKNOWN_KEY + 8 digits with a number are skipped. */
+    static String unknownFrameRows(Map<String, ?> stored, String fromDay, String today, int todayCount) {
+        TreeMap<String, Long> m = new TreeMap<>();
+        if (stored != null) for (Map.Entry<String, ?> e : stored.entrySet()) {
+            String k = e.getKey(); Object v = e.getValue();
+            if (k == null || !k.startsWith(UNKNOWN_KEY) || !(v instanceof Number)) continue;
+            String day = k.substring(UNKNOWN_KEY.length());
+            if (day.matches("\\d{8}")) m.put(day, ((Number) v).longValue());
+        }
+        if (today != null && today.matches("\\d{8}") && todayCount > 0) { Long have = m.get(today); if (have == null || have < todayCount) m.put(today, (long) todayCount); }
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<String, Long> e : m.entrySet()) if (fromDay == null || fromDay.isEmpty() || e.getKey().compareTo(fromDay) >= 0) b.append(UNKNOWN_KEY).append(e.getKey()).append(',').append(e.getValue()).append('\n');
+        return b.toString();
+    }
+    // 0.146.0 UNKFRAME end
+    // was: static final String[] LOG_TOKENS = {"HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.0 TOKENS (was)
+    static final String[] LOG_TOKENS = {"TODAY_LOAD_STUCK", "TODAY_LOAD", "CATCH_", "SPO2_", "PROBE62", "UNKNOWN_FRAME", "DECODE_", "GTEST_", "SENDGATE", "BATTERY_", "READING_WAIT", "READING_DURING_CAPTURE", "SLOT_TEST", "READING_R20_CUT", "INREAD_CAP", "HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.0 TOKENS: the stuck Today load (HealthActivity) and the 0.146.0 lines first (wave 3: + the reading that waits for a catch / starts during a capture, the slot-rule test); the rest as before
             // was142: "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_"};      // 0.27.1; 0.140.0: the last line (why a process ended, the logger alarm, the timed raw motion capture)
             "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_", "SELFTEST", "NIGHT_REBUILD"};      // 0.142.0 AUTOTEST: and the self-test lines (SELFTEST, SELFTEST_AUTO, SELFTEST_ROW) and the night rebuild lines
 
@@ -745,9 +771,19 @@ final class SummaryExport {
 
     /** Pure: is this log line about the strap link? */
     static boolean isLinkLine(String line) {
-        for (String t : LOG_TOKENS) if (line.indexOf(t) >= 0) return true;
+        // was: for (String t : LOG_TOKENS) if (line.indexOf(t) >= 0) return true;      // 0.146.0 TOKENS (was)
+        for (String t : LOG_TOKENS) if (line.indexOf(t) >= 0 && !("BATTERY_".equals(t) && strapBatteryOnly(line))) return true;      // 0.146.0 TOKENS: BATTERY_ is the test battery's token, not the strap's battery-level lines
         return false;
     }
+    // 0.146.0 TOKENS begin
+    /** 0.146.0: the strap's own battery names (event 3 BATTERY_LEVEL and its 'BATTERY_LEVEL pct=' line, event 63 EXTENDED_BATTERY_INFORMATION, the GET_* commands, the H10's BATTERY_TOO_LOW)
+     *  hold 'BATTERY_' too: a line whose only 'BATTERY_' is one of them is not a key line by that token (~130 strap battery lines a day stay out, as before 0.146.0). Pure. */
+    static final String[] STRAP_BATTERY_NAMES = { "EXTENDED_BATTERY_INFORMATION", "EXTENDED_BATTERY_INFO", "GET_BATTERY_PACK_INFO", "GET_BATTERY_LEVEL", "BATTERY_LEVEL", "BATTERY_TOO_LOW", "IGNORE_BATTERY_OPTIMIZATION" };
+    static boolean strapBatteryOnly(String line) {
+        String s = line; for (String n : STRAP_BATTERY_NAMES) s = s.replace(n, "");
+        return s.indexOf("BATTERY_") < 0;
+    }
+    // 0.146.0 TOKENS end
 
     /** The newest 3,000 link-related lines of the app's text logs in the period, oldest first. */
     static String logKeyLines(Context app, long since) throws Exception {

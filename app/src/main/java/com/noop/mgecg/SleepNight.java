@@ -17,6 +17,7 @@ import java.util.List;
  * and holds at least 13.5 min before sleep resumes (10.5 before awake; heart rate mostly as in sleep), and no staging method has been validated      // 0.144.0 TEXTS
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.146.0 (18 Dec 2026): (SPO2NIGHT) item A8, display only: vitals() also keeps Spo2Night.lines over the same asleep window seconds as Spo2.windows (Night.spo2Night: per-window levels, codes, flags, the night median and spread, one plain line for the Rest SpO2 card). Spo2.windows / summarize, every stored, exported or golden number unchanged; nothing stored.
 // FILE VERSION 0.144.0 (17 Dec 2026): (REVIEWFIX) words only (review 144): describe() says the strap waits at least 10.5 min of stillness (as SETTLE_NOTE).
 // FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) words only: state UP starts after a whole-body movement and holds at least 13.5 min before sleep resumes (10.5 before awake) (class comment, describe() 'up N min', the Series comment); SETTLE_NOTE 'at least 10.5 minutes' (the strap's state-1-to-2 wait: 21 ticks of 30 s). No value changes.
 // FILE VERSION 0.144.0 (17 Dec 2026): (RULE16) night rule 16 (DayLog.NIGHT_RULE 16, RhythmData.REST_RULE 6), agent deepsleep 17 Dec: the 0.32.0 credit of a non-SLEEP stretch between the first and last SLEEP second drops the 30-min cap (span < CREDIT_MAX_S = NIGHT_JOIN_S, 3 h), allows at most min(5 %, 90 s) walking seconds (byte 63 > 0) and compares its median byte-22 heart rate with the LOCAL sleep heart rate + 3 bpm (median of SLEEP seconds within 1,800 s either side, >= 300 values, else the night's SLEEP median; was the night's SLEEP median + 6). On his 78 nights (Java harness, after the p60 stager): 11 nights change (10 up, 1 down), +5.4 min a night on average, max +68.5 min. Nothing else in the file changes.
@@ -101,6 +102,7 @@ final class SleepNight {
         double beatCoverPct = Double.NaN;                     // 0.123.0: % of those asleep seconds with a gate-ok beat interval (300-2000 ms), NaN with none asleep
         Spo2.Summary spo2 = new Spo2.Summary();               // Spo2's rule over the asleep window seconds (nightSeconds = asleepS)
         List<Spo2.Window> spo2Windows = new ArrayList<>();
+        Spo2Night.Night spo2Night;      // 0.146.0 SPO2NIGHT: A8, the strap's SpO2 windows of the asleep seconds as one night line (Spo2Night.lines); display only, never stored or exported; null when not worked out
         Vit vit;                                              // the inputs of vitals(), kept so applyStagerWake can work them out again
     }
 
@@ -705,6 +707,7 @@ final class SleepNight {
         long[] sts = new long[v.nsp]; int[] sb = new int[v.nsp]; boolean[] sok = new boolean[v.nsp]; int k = 0;
         for (int i = 0; i < v.nsp; i++) { int o = v.spO[i]; if (o < span && as[o]) { sts[k] = n.bedTs + o; sb[k] = v.spB[i] & 0xff; sok[k] = v.spOk[i]; k++; } }
         n.spo2Windows = Spo2.windows(sts, sb, sok, k);
+        try { n.spo2Night = Spo2Night.lines(sts, sb, null, k); } catch (Throwable t) { n.spo2Night = null; }      // 0.146.0 SPO2NIGHT: A8 over the same seconds (display only; Spo2's numbers above unchanged)
         n.spo2 = Spo2.summarize(n.spo2Windows);
         n.spo2.nightSeconds = asl;
         int counted = 0; for (Spo2.Window w : n.spo2Windows) counted += w.valid;

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (INREAD1HZ) C2: the tracker reads 62 ch 1 set 1 every 1 s (was 2 s), the extras still every 10 s (every 10th tick, was 5th), step cap 880 (was 800; FIX146: 880, not 950, after SMOKE146 S8: a 900-s reading stops the probe near 182 KB, under the Full pull's 200,000-byte limit for this file; the cap writes an INREAD_CAP key line). Nothing else changed.
 // FILE VERSION 0.112.0 (5 Dec 2026): read-only opcode probe that runs INSIDE one ECG reading (armed by Health > You > Research and tests > RESEARCH > "Read opcodes during the next reading (read-only)"). Pure Java (no Android types except java.io.File), tested off the phone against a fake strap.
 //
 // WHY: the 0.111.0 probe (OpcodeReadProbe) read the AFE front end (62), body location (84) and gyro status (152) at IDLE. This one reads the same things WHILE the ECG subsystem runs, to see whether the settings change with ECG
@@ -34,10 +35,13 @@ public final class InReadingProbe {
 
     static final String FILE = "opcode_probe_reading.txt";
     static final String VERSION = "0.112.0";
-    static final int GAP_MS = 250, TIMEOUT_MS = 3000, MAX_SILENT = 3, BUSY_RETRY_MS = 100, MAX_STEPS = 800;      // a 10-minute reading needs about 630 steps (300 ticks, 180 extras, 136 grid, 13 clock / AFTER); 800 lines stay under the Full pull's 200000-byte limit for this file
+    // was: static final int GAP_MS = 250, TIMEOUT_MS = 3000, MAX_SILENT = 3, BUSY_RETRY_MS = 100, MAX_STEPS = 800;      // a 10-minute reading needs about 630 steps (300 ticks, 180 extras, 136 grid, 13 clock / AFTER); 800 lines stay under the Full pull's 200000-byte limit for this file      // 0.146.0 INREAD1HZ (was)
+    static final int GAP_MS = 250, TIMEOUT_MS = 3000, MAX_SILENT = 3, BUSY_RETRY_MS = 100, MAX_STEPS = 880;      // 0.146.0 INREAD1HZ: at 1 s a 10-minute reading needs about 930 steps (600 ticks, 180 extras, 136 grid, 13 clock / AFTER); a 5.5-min reading about 560. FIX146 (SMOKE146 S8): cap 880 (was 950: 196,735 B for a 900-s reading at about 207 B a step, a stress case 200,539 B over ReadingPull's 200,000-B limit for this file) = about 182 KB; the cap writes an INREAD_CAP key line
     static final long GUARD_MS = 1000L, PREDICT_SLACK_MS = 100L;
-    static final long TRACK_START_MS = 12000L, TRACK_PERIOD_MS = 2000L, GRID_START_MS = 22000L;
-    static final int EXTRAS_EVERY_TICKS = 5;                  // every 10 s
+    // was: static final long TRACK_START_MS = 12000L, TRACK_PERIOD_MS = 2000L, GRID_START_MS = 22000L;      // 0.146.0 INREAD1HZ (was)
+    static final long TRACK_START_MS = 12000L, TRACK_PERIOD_MS = 1000L, GRID_START_MS = 22000L;      // 0.146.0 INREAD1HZ: 62 ch 1 set 1 every 1 s
+    // was: static final int EXTRAS_EVERY_TICKS = 5;                  // every 10 s      // 0.146.0 INREAD1HZ (was)
+    static final int EXTRAS_EVERY_TICKS = 10;                 // every 10 s      // 0.146.0 INREAD1HZ
     static final long AFTER_DELAY_MS = 3000L, STOP_ACK_WAIT_MS = 10000L, AFTER_GIVEUP_MS = 60000L;
 
     /** The only opcodes this probe sends. */
@@ -273,6 +277,7 @@ public final class InReadingProbe {
         st.num = ++stepNo;
         all.add(st);
         if (!permitted(st.op, st.body)) { st.res = -3; schedulePump(1L); return; }      // a step outside the whitelist or with a non-GET body is never sent
+        if (sentCount >= MAX_STEPS) { try { FrameMonitor.KeyLog k = FrameMonitor.keyLog; if (k != null) k.line("INREAD_CAP steps=" + MAX_STEPS + " at_s=" + (now - t0) / 1000L + ": the in-reading probe stops here (its file stays under the Full pull's 200,000-B limit)"); } catch (Throwable ignored) { } }      // 0.146.0 INREAD1HZ: FIX146 the cap is logged
         if (sentCount >= MAX_STEPS) { st.res = -3; finish("stopped", "step cap " + MAX_STEPS + " reached"); return; }
         st.sentMs = now; sentCount++; inflight = st; awaitOp = st.op;
         final int my = ++token;

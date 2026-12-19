@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (BATTERY) own119 (the reading's own event 119, chosen by the 119 / 118 identities) and ids119 (the identities of a 119 against its 118 and the reading's R16 frames: N, n1 - 1, f32 @13 / @17, the quality window, 118 A / B on the 8-ms grid) for the ECG battery's scorer (BatteryScore). Nothing else changes.
 // FILE VERSION 0.116.0 (6 Dec 2026): R17 against R16 on the EXACT firmware chain (StrapR17, decoded 6 Dec): the reading's R16 counts from its first sample (first frame 245, then 500;
 //   a live gap is filled from the stored copy when given) run through the chain from zero state, R17[j] lines up with R16[5j] by index (no lag scan, no frame-stamp times).
 //   r17_r16_gain / r17_r16_corr / r17_r16_sec / r17_lag_ms (263, the chain's own delay) / r17_gain_f6_30 / r17_coh_f6_30 / r17_uV_per_count / r17_windows keep their keys; new:
@@ -149,6 +150,64 @@ final class CrossChecks {
         }
         return best;
     }
+    // 0.146.0 BATTERY begin
+
+    /** 0.146.0 (BATTERY): the reading's own event 119 (01 | u32 @1, @5, @9 | f32 @13, @17 | q0..q3 f32 @21..33). Among the valid bodies (first byte 1, at least 37 bytes, u32 @1 not
+     *  FFFFFFFF) the ones that fit the reading's 118 by the identities (119 u32@1 = 118 N, u32@5 = max(118 n1 - 1, 0): 255 / 255 pairs, ecgopen; 275 / 275, ECGV) come first, the
+     *  nearest to endSec among them; with no 118, or none fitting, the valid body nearest endSec. null while none is valid. */
+    static byte[] own119(List<StrapEvents.Raw> ev, long endSec, byte[] in118) {
+        if (ev == null) return null;
+        byte[] best = null, fit = null; long bd = Long.MAX_VALUE, fd = Long.MAX_VALUE;
+        long n = -1, n1 = -1; if (in118 != null && in118.length >= 27 && (in118[0] & 0xFF) == 2) { n = StrapEvents.u32(in118, 19); n1 = StrapEvents.u32(in118, 23); }
+        for (StrapEvents.Raw r : ev) {
+            if (r == null || r.in == null || r.in.length < 37 || (r.in[0] & 0xFF) != 1 || StrapEvents.u32(r.in, 1) == 0xFFFFFFFFL) continue;
+            long dd = Math.abs(r.ts - endSec);
+            if (dd < bd) { bd = dd; best = r.in; }
+            if (n >= 0 && StrapEvents.u32(r.in, 1) == n && StrapEvents.u32(r.in, 5) == Math.max(n1 - 1, 0) && dd < fd) { fd = dd; fit = r.in; }
+        }
+        return fit != null ? fit : best;
+    }
+
+    /** 0.146.0 (BATTERY): the identities of a 119 against its 118 and the reading's R16 frames, each "1" (holds), "0" (fails) or "" (not testable):
+     *  id119_N    119 u32@1 = 118 N;                       id119_n1  119 u32@5 = max(118 n1 - 1, 0);
+     *  id119_f13  f32@13 = 100 x u32@5 / N (0.01);         id119_f17 f32@17 = 100 x u32@9 / N (0.01);
+     *  id119_q    q0..q3 = 100 x the frames of quality (byte 21) 0..3 / 30 over the 30 frames after the first frame with samples (0.01; 160 / 172, ecgopen: late lead-on shifts it);
+     *  id118_8ms  118 A and B multiples of 8 ms (ECGV).
+     *  Values: ev119_N, ev119_u5, ev119_u9, ev119_f13, ev119_f17, ev119_q (q0;q1;q2;q3), ev119_q_ours (our four counts x 100 / 30). Pure; never throws. */
+    static Map<String, String> ids119(byte[] in119, byte[] in118, List<byte[]> f16) {
+        Map<String, String> m = new LinkedHashMap<>();
+        try {
+            boolean ok119 = in119 != null && in119.length >= 37 && (in119[0] & 0xFF) == 1, ok118 = in118 != null && in118.length >= 31 && (in118[0] & 0xFF) == 2;
+            long u1 = ok119 ? StrapEvents.u32(in119, 1) : -1, u5 = ok119 ? StrapEvents.u32(in119, 5) : -1, u9 = ok119 ? StrapEvents.u32(in119, 9) : -1;
+            double f13 = ok119 ? StrapEvents.f32(in119, 13) : Double.NaN, f17 = ok119 ? StrapEvents.f32(in119, 17) : Double.NaN;
+            long N = ok118 ? StrapEvents.u32(in118, 19) : -1, n1 = ok118 ? StrapEvents.u32(in118, 23) : -1;
+            if (ok119) { m.put("ev119_N", String.valueOf(u1)); m.put("ev119_u5", String.valueOf(u5)); m.put("ev119_u9", String.valueOf(u9)); m.put("ev119_f13", String.format(Locale.US, "%.4f", f13)); m.put("ev119_f17", String.format(Locale.US, "%.4f", f17)); }
+            m.put("id119_N", ok119 && ok118 ? (u1 == N ? "1" : "0") : "");
+            m.put("id119_n1", ok119 && ok118 ? (u5 == Math.max(n1 - 1, 0) ? "1" : "0") : "");
+            m.put("id119_f13", ok119 && u1 > 0 && u1 != 0xFFFFFFFFL ? (Math.abs(f13 - 100.0 * u5 / u1) < 0.01 ? "1" : "0") : "");
+            m.put("id119_f17", ok119 && u1 > 0 && u1 != 0xFFFFFFFFL ? (Math.abs(f17 - 100.0 * u9 / u1) < 0.01 ? "1" : "0") : "");
+            String q = "";
+            if (ok119 && f16 != null && !f16.isEmpty()) {
+                java.util.TreeMap<Long, byte[]> byC = new java.util.TreeMap<>();
+                for (byte[] f : f16) if (f != null && f.length >= 34) byC.put(ProAnalysis.u32(f, 11), f);
+                long first = -1; for (Map.Entry<Long, byte[]> e : byC.entrySet()) if (ProAnalysis.u16(e.getValue(), 32) > 0) { first = e.getKey(); break; }
+                if (first >= 0) {
+                    int[] cnt = new int[4]; boolean all = true;
+                    for (long k = first + 1; k <= first + 30; k++) { byte[] f = byC.get(k); if (f == null) { all = false; break; } int qq = f[21] & 0xFF; if (qq <= 3) cnt[qq]++; }
+                    if (all) {
+                        boolean eq = true; StringBuilder ours = new StringBuilder(), theirs = new StringBuilder();
+                        for (int i = 0; i < 4; i++) { double want = 100.0 * cnt[i] / 30.0, got = StrapEvents.f32(in119, 21 + 4 * i); if (Math.abs(got - want) >= 0.01) eq = false;
+                            ours.append(i == 0 ? "" : ";").append(String.format(Locale.US, "%.2f", want)); theirs.append(i == 0 ? "" : ";").append(String.format(Locale.US, "%.2f", got)); }
+                        q = eq ? "1" : "0"; m.put("ev119_q", theirs.toString()); m.put("ev119_q_ours", ours.toString());
+                    }
+                }
+            }
+            m.put("id119_q", q);
+            m.put("id118_8ms", ok118 && StrapEvents.u32(in118, 5) != 0xFFFFFFFFL ? (StrapEvents.u32(in118, 5) % 8 == 0 && StrapEvents.u32(in118, 9) % 8 == 0 ? "1" : "0") : "");
+        } catch (Throwable ignored) { }
+        return m;
+    }
+    // 0.146.0 BATTERY end
 
     static Map<String, String> ev118Window(byte[] in, List<byte[]> f16) {
         Map<String, String> m = new LinkedHashMap<>();

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (GLUE) for MainActivity's 0.146.0 strap glue only: the page that is built is kept in a static (current); showWait(text) puts MainActivity's reading-wait message ('SpO2 catch running, 84 s ...') on the cue pill and takes it away again, a tap on the pill cancels that wait (MainActivity.readingWaitCancel) before its old test-cancel; batteryStart() starts a battery reading on this page's own scale-lab sheet (BatteryRunner.Host). Readings, commands, notes and files are unchanged.
 // FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) the strap's check on the status line and the done card passes the ECG's own heart rate (Labels.ecgHr(Live500.medianRrS())) to Labels.strapCheck / StrapVerdict.describe, which add one sentence when the strap's heart-rate byte is more than 5 bpm away; the heart-rate ring's 'strap 70' reads 'strap 70, off' then. Text only.
 // FILE VERSION 0.144.0 (17 Dec 2026): (EARLYCUE) the early cue (EarlyCue, fed in Live500) takes the coach's place on the status line and the live tip card while it is on: 'Likely unreadable.' in rose, with a short what-to-do line (cueText; research mode adds the check value). It never covers the urgent hints (no data, no contact, resetting, buzz, moving): only NOISY or a calmer hint, or none. finishReading() writes the cue's summary line to the app log (EARLY_CUE p5=... at=... shown=... cleared=... iv=...). Nothing is stored: no note key, no column, no export.
 // FILE VERSION 0.136.0 (12 Dec 2026, part L): leadStart("LB") asks where strap B is taped (TriGo.lbWhere) and starts LBV1 .. LBV6 through the same cuff question and TRI-GO; the strap position picker gains
@@ -163,6 +164,7 @@ final class EcgPage {
 
     // ------------------------------------------------------------------ 0.51.0: scale lab (Lab S) and the silent research notes
     private SimLabSheet sim; private boolean simRun, simAutoBefore = true; private int simLiveRawBefore = -1;      // 0.69.0: Lab S needs the live raw stream (command 126) for the WHOLE run: mode 1 is forced for the run and restored at its end
+    static volatile EcgPage current; private boolean waitShown;      // 0.146.0 GLUE: the page built last (MainActivity's wait message, the battery's reading start); its wait message is on the cue pill
     boolean isRunning() { return running; }
     /** 0.104.0: the start of the reading on this page (LeadRun acts only for the reading it belongs to). */
     long readingStartMs() { return startMs; }
@@ -180,6 +182,20 @@ final class EcgPage {
         } catch (Throwable e) { fail("scale lab start", e); }
     }
     private void simLiveRawRestore() { if (simLiveRawBefore >= 0) { pr.edit().putInt("ecg_liveraw_mode", simLiveRawBefore).apply(); simLiveRawBefore = -1; } }
+    // 0.146.0 GLUE begin
+    /** 0.146.0 (reading-waits-for-catch): MainActivity's wait message on the cue pill; null takes it away again (only when it is still ours). Main thread. */
+    static void showWait(String text) {
+        EcgPage p = current; if (p == null) return;
+        try {
+            if (text != null) { p.waitShown = true; p.simCue(text); }
+            else if (p.waitShown) { p.waitShown = false; if (!p.running && p.readyLeft <= 0 && p.cuePill != null) p.cuePill.setVisibility(View.GONE); }
+        } catch (Throwable ignored) { }
+    }
+    /** 0.146.0 (BatteryRunner.Host.startSimReading): one battery reading on THIS page's own scale-lab sheet (the instance update() ticks), made as the Lab S row makes it. */
+    boolean batteryStart(EcgBattery.Step st, EcgDesigns.Design d, long planMs, boolean thisPhonePlays) {
+        try { if (running) return false; if (sim == null) sim = new SimLabSheet(this, a); return sim.startBattery(st, d, planMs, thisPhonePlays); } catch (Throwable e) { fail("battery start", e); return false; }
+    }
+    // 0.146.0 GLUE end
     void simCue(String s) { try { if (cueView == null) return; cuePill.setVisibility(View.VISIBLE); fitLines(cueView, s, 15f, cueLines); cueView.setText(s); } catch (Throwable ignored) { } }
     /** 0.127.0: the held-level run's cue: the first line (READ 5 in 3 s) about twice the size of the second. */
     void simCueBig(String big, String small) {
@@ -287,6 +303,7 @@ final class EcgPage {
     // ------------------------------------------------------------------ build
     /** Called once from NewLookActivity.styleEcgColumn. The old rows are hidden; the live graph and the START / STOP button are reused. */
     void build(FrameLayout container, LinearLayout col, View top, TextView status, TextView verdict, LinearLayout waveCard, LinearLayout stats, Button startBtn) {
+        current = this;      // 0.146.0 GLUE
         start = startBtn; waveCardRef = waveCard; colRef = col;
         // 0.45.0 (n): while a reading runs a tap on STOP does not stop at once: it starts a 3 s "Stopping, tap to cancel" bar (a thumb brushing the button while scrolling stopped the 22:00 reading on 5 Nov; the 1 s hold of 0.42.3 is gone). Timed, guided and auto stops click the button directly.
         start.setOnTouchListener(new View.OnTouchListener() { @Override public boolean onTouch(final View v, MotionEvent e) {
@@ -483,7 +500,8 @@ final class EcgPage {
         cueView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
         cuePill.addView(cueView, new LinearLayout.LayoutParams(-1, -2));
         cueLine = new ProgressLine(a, BLUE, 0x22FFFFFF); cuePill.addView(cueLine, lp(-1, dp(3), 6));
-        cuePill.setOnClickListener(v -> { if (!running && readyLeft > 0) { readyCancelled = true; pr.edit().putString("run_id", "").apply(); cuePill.setVisibility(View.GONE); a.toast("Test cancelled"); } });
+        // was: cuePill.setOnClickListener(v -> { if (!running && readyLeft > 0) { readyCancelled = true; pr.edit().putString("run_id", "").apply(); cuePill.setVisibility(View.GONE); a.toast("Test cancelled"); } });      // 0.146.0 GLUE (was)
+        cuePill.setOnClickListener(v -> { if (MainActivity.readingWaitCancel()) { a.toast("Reading start cancelled"); return; } if (!running && readyLeft > 0) { readyCancelled = true; pr.edit().putString("run_id", "").apply(); cuePill.setVisibility(View.GONE); a.toast("Test cancelled"); } });      // 0.146.0 GLUE: a tap first cancels a reading start that waits for a strap capture
         col.addView(cuePill, lp(-1, -2, 10));
     }
 

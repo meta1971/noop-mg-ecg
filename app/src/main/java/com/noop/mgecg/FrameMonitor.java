@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (NIGHTCON, UNKFRAME) B1: console frames (type 50) are kept outside a reading's window too while keepConsole is on (set by MainActivity from the day logger), with their own 30 MB a day; every capture cap resets when the date changes; resetConsoleCaps(). B2: a frame of a type / layout the app does not know gives a key line UNKNOWN_FRAME (3 per type / layout a day, printable text masked) and is counted per day.
 // FILE VERSION 0.107.0 (2 Dec 2026): cmdName tags 29 REBOOT_STRAP, 96 ENTER_HIGH_FREQ_SYNC and 140 SET_ADVERTISING_NAME "[destructive]" like the other blocked opcodes (all three are refused by MainActivity.isForbiddenOpcode). Names only.
 // 0.51.0 (10 Nov 2026): console frames also feed ConsoleCatalog (AfeDecode); lastLive16(). FILE VERSION 0.20.0 (27 Oct 2026): what the strap is sending, live. Pure Java (no Android), tested off the phone on real frames.
 
@@ -79,20 +80,78 @@ final class FrameMonitor {
     private static volatile long capUntil;                                       // 0.25.2: console (type 50) frames are kept only while a reading runs and for 150 s after it
     static void captureWindow(long untilMs) { capUntil = untilMs; }
     static void captureReset() { synchronized (LOCK) { cap50 = 0; capImu = 0; } }
+    // 0.146.0 NIGHTCON begin
+    /** 0.146.0 (B1): while on, console frames (type 50) are kept outside a reading's window too (MainActivity sets it at each day-log tick from DayLog.enabled). They go to the same
+     *  unknown_frames_<date>.hex and ConsoleCatalog. Console text has its own cap, 30 MB a day (CONSOLE_DAY_CAP); the 3,000-frame cap of a reading's window applies only while keepConsole is off. */
+    static volatile boolean keepConsole;
+    static final long CONSOLE_DAY_CAP = 30000000L;
+    private static String capDay = ""; private static long conBytes;
+    /** 0.146.0 (B1): resets the console caps (the reading window's 3,000 frames and the day's 30 MB), e.g. at the start of each ECG battery session. */
+    public static void resetConsoleCaps() { synchronized (LOCK) { cap50 = 0; conBytes = 0L; } }
+    /** Under LOCK, with the capture file's date: a new date resets every day cap (console, device-info, strap events, the 5 MB of the other kinds). */
+    private static void dayCaps(String day) { if (!day.equals(capDay)) { capDay = day; cap50 = 0; cap07 = 0; capPuf = 0; capBytes = 0L; conBytes = 0L; } }
+    static long consoleBytesToday() { synchronized (LOCK) { return conBytes; } }
+    // 0.146.0 NIGHTCON end
+    // 0.146.0 UNKFRAME begin
+    /** 0.146.0 (B2): where the UNKNOWN_FRAME key lines go (MainActivity sets it to its log). */
+    interface KeyLog { void line(String s); }
+    static volatile KeyLog keyLog;
+    static final int UNKNOWN_LINES_PER_KEY = 3, UNKNOWN_HEAD = 24;
+    private static String unkDay = ""; private static int unkCount;
+    private static final HashMap<Integer, Integer> unkLines = new HashMap<>();
+    /** The types / layouts the app knows: replies 36, live HR 40, events / metadata / console 48-50, strap events 53-55 (any layout); live 43 layouts 16 / 17 / 21; history 47 layouts
+     *  16 / 17 / 18 / 20 / 21 / 22 / 26. Type 0 (not a strap frame, e.g. the device-info channel) is not judged here. */
+    static boolean known(int type, int layout) {
+        switch (type) {
+            case 0: case 36: case 40: case 48: case 49: case 50: case 53: case 54: case 55: return true;
+            case 43: return layout == 16 || layout == 17 || layout == 21;
+            case 47: return layout == 16 || layout == 17 || layout == 18 || layout == 20 || layout == 21 || layout == 22 || layout == 26;
+            default: return false;
+        }
+    }
+    /** The key line of an unknown frame: type, layout (byte 9), length, the first 24 bytes in hex with every run of 3 or more printable characters masked (no name or serial is printed). */
+    static String unknownLine(byte[] f) {
+        int n = Math.min(UNKNOWN_HEAD, f.length); boolean[] m = new boolean[n]; int i = 0;
+        while (i < n) { int j = i; while (j < n && f[j] >= 0x20 && f[j] <= 0x7E) j++; if (j - i >= 3) for (int k = i; k < j; k++) m[k] = true; i = Math.max(j, i + 1); }
+        StringBuilder h = new StringBuilder(); for (int k = 0; k < n; k++) h.append(m[k] ? "**" : String.format("%02X", f[k] & 0xFF));
+        return "UNKNOWN_FRAME type=" + typeOf(f) + " layout=" + (f.length > 9 ? f[9] & 0xFF : -1) + " len=" + f.length + " head=" + h;
+    }
+    /** Counts an unknown frame (per day) and returns its key line when one is due (3 per type / layout a day), else null. */
+    static String unknown(long nowMs, byte[] f) {
+        String day = new SimpleDateFormat("yyyyMMdd", Locale.UK).format(new Date(nowMs)); int k = (typeOf(f) << 8) | (f.length > 9 ? f[9] & 0xFF : 0);
+        synchronized (LOCK) {
+            if (!day.equals(unkDay)) { unkDay = day; unkCount = 0; unkLines.clear(); }
+            unkCount++;
+            Integer c = unkLines.get(k); int cn = c == null ? 0 : c;
+            if (cn >= UNKNOWN_LINES_PER_KEY) return null;
+            unkLines.put(k, cn + 1);
+        }
+        return unknownLine(f);
+    }
+    /** Unknown frames seen today (unknownDay(), yyyyMMdd), for the prefs and mg_export_info. */
+    static int unknownToday() { synchronized (LOCK) { return unkCount; } }
+    static String unknownDay() { synchronized (LOCK) { return unkDay; } }
+    // 0.146.0 UNKFRAME end
     private static void capture(long nowMs, String ch, byte[] f, int kind) {
         java.io.File dir = capDir; if (dir == null) return;
         synchronized (LOCK) {
-            if (kind == 1) { if (cap50 >= 3000) return; cap50++; } else if (kind == 2) { if (capPuf >= 400) return; capPuf++; } else if (kind == 3) { if (capImu >= 400) return; capImu++; } else { if (cap07 >= 300) return; cap07++; }
-            if (capBytes > 5000000L) return;
+            dayCaps(new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.UK).format(new java.util.Date(nowMs)));      // 0.146.0 NIGHTCON
+            // was: if (kind == 1) { if (cap50 >= 3000) return; cap50++; } else if (kind == 2) { if (capPuf >= 400) return; capPuf++; } else if (kind == 3) { if (capImu >= 400) return; capImu++; } else { if (cap07 >= 300) return; cap07++; }      // 0.146.0 NIGHTCON (was)
+            if (kind == 1) { if (!keepConsole && cap50 >= 3000) return; cap50++; } else if (kind == 2) { if (capPuf >= 400) return; capPuf++; } else if (kind == 3) { if (capImu >= 400) return; capImu++; } else { if (cap07 >= 300) return; cap07++; }      // 0.146.0 NIGHTCON: no frame cap while keepConsole (the day cap below holds)
+            // was: if (capBytes > 5000000L) return;      // 0.146.0 NIGHTCON (was)
+            if (kind == 1 ? conBytes > CONSOLE_DAY_CAP : capBytes > 5000000L) return;      // 0.146.0 NIGHTCON: console 30 MB a day, the other kinds 5 MB a day
             try (java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "unknown_frames_" + new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.UK).format(new java.util.Date(nowMs)) + ".hex"), true)) {
-                StringBuilder sb = new StringBuilder(); for (byte b : f) sb.append(String.format("%02X", b & 0xFF)); String ln = nowMs + " " + (ch.length() >= 8 ? ch.substring(4, 8) : ch) + " " + f.length + " " + sb + "\n"; w.write(ln); capBytes += ln.length();
+                // was: StringBuilder sb = new StringBuilder(); for (byte b : f) sb.append(String.format("%02X", b & 0xFF)); String ln = nowMs + " " + (ch.length() >= 8 ? ch.substring(4, 8) : ch) + " " + f.length + " " + sb + "\n"; w.write(ln); capBytes += ln.length();      // 0.146.0 NIGHTCON (was)
+                StringBuilder sb = new StringBuilder(); for (byte b : f) sb.append(String.format("%02X", b & 0xFF)); String ln = nowMs + " " + (ch.length() >= 8 ? ch.substring(4, 8) : ch) + " " + f.length + " " + sb + "\n"; w.write(ln); if (kind == 1) conBytes += ln.length(); else capBytes += ln.length();      // 0.146.0 NIGHTCON
             } catch (Exception ignored) { }
         }
     }
     static void note(long nowMs, String ch, byte[] f) {
         if (f == null || f.length == 0) return;
         int key = keyOf(f);
-        if (capDir != null && ch != null) { int ty = key >>> 24; if (ty == 50 && nowMs <= capUntil) { capture(nowMs, ch, f, 1); try { ConsoleCatalog.feed(capDir, f, nowMs); } catch (Throwable ignored) { } } /* 0.51.0: console catalogue and register lines */ else if (ty == 53 || ty == 54 || ty == 55) capture(nowMs, ch, f, 2); else if (imuCapture && ty != 40 && ty != 43 && ty != 48 && ty != 50) capture(nowMs, ch, f, 3); }
+        if (!known(key >>> 24, f.length > 9 ? f[9] & 0xFF : 0)) { String u = unknown(nowMs, f); KeyLog kl = keyLog; if (u != null && kl != null) { try { kl.line(u); } catch (Throwable ignored) { } } }      // 0.146.0 UNKFRAME
+        // was: if (capDir != null && ch != null) { int ty = key >>> 24; if (ty == 50 && nowMs <= capUntil) { capture(nowMs, ch, f, 1); try { ConsoleCatalog.feed(capDir, f, nowMs); } catch (Throwable ignored) { } } /* 0.51.0: console catalogue and register lines */ else if (ty == 53 || ty == 54 || ty == 55) capture(nowMs, ch, f, 2); else if (imuCapture && ty != 40 && ty != 43 && ty != 48 && ty != 50) capture(nowMs, ch, f, 3); }      // 0.146.0 NIGHTCON (was)
+        if (capDir != null && ch != null) { int ty = key >>> 24; if (ty == 50 && (nowMs <= capUntil || keepConsole)) { capture(nowMs, ch, f, 1); try { ConsoleCatalog.feed(capDir, f, nowMs); } catch (Throwable ignored) { } } /* 0.51.0: console catalogue and register lines */ else if (ty == 53 || ty == 54 || ty == 55) capture(nowMs, ch, f, 2); else if (imuCapture && ty != 40 && ty != 43 && ty != 48 && ty != 50) capture(nowMs, ch, f, 3); }      // 0.146.0 NIGHTCON: console also while keepConsole (the day logger is on)
         Entry e = new Entry(nowMs, ch, f.length, Arrays.copyOf(f, Math.min(f.length, HEAD)));
         int type = key >>> 24;
         synchronized (LOCK) {

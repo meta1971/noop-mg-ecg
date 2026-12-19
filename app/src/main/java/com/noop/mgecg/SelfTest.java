@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (F2A, F2C) autoAfterRebuild: after a night rebuild finished (DayLog's NIGHT_REBUILD done line) the self-test runs once by itself on its own daemon thread, 5 s later (log: SELFTEST_AUTO why=rebuild, the SELFTEST line, SELFTEST_ROW lines); the process-exit row passes the app's install / update time (PackageInfo.lastUpdateTime), so exits caused by an update are skipped (SelfTestLogic.exits).
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST) autoRunIfDue: the first process of each new versionCode runs the test by itself on its own daemon thread, 60 s after the start, once; the result is kept as after a tap (the You tab shows it) and the log gets SELFTEST_AUTO, the SELFTEST line and a SELFTEST_ROW line for each row that warned or failed.
 // FILE VERSION 0.124.0 (8 Dec 2026): NEW (stability item 3). The phone side of the one-tap self-test: reads the database, the storage, the strap link, the stored seconds of the last 24 h, Android's
 //   exit history, CrashLog, the migration state and the ring data, and hands the plain values to SelfTestLogic. READ-ONLY: no strap command, no write to the day log, no export is made, no setting changes.
@@ -91,7 +92,9 @@ final class SelfTest {
                 List<ApplicationExitInfo> l = am == null ? null : am.getHistoricalProcessExitReasons(c.getPackageName(), 0, 30);
                 if (l != null) { rs = new int[l.size()]; tm = new long[l.size()]; for (ApplicationExitInfo e : l) { rs[n] = e.getReason(); tm[n] = e.getTimestamp(); n++; } }
             }
-            rows.add(SelfTestLogic.exits(api, rs, tm, n, nowMs));
+            // was: rows.add(SelfTestLogic.exits(api, rs, tm, n, nowMs));      // 0.146.0 F2C (was)
+            long inst = 0L; try { inst = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime; } catch (Throwable ignored) { }      // 0.146.0 F2C: the install / update time (0 = unknown)
+            rows.add(SelfTestLogic.exits(api, rs, tm, n, nowMs, inst));      // 0.146.0 F2C: exits within 120 s of it, or reason 15 / 16, are not counted
         } catch (Throwable t) { rows.add(broke("exits", "Process exits", t)); }
 
         // 7 last crash
@@ -181,6 +184,36 @@ final class SelfTest {
         } catch (Throwable ignored) { }
     }
 
+    // 0.146.0 F2A begin
+    /** 0.146.0 (F2a): the done line of the last rebuild run here (once per rebuild in this process; the rebuild itself happens once per night-rule change). */
+    private static String rebuildTested = null;
+    /** 0.146.0 (F2a): wait this long after the rebuild, so the screen that asked for the nights gets them first. */
+    static final long REBUILD_DELAY_MS = 5_000L;
+
+    /** 0.146.0 (F2a): DayLog calls this right after its 'NIGHT_REBUILD done' line. Runs the self-test once for that rebuild (read-only, like a tap) on its own daemon thread,
+     *  REBUILD_DELAY_MS later, waiting up to 60 s for a run already going; log: SELFTEST_AUTO why=rebuild, the SELFTEST line, a SELFTEST_ROW line per warned or failed row.
+     *  Application context only. Returns at once; never throws. Not reached while NIGHT_RULE stays 16 (no rebuild), except on a phone whose stored rule is behind. */
+    static void autoAfterRebuild(Context cx) {
+        try {
+            final Context c = cx.getApplicationContext();
+            final SharedPreferences dm = c.getSharedPreferences("daylog_meta", Context.MODE_PRIVATE);
+            final String done = dm.getString("rebuild_last", "");
+            synchronized (SelfTest.class) { if (!SelfTestLogic.rebuildTestDue(done, rebuildTested)) return; rebuildTested = done; }
+            Thread t = new Thread(new Runnable() { @Override public void run() {
+                try {
+                    try { Thread.sleep(REBUILD_DELAY_MS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+                    for (int i = 0; i < 6 && running; i++) { try { Thread.sleep(10_000L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; } }
+                    try { MainActivity.appLog(SelfTestLogic.rebuildAutoLine(dm.getInt("night_rule", 0), DayLog.NIGHT_RULE, done)); } catch (Throwable ignored) { }
+                    List<SelfTestLogic.Row> rows = runAndRecord(c);
+                    for (String l : SelfTestLogic.detailLines(rows)) { try { MainActivity.appLog(l); } catch (Throwable ignored) { } }
+                } catch (Throwable ignored) { }
+            } }, "selftest-rebuild");
+            t.setDaemon(true);
+            t.start();
+        } catch (Throwable ignored) { }
+    }
+
+    // 0.146.0 F2A end
     /** "Last run 21:40 (3 min ago): PASS" or "Not run yet in this copy." */
     static String lastSummary(Context c) {
         try {
