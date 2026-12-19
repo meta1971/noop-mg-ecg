@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (F2C, F2A) the install-exit skip of SelfTestLogic.exits (6 arguments) and the once-per-rebuild self-test line and rule; the checks above unchanged.
 import java.util.List;
 
 /** The self-test rules (SelfTestLogic): each check's pass / warn / fail edges, the overall verdict and the log line. */
@@ -125,6 +126,46 @@ public final class SelfTestLogicTest {
         T.eq("log line", "SELFTEST FAIL v0.124.0-pro copy=A ok=1 warn=1 fail=1 info=1 | db=PASS link=INFO batt=WARN crash=FAIL", line);
         T.ok("text starts with the verdict", SelfTestLogic.text("0.124.0-pro", "A", NOW, rows).contains(", copy A: FAIL"));
         T.eq("empty list is PASS", OK, SelfTestLogic.overall(SelfTestLogic.newList()));
+        // 0.146.0 F2C begin
+        // ---- 0.146.0 (F2c): exits caused by an install / update are skipped (the 5-argument form is unchanged: the checks above)
+        long inst = nowMs - 2 * H * 1000L;
+        int[] ru = { SelfTestLogic.R_SIGNALED, SelfTestLogic.R_PACKAGE_UPDATED }; long[] tu = { inst + 30_000L, nowMs - 3 * H * 1000L };
+        T.eq("install: the old form still warns on the kill at the update", WARN, SelfTestLogic.exits(34, ru, tu, 2, nowMs).status);
+        SelfTestLogic.Row iu = SelfTestLogic.exits(34, ru, tu, 2, nowMs, inst);
+        T.eq("install: a kill 30 s after the update and a reason 16 exit are skipped: OK", OK, iu.status);
+        T.ok("install: '2 install exits skipped', and the 7-day count leaves them out", iu.detail.endsWith("; 2 install exits skipped") && iu.detail.contains("(last 7 days: 0 exits, 0 crash / ANR, 0 ended by Android)"));
+        T.ok("install: one skipped is singular", SelfTestLogic.exits(34, new int[] { SelfTestLogic.R_PACKAGE_STATE }, new long[] { nowMs - H * 1000L }, 1, nowMs, 0L).detail.endsWith("; 1 install exit skipped"));
+        T.eq("install: the window edge, 120 s before, is skipped", OK, SelfTestLogic.exits(34, new int[] { SelfTestLogic.R_SIGNALED }, new long[] { inst - 120_000L }, 1, nowMs, inst).status);
+        T.eq("install: 121 s after is counted", WARN, SelfTestLogic.exits(34, new int[] { SelfTestLogic.R_SIGNALED }, new long[] { inst + 121_000L }, 1, nowMs, inst).status);
+        T.eq("install: a crash right after the update stays counted (FAIL)", FAIL, SelfTestLogic.exits(34, new int[] { SelfTestLogic.R_CRASH }, new long[] { inst + 10_000L }, 1, nowMs, inst).status);
+        T.eq("install: an ANR in the window stays counted", FAIL, SelfTestLogic.exits(34, new int[] { SelfTestLogic.R_ANR }, new long[] { inst - 5_000L }, 1, nowMs, inst).status);
+        T.eq("install: time unknown (0): only reasons 15 / 16 skipped", WARN, SelfTestLogic.exits(34, ru, tu, 2, nowMs, 0L).status);
+        T.ok("install: time unknown: reason 16 still skipped", SelfTestLogic.exits(34, ru, tu, 2, nowMs, 0L).detail.endsWith("; 1 install exit skipped"));
+        T.eq("install: nothing skipped = the old text", SelfTestLogic.exits(34, r1, t1, 1, nowMs).detail, SelfTestLogic.exits(34, r1, t1, 1, nowMs, inst).detail);
+        T.eq("install: a skipped exit older than 7 days is not counted in the words", SelfTestLogic.exits(34, new int[0], new long[0], 0, nowMs).detail, SelfTestLogic.exits(34, new int[] { 16 }, new long[] { nowMs - 8 * D * 1000L }, 1, nowMs, inst).detail);
+        T.eq("install: Android 10 still INFO", INFO, SelfTestLogic.exits(29, ru, tu, 2, nowMs, inst).status);
+        T.ok("installExit: 15 and 16 always, other reasons only in the window, never a crash", SelfTestLogic.installExit(15, 0L, 0L) && SelfTestLogic.installExit(16, 0L, 0L) && SelfTestLogic.installExit(13, 1000L, 100_000L) && !SelfTestLogic.installExit(13, 1000L, 0L) && !SelfTestLogic.installExit(SelfTestLogic.R_CRASH_NATIVE, 1000L, 1000L) && !SelfTestLogic.installExit(SelfTestLogic.R_INIT_FAIL, 1000L, 1000L));
+        // 0.146.0 F2C end
+        // 0.146.0 F2A begin
+        // ---- 0.146.0 (F2a): the self-test once after a night rebuild
+        String dn = "NIGHT_REBUILD done rule=15->16 nights=55 ms=34000";
+        T.eq("rebuild line", "SELFTEST_AUTO why=rebuild night_rule=16/16 rebuild_last=NIGHT_REBUILD done rule=15->16 nights=55 ms=34000", SelfTestLogic.rebuildAutoLine(16, 16, dn));
+        T.eq("rebuild line: none", "SELFTEST_AUTO why=rebuild night_rule=0/16 rebuild_last=none", SelfTestLogic.rebuildAutoLine(0, 16, null));
+        T.ok("rebuild line: one line, 300 characters at most", SelfTestLogic.rebuildAutoLine(1, 2, "a\nb" + new String(new char[500]).replace('\0', 'z')).length() <= 300 && !SelfTestLogic.rebuildAutoLine(1, 2, "a\nb").contains("\n"));
+        T.ok("due: a new done line", SelfTestLogic.rebuildTestDue(dn, null) && SelfTestLogic.rebuildTestDue(dn, "NIGHT_REBUILD done rule=14->15 nights=50 ms=1"));
+        T.ok("not due: the same done line again (once per rebuild)", !SelfTestLogic.rebuildTestDue(dn, dn));
+        T.ok("not due: a start or error line, or none", !SelfTestLogic.rebuildTestDue("NIGHT_REBUILD start rule=15->16", null) && !SelfTestLogic.rebuildTestDue("NIGHT_REBUILD error X rule=15->16 nights=1 ms=2", null) && !SelfTestLogic.rebuildTestDue(null, null) && !SelfTestLogic.rebuildTestDue("", null));
+        T.ok("the key lines take it (SELFTEST)", SummaryExport.isLinkLine("x\t1\t" + SelfTestLogic.rebuildAutoLine(16, 16, dn)));
+        try {
+            String st = T.text("app/src/main/java/com/noop/mgecg/SelfTest.java"), dl = T.text("app/src/main/java/com/noop/mgecg/DayLog.java");
+            int ar = st.indexOf("static void autoAfterRebuild(Context cx) {");
+            String body = ar < 0 ? "" : st.substring(ar, st.indexOf("// 0.146.0 F2A end", ar));
+            T.ok("autoAfterRebuild: once per rebuild (rebuildTestDue under the class lock), its own daemon thread, application context, never throws", body.contains("synchronized (SelfTest.class) { if (!SelfTestLogic.rebuildTestDue(done, rebuildTested)) return; rebuildTested = done; }")
+                    && body.contains("t.setDaemon(true);") && body.contains("final Context c = cx.getApplicationContext();") && body.indexOf("try {") < body.indexOf("new Thread(") && body.contains("Thread.sleep(REBUILD_DELAY_MS)") && body.contains("runAndRecord(c);"));
+            T.ok("autoAfterRebuild is called once, right after DayLog's done line", dl.contains("rebuildLog(c, SelfTestLogic.nightRebuildLine(\"done\", rebuildFrom, NIGHT_RULE, rebuilt, (System.nanoTime() - rebuildT0) / 1000000L));      // 0.142.0 REBUILDLOG\n            if (rebuildFrom >= 0) SelfTest.autoAfterRebuild(c);") && dl.split("SelfTest.autoAfterRebuild\\(", -1).length == 2);
+            T.ok("the exit row passes the install time", st.contains("rows.add(SelfTestLogic.exits(api, rs, tm, n, nowMs, inst));") && st.contains("getPackageInfo(c.getPackageName(), 0).lastUpdateTime"));
+        } catch (Exception x) { T.ok("sources readable: " + x, false); }
+        // 0.146.0 F2A end
         System.exit(T.done());
     }
 }

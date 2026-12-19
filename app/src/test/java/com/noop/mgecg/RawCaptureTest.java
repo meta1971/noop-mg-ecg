@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (D1) renewed ON PURPOSE for D1 (L-BLE): the CAPTURE_ line names the revision-2 start (81 [02][ms], at most 600 s a send, re-sent every 590 s) and the checked stop; new checks of RawCapture's D1 helpers (chunkMs, body81, needsResend, nextResendMs, stopVerifyLine). The MainActivity source checks read the file through UpdateCheckTest.un142, whose chain takes the 0.146.0 lines out first once un146 is in it (wave 3), so they stand unchanged.
 // FILE VERSION 0.140.0 (15 Dec 2026): NEW. TIMED RAW MOTION CAPTURE (the owner's word 14 Dec 22:32). RawCapture's rules: lengths 30 / 60 / 120 (default 60), running / past its time / ended
 // by a Stop while away, the hold of other paths' 81 / 82 / 106 while it runs (its own commands pass), the start refusals, the words of its lines; a day of events (start, reconnects in its
 // time send nothing, the timer's stop, a stop left over at the next connection, a Stop while away). Source guards of MainActivity.java: insertions only (stripping the '0.140.0 RAWCAP' lines and
@@ -101,7 +102,17 @@ public final class RawCaptureTest {
         T.eq("backlog words", "backlog: event29 Mon 14 Dec 16:30  backlog 812 pages (0.6 %), battery 71.0 % | data_range write=2400 read=1588 behind_pages=812", b);
         T.eq("backlog with nothing known", "backlog: event29 none | data_range none", RawCapture.backlog(null, -1L, -1L, -1L, 0L));
         String l = RawCapture.line("CAPTURE_START", "user", s, 60, s, b);
-        T.ok("start line " + l, l.startsWith("CAPTURE_START why=user (start 81 [01] + 106 [01 01]; stop 106 [01 00] + 82 [01]) length=60 min start=") && l.contains(" ran_min=0; backlog: event29 Mon 14 Dec"));
+        // was: T.ok("start line " + l, l.startsWith("CAPTURE_START why=user (start 81 [01] + 106 [01 01]; stop 106 [01 00] + 82 [01]) length=60 min start=") && l.contains(" ran_min=0; backlog: event29 Mon 14 Dec"));      // 0.146.0 D1 (was)
+        T.ok("start line " + l, l.startsWith("CAPTURE_START why=user (start 81 [02][ms] rev 2, at most 600 s a send, re-sent every 590 s + 106 [01 01]; stop 106 [01 00] + 82 [01], its result checked) length=60 min start=") && l.contains(" ran_min=0; backlog: event29 Mon 14 Dec"));      // 0.146.0 D1: renewed on purpose (revision 2, checked stop)
+        // 0.146.0 D1 begin
+        T.eq("D1: one send asks for the time left + 30 s, at most 600,000 ms", 600000, RawCapture.chunkMs(60 * M));
+        T.eq("D1: the last send of a capture: left + 30 s", 330000, RawCapture.chunkMs(5 * M));
+        T.eq("D1: body 81 rev 2, 600,000 ms = 02 C0 27 09 00", "[2, -64, 39, 9, 0]", Arrays.toString(RawCapture.body81(600000)));
+        T.ok("D1: every length of the capture (30 / 60 / 120 min) needs re-sends", RawCapture.needsResend(30 * M) && RawCapture.needsResend(60 * M) && RawCapture.needsResend(120 * M) && !RawCapture.needsResend(9 * M));
+        T.eq("D1: a re-send that found the timer running (10 s left): again 1 s after it ends", 11000L, RawCapture.nextResendMs(0, 10000L));
+        T.eq("D1: after an accepted send: 590 s", 590000L, RawCapture.nextResendMs(1, 600000L));
+        T.ok("D1: the stop check words", RawCapture.stopVerifyLine(1, 1, false).equals("CAPTURE_STOP_VERIFY try=1 result=1 ok") && RawCapture.stopVerifyLine(1, -1, true).contains("82 [01] sent once more"));
+        // 0.146.0 D1 end
         T.ok("cleanup line names its kind and run time", RawCapture.line("CAPTURE_CLEANUP", "reconnect", s, 30, s + 95 * M, "backlog: x").startsWith("CAPTURE_CLEANUP why=reconnect") && RawCapture.line("CAPTURE_CLEANUP", "reconnect", s, 30, s + 95 * M, "x").contains("ran_min=95"));
         T.ok("status idle", RawCapture.statusText(false, 0L, 60, 0L, s).startsWith("Off."));
         T.ok("status running: minutes left", RawCapture.statusText(true, s, 30, 0L, s + 10 * M).contains("(20 min left)"));

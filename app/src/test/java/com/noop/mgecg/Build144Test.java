@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (VERSION) renewed on purpose: the version check reads 0.146.0 / 270 (0.146.0 contains all of 0.145.0; the 0.145.0 history line stays under the 0.146.0 one).
 // FILE VERSION 0.145.0 (17 Dec 2026): (VERSION) renewed on purpose: the version check reads 0.145.0 / 269 (0.145.0 supersedes the never-uploaded 0.144.0 and contains all of it; the 0.144.0 history line stays under the 0.145.0 one).
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -116,7 +117,8 @@ public final class Build144Test {
         // ---- (4) version
         String bg = T.text("app/build.gradle");
         // was: T.ok("version 0.144.0, code 268, three names", bg.contains("versionCode 268") && bg.contains("'0.144.0-pro-C'") && bg.contains("'0.144.0-pro-B'") && bg.contains("'0.144.0-pro'"));      // 0.145.0 VERSION (was)
-        T.ok("version 0.145.0, code 269, four names (0.145.0 VERSION: renewed on purpose)", bg.contains("versionCode 269") && bg.contains("'0.145.0-pro-H'") && bg.contains("'0.145.0-pro-C'") && bg.contains("'0.145.0-pro-B'") && bg.contains("'0.145.0-pro'"));      // 0.145.0 VERSION
+        // was: T.ok("version 0.145.0, code 269, four names (0.145.0 VERSION: renewed on purpose)", bg.contains("versionCode 269") && bg.contains("'0.145.0-pro-H'") && bg.contains("'0.145.0-pro-C'") && bg.contains("'0.145.0-pro-B'") && bg.contains("'0.145.0-pro'"));      // 0.145.0 VERSION      // 0.146.0 VERSION (was)
+        T.ok("version 0.146.0, code 270, four names (0.146.0 VERSION: renewed on purpose)", bg.contains("versionCode 270") && bg.contains("'0.146.0-pro-H'") && bg.contains("'0.146.0-pro-C'") && bg.contains("'0.146.0-pro-B'") && bg.contains("'0.146.0-pro'"));      // 0.146.0 VERSION
         T.ok("history: the 0.144.0 line first, the 0.143.0 line under it", bg.indexOf("\n// 0.144.0 (versionCode 268): ") > 0 && bg.indexOf("// 0.144.0 (versionCode 268): ") < bg.indexOf("// 0.143.0 (versionCode 267): "));
         String hl = bg.substring(bg.indexOf("// 0.144.0 (versionCode 268): "), bg.indexOf('\n', bg.indexOf("// 0.144.0 (versionCode 268): ")));
         for (String w : new String[] { "Look deeper on all fronts", "RULE16", "EARLYCUE", "HRTEXT", "AFEAPPLY", "TEXTS", "COMBINED", "ECGRING", "FREEZE", "KNOWN RISKS", "night rule 16" })

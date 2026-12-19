@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.146.0 (18 Dec 2026): (PROBE62) WindowProbe.java added ON PURPOSE to STRAP_CMD and CMD_SENDERS: the new read-only window probe (A3 / B6 / B8) declares its own Io send(int cmd, ...) like the other probes (GETs 34 / 62 / 84 / 151 / 152 only, WindowProbeTest). Its SHA-256 is the file as the strip chain reads it once un146 is in place (the '// FILE VERSION 0.146.0' header out). No other pin changed.
 // FILE VERSION 0.145.0 (17 Dec 2026): (STILLDAY) GOLDEN_TXT_SHA renewed on purpose: golden.txt gains three NEW keys (stress.stillMin 391, stress.hrvMeasMin 161, stress.brTodayN 0) and three stress values move with the dayval tweak (stress.hrvMin 21 -> 20, stress.days.14.mean / stress.dayMean14 22.5217 -> 22.5064), and ECG P1b moves the synthetic irregular ECG's ecg.irregular.timing.unevenOf 167 -> 165 / unevenShare .7066 -> .7152; the other 1,570 values are unchanged.
 // FILE VERSION 0.143.0 (16 Dec 2026, H10ZIP): section 6: LeadPull no longer switches to the default deflate level before the H10/ entries; the check that anchored on that line now asserts it is gone
 // and anchors 'before the zip writes' on the slice entry; new source check: the H10/ entries are written at NO_COMPRESSION (no setLevel between the pull loop and them but the finally reset). No pin value changed.
@@ -53,6 +54,7 @@ public final class H10FreezeTest {
         { "OpcodeReadProbe.java", "75ca4cc3d4c3a4291f58e46f195f23a6136d8c5a1aae5cb3c5d03449edab54ef" },
         { "StrapConfigScan.java", "df1740bcdd3a7a17fc793b68d8985a77942f845212eeaf9eb00aa96357aeaf6f" },
         { "StrapRestart.java", "f36d4fc2d17cba849fdfd3004ef9fc8359edd7bdafbd568326d05f8c5741178b" },
+        { "WindowProbe.java", "91c9bf3e7cc0256fa4f3727eca9a6d0e7a7be44b4cbd2ebb843aca8cae83cf0f" },      // 0.146.0 PROBE62: added on purpose (the 0.146.0 read-only window probe; SHA of the file with its 0.146.0 header line out, as UpdateCheckTest.bytes142 reads it with un146)
     };
     /** Review 136H (F4): the other files that use the Android Bluetooth API (BluetoothAdapter.enable / isEnabled), with their SHA-256 in 0.135.0 (b135; the same in 0.136.0). */
     static final String[][] BT_API = {
@@ -63,7 +65,8 @@ public final class H10FreezeTest {
     static final String[] BT_USERS = { "BtRecovery.java", "DayLogActivity.java", "MainActivity.java", "StrapData.java", "StrapLock.java" };
     /** In 0.135.0 exactly these files use Protocol's builders / UUIDs, and exactly these declare a strap send(int cmd, ...). */
     static final String[] PROTOCOL_USERS = { "MainActivity.java", "StrapLock.java" };
-    static final String[] CMD_SENDERS = { "AfeReadProbe.java", "InReadingProbe.java", "MainActivity.java", "OpcodeReadProbe.java", "StrapConfigScan.java" };
+    // was: static final String[] CMD_SENDERS = { "AfeReadProbe.java", "InReadingProbe.java", "MainActivity.java", "OpcodeReadProbe.java", "StrapConfigScan.java" };      // 0.146.0 PROBE62 (was)
+    static final String[] CMD_SENDERS = { "AfeReadProbe.java", "InReadingProbe.java", "MainActivity.java", "OpcodeReadProbe.java", "StrapConfigScan.java", "WindowProbe.java" };      // 0.146.0 PROBE62: WindowProbe added on purpose
     /** The 0.136.0 (H10) files: none may hold strap-command or Bluetooth material. */
     static final String[] H10_FILES = { "H10Control.java", "H10Panel.java", "H10Slice.java", "H10Clock.java", "LeadRun.java", "LeadPull.java" };
     /** The PolarH10 members the new H10 classes may use (all existed in 0.135.0; the fields are only read). */
