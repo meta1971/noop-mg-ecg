@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.147.0 / 272.
 // FILE VERSION 0.146.1 (19 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.146.1 / 271; tagged() reads the file with the 0.146.1 lines out first (UpdateCheckTest.un1461).
 // FILE VERSION 0.146.0 (18 Dec 2026): (VERSION) NEW. The guards of build 0.146.0 (versionCode 270): (1) un146 unit cases; (2) every file 0.146.0 touches, main and test, with the 0.146.0 lines out
 //   (UpdateCheckTest.un146) = git e83c46c byte for byte (SHA-256); (3) FILE VERSION 0.146.0 headers on the new files; (4) deny-lists: no strap, BLE, database-write, prefs-write or file-write call in the
@@ -173,10 +174,12 @@ public final class Build146Test {
         // ---- (6) version
         String bg = T.text("app/build.gradle");
         // was: T.ok("version 0.146.0, code 270, four names", bg.contains("versionCode 270") && bg.contains("'0.146.0-pro'") && bg.contains("'0.146.0-pro-B'") && bg.contains("'0.146.0-pro-C'") && bg.contains("'0.146.0-pro-H'"));      // 0.146.1 VERSION (was)
-        T.ok("version 0.146.1, code 271, four names", bg.contains("versionCode 271") && bg.contains("'0.146.1-pro'") && bg.contains("'0.146.1-pro-B'") && bg.contains("'0.146.1-pro-C'") && bg.contains("'0.146.1-pro-H'"));      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)
+        // was: T.ok("version 0.146.1, code 271, four names", bg.contains("versionCode 271") && bg.contains("'0.146.1-pro'") && bg.contains("'0.146.1-pro-B'") && bg.contains("'0.146.1-pro-C'") && bg.contains("'0.146.1-pro-H'"));      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)      // 0.147.0 VERSION (was)
+        T.ok("version 0.147.0, code 272, four names", bg.contains("versionCode 272") && bg.contains("'0.147.0-pro'") && bg.contains("'0.147.0-pro-B'") && bg.contains("'0.147.0-pro-C'") && bg.contains("'0.147.0-pro-H'"));      // 0.147.0 VERSION: renewed on purpose (0.147.0 / 272)
         { String vn = "", vc = ""; for (String l : bg.split("\n")) { if (l.trim().startsWith("versionName copyH ?")) vn = l; if (l.contains("targetSdk 34; versionCode")) vc = l; }
           // was: T.ok("defaultConfig: the versionName line holds only 0.146.0 and the versionCode line 270 (" + vc.trim() + ")", vn.contains("'0.146.0-pro'") && !vn.contains("0.145.0") && vc.trim().endsWith("versionCode 270")); }      // 0.146.1 VERSION (was)
-          T.ok("defaultConfig: the versionName line holds only 0.146.1 and the versionCode line 271 (" + vc.trim() + ")", vn.contains("'0.146.1-pro'") && !vn.contains("0.146.0") && vc.trim().endsWith("versionCode 271")); }      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)
+          // was: T.ok("defaultConfig: the versionName line holds only 0.146.1 and the versionCode line 271 (" + vc.trim() + ")", vn.contains("'0.146.1-pro'") && !vn.contains("0.146.0") && vc.trim().endsWith("versionCode 271")); }      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)      // 0.147.0 VERSION (was)
+          T.ok("defaultConfig: the versionName line holds only 0.147.0 and the versionCode line 272 (" + vc.trim() + ")", vn.contains("'0.147.0-pro'") && !vn.contains("0.146.1") && vc.trim().endsWith("versionCode 272")); }      // 0.147.0 VERSION: renewed on purpose (0.147.0 / 272)
         T.ok("history: the 0.146.0 line first, the 0.145.0 line under it", bg.indexOf("\n// 0.146.0 (versionCode 270): ") > 0 && bg.indexOf("// 0.146.0 (versionCode 270): ") < bg.indexOf("// 0.145.0 (versionCode 269): "));
         String hl = bg.substring(bg.indexOf("// 0.146.0 (versionCode 270): "), bg.indexOf('\n', bg.indexOf("// 0.146.0 (versionCode 270): ")));
         for (String w : new String[] { "Build 146.0", "recommended set", "SendGate", "Spo2Catch", "GuidedTest", "Spo2Night", "Spo2Calc", "formula not yet checked", "FREEZE", "KNOWN RISKS", "no INTERNET" })

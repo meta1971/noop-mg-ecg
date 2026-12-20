@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.147.0 (19 Dec 2026): (H1) case C renewed on purpose (a reconnect under 60 s now asks the status: switches + QUERY 16, then STOP as before); new h1(): a recording the H10 ended at an 11-s reconnect is fetched and a new one started, one still running is left alone, a 60-s gap fetches as before, a GET longer than its listed size fails with bytes / frames, the frame-timeout line says what was received.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) renewed on purpose: the read of DayLogActivity.java goes through UpdateCheckTest.un145 first (copy H's two guard lines, checked by Build145Test).
 // FILE VERSION 0.142.0 (16 Dec 2026): the UNCHANGED pins are read with the 0.142.0 lines taken out first (UpdateCheckTest.bytes142); no pin value changed.
 // FILE VERSION 0.141.0 (16 Dec 2026): DayLog.java pin renewed on purpose for NIGHT_RULE 15 (0.141.0 BREATHV2: night breathing by NIGHTBR167 M1); NightBreathFuseTest.unv2 strips it back to the BREATHFUSE file (915464655d...); nothing else changed.
@@ -89,6 +90,7 @@ public final class H10RecTest {
         try {
             fileRules(tmp);
             machine(tmp);
+            h1(tmp);      // 0.147.0 H1
             readers(tmp);
         } finally { wipe(tmp); }
         source();
@@ -455,6 +457,39 @@ public final class H10RecTest {
         Fake f = new Fake(d); f.frameSize = 229; f.rec = new H10Rec(f, TimeZone.getTimeZone("Europe/London")); f.rec.start(f.now); return f;
     }
 
+    // 0.147.0 H1 begin
+    /** 0.147.0 H1 (19 Dec H10MEM failure, audit_stable M5 + M6): every reconnect of a recording asks the status; a recording the H10 ended by itself is fetched and a new one started;
+     *  one still running with this session's id is left alone (nothing fetched under 60 s); a GET running past its listed size fails and the lines say frames / bytes. */
+    static void h1(File root) throws Exception {
+        Fake s = fresh(root, "H1STOPPED"); s.begin(-1L); String id = s.rec.sessionId; long t0 = s.now;
+        T.eq("H1: the first link after a START (also a process start) asks the status first", "QUERY 16", s.ops.get(2));
+        s.beats(30, 1000);                                     // 30 s of R-R (60 B listed), then the H10 ends its recording at the link loss (19 Dec 13:04:17)
+        s.rec.linkGone(s.now); s.recOn = false; long lost = s.now; s.now += 3000L;
+        int k = s.ops.size(); s.begin(s.now - lost + 8000L);   // back after 11 s of no live data
+        T.eq("H1: reconnect after 11 s with the recording ended: status, list, fetch, remove, new recording", "[SWITCH MTU, SWITCH D2H, QUERY 16, GET /, GET /00/, GET /00/SAMPLES.BPB, REMOVE /00/SAMPLES.BPB, QUERY 14]", s.ops.subList(k, s.ops.size()).toString());
+        H10Rec.Read r = H10Rec.read(new File(s.dir, "h10_rr_rec_" + (t0 / 1000) + ".csv"));
+        T.ok("H1: the ended recording's 30 beats are on the phone, from its start", r.ok && r.n == 30 && r.t[0] == t0 + r.v[0]);
+        T.ok("H1: a new recording runs under a new id; the log says the H10 stopped it by itself", s.rec.state == H10Rec.REC && s.recOn && !id.equals(s.rec.sessionId) && s.logHas("the H10 stopped this session's recording " + id + " by itself"));
+        Fake o = fresh(root, "H1RUNNING"); o.begin(-1L); String oid = o.rec.sessionId; o.beats(30, 1000); o.rec.linkGone(o.now); long ol = o.now; o.now += 3000L;
+        int ko = o.ops.size(); o.begin(o.now - ol + 8000L);
+        T.eq("H1: reconnect after 11 s, still recording with this session's id: status only", "[SWITCH MTU, SWITCH D2H, QUERY 16]", o.ops.subList(ko, o.ops.size()).toString());
+        T.ok("H1: nothing fetched, no new recording, same id, still recording", o.rec.state == H10Rec.REC && oid.equals(o.rec.sessionId) && o.count("QUERY 14") == 1 && o.count("GET /") == 1 && o.count("GET /00/SAMPLES.BPB") == 0 && o.recOn);
+        Fake g = fresh(root, "H1GAP"); g.refuseGetWhileRec = true; g.begin(-1L); g.beats(100, 800); g.rec.linkGone(g.now); long gl = g.now; g.beats(100, 800);
+        int kg = g.ops.size(); g.begin(g.now - gl);
+        T.ok("H1: a reconnect of 60 s or more fetches as before", g.ops.subList(kg, g.ops.size()).toString().equals("[SWITCH MTU, SWITCH D2H, QUERY 16, GET /, GET /00/, GET /00/SAMPLES.BPB]") && g.logHas("fetching what the H10 recorded meanwhile"));
+        // M6: a 60-B listing answered with a reply that runs on in MORE frames
+        Fake m = fresh(root, "H1LONG"); m.begin(-1L); m.beats(30, 1000); m.raw = new byte[5000]; m.rec.atStop(m.now); m.ticks(1);
+        T.ok("H1 M6: a GET longer than its listed size + one frame fails: 'reply longer than the file' with bytes and frames", m.logHas("reply longer than the file (456 bytes in 2 frames for a file listed at 60 bytes)"));
+        T.ok("H1 M6: the first MORE frames of the GET are logged with bytes so far", m.logHas("RX fetch /00/SAMPLES.BPB: frame 1 MORE (") && m.logHas("228 bytes so far of 60 listed"));
+        T.ok("H1 M6: the exercise stays on the H10 and STOP ends", m.exercise && m.count("REMOVE /00/SAMPLES.BPB") == 0 && m.stopDones == 1 && m.logHas("it stays on the H10"));
+        Fake q = fresh(root, "H1SILENT"); q.begin(-1L); q.beats(30, 1000); q.silent = true; q.rec.atStop(q.now); q.ticks(200);
+        T.ok("H1 M6: the frame-timeout line says what was received", q.logHas("stop recording: no response in 30 s (stop recording: 0 frames, 0 bytes received)"));
+        Fake lim = fresh(root, "H1LIMIT"); lim.begin(-1L); lim.beats(30, 1000); lim.silent = true; lim.rec.atStop(lim.now); lim.ticks(1);      // the stop query goes out, unanswered
+        List<byte[]> more = H10Psftp.frames(new byte[3000], 229); int fed = 0;
+        while (lim.stopDones == 0 && fed < 12) { lim.now += 20000L; lim.rec.onNotify(H10Psftp.MTU, more.get(fed++), lim.now); lim.rec.tick(lim.now); lim.run(); }      // a MORE frame every 20 s keeps the step alive
+        T.ok("H1 M6: the STOP-limit line says what the running step had received", lim.stopDones == 1 && lim.logHas("not finished in 120 s (stop recording: " + fed + " frames, " + (fed * 228) + " bytes received): what is on the H10 stays there"));
+    }
+    // 0.147.0 H1 end
     static String text(File f) throws Exception { return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); }
 
     static void machine(File root) throws Exception {
@@ -503,12 +538,17 @@ public final class H10RecTest {
         T.ok("B: STOP", g.rec.atStop(g.now)); g.ticks(1);
         H10Rec.Read rb = H10Rec.read(ob);
         T.ok("B: STOP appended only the 1,500 new lines (the first 5,000 unchanged), 6,500 in all, removed", rb.n == 6500 && g.logHas("1500 new lines, 6500 lines read back = 6500 samples") && !g.exercise && text(ob).length() > mod);
-        // a reconnect under 60 s sends nothing
+        // was: // a reconnect under 60 s sends nothing      // 0.147.0 H1 (was)
+        // a reconnect under 60 s asks the status only (0.147.0 H1: before, it sent nothing)      // 0.147.0 H1
         Fake c = fresh(root, "C"); c.begin(-1L); c.rec.linkGone(c.now); int before = c.ops.size(); c.now += 30000L; c.begin(30000L);
-        T.ok("C: reconnect after 30 s: nothing sent, a log line", c.ops.size() == before && c.logHas("back after 30 s without live data: nothing to fetch"));
-        // STOP after a short reconnect: the switches are set first on that link
-        T.ok("C: STOP on a link where nothing was switched on yet", c.rec.atStop(c.now)); c.ticks(1);
-        T.ok("C: switches, then stop / list / fetch / remove", c.ops.subList(before, c.ops.size()).toString().equals("[SWITCH MTU, SWITCH D2H, QUERY 15, GET /, GET /00/, GET /00/SAMPLES.BPB, REMOVE /00/SAMPLES.BPB]") && c.stopDones == 1);
+        // was: T.ok("C: reconnect after 30 s: nothing sent, a log line", c.ops.size() == before && c.logHas("back after 30 s without live data: nothing to fetch"));      // 0.147.0 H1 (was)
+        T.ok("C: reconnect after 30 s: switches and the status query only (no fetch, no new recording), a log line", c.ops.subList(before, c.ops.size()).toString().equals("[SWITCH MTU, SWITCH D2H, QUERY 16]") && c.logHas("back after 30 s without live data: asking the recording status") && c.rec.state == H10Rec.REC);      // 0.147.0 H1: renewed on purpose: audit_stable M5
+        // was: // STOP after a short reconnect: the switches are set first on that link      // 0.147.0 H1 (was)
+        // STOP after a short reconnect: the switches were set by the status query on that link      // 0.147.0 H1
+        // was: T.ok("C: STOP on a link where nothing was switched on yet", c.rec.atStop(c.now)); c.ticks(1);      // 0.147.0 H1 (was)
+        T.ok("C: STOP after the short reconnect", c.rec.atStop(c.now)); c.ticks(1);      // 0.147.0 H1
+        // was: T.ok("C: switches, then stop / list / fetch / remove", c.ops.subList(before, c.ops.size()).toString().equals("[SWITCH MTU, SWITCH D2H, QUERY 15, GET /, GET /00/, GET /00/SAMPLES.BPB, REMOVE /00/SAMPLES.BPB]") && c.stopDones == 1);      // 0.147.0 H1 (was)
+        T.ok("C: switches and status (reconnect), then stop / list / fetch / remove", c.ops.subList(before, c.ops.size()).toString().equals("[SWITCH MTU, SWITCH D2H, QUERY 16, QUERY 15, GET /, GET /00/, GET /00/SAMPLES.BPB, REMOVE /00/SAMPLES.BPB]") && c.stopDones == 1);      // 0.147.0 H1: renewed on purpose: the reconnect's status query comes first
 
         // ---- refusal paths
         Fake n = fresh(root, "N1"); n.statusNotImpl = true; n.begin(-1L);

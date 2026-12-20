@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (E1) ExportAll.java listed: one delete, its own failed export-everything zip.
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +39,7 @@ public final class NoDeleteGuardTest {
         { "EcgReport.java", "1", "atomic write: a temporary report that did not come out whole" },
         { "ExportCatalog.java", "11", "exports are copies: a failed export's half-written files, and an export he deletes from the export list" },
         { "ExportScreen.java", "1", "ExportCatalog.delete: an export he deletes from the export list (a copy)" },
+        { "ExportAll.java", "1", "dropPending: its own half-written export-everything zip after a failure, or one left pending by a killed run (a copy; nothing of his data is moved or deleted)" },      // 0.147.0 E1
         { "LabLink.java", "3", "atomic write of a lab link file" },
         { "LeadLink.java", "1", "lead_link_log.txt diagnostics over 200 KB" },
         { "LeadPull.java", "1", "a failed lead pull's half-written zip" },

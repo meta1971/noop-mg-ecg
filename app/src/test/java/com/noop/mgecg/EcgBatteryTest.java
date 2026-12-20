@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 // FILE VERSION 0.146.0 (18 Dec 2026): (BATTERY) NEW. EcgBattery: the seven sessions of ecgapp as data (steps, designs, texts), every back-to-back session 25 minutes or less,
 //   every design id known, cues inside their readings, the straps and the due hours where ecgapp puts them.
+// FILE VERSION 0.147.0 (19 Dec 2026): (L2) renewed on purpose: eight sessions (session 8 = the twelve ECGLAB / ECGH10B designs, 12 steps).
 
 import java.util.HashSet;
 import java.util.List;
@@ -12,8 +13,10 @@ public final class EcgBatteryTest {
     public static void main(String[] a) throws Exception {
         T.suite("EcgBatteryTest");
         List<EcgBattery.Session> ss = EcgBattery.sessions();
-        T.eq("seven sessions", 7, ss.size());
-        int[] want = { 15, 16, 14, 7, 10, 5, 9 };
+        // was: T.eq("seven sessions", 7, ss.size());      // 0.147.0 L2 (was)
+        T.eq("eight sessions (0.147.0 L2: session 8, the ECGLAB / ECGH10B designs; renewed on purpose)", 8, ss.size());      // 0.147.0 L2
+        // was: int[] want = { 15, 16, 14, 7, 10, 5, 9 };      // 0.147.0 L2 (was)
+        int[] want = { 15, 16, 14, 7, 10, 5, 9, 12 };      // 0.147.0 L2
         for (int i = 0; i < ss.size(); i++) {
             EcgBattery.Session s = ss.get(i);
             T.eq("session " + (i + 1) + ": number", i + 1, s.number);

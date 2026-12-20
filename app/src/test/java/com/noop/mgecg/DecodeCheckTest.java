@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (P7) the type-54 check's label says battery-pack frames (audit_tests P7; wording only, the check is unchanged).
+// FILE VERSION 0.147.0 (19 Dec 2026): (D1) renewed on purpose: an event 63 u9 one off in a 1-pair pull is counted, not bad (K not learnt yet); new d1(): K learnt per strap from the 19 Dec battery pairs (A 1960, B / C 1970), a pull mixing K gives 1 bad with first_bad 'K changed', < 10 pairs not learnt, state across pulls, re-sent pairs, rubbish state. (DC20, FIX-A) the synthetic R18 loses byte 109 with 108 (r18_lock_pair); renewed on purpose: stored K 1960 + strap B's 12 pairs = 10 bad then K 1970 re-learnt (AUDIT-BODY S9; was 12 / 12 bad), with the candidate state tests.
 // FILE VERSION 0.146.0 (18 Dec 2026): (DECODE) NEW. DecodeCheck (B7): every identity passes on frames / events built to hold it and fails (bad, first_bad) when one byte is broken; the
 // conditions (event 3 age 600 s, event 120 b22 only on 2->2 / 1->2 with 90 held seconds, event 63 R18 lag 0..3 s, event 123 per value per second, R26 by record index, b36 only when the
 // firmware sets it); duplicates and order; the key line only when bad > 0; the csv rows. Real held frames of strap A (three R18, one R26 of the same second; an event 29 with its event 3,
@@ -20,7 +22,8 @@ public final class DecodeCheckTest {
     static void f32(byte[] b, int o, float v) { le(b, o, Float.floatToIntBits(v) & 0xFFFFFFFFL, 4); }
 
     /** A synthetic R18 that holds every R18 identity: index, ts, sub-second k = 0, fit 0, b23 0. */
-    static byte[] r18(long idx, long ts) { byte[] f = new byte[124]; f[0] = (byte) 0xAA; f[1] = 1; f[8] = 47; f[9] = 18; le(f, 11, idx, 4); le(f, 15, ts, 4); f[108] = (byte) -128; return f; }
+    // was: static byte[] r18(long idx, long ts) { byte[] f = new byte[124]; f[0] = (byte) 0xAA; f[1] = 1; f[8] = 47; f[9] = 18; le(f, 11, idx, 4); le(f, 15, ts, 4); f[108] = (byte) -128; return f; }      // 0.147.0 DC20 (was)
+    static byte[] r18(long idx, long ts) { byte[] f = new byte[124]; f[0] = (byte) 0xAA; f[1] = 1; f[8] = 47; f[9] = 18; le(f, 11, idx, 4); le(f, 15, ts, 4); f[108] = (byte) -128; f[109] = (byte) -128; return f; }      // 0.147.0 DC20: DC20: byte 109 lost with 108 (r18_lock_pair, OPTICAL s5: never one without the other)
     static byte[] r26(byte[] r18) { byte[] g = new byte[88]; g[0] = (byte) 0xAA; g[1] = 1; g[8] = 47; g[9] = 26; System.arraycopy(r18, 11, g, 11, 10); System.arraycopy(r18, 41, g, 75, 4); g[79] = r18[75]; g[80] = r18[76]; g[81] = (byte) (r18[81] & 1); return g; }
     static DecodeCheck.Result get(List<DecodeCheck.Result> rs, String id) { for (DecodeCheck.Result r : rs) if (r.id.equals(id)) return r; return null; }
     static String nb(List<DecodeCheck.Result> rs, String id) { DecodeCheck.Result r = get(rs, id); return r.n + "/" + r.bad; }
@@ -37,6 +40,7 @@ public final class DecodeCheckTest {
         r18s();
         r26s();
         events();
+        d1();      // 0.147.0 D1
         output();
         real();
         frameMonitor();
@@ -110,7 +114,8 @@ public final class DecodeCheckTest {
         T.eq("event 63 temperatures at lag 0..3", "1/0", nb(r3, "ev63_temps")); T.eq("event 63 u9 = floor(pct10 x 196 / 100)", "1/0", nb(r3, "ev63_u9"));
         byte[] b63 = in63.clone(); le(b63, 7, 306, 2); le(b63, 9, 797 * 196 / 100 + 1, 2);
         List<DecodeCheck.Result> r3b = DecodeCheck.run(fr, Arrays.asList(ev(3, t, ev3(797)), ev(63, t, b63)));
-        T.eq("event 63 cell temperature off", "1/1", nb(r3b, "ev63_temps")); T.eq("event 63 u9 off by one", "1/1", nb(r3b, "ev63_u9"));
+        // was: T.eq("event 63 cell temperature off", "1/1", nb(r3b, "ev63_temps")); T.eq("event 63 u9 off by one", "1/1", nb(r3b, "ev63_u9"));      // 0.147.0 D1 (was)
+        T.eq("event 63 cell temperature off", "1/1", nb(r3b, "ev63_temps")); T.eq("event 63 u9 off by one: K not learnt yet in a 1-pair pull, counted, not bad (0.147.0 D1: renewed on purpose)", "1/0", nb(r3b, "ev63_u9"));      // 0.147.0 D1
         T.eq("event 63 without R18 in ts..ts + 3 is not checked", "0/0", nb(DecodeCheck.run(fr, Arrays.asList(ev(63, t + 100, in63))), "ev63_temps"));
         // event 123 sub 1 vs 11 / 12, per value per second
         byte[] up = h("0101000201000000"), down = h("0101000200000000"), sub4 = h("0104000200000000");
@@ -217,10 +222,93 @@ public final class DecodeCheckTest {
             FrameMonitor.note(day2 + 3600000L, "fd4b0005", frame(50, 12, 76));
             T.eq("a new date resets the caps", 3003 + 3000, lines(dir));
             FrameMonitor.note(day2 + 3600001L, "fd4b0005", frame(54, 0, 28));
-            T.eq("strap event frames (type 54) still kept as before", 3003 + 3001, lines(dir));
+            // was: T.eq("strap event frames (type 54) still kept as before", 3003 + 3001, lines(dir));      // 0.147.0 P7 (was)
+            T.eq("battery-pack frames (type 54) still kept as before", 3003 + 3001, lines(dir));      // 0.147.0 P7: frame type 54 = the battery pack (KNOWLEDGE 4; audit_tests P7, wording only)
         } finally {
             FrameMonitor.keepConsole = false; FrameMonitor.captureWindow(0L);
             java.io.File[] fs = dir.listFiles(); if (fs != null) for (java.io.File f : fs) f.delete(); dir.delete();
         }
     }
+    // 0.147.0 D1 begin
+    /** Battery pairs {pct10, u9} as the three straps sent them on 19 Dec (battery level only: no time, no identifier). */
+    static final int[][] PAIRS_A = {{658, 1289}, {656, 1285}, {653, 1279}, {651, 1275}, {648, 1270}, {646, 1266}, {643, 1260}, {641, 1256}, {638, 1250}, {635, 1244}, {632, 1238}, {629, 1232}};
+    static final int[][] PAIRS_B = {{683, 1345}, {681, 1341}, {678, 1335}, {676, 1331}, {673, 1325}, {671, 1321}, {668, 1315}, {666, 1312}, {663, 1306}, {661, 1302}, {658, 1296}, {656, 1292}};
+    static final int[][] PAIRS_C = {{749, 1475}, {747, 1471}, {744, 1465}, {742, 1461}, {739, 1455}, {737, 1451}, {734, 1445}, {732, 1442}, {729, 1436}, {727, 1432}, {724, 1426}, {722, 1422}};
+    static byte[] in63(int u9) { byte[] in = new byte[11]; le(in, 9, u9, 2); return in; }
+    /** Same-second event 3 / event 63 pairs, one every 720 s from t0. */
+    static List<DecodeCheck.Ev> pairs(int[][] p, long t0) { List<DecodeCheck.Ev> e = new ArrayList<>(); for (int i = 0; i < p.length; i++) { e.add(ev(3, t0 + 720L * i, ev3(p[i][0]))); e.add(ev(63, t0 + 720L * i, in63(p[i][1]))); } return e; }
+    static void d1() {
+        long t0 = 1797600000L;
+        T.eq("kInterval {658, 1289} = 1959..1960", "[1959, 1960]", Arrays.toString(DecodeCheck.kInterval(658, 1289)));
+        T.eq("kInterval {683, 1345} = 1970..1970 (one value)", "[1970, 1970]", Arrays.toString(DecodeCheck.kInterval(683, 1345)));
+        T.ok("kInterval: pct10 0 -> null", DecodeCheck.kInterval(0, 5) == null);
+        String[][] cases = { { "A", "1960" }, { "B", "1970" }, { "C", "1970" } };
+        int[][][] sets = { PAIRS_A, PAIRS_B, PAIRS_C };
+        for (int s = 0; s < 3; s++) {
+            DecodeCheck.K63 k = new DecodeCheck.K63(); String[] ln = new String[1];
+            List<DecodeCheck.Result> rs = DecodeCheck.run(null, pairs(sets[s], t0), k, ln);
+            T.eq("strap " + cases[s][0] + " pairs: K learnt = " + cases[s][1], cases[s][1], Integer.toString(k.k));
+            T.eq("strap " + cases[s][0] + ": learnt at the 10th pair", 10, k.n);
+            T.eq("strap " + cases[s][0] + ": 12 counted, 0 bad (2 checked after learning)", "12/0", nb(rs, "ev63_u9"));
+            T.ok("strap " + cases[s][0] + ": a DECODE_EV63_K line when learnt", ln[0] != null && ln[0].startsWith("DECODE_EV63_K learnt K=" + cases[s][1] + " from 10 "));
+            T.eq("strap " + cases[s][0] + ": state stored as the bare K", cases[s][1], k.encode());
+        }
+        // the old constant 196 / 100 on B: was 12 / 12 bad, now 0 (K 1970 learnt)
+        int oldBad = 0; for (int[] p : PAIRS_B) if (p[1] != p[0] * 196 / 100) oldBad++;
+        T.eq("strap B against the 0.146.0 constant 196 / 100: every pair failed", 12, oldBad);
+        T.eq("strap B without a stored state (run(frames, events)): 0 bad now", "12/0", nb(DecodeCheck.run(null, pairs(PAIRS_B, t0)), "ev63_u9"));
+        // a pull mixing K: A's 12 pairs then one pair of K 1970 -> 1 bad, first_bad 'K changed'
+        List<DecodeCheck.Ev> mix = pairs(PAIRS_A, t0); int pm = 626, um = pm * 1970 / 1000;
+        T.ok("the mixed pair differs under 1960", um != pm * 1960 / 1000);
+        mix.add(ev(3, t0 + 720L * 12, ev3(pm))); mix.add(ev(63, t0 + 720L * 12, in63(um)));
+        DecodeCheck.K63 km = new DecodeCheck.K63();
+        List<DecodeCheck.Result> rm = DecodeCheck.run(null, mix, km, null);
+        T.eq("a pull mixing K: 13 counted, 1 bad", "13/1", nb(rm, "ev63_u9"));
+        T.ok("a pull mixing K: first_bad says 'K changed' with the learnt K", get(rm, "ev63_u9").firstBad.startsWith("K changed: learnt K 1960, this pair fits K 1970-1971 (event 63 ts "));
+        T.ok("a pull mixing K: the DECODE_MISMATCH line names first_bad", DecodeCheck.lines(rm).toString().contains("DECODE_MISMATCH id=ev63_u9 n=13 bad=1 first_bad=K changed: learnt K 1960"));
+        T.ok("other identities' lines keep the 0.146.0 form (no first_bad)", !DecodeCheck.lines(DecodeCheck.run(null, Arrays.asList(ev(29, t0, new byte[] { 1, 0, 0, 0, 0, 0, 0, 0, 10 })))).toString().contains("first_bad"));
+        // fewer than 10 pairs: not learnt, counted, never bad
+        DecodeCheck.K63 k9 = new DecodeCheck.K63();
+        List<DecodeCheck.Result> r9 = DecodeCheck.run(null, pairs(Arrays.copyOf(PAIRS_A, 9), t0), k9, null);
+        T.eq("9 pairs: not learnt", 0, k9.k); T.eq("9 pairs: 9 counted, 0 bad", "9/0", nb(r9, "ev63_u9"));
+        T.ok("9 pairs: the learning state is kept ('0 9 lo hi lastTs')", k9.encode().startsWith("0 9 ") && k9.encode().endsWith(" " + (t0 + 720L * 8)));
+        // across pulls: the state carried by encode / decode; a re-sent pair is not counted twice
+        DecodeCheck.K63 kp = DecodeCheck.K63.decode(k9.encode());
+        T.eq("decode(encode) keeps n / lo / hi / lastTs", k9.encode(), kp.encode());
+        List<DecodeCheck.Ev> p2 = pairs(PAIRS_A, t0).subList(16, 24);      // pairs 9-12 (the 9th re-sent)
+        DecodeCheck.run(null, p2, kp, null);
+        T.eq("next pull: learnt 1960 from the stored 9 + 1 new pair (the re-sent 9th not counted)", "1960 10", kp.k + " " + kp.n);
+        // stored K, then a strap that now fits only 1970: every pair bad
+        DecodeCheck.K63 ks = DecodeCheck.K63.decode("1960");
+        T.eq("stored K 1960 decodes as learnt", 1960, ks.k);
+        // FIX-A (AUDIT-BODY S9) renewed on purpose: the first 10 misses meet in one new K (1970): it replaces 1960, the misses before it count bad, the 2 after it fit (was 12 / 12 bad)
+        String[] kc = new String[1];
+        T.eq("stored K 1960, strap B's pairs: 10 bad, then K re-learnt 1970 (S9)", "12/10 1970", nb(DecodeCheck.run(null, pairs(PAIRS_B, t0), ks, kc), "ev63_u9") + " " + ks.k);
+        T.ok("S9: one DECODE_K_CHANGED line 1960 -> 1970; the state is the bare new K", kc[0] != null && kc[0].startsWith("DECODE_K_CHANGED K 1960 -> 1970 from 10 ") && "1970".equals(ks.encode()));
+        DecodeCheck.K63 kc9 = DecodeCheck.K63.decode("1960"); DecodeCheck.run(null, pairs(Arrays.copyOf(PAIRS_B, 9), t0), kc9, null);
+        T.ok("S9: 9 misses keep K and carry the candidate ('1960 9 1970 1970 lastTs'), decode(encode) keeps it", kc9.k == 1960 && kc9.encode().startsWith("1960 9 ") && kc9.encode().equals(DecodeCheck.K63.decode(kc9.encode()).encode()));
+        List<DecodeCheck.Ev> brk = pairs(Arrays.copyOf(PAIRS_B, 9), t0); brk.addAll(pairs(Arrays.copyOf(PAIRS_A, 1), t0 + 720L * 9)); brk.addAll(pairs(Arrays.copyOf(PAIRS_B, 9), t0 + 720L * 10));
+        DecodeCheck.K63 kb = DecodeCheck.K63.decode("1960"); DecodeCheck.run(null, brk, kb, null);
+        T.ok("S9: a pair that fits the learnt K drops the candidate (9 + fit + 9 misses: K stays 1960)", kb.k == 1960 && kb.cn == 9);
+        T.ok("S9: decode of a bad candidate keeps the K and drops the candidate", DecodeCheck.K63.decode("1960 3 2000 1950 5").k == 1960 && DecodeCheck.K63.decode("1960 3 2000 1950 5").cn == 0 && DecodeCheck.K63.decode("2500 3 1960 1960 5").k == 0);
+        // pairs that fit no K in 1900-2030 teach nothing; a pair against the pairs so far starts the learning again
+        DecodeCheck.K63 kx = new DecodeCheck.K63();
+        DecodeCheck.run(null, Arrays.asList(ev(3, t0, ev3(600)), ev(63, t0, in63(600))), kx, null);
+        T.eq("a pair fitting K 1000 only: not counted for learning", 0, kx.n);
+        DecodeCheck.K63 kr = new DecodeCheck.K63();
+        List<DecodeCheck.Ev> rr = pairs(Arrays.copyOf(PAIRS_B, 5), t0); rr.addAll(pairs(PAIRS_A, t0 + 720L * 5));
+        DecodeCheck.run(null, rr, kr, null);
+        T.eq("5 B pairs then A's 12 before learning: learning restarts at A's first and learns 1960 at its 10th", "1960 10", kr.k + " " + kr.n);
+        // event 63 needs an event 3 <= 600 s old to be counted; learning needs the same second
+        DecodeCheck.K63 kl = new DecodeCheck.K63(); List<DecodeCheck.Ev> lag = new ArrayList<>();
+        for (int i = 0; i < 12; i++) { lag.add(ev(3, t0 + 720L * i, ev3(PAIRS_A[i][0]))); lag.add(ev(63, t0 + 720L * i + 5, in63(PAIRS_A[i][1]))); }
+        List<DecodeCheck.Result> rl = DecodeCheck.run(null, lag, kl, null);
+        T.eq("event 3 five seconds before each event 63: counted (12 / 0), not learnt (not the same second)", "12/0 0", nb(rl, "ev63_u9") + " " + kl.k);
+        T.ok("decode of rubbish / out-of-range values: a fresh state", DecodeCheck.K63.decode("x y").k == 0 && DecodeCheck.K63.decode("2500").k == 0 && DecodeCheck.K63.decode("0 3 2000 1950 5").n == 0 && DecodeCheck.K63.decode(null).n == 0);
+        T.ok("the pref key is decode.ev63_k", "decode.ev63_k".equals(DecodeCheck.K63_PREF));
+        String k1 = DecodeCheck.k63Key("4A1234567"), k2 = DecodeCheck.k63Key("4B7654321");
+        T.ok("S9: one key per strap: decode.ev63_k.<12 hex>, different straps differ, the serial is not in it", k1.matches("decode\\.ev63_k\\.[0-9a-f]{12}") && !k1.equals(k2) && !k1.contains("4A1234567") && k1.equals(DecodeCheck.k63Key(" 4A1234567 ")));
+        T.ok("S9: no serial -> the plain key", "decode.ev63_k".equals(DecodeCheck.k63Key("")) && "decode.ev63_k".equals(DecodeCheck.k63Key(null)));
+    }
+    // 0.147.0 D1 end
 }

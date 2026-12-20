@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (VERSION) un147 (the 0.147.0 edits out of ANY file, the same rules as un1461 with the 0.147.0 tag), called first by un1461, so every strip chain takes the 0.147.0 edits out first and every older SHA pin stands; the version check reads 0.147.0 / 272 (renewed on purpose).
 // FILE VERSION 0.146.1 (19 Dec 2026): (VERSION) un1461 (the 0.146.1 edits out of ANY file, the same rules as un146 with the 0.146.1 tag), called first by un146, so every strip chain takes the 0.146.1 edits out first; the version check reads 0.146.1 / 271.
 // FILE VERSION 0.146.0 (18 Dec 2026): (VERSION) un146 (the 0.146.0 edits out of ANY file, the same rules as un145 with the 0.146.0 tag), called first by un145, so every strip chain (un145, un144, un142, bytes142) and every older SHA pin stands; renewed on purpose: version 0.146.0 / 270 (history line order).
 // FILE VERSION 0.145.0 (17 Dec 2026): (VERSION) un145 (the 0.145.0 edits out of ANY file, the same rules as un144 with the 0.145.0 tag), called first by un144, so every strip chain (un144, un142, bytes142) and every older SHA pin stands; renewed on purpose: version 0.145.0 / 269 (history line order).
@@ -17,10 +18,30 @@ public final class UpdateCheckTest {
     static final String DAYLOG_0141 = "d0eaaa4cecaef1bbd4041fe33387cf2d751cd88973e1e14626a82fed6caf04e9", HEALTH_0141 = "e22184b0b654fda28ba71580a88180fe9654a695fc3d63296b49b2208e10d3ba",
             MAIN_0141 = "66ea9fb1d6b89a7ec8bb77a3e687a8906f1bffc95522d321b2c4afcf206aad43", EXPORT_0141 = "eacecf4f56c1fcf9da94fa41500409a228e989a9cb09dd0bc314b4f8aa001cf9";
 
+    // 0.147.0 VERSION begin
+    /** 0.147.0: takes the 0.147.0 edits out of ANY file, first in every strip chain (un1461 calls it): '// FILE VERSION 0.147.0' header lines, blocks '// 0.147.0 <TAG> begin' .. 'end' (inclusive),
+     *  was-lines '<indent>// was: <old>      // 0.147.0 <TAG> (was)' turned back into '<indent><old>', and every other line holding '// 0.147.0 '. Any other text is returned as it is. */
+    static String un147(String t) {
+        String[] ls = t.split("\n", -1); StringBuilder o = new StringBuilder(); boolean in = false, first = true;
+        java.util.regex.Pattern was = java.util.regex.Pattern.compile("      // 0\\.147\\.0 [A-Z0-9]+ \\(was\\)$");
+        for (String l : ls) {
+            String keep = null; java.util.regex.Matcher m = was.matcher(l);
+            if (l.startsWith("// FILE VERSION 0.147.0")) { }
+            else if (l.matches("\\s*// 0\\.147\\.0 [A-Z0-9]+ begin\\s*")) in = true;
+            else if (l.matches("\\s*// 0\\.147\\.0 [A-Z0-9]+ end\\s*")) in = false;
+            else if (in) { }
+            else if (m.find() && l.contains("// was: ")) { int w = l.indexOf("// was: "); keep = l.substring(0, w) + l.substring(w + 8, m.start()); }
+            else if (!l.contains("// 0.147.0 ")) keep = l;
+            if (keep != null) { if (!first) o.append('\n'); o.append(keep); first = false; }
+        }
+        return o.toString();
+    }
+    // 0.147.0 VERSION end
     // 0.146.1 VERSION begin
     /** 0.146.1: takes the 0.146.1 edits out of ANY file, first in every strip chain (un146 calls it): '// FILE VERSION 0.146.1' header lines, blocks '// 0.146.1 <TAG> begin' .. 'end' (inclusive),
      *  was-lines '<indent>// was: <old>      // 0.146.1 <TAG> (was)' turned back into '<indent><old>', and every other line holding '// 0.146.1 '. Any other text is returned as it is. */
     static String un1461(String t) {
+        t = un147(t);      // 0.147.0 VERSION: the 0.147.0 edits out first
         String[] ls = t.split("\n", -1); StringBuilder o = new StringBuilder(); boolean in = false, first = true;
         java.util.regex.Pattern was = java.util.regex.Pattern.compile("      // 0\\.146\\.1 [A-Z0-9]+ \\(was\\)$");
         for (String l : ls) {
@@ -235,10 +256,12 @@ public final class UpdateCheckTest {
         // was: T.ok("version 0.144.0, code 268", bg.contains("versionCode 268") && bg.contains("'0.144.0-pro'") && bg.contains("'0.144.0-pro-B'") && bg.contains("'0.144.0-pro-C'"));      // 0.144.0 VERSION: renewed on purpose (was 0.143.0 / 267: the version bump of 0.144.0)      // 0.145.0 VERSION (was)
         // was: T.ok("version 0.145.0, code 269", bg.contains("versionCode 269") && bg.contains("'0.145.0-pro'") && bg.contains("'0.145.0-pro-B'") && bg.contains("'0.145.0-pro-C'") && bg.contains("'0.145.0-pro-H'"));      // 0.145.0 VERSION: renewed on purpose (was 0.144.0 / 268: the version bump of 0.145.0)      // 0.146.0 VERSION (was)
         // was: T.ok("version 0.146.0, code 270", bg.contains("versionCode 270") && bg.contains("'0.146.0-pro'") && bg.contains("'0.146.0-pro-B'") && bg.contains("'0.146.0-pro-C'") && bg.contains("'0.146.0-pro-H'"));      // 0.146.0 VERSION: renewed on purpose (was 0.145.0 / 269: the version bump of 0.146.0)      // 0.146.1 VERSION (was)
-        T.ok("version 0.146.1, code 271", bg.contains("versionCode 271") && bg.contains("'0.146.1-pro'") && bg.contains("'0.146.1-pro-B'") && bg.contains("'0.146.1-pro-C'") && bg.contains("'0.146.1-pro-H'"));      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)
+        // was: T.ok("version 0.146.1, code 271", bg.contains("versionCode 271") && bg.contains("'0.146.1-pro'") && bg.contains("'0.146.1-pro-B'") && bg.contains("'0.146.1-pro-C'") && bg.contains("'0.146.1-pro-H'"));      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)      // 0.147.0 VERSION (was)
+        T.ok("version 0.147.0, code 272", bg.contains("versionCode 272") && bg.contains("'0.147.0-pro'") && bg.contains("'0.147.0-pro-B'") && bg.contains("'0.147.0-pro-C'") && bg.contains("'0.147.0-pro-H'"));      // 0.147.0 VERSION: renewed on purpose (0.147.0 / 272)
         T.ok("the 0.143.0 history line is kept under the 0.144.0 one, the 0.142.0 line under that", bg.contains("\n// 0.144.0 (versionCode 268): ") && bg.indexOf("// 0.144.0 (versionCode 268): ") < bg.indexOf("// 0.143.0 (versionCode 267): ") && bg.indexOf("// 0.143.0 (versionCode 267): ") < bg.indexOf("// 0.142.0 (versionCode 266): "));      // 0.144.0 VERSION: renewed on purpose
         T.ok("the 0.144.0 history line is kept under the 0.145.0 one", bg.contains("\n// 0.145.0 (versionCode 269): ") && bg.indexOf("// 0.145.0 (versionCode 269): ") < bg.indexOf("// 0.144.0 (versionCode 268): "));      // 0.145.0 VERSION
         T.ok("the 0.145.0 history line is kept under the 0.146.0 one", bg.contains("\n// 0.146.0 (versionCode 270): ") && bg.indexOf("// 0.146.0 (versionCode 270): ") < bg.indexOf("// 0.145.0 (versionCode 269): "));      // 0.146.0 VERSION
+        T.ok("the 0.146.1 history line is kept under the 0.147.0 one", bg.contains("\n// 0.147.0 (versionCode 272): ") && bg.indexOf("// 0.147.0 (versionCode 272): ") < bg.indexOf("// 0.146.1 (versionCode 271): "));      // 0.147.0 VERSION
         T.ok("no INTERNET permission", !T.text("app/src/main/AndroidManifest.xml").contains("android.permission.INTERNET"));
         System.exit(T.done());
     }

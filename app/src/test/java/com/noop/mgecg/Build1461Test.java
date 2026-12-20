@@ -5,6 +5,7 @@ package com.noop.mgecg;
 //   AfeWatch has no Android import; (5) files that must stay untouched, no INTERNET; (6) NO62: SendGate refuses 62, the window probes that read 62 are off; AFE_WATCH is a key-line token;
 //   (7) the version 0.146.1 / 271 and its history line above 0.146.0's. Synthetic data only.
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (VERSION) renewed on purpose: the version check reads 0.147.0 / 272.      // (after the 0.146.1 header: that suite checks it starts the file)
 import java.nio.charset.StandardCharsets;
 
 public final class Build1461Test {
@@ -89,7 +90,8 @@ public final class Build1461Test {
         T.ok("SummaryExport: AFE_WATCH is a key-line token (and SENDGATE / DECODE_ / CATCH_ still are)", tok && java.util.Arrays.asList(SummaryExport.LOG_TOKENS).containsAll(java.util.Arrays.asList("SENDGATE", "DECODE_", "CATCH_", "SELFTEST", "NIGHT_REBUILD")));
         // (7) version
         String bg = T.text("app/build.gradle");
-        T.ok("version 0.146.1, code 271, four names", bg.contains("versionCode 271") && bg.contains("'0.146.1-pro'") && bg.contains("'0.146.1-pro-B'") && bg.contains("'0.146.1-pro-C'") && bg.contains("'0.146.1-pro-H'"));
+        // was: T.ok("version 0.146.1, code 271, four names", bg.contains("versionCode 271") && bg.contains("'0.146.1-pro'") && bg.contains("'0.146.1-pro-B'") && bg.contains("'0.146.1-pro-C'") && bg.contains("'0.146.1-pro-H'"));      // 0.147.0 VERSION (was)
+        T.ok("version 0.147.0, code 272, four names", bg.contains("versionCode 272") && bg.contains("'0.147.0-pro'") && bg.contains("'0.147.0-pro-B'") && bg.contains("'0.147.0-pro-C'") && bg.contains("'0.147.0-pro-H'"));      // 0.147.0 VERSION: renewed on purpose (0.147.0 / 272)
         T.ok("history: the 0.146.1 line first, the 0.146.0 line under it", bg.indexOf("\n// 0.146.1 (versionCode 271): ") > 0 && bg.indexOf("// 0.146.1 (versionCode 271): ") < bg.indexOf("// 0.146.0 (versionCode 270): "));
         T.ok("build.gradle: no versionCode 270 left in defaultConfig", !bg.contains("targetSdk 34; versionCode 270"));
         System.exit(T.done());

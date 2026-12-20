@@ -5,6 +5,7 @@ package com.noop.mgecg;
 // then 06:01:26 / 06:05:27 / 07:32:24 unmatched: flag at the third, first = 06:01:26), and the review cases: B1 flag and clear in one pull, B2 re-sent records judged once, B3 Restart strap
 // re-arms, R1 a healthy strap asking a step outside 5-11, R2 a late event clears a pending change, the 10-s hold, N3 'since' of the R20 flag, N5 records before judgeFromTs, an index reset.
 // Synthetic data only.
+// FILE VERSION 0.147.0 (19 Dec 2026): (N6) new n6(): readingNote (flagged from the onset, no Restart strap after the flag), Baseline reads it as a sensor-chip fault, toTag (onset to now, not already tagged), the chipLine words, the hooks. (R4) new r4(): the missed-window path on synthetic SLEEP records (a ran window, two missed in a row flag why=windows, a ran window clears, state change / raw capture / under 90 % cover / incomplete windows not judged, Restart re-arms, Win encode / decode, the MainActivity hook). (AFEWIN, FIX-A) renewed on purpose: R4 windows are judged once the records reach t + 630 (was t + 50), so the synthetic nights run 600 s longer; the sleep records carry byte 10 bit 7 (25 a second); the guard names windowStep(..., o, busy). (SMOKE-1 F1) renewed on purpose: a ran window carries its window words (bytes 78-80); the capture cases put the raw frames at t - 10 (a capture from t + 3 on no longer excuses a window with no words).
 
 import java.util.ArrayList;
 import java.util.List;
@@ -177,6 +178,99 @@ public final class AfeWatchTest {
         T.ok("banner: strap letter, since, Restart strap path", b.startsWith("Strap A sensor chip: not taking its settings since ") && b.contains("Restart strap") && b.contains("You > Research and tests"));
         T.eq("clock(0) = '-'", "-", AfeWatch.clock(0L));
         T.ok("null frames: no change, no throw", AfeWatch.step(new AfeWatch.State(), null, null, 0L, 0L).changes == 0);
+        n6();      // 0.147.0 N6
+        r4();      // 0.147.0 R4
         System.exit(T.done());
     }
+    // 0.147.0 R4 begin
+    /** Records of strap seconds [ts0, ts0 + n): state st (byte 81 bits 4-5), byte 82 = SpO2 (70-100) and the window words (bytes 78-80) inside the given windows {t, ran}, else 0 and 12 / 2 / 12. */
+    static List<byte[]> sleep(long ts0, int n, int st, long[] ranAt) {
+        List<byte[]> fr = new ArrayList<byte[]>();
+        for (int i = 0; i < n; i++) {
+            byte[] f = r18(5000000L + ts0 + i - 1797600000L, ts0 + i, 30, 5, 12); f[81] = (byte) (st << 4); f[10] = (byte) 0x80;      // FIX-A AFEWIN: byte 10 bit 7 set = optical at 25 a second (worn, no ECG / capture)
+            for (long w : ranAt) if (ts0 + i >= w + 2 && ts0 + i <= w + 28) { f[82] = (byte) 95; f[78] = 11; f[79] = (byte) 178; f[80] = 7; }      // FIX-A (SMOKE-1 F1a) renewed on purpose: a ran window shows its window words (A: 11 / 178 / 7)
+            fr.add(f);
+        }
+        return fr;
+    }
+    static void r4() throws Exception {
+        long t0 = 1797650000L; long[] slots = { t0 + 1200, t0 + 2400, t0 + 3600, t0 + 4800, t0 + 6000 };
+        AfeWatch.State st = new AfeWatch.State(); AfeWatch.Win w = new AfeWatch.Win();
+        AfeWatch.Out o = new AfeWatch.Out();
+        AfeWatch.windowStep(st, w, slots, sleep(t0, 3100, 2, new long[] { t0 + 1200 }), 1000L, o);      // FIX-A AFEWIN renewed on purpose: windows judged once the records reach t + 630 (was t + 50; FAULTRISK: a healthy window starts within 600 s)
+        T.ok("R4: a window the strap ran (SpO2 values) is not a miss; the next one is (run 1), no flag yet", w.miss == 1 && !st.flagged && w.lastT == t0 + 2400 && o.lines.size() == 1 && o.lines.get(0).startsWith("AFE_WATCH window_missed t=" + (t0 + 2400)));
+        AfeWatch.Out o2 = new AfeWatch.Out();
+        AfeWatch.windowStep(st, w, slots, sleep(t0, 4300, 2, new long[] { t0 + 1200 }), 2000L, o2);
+        T.ok("R4: the second missed window in a row raises the flag why=windows since the first", st.flagged && o2.startFlag && "windows".equals(o2.why) && st.flagTs == t0 + 2400 && st.flagMs == 2000L
+                && o2.lines.get(o2.lines.size() - 1).startsWith("AFE_WATCH not_applying why=windows missed=2 first=" + (t0 + 2400)));
+        AfeWatch.Out o3 = new AfeWatch.Out();
+        AfeWatch.windowStep(st, w, slots, sleep(t0, 5500, 2, new long[] { t0 + 4800 }), 3000L, o3);
+        T.ok("R4: a window the strap runs again clears the flag (ok_again) and the run", !st.flagged && o3.cleared && w.miss == 0 && o3.lines.get(o3.lines.size() - 1).contains("ok_again"));
+        T.ok("R4: windows already judged are not judged again", w.lastT == t0 + 4800);
+        AfeWatch.State s2 = new AfeWatch.State(); AfeWatch.Win w2 = new AfeWatch.Win(); AfeWatch.Out o4 = new AfeWatch.Out();
+        List<byte[]> awake = sleep(t0, 3100, 2, new long[0]); for (byte[] f : awake) { long ts = AfeWatch.u32(f, 15); if (ts > t0 + 2400 - 5 && ts < t0 + 2400 + 20) f[81] = (byte) (3 << 4); }
+        AfeWatch.windowStep(s2, w2, slots, awake, 1000L, o4);
+        T.ok("R4: a window with a state change in it is not judged (the strap resets its windows)", w2.miss == 1 && !s2.flagged && w2.firstMissT == t0 + 1200);
+        AfeWatch.State s3 = new AfeWatch.State(); AfeWatch.Win w3 = new AfeWatch.Win(); AfeWatch.Out o5 = new AfeWatch.Out();
+        List<byte[]> cap = sleep(t0, 3100, 2, new long[0]); cap.add(r20(1, t0 + 2400 - 10, 500, 0, 0, 25));      // FIX-A (SMOKE-1 F1b) renewed on purpose: the capture began before the window (was t + 10)
+        AfeWatch.windowStep(s3, w3, slots, cap, 1000L, o5);
+        T.ok("R4: a window with a timed raw capture (R20 frames) begun before it is not judged (FIX-A: final, window_skipped)", w3.miss == 1 && !s3.flagged && w3.lastT == t0 + 2400 && o5.lines.get(o5.lines.size() - 1).startsWith("AFE_WATCH window_skipped t=" + (t0 + 2400)));
+        AfeWatch.State s4 = new AfeWatch.State(); AfeWatch.Win w4 = new AfeWatch.Win(); AfeWatch.Out o6 = new AfeWatch.Out();
+        List<byte[]> holes = sleep(t0, 4300, 2, new long[0]); java.util.Iterator<byte[]> it = holes.iterator(); while (it.hasNext()) { long ts = AfeWatch.u32(it.next(), 15); if (ts >= t0 + 1200 && ts < t0 + 1210) it.remove(); }
+        AfeWatch.windowStep(s4, w4, slots, holes, 1000L, o6);
+        T.ok("R4: a window whose records cover under 90 % of its 30 s is not judged", w4.firstMissT == t0 + 2400 && w4.miss == 2);
+        AfeWatch.State s5 = new AfeWatch.State(); AfeWatch.Win w5 = new AfeWatch.Win(); AfeWatch.Out o7 = new AfeWatch.Out();
+        AfeWatch.windowStep(s5, w5, slots, sleep(t0, 1800, 2, new long[0]), 1000L, o7);
+        T.ok("R4: a window not yet complete in the records (t + 630 s after the newest: FIX-A AFEWIN) waits", w5.miss == 0 && w5.lastT == 0L);
+        w5.miss = 1; w5.lastT = t0 + 100; s5.ignoreBefore = t0 + 1000; AfeWatch.windowStep(s5, w5, slots, sleep(t0, 1240, 2, new long[0]), 1000L, new AfeWatch.Out());
+        T.ok("R4: after Restart strap (ignoreBefore) the run starts again", w5.miss == 0);
+        AfeWatch.Win e0 = new AfeWatch.Win(); e0.lastT = 7; e0.miss = 2; e0.firstMissT = 5; AfeWatch.Win e = AfeWatch.Win.decode(e0.encode());
+        T.ok("R4: Win encode / decode; rubbish -> fresh", e.lastT == 7 && e.miss == 2 && e.firstMissT == 5 && AfeWatch.Win.decode("x").miss == 0 && AfeWatch.Win.decode(null).lastT == 0L);
+        T.ok("R4: no slots -> nothing", nothing());
+        // FIX-A (REVIEW-CODE BUG-2): no miss run across nights; a window before the onset does not clear a flag; the first use is seeded from the pull
+        long n2 = t0 + 19L * 3600L; long[] slots2 = { t0 + 1200, n2 + 1200 };
+        AfeWatch.State x1 = new AfeWatch.State(); AfeWatch.Win y1 = new AfeWatch.Win();
+        AfeWatch.windowStep(x1, y1, slots2, sleep(t0, 1900, 2, new long[0]), 1000L, new AfeWatch.Out());
+        AfeWatch.windowStep(x1, y1, slots2, sleep(n2, 1900, 2, new long[0]), 2000L, new AfeWatch.Out());
+        T.ok("BUG-2: two misses 19 h apart -> no flag, run 1 after the second", !x1.flagged && y1.miss == 1 && y1.firstMissT == n2 + 1200);
+        AfeWatch.State x2 = new AfeWatch.State(); AfeWatch.Win y2 = new AfeWatch.Win(); long[] slots3 = { t0 + 1200, t0 + 2400, t0 + 3600 };
+        List<byte[]> skip = sleep(t0, 4300, 2, new long[0]); skip.add(r20(1, t0 + 2400 - 10, 500, 0, 0, 25));      // FIX-A (SMOKE-1 F1b) renewed on purpose: a capture from t - 10 skips the window (one from t + 10 is now judged)
+        AfeWatch.windowStep(x2, y2, slots3, skip, 1000L, new AfeWatch.Out());
+        T.ok("BUG-2: misses 2,400 s apart with one capture-skipped window between -> flag", x2.flagged && x2.flagTs == t0 + 1200);
+        AfeWatch.State x3 = new AfeWatch.State(); x3.flagged = true; x3.flagTs = t0 + 1800; AfeWatch.Win y3 = new AfeWatch.Win(); AfeWatch.Out o9 = new AfeWatch.Out();
+        AfeWatch.windowStep(x3, y3, new long[] { t0 + 1200 }, sleep(t0, 1900, 2, new long[] { t0 + 1200 }), 1000L, o9);
+        T.ok("BUG-2: a sub-4 flag at T plus a ran window at T - 600 judged in the same pull -> still flagged", x3.flagged && !o9.cleared && y3.lastT == t0 + 1200);
+        String ma = T.text("app/src/main/java/com/noop/mgecg/MainActivity.java");
+        T.ok("R4: MainActivity runs the window path in afeWatch1461 after the sub-4 step, on the plan's records, state in prefs 'win' (FIX-A AFEWIN: with the app's busy spans)", ma.contains("try { winStep147(sp, st, snap, o); }") && ma.contains("AfeWatch.windowStep(st, w, p.slots, fr, System.currentTimeMillis(), o, busy);") && ma.contains("sp.edit().putString(\"win\", w.encode()).apply();"));
+        T.ok("BUG-2: winStep147 seeds a fresh Win from this pull's first record (first use judges only this pull's windows)", ma.contains("if (w.lastT == 0L) { long[] sp0 = Spo2Glue.r18Span(snap); if (sp0 != null) w.lastT = sp0[0]; }"));
+        T.ok("RISK-9: the plan's records are released after the watch", ma.contains("afeWatch1461(c, snap);      // 0.146.1 AFEWATCH: is the sensor chip still taking its settings (A970)\n            lastPlanFrames147 = null;"));
+    }
+    static boolean nothing() { AfeWatch.State s = new AfeWatch.State(); AfeWatch.Win w = new AfeWatch.Win(); AfeWatch.Out o = new AfeWatch.Out(); AfeWatch.windowStep(s, w, new long[0], null, 1L, o); AfeWatch.windowStep(s, w, null, null, 1L, o); return o.lines.isEmpty() && !s.flagged; }
+    // 0.147.0 R4 end
+    // 0.147.0 N6 begin
+    static void n6() throws Exception {
+        AfeWatch.State st = new AfeWatch.State(); long t0 = 1797600000L;
+        T.ok("N6: not flagged -> no note", AfeWatch.readingNote(st, 0L, t0) == null);
+        st.flagged = true; st.flagTs = t0; st.flagMs = (t0 + 3600L) * 1000L;
+        String n = AfeWatch.readingNote(st, 0L, t0 + 60);
+        T.ok("N6: flagged: 'AFE_NOT_APPLYING source=afe_watch since=<onset>' (no comma)", n != null && n.startsWith("AFE_NOT_APPLYING source=afe_watch since=" + t0 + " (") && !n.contains(","));
+        T.ok("N6: a reading before the onset -> no note", AfeWatch.readingNote(st, 0L, t0 - 1) == null);
+        T.ok("N6: Restart strap sent after the flag was raised -> no note (the next pull re-arms)", AfeWatch.readingNote(st, st.flagMs + 1000L, t0 + 60) == null && AfeWatch.readingNote(st, st.flagMs - 1000L, t0 + 60) != null);
+        java.util.Map<String, String> notes = new java.util.HashMap<String, String>(); notes.put("afe_health", n);
+        Baseline.Reading r = Baseline.fromStored(t0 + 60, java.util.TimeZone.getTimeZone("UTC"), notes, new java.util.HashMap<String, String>(), null, "A", 0.0636);
+        T.ok("N6: Baseline reads the note as a sensor-chip fault (out of every usual; Trends' EcgPoint.good uses the same afeFault)", r.afeFault());
+        java.util.Map<String, String> ok = new java.util.HashMap<String, String>(); ok.put("afe_health", "OK boot=3");
+        T.ok("N6: an OK note stays in", !Baseline.fromStored(t0 + 60, java.util.TimeZone.getTimeZone("UTC"), ok, new java.util.HashMap<String, String>(), null, "A", 0.0636).afeFault());
+        java.util.Map<Long, java.util.Map<String, String>> all = new java.util.HashMap<Long, java.util.Map<String, String>>();
+        all.put(t0 - 100, new java.util.HashMap<String, String>()); all.put(t0 + 10, ok); all.put(t0 + 500, notes); all.put(t0 + 900, new java.util.HashMap<String, String>()); all.put(t0 + 99999, new java.util.HashMap<String, String>());
+        T.eq("N6: readings to tag when the flag starts: from the onset to now, not those already AFE_NOT_APPLYING", "[" + (t0 + 10) + ", " + (t0 + 900) + "]", AfeWatch.toTag(all, t0, t0 + 1000).toString());
+        T.ok("N6: no onset -> nothing to tag", AfeWatch.toTag(all, 0L, t0 + 1000).isEmpty() && AfeWatch.toTag(null, t0, t0).isEmpty());
+        String ha = T.text("app/src/main/java/com/noop/mgecg/HealthActivity.java"), ep = T.text("app/src/main/java/com/noop/mgecg/EcgPage.java"), ma = T.text("app/src/main/java/com/noop/mgecg/MainActivity.java");
+        T.ok("N6: chipLine no longer says 'checked after each reading' (only in its was-lines)", HealthActivity.CHIP_NOT_YET147.contains("after each pull") && !UpdateCheckTest.un147(ha).equals(ha)
+                && !Build147Test.tagged(ha).contains("checked after each reading") && ha.contains("return CHIP_NOT_YET147;      // 0.147.0 N6"));
+        T.ok("N6: EcgPage tags after the console check of each reading; MainActivity tags the readings since the onset when a flag starts", ep.contains("try { afeWatchNote147(ctx, d, startSec); } catch (Throwable ignored) { }      // 0.147.0 N6")
+                && ma.contains("if (o.startFlag && st.flagged) afeTag147(c, st);      // 0.147.0 N6"));
+        T.ok("N6: AfeWatch stays pure (no Android words)", !T.text("app/src/main/java/com/noop/mgecg/AfeWatch.java").contains("android.") && !T.text("app/src/main/java/com/noop/mgecg/AfeWatch.java").contains("Context"));
+    }
+    // 0.147.0 N6 end
 }

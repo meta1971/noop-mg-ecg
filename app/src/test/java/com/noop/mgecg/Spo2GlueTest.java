@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXDG1) the SendGate guard scan reads code only (gates(): comments blanked, line numbers kept) and the probes show a live guard turned into a comment or a string drops the gated count 17 -> 16 (FIX-D; tags made strippable at the merge).
 // FILE VERSION 0.146.0 (18 Dec 2026): (GLUE) NEW. L-BLE's strap glue: Spo2Glue's pure decisions (night key, window / report jobs, alarm times, lateness, the reading-wait rule, the
 // holds, event 108 / 81 / 82 reply reads on real frames, R18 / R20 reads), RawCapture's D1 helpers, and source checks of MainActivity / LoggerAlarm(+Receiver) / EcgPage / ReadingPull:
 // every direct write of the command characteristic has the SendGate line in front of it, isForbiddenOpcode ends in the allow-list, the hold and the guarded flag sit where they must,
@@ -215,20 +216,108 @@ public final class Spo2GlueTest {
 
     static String member(String s, String head) { int a = s.indexOf(head); if (a < 0) return ""; int d = 0, i = s.indexOf('{', a); for (int k = i; k < s.length(); k++) { char c = s.charAt(k); if (c == '{') d++; else if (c == '}' && --d == 0) return s.substring(a, k + 1); } return ""; }
 
-    static void source() throws Exception {
-        String ma = T.text(SRC + "MainActivity.java"), code = NoDeleteGuardTest.codeOf(ma);
-        String[] ls = ma.split("\n", -1);
-        int sv = 0, gated = 0;
-        int txAfter = 0;
+    // 0.147.0 FIXDG1 begin
+    // FIX-D G1: the SendGate guard scan on code only (audit_tests 4 / FIXLIST AUDIT-TESTS G1)
+    /** The text with every comment blanked (// to the line end, and slash-star blocks, also over several lines), string and char literals kept, every line break kept,
+     *  so line k of the result is line k of the file. */
+    static String noComments(String s) {
+        StringBuilder o = new StringBuilder(s.length()); int st = 0;      // 0 code, 1 line comment, 2 block comment, 3 string, 4 char literal
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i), nx = i + 1 < s.length() ? s.charAt(i + 1) : 0;
+            if (st == 0) { if (c == '/' && nx == '/') { st = 1; i++; continue; } if (c == '/' && nx == '*') { st = 2; i++; continue; } if (c == '"') st = 3; else if (c == '\'') st = 4; o.append(c); }
+            else if (st == 1) { if (c == '\n') { st = 0; o.append(c); } }
+            else if (st == 2) { if (c == '*' && nx == '/') { st = 0; i++; } else if (c == '\n') o.append(c); }
+            else { o.append(c); if (c == '\\' && nx != 0) { o.append(nx); i++; } else if (c == (st == 3 ? '"' : '\'')) st = 0; else if (c == '\n') st = 0; }
+        }
+        return o.toString();
+    }
+
+    /** {direct writes of the command characteristic, those with the SendGate line (if (gateRefuses(...)) { opDone(); return; }) in their queued write before every TX line,
+     *  those whose TX lines all come after the gate}: comments do not count (noComments, then NoDeleteGuardTest.code per line); the TX lines are read with their strings. */
+    static int[] gates(String ma) {
+        String[] ls = noComments(ma).split("\n", -1);
+        int sv = 0, gated = 0, txAfter = 0;
         for (int i = 0; i < ls.length; i++) if (NoDeleteGuardTest.code(ls[i]).contains("cmdWrite.setValue(")) {
             sv++;
-            int e = i; while (e > Math.max(0, i - 80) && !ls[e].contains("enqueue(")) e--;
-            int g = -1; for (int k = e; k < i; k++) if (ls[k].contains("if (gateRefuses(") && ls[k].contains("{ opDone(); return; }")) { g = k; break; }
+            int e = i; while (e > Math.max(0, i - 80) && !NoDeleteGuardTest.code(ls[e]).contains("enqueue(")) e--;
+            int g = -1; for (int k = e; k < i; k++) { String ck = NoDeleteGuardTest.code(ls[k]); if (ck.contains("if (gateRefuses(") && ck.contains("{ opDone(); return; }")) { g = k; break; } }
             boolean txBefore = false, txLater = false;
             for (int k = e; k < i; k++) { String x = ls[k].trim(); boolean tx = x.startsWith("line(\"TX") || x.startsWith("logRaw(\"TX"); if (tx && g >= 0 && k < g) txBefore = true; if (tx && g >= 0 && k > g) txLater = true; }
             if (g >= 0 && !txBefore) gated++;
             if (txLater) txAfter++;
         }
+        return new int[] { sv, gated, txAfter };
+    }
+
+    /** The 166f58f scan (raw lines): kept only to show the hole the probes close. */
+    static int rawGated(String ma) {
+        String[] ls = ma.split("\n", -1); int gated = 0;
+        for (int i = 0; i < ls.length; i++) if (NoDeleteGuardTest.code(ls[i]).contains("cmdWrite.setValue(")) {
+            int e = i; while (e > Math.max(0, i - 80) && !ls[e].contains("enqueue(")) e--;
+            for (int k = e; k < i; k++) if (ls[k].contains("if (gateRefuses(") && ls[k].contains("{ opDone(); return; }")) { gated++; break; }
+        }
+        return gated;
+    }
+
+    /** Line numbers (0-based) of the live guard lines, in file order. */
+    static List<Integer> guardLines(String ma) {
+        String[] ls = noComments(ma).split("\n", -1); List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < ls.length; i++) { String c = NoDeleteGuardTest.code(ls[i]); if (c.contains("if (gateRefuses(") && c.contains("{ opDone(); return; }")) out.add(i); }
+        return out;
+    }
+
+    static String probe(String ma, int line, String how) {
+        String[] ls = ma.split("\n", -1); String l = ls[line], ind = l.substring(0, l.length() - l.replaceAll("^\\s+", "").length()), body = l.trim();
+        if (how.equals("was")) ls[line] = ind + "// was: " + body;
+        else if (how.equals("inline")) ls[line] = ind + "/* " + body.replace("*/", "* /") + " */";
+        else if (how.equals("block")) ls[line] = ind + "/*\n" + l + "\n" + ind + "*/";
+        else if (how.equals("javadoc")) ls[line] = ind + "/**\n" + l + "\n" + ind + " */";
+        StringBuilder b = new StringBuilder(); for (int i = 0; i < ls.length; i++) { if (i > 0) b.append('\n'); b.append(ls[i]); }
+        return b.toString();
+    }
+
+    /** G1 probes on copies of MainActivity's text (the file itself is never changed): one live guard turned into a comment must take the gated count from 17 to 16. */
+    static void gateProbes(String ma) {
+        List<Integer> gl = guardLines(ma);
+        T.eq("G1: 17 live guard lines (code only)", 17, gl.size());
+        T.eq("G1: the comment stripper keeps every line (line k = line k)", ma.split("\n", -1).length, noComments(ma).split("\n", -1).length);
+        T.eq("G1: the raw-text scan and the code-only scan agree on the real file", rawGated(ma), gates(ma)[1]);
+        int[][] picks = { { 0 }, { 5 }, { 16 } };
+        String[] hows = { "was", "inline", "block", "javadoc" };
+        for (int[] pk : picks) for (String how : hows) {
+            String p = probe(ma, gl.get(pk[0]), how);
+            int[] g = gates(p);
+            T.eq("G1 probe: guard #" + pk[0] + " as a '" + how + "' comment: still 17 writes", 17, g[0]);
+            T.eq("G1 probe: guard #" + pk[0] + " as a '" + how + "' comment: 16 gated, not 17 (the scan must fail)", 16, g[1]);
+            T.eq("G1 probe: guard #" + pk[0] + " as a '" + how + "' comment: 16 sites with the TX lines after the gate", 16, g[2]);
+            if (how.equals("was") || how.equals("block")) T.eq("G1 probe: the 166f58f raw-text scan was fooled by guard #" + pk[0] + " as '" + how + "' (17: the hole this closes)", 17, rawGated(p));
+        }
+        // a guard moved inside a string literal is not code either
+        String q = probe(ma, gl.get(3), "was").replace("// was: if (gateRefuses(", "String s0147 = \"if (gateRefuses(");
+        T.eq("G1 probe: guard #3 inside a string literal: 16 gated", 16, gates(q)[1]);
+        // the stripper itself
+        T.eq("G1 noComments: line comment out, string with // and /* kept", "a = \"x // y /* z\"; \nb;", noComments("a = \"x // y /* z\"; // c\nb;"));
+        T.eq("G1 noComments: block over lines out, line breaks kept, char literal kept", "x\n\n y = '/';", noComments("x/* a\n b\n */ y = '/';"));
+        T.eq("G1 noComments: escaped quote in a string", "s = \"a\\\"// b\";", noComments("s = \"a\\\"// b\";"));
+    }
+
+    // 0.147.0 FIXDG1 end
+    static void source() throws Exception {
+        String ma = T.text(SRC + "MainActivity.java"), code = NoDeleteGuardTest.codeOf(ma);
+        // was: String[] ls = ma.split("\n", -1);      // 0.147.0 FIXDG1 (was)
+        // was: int sv = 0, gated = 0;      // 0.147.0 FIXDG1 (was)
+        // was: int txAfter = 0;      // 0.147.0 FIXDG1 (was)
+        // was: for (int i = 0; i < ls.length; i++) if (NoDeleteGuardTest.code(ls[i]).contains("cmdWrite.setValue(")) {      // 0.147.0 FIXDG1 (was)
+            // was: sv++;      // 0.147.0 FIXDG1 (was)
+            // was: int e = i; while (e > Math.max(0, i - 80) && !ls[e].contains("enqueue(")) e--;      // 0.147.0 FIXDG1 (was)
+            // was: int g = -1; for (int k = e; k < i; k++) if (ls[k].contains("if (gateRefuses(") && ls[k].contains("{ opDone(); return; }")) { g = k; break; }      // 0.147.0 FIXDG1 (was)
+            // was: boolean txBefore = false, txLater = false;      // 0.147.0 FIXDG1 (was)
+            // was: for (int k = e; k < i; k++) { String x = ls[k].trim(); boolean tx = x.startsWith("line(\"TX") || x.startsWith("logRaw(\"TX"); if (tx && g >= 0 && k < g) txBefore = true; if (tx && g >= 0 && k > g) txLater = true; }      // 0.147.0 FIXDG1 (was)
+            // was: if (g >= 0 && !txBefore) gated++;      // 0.147.0 FIXDG1 (was)
+            // was: if (txLater) txAfter++;      // 0.147.0 FIXDG1 (was)
+        // was: }      // 0.147.0 FIXDG1 (was)
+        int[] gc = gates(ma); int sv = gc[0], gated = gc[1], txAfter = gc[2];      // 0.147.0 FIXDG1: the gate scan reads code only (audit_tests 4: a live guard turned into a '// was:' line or put inside /* */ passed the raw-text scan)
+        gateProbes(ma);      // 0.147.0 FIXDG1
         T.eq("F1: the direct writes of the command characteristic (0.145.0: 17)", 17, sv);
         T.eq("F1: every one has the SendGate line in its queued write, before every TX line (FIX146 review N4: a refusal logs SENDGATE only)", 17, gated);
         T.eq("F1: the TX lines come after the gate decision at every site", 17, txAfter);
