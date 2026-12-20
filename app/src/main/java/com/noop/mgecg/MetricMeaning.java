@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (S6) R height: rises about 30 uV an hour awake while the contact reading stays flat (not contact; cause not settled, probably posture). (PR) PR lowWhy: on his readings lead I reads PR 10-50 ms shorter than lead III and a chest strap as short as lead I. (QTC) QTc: the +8.3 ms offset checked against the strap-vs-chest-strap QT (+15-26 ms) and said why they do not contradict. (TN) one name: Strap HRV.
+// FILE VERSION 0.147.0 (19 Dec 2026): (T2) the strap HRV rule in words is StrapBeatCheck.HRV_RULE (the last 31 kept beat intervals, rounded, a new value every 15 beats, the first after about 31 beats; within about 1 ms of a chest strap on clean readings): the superseded '31 adjacent-pair differences from B, beat B + 32 + D119' text replaced. Also the PR range says 'PR probably reads short on the wrist lead (a chest strap reads it short too)' before its +10 ms offset, as the report's PR note.
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 3 + 4): (1) leadOffset: lead I from wrist to finger reads intervals shorter than the 12-lead global values the adult limits are
 //   made for; PTB-XL lead I through the strap chain (EcgIntervals + W1Beats + 0.40 Hz pole + his wrist noise) against 12SL global: QTcF -8.3 ms (178 records), QRS -10 ms (453), PR -10 ms (55).
 //   The value shown stays as measured; ReadingSummary and EcgOpinion compare value + leadOffset with the limits and say so. QTc limit by sex (qtcFor: 450 men, 460 women).
@@ -197,7 +199,8 @@ final class MetricMeaning {
 
         m = add(R, "R wave height", "mV");
         m.meaning = "The height of the main spike of your averaged beat.";
-        m.strap = "From wrist to fingertip the R wave is about 0.4 of a chest-lead R (middle half 0.3 to 0.5 in 51 healthy adults). It follows finger placement, pressure, skin, posture and hours since waking, so a change is mostly contact, not the heart. Microvolt figures may read up to a third high until the strap's scale is settled.";
+        // was: m.strap = "From wrist to fingertip the R wave is about 0.4 of a chest-lead R (middle half 0.3 to 0.5 in 51 healthy adults). It follows finger placement, pressure, skin, posture and hours since waking, so a change is mostly contact, not the heart. Microvolt figures may read up to a third high until the strap's scale is settled.";      // 0.147.0 S6 (was)
+        m.strap = "From wrist to fingertip the R wave is about 0.4 of a chest-lead R (middle half 0.3 to 0.5 in 51 healthy adults). On your readings it rises through the day, about 30 uV for each hour awake, while the contact reading stays flat, so that rise is not contact; the cause is not settled (probably posture). On its own a change is not a sign about the heart. Microvolt figures are nominal (the scale is measured to about 5 %).";      // 0.147.0 S6: not 'mostly contact' (ECGH10B 2: R with hours awake rho .68, contact flat)
         m.uncText = "One reading gave 1.05 to 1.12 mV by five different paths in the app, and the table's R reads 4 to 6 % low on the wrist (0.116.0 audit), so take about 7 % as the uncertainty.";
         m.range = "No usual adult range for a wrist-to-finger lead: the 12-lead voltage limits need chest leads.";
         m.noRange = "the 12-lead voltage limits do not apply to a wrist-to-finger lead";
@@ -243,10 +246,12 @@ final class MetricMeaning {
         m.meaning = "The time from the start of the P wave to the start of the main spike: how long each beat takes to pass from the top chambers to the bottom ones.";
         m.strap = "Measured on the averaged beat. The P wave is small on a wrist lead and its start is hard to place, so PR is withheld when the P wave cannot be placed.";
         m.uncText = "Typical error 10 ms against annotated ECGs, and about one value in four is off by more than 20 ms.";
-        m.range = "Usual adult range 120 to 200 ms, on a 12-lead ECG. Lead I through this strap read PR about 10 ms shorter than the 12-lead value (55 public records), so the app adds 10 ms before comparing; the number shown is the one measured.";
+        // was: m.range = "Usual adult range 120 to 200 ms, on a 12-lead ECG. Lead I through this strap read PR about 10 ms shorter than the 12-lead value (55 public records), so the app adds 10 ms before comparing; the number shown is the one measured.";      // 0.147.0 T2 (was)
+        m.range = "Usual adult range 120 to 200 ms, on a 12-lead ECG. PR probably reads short on the wrist lead (a chest strap reads it short too): lead I through this strap read PR about 10 ms shorter than the 12-lead value (55 public records), so the app adds 10 ms before comparing; the number shown is the one measured.";      // 0.147.0 T2: one story with the report's PR note
         m.rangeShort = "120 to 200 ms"; m.low = 120; m.high = 200; m.unc = 10; m.leadOffset = 10;      // 0.122.0
         // 0.117.0 (review): no red edges, so PR is amber at most: the P onset is weak on a wrist lead (p97 PR 92 ms) and a steady bias would confirm itself
-        m.lowWhy = "On a wrist lead the start of the small P wave is hard to place, so a short PR here is often a measuring limit, not the heart.";
+        // was: m.lowWhy = "On a wrist lead the start of the small P wave is hard to place, so a short PR here is often a measuring limit, not the heart.";      // 0.147.0 PR (was)
+        m.lowWhy = "On a wrist lead the start of the small P wave is hard to place, so a short PR here is often a measuring limit, not the heart. On your own readings lead I reads PR 10 to 50 ms shorter than lead III at the ankle, and a chest strap reads it just as short as lead I, so a short PR on the wrist lead alone is not flagged.";      // 0.147.0 PR (OBSERVED: lead I = chest 116 ms, lead III 30-50 ms longer)
         m.highWhy = "A long PR is often harmless; on this lead a P start placed too early, or noise before the P wave, can also lengthen it.";
         m.bandMaxWidth = 60;
         m.moves = "Little: everyday habits move it less than this strap's error. It lengthens a little with age, a slower heart rate, training and some heart-rate-lowering medicines.";
@@ -282,7 +287,8 @@ final class MetricMeaning {
         m.strap = "From the QT above. In 51 healthy adults this code gave lead I (what a wrist gives) a median of 400 ms, middle half 390 to 412. Smartwatch QT studies differ from a 12-lead by up to about 60 ms.";
         m.uncText = "Typical error 12 ms, plus this reading's own range; the strap-filter model can move it 8 to 36 ms.";
         m.range = QTC_REF + " The same statement calls 390 ms or less short, but short-QT syndrome itself is only considered at about 340 ms or less, so 340 to 390 ms on this lead is mostly the method. "
-                + "Lead I through this strap read QTc about 8 ms shorter than the 12-lead value (178 public records), so the app adds 8 ms before comparing, and uses the limit of the sex set in Settings; the number shown is the one measured.";
+                // was: + "Lead I through this strap read QTc about 8 ms shorter than the 12-lead value (178 public records), so the app adds 8 ms before comparing, and uses the limit of the sex set in Settings; the number shown is the one measured.";      // 0.147.0 QTC (was)
+                + "Lead I through this strap read QTc about 8 ms shorter than the 12-lead value (178 public records), so the app adds 8.3 ms before comparing, and uses the limit of the sex set in Settings; the number shown is the one measured. On your own readings the strap's QT reads 15 to 26 ms longer than a chest strap (Polar H10) on the same beats; a chest strap's single lead reads shorter than the 12-lead QT the limits use, so the two do not contradict each other, but a value just over the limit after the 8.3 ms offset may be the method.";      // 0.147.0 QTC: the offset checked against the chest-strap comparison (ECGH10 3, ECGH10B 4)
         m.rangeShort = "390 to 450 ms for men"; m.low = 390; m.high = 450; m.unc = 12;
         m.redLow = 340; m.redHigh = 450 + 12; m.leadOffset = 8.3;      // 0.122.0: leadOffset      // stated rule: low side at the short-QT threshold (lead I median 400, a quarter of healthy readings are under 390); high side past 450 by the 12 ms typical error
         m.lowWhy = "Single-lead QT readings can sit a few tens of ms from a 12-lead measurement, and a true short QT is rare.";
@@ -330,9 +336,12 @@ final class MetricMeaning {
         m.noRange = "the report's own heart rate is the one judged";
         m.explainedBy = "Explain.resultCard";
 
-        m = add(STRAP_HRV, "The strap's own HRV", "ms");
-        m.meaning = "The RMSSD the strap worked out itself over its 30-second window.";
-        m.strap = "Usually within 0 to 3 ms of the report's RMSSD; it uses fewer beat gaps.";
+        // was: m = add(STRAP_HRV, "The strap's own HRV", "ms");      // 0.147.0 TN (was)
+        m = add(STRAP_HRV, "Strap HRV", "ms");      // 0.147.0 TN: one name for the strap's HRV
+        // was: m.meaning = "The RMSSD the strap worked out itself over its 30-second window.";      // 0.147.0 T2 (was)
+        m.meaning = "Strap HRV: " + StrapBeatCheck.HRV_RULE + ".";      // 0.147.0 T2 / TN: the superseded rule text replaced (ECGH10B 1); one name
+        // was: m.strap = "Usually within 0 to 3 ms of the report's RMSSD; it uses fewer beat gaps.";      // 0.147.0 T2 (was)
+        m.strap = "It uses fewer beat gaps than the report's RMSSD, so the two can differ by a few ms on a short or uneven reading.";      // 0.147.0 T2
         m.range = "As HRV (RMSSD): compare with your own readings only.";
         m.noRange = "compare with your own readings only";
         m.explainedBy = "Explain.resultCard";

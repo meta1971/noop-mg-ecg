@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL BAT, main session, 20 Dec) Hist.load also leaves out (and counts in labOut) a report whose reading carries the note 'bat_design' (ECG design battery session), reading the notes once.
+// FILE VERSION 0.147.0 (19 Dec 2026): (M1) the history path (Hist.load: the PDF page and the report's older card) leaves out the readings LabMark leaves out (lab / rig blocks, subject D, earlier owners, test signal from ecg-hrv / ecg-hrvn), counts them (Hist.labOut) and says so under the card, so the PDF's usual range matches the report card's.
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) the report's usual-range card and the noise line under the grade come from Baseline (cardFor, noiseSay(now, Baseline.Band, unit)): the middle 80 %
 // (10th to 90th percentile) of COMPARABLE earlier readings (same strap copy, lead, posture, grade A or B, not in a sensor-chip fault, same method; the same time of day when that holds 8;
 // 30 days, else 90; newest 60), the middle half drawn darker, readings left out for the sensor chip counted. The 0.110.1 Hist path (load, band, card, noiseBand, noiseSay) stays for OnePage.
@@ -61,7 +63,8 @@ final class OwnRange {
 
     /** HR (bpm) and HRV (ms) of earlier grade A/B readings, oldest first, from the report files in {@code dir}; {@code excludeName} (this reading's own file) is skipped. */
     static final class Hist { List<Double> hr = new ArrayList<>(), hrv = new ArrayList<>(), nz = new ArrayList<>(), rv = new ArrayList<>(); int files;
-        List<String> rvm = new ArrayList<>(); }      // 0.116.0: the R method (ecg-rm) of each rv value, same order
+        // was: List<String> rvm = new ArrayList<>(); }      // 0.116.0: the R method (ecg-rm) of each rv value, same order      // 0.147.0 M1 (was)
+        List<String> rvm = new ArrayList<>(); int labOut; }      // 0.147.0 M1: rvm = the R method (ecg-rm) of each rv value (0.116.0); labOut = earlier readings LabMark leaves out
 
     /** 0.116.0 (audit item 3, N6): keep only the R values measured with {@code method} (EcgIntervals.R_METHOD_WIDE / R_METHOD_40); null or "-" keeps none of them
      *  (no R row then). A report without ecg-rm (before 0.116.0) wrote the 40 Hz table R. Pure. */
@@ -86,11 +89,13 @@ final class OwnRange {
             if (n.startsWith("ecg_report_") && n.endsWith(".html") && !n.equals(excludeName)) fs.add(f);
         }
         Collections.sort(fs, (a, b) -> Long.compare(unix(a.getName()), unix(b.getName())));
+        Map<Long, Map<String, String>> notes147 = ReadingNotes.all(dir); Long[] nk147 = notes147.keySet().toArray(new Long[0]);      // 0.147.0 FINALBAT: the reading notes (bat_design) of the reports below, read once
         for (File f : fs.subList(Math.max(0, fs.size() - FILES), fs.size())) {
             String head = head(f, 16000);
             if (head == null || fragment(head)) continue;
             String gr = meta(head, "ecg-grade");
             if (gr == null || !(gr.equals("A") || gr.equals("B"))) continue;
+            { Double hv147 = num(meta(head, "ecg-hrv")), hn147 = num(meta(head, "ecg-hrvn")); if (!LabMark.why(BaselineStore.appCopy(), unix(f.getName()), hv147 == null ? Double.NaN : hv147, hn147 == null ? Double.NaN : hn147).isEmpty() || !LabMark.whyNotes(BaselineStore.notesNear(notes147, nk147, unix(f.getName()))).isEmpty()) { h.labOut++; continue; } }      // 0.147.0 M1: the one exclusion rule (lab / rig blocks, subject D, earlier owners, test signal) as on the report card (FIX-B NEEDS)
             h.files++;
             Double hr = num(meta(head, "ecg-hr")), hrv = num(meta(head, "ecg-hrv"));
             if (hr != null) h.hr.add(hr);
@@ -225,6 +230,7 @@ final class OwnRange {
                     .append(h.hr.size()).append(" for heart rate, ").append(h.hrv.size()).append(" for HRV, ").append(bq == null ? (pastQt == null ? 0 : pastQt.size()) : bq.n)
                     .append(" for QT, ").append(h.nz.size()).append(" for noise, ").append(h.rv.size()).append(" for R wave. No average of other people is used in its place.</p>");
         }
+        if (h.labOut > 0) s.append("<p class=\"cap\">").append(h.labOut).append(h.labOut == 1 ? " earlier reading is" : " earlier readings are").append(" left out: lab, rig or test-signal readings, or readings that were not yours.</p>");      // 0.147.0 M1
         return s.append("</section>").toString();
     }
 

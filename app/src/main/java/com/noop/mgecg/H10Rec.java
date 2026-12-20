@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (H1) NAMED for this build (19 Dec H10MEM failure, audit_stable M5 + M6): (1) every reconnect of a recording session asks the recording status (before, a reconnect under 60 s assumed the H10 recorded on; 19 Dec it had ended its recording at a 3-s link loss, and STOP found 60 B); the existing branch 'the H10 stopped this session's recording by itself' then fetches it and starts a new one; under 60 s nothing is fetched while it records (unchanged). The first link after a START (also after a process start) already asked it. (2) a GET that receives more than its file's listed size plus one frame fails ('reply longer than the file'); the first 3 MORE frames of a GET, the frame-timeout line and the STOP-limit line now say frames / bytes received. Nothing else changed (DayLogActivity untouched). (H1FIX, REVIEW) the GET size rule only for a recording that has ended (STOP, or stopped by itself), not for the mid-recording fetch (REVIEW-FREEZE F6: the file may grow); the listed sizes cleared at each new listing (REVIEW-CODE NIT-16).
 // FILE VERSION 0.139.0 (14 Dec 2026, H10 memory backup): NEW, the owner's go-ahead of 14 Dec 10:56. THE PROBLEM: he cannot keep the phone on him at work, and the H10 sends its ECG,
 // accelerometer and R-R live only, so whatever it measures while the phone is out of range is lost. THE FIX: the H10 can record ONE exercise (R-R intervals, or heart rate every 1 s)
 // to its own memory, which goes on while the link is down; this class runs that recording over the H10's file-transfer service (H10Psftp: frames, messages, protobuf):
@@ -148,7 +149,8 @@ final class H10Rec {
         mtu = attMtu; gapMs = gap; link = false; cccdStage = 0; cccdBusy = 0;
         if (state == PAIR && !bonded) { log("not tried on this link: the H10 is still not paired with the phone"); return; }
         if (!hasService) { give(NOSUP, "the H10 has no file service (0xFEEE)"); return; }
-        if (state == REC && gap >= 0L && !fetchAfterGap(gap)) { log("back after " + (gap / 1000) + " s without live data: nothing to fetch (under " + (GAP_MS / 1000) + " s); the H10 records on"); return; }
+        // was: if (state == REC && gap >= 0L && !fetchAfterGap(gap)) { log("back after " + (gap / 1000) + " s without live data: nothing to fetch (under " + (GAP_MS / 1000) + " s); the H10 records on"); return; }      // 0.147.0 H1 (was)
+        if (state == REC && gap >= 0L && !fetchAfterGap(gap)) log("back after " + (gap / 1000) + " s without live data: asking the recording status (under " + (GAP_MS / 1000) + " s nothing is fetched while it records)");      // 0.147.0 H1: always asked after a reconnect: 19 Dec the H10 ended its recording at a 3-s link loss and the app assumed it recorded on (audit_stable M5)
         if (state != REC && ++tries > MAX_TRIES) { give(REFUSED, "gave up after " + MAX_TRIES + " tries in this session (" + why + ")"); return; }
         log("link ready (ATT MTU " + mtu + ", frames of " + H10Psftp.frameSize(mtu) + " bytes" + (gap >= 0 ? ", " + (gap / 1000) + " s without live data before it" : ", first link") + (bonded ? ", paired" : ", not paired") + ")");
         phase = PH_ENSURE; step = 0; state = SETUP;
@@ -189,7 +191,8 @@ final class H10Rec {
         if (H10Psftp.D2H.equals(ch)) { if (d2h++ < 3) log("device-to-host notification (not used): " + H10Psftp.hex(v, 24)); return; }
         if (rx == null) { if (strays++ < 3) log("frame with no request waiting (dropped): " + H10Psftp.hex(v, 16)); return; }
         int r = rx.feed(v);
-        if (r == H10Psftp.Rx.MORE) { txDeadline = now + FRAME_MS; return; }
+        // was: if (r == H10Psftp.Rx.MORE) { txDeadline = now + FRAME_MS; return; }      // 0.147.0 H1 (was)
+        if (r == H10Psftp.Rx.MORE) { txDeadline = now + FRAME_MS; more147(v); if (tooLong147()) txFail(200, "reply longer than the file (" + rx.size() + " bytes in " + rx.frames + " frames for a file listed at " + listed147() + " bytes)", now); return; }      // 0.147.0 H1: a GET may not run past its listed size + one frame (audit_stable M6)
         if (r == H10Psftp.Rx.DONE) { txDone(now); return; }
         if (rx.interrupt && !writeOpen) { if (port.write(H10Psftp.INTERRUPT.clone(), true)) { writeOpen = true; writeAt = now; log("interrupt frame sent (a response frame was lost)"); } }
         txFail(rx.error, rx.why, now);
@@ -200,11 +203,13 @@ final class H10Rec {
         if (state == OFF) return;
         if (writeOpen && now - writeAt > WRITE_MS) { writeOpen = false; if (txFrames != null) { txFail(200, "a write did not call back in " + (WRITE_MS / 1000) + " s", now); return; } }
         if (cccdOpen && now - cccdAt > WRITE_MS) { cccdOpen = false; cccdWant = null; failSeq("the notification switch did not call back in " + (WRITE_MS / 1000) + " s"); return; }
-        if (stopActive && now > stopDeadline) { abortTx(); finishStop("not finished in " + (STOP_MS / 1000) + " s: what is on the H10 stays there; the next START fetches it"); return; }
+        // was: if (stopActive && now > stopDeadline) { abortTx(); finishStop("not finished in " + (STOP_MS / 1000) + " s: what is on the H10 stays there; the next START fetches it"); return; }      // 0.147.0 H1 (was)
+        if (stopActive && now > stopDeadline) { String got = rxInfo147(); abortTx(); finishStop("not finished in " + (STOP_MS / 1000) + " s" + got + ": what is on the H10 stays there; the next START fetches it"); return; }      // 0.147.0 H1: the STOP-limit line says what the running step had received (audit_stable M6)
         if (stopActive && !stopSeqStarted && phase == 0 && txFrames == null && !cccdOpen && now >= stopNotBefore) { startStopSeq(now); return; }
         if (state == SETUP && !cccdOpen && !link) { setup(now); return; }
         if (txFrames != null && !writeOpen && txAt < txFrames.size()) { pump(now); return; }
-        if (rx != null && txFrames != null && txAt >= txFrames.size() && !writeOpen && now > txDeadline) txFail(108, "no response in " + (FRAME_MS / 1000) + " s", now);
+        // was: if (rx != null && txFrames != null && txAt >= txFrames.size() && !writeOpen && now > txDeadline) txFail(108, "no response in " + (FRAME_MS / 1000) + " s", now);      // 0.147.0 H1 (was)
+        if (rx != null && txFrames != null && txAt >= txFrames.size() && !writeOpen && now > txDeadline) txFail(108, "no response in " + (FRAME_MS / 1000) + " s" + rxInfo147(), now);      // 0.147.0 H1: with frames / bytes received
     }
 
     /** The link closed (reconnect, STOP, failure). True when a STOP sequence was cut off by it (the recorder then closes as before). */
@@ -348,6 +353,7 @@ final class H10Rec {
                 if (ok) log("recording stopped" + (sessionId != null ? " (" + sessionId + ")" : ""));
                 else log("stop recording answered " + H10Psftp.errName(err) + ": listing the files anyway");
                 step = ST_LIST; dirs.clear(); dirs.add("/"); found.clear(); foundAt = 0;
+                size147.clear();      // 0.147.0 H1FIX (REVIEW-CODE NIT-16): a new listing starts with no listed sizes
                 advance(now); return;
             }
             case ST_LIST: {
@@ -361,7 +367,8 @@ final class H10Rec {
                 for (H10Psftp.Entry e : es) {
                     sb.append(' ').append(e.name).append(e.dir() ? "" : "(" + e.size + " B" + (e.created.isEmpty() ? "" : ", created " + e.created) + ")");
                     if (e.dir() && dir.length() + e.name.length() < 120 && depth(dir) < 3 && dirs.size() < 32) dirs.add(dir + e.name);
-                    else if (!e.dir() && "SAMPLES.BPB".equals(e.name)) found.add(dir + e.name);
+                    // was: else if (!e.dir() && "SAMPLES.BPB".equals(e.name)) found.add(dir + e.name);      // 0.147.0 H1 (was)
+                    else if (!e.dir() && "SAMPLES.BPB".equals(e.name)) { found.add(dir + e.name); size147.put(dir + e.name, e.size); }      // 0.147.0 H1: the listed size kept for the GET's size rule
                 }
                 log("files in " + dir + ":" + (es.isEmpty() ? " none" : sb.toString()));
                 advance(now); return;
@@ -441,7 +448,8 @@ final class H10Rec {
         oursWhy = "not this app's exercise (no saved record; id '" + nz(id) + "')";
     }
 
-    private void listFrom(long now) { step = ST_LIST; dirs.clear(); dirs.add("/"); found.clear(); foundAt = 0; state = BUSY; advance(now); }
+    // was: private void listFrom(long now) { step = ST_LIST; dirs.clear(); dirs.add("/"); found.clear(); foundAt = 0; state = BUSY; advance(now); }      // 0.147.0 H1FIX (was)
+    private void listFrom(long now) { step = ST_LIST; dirs.clear(); dirs.add("/"); found.clear(); foundAt = 0; size147.clear(); state = BUSY; advance(now); }      // 0.147.0 H1FIX (NIT-16): a new listing starts with no listed sizes
 
     private void afterList(long now) {
         step = ST_GET; foundAt = 0;
@@ -572,6 +580,21 @@ final class H10Rec {
         if (++txBusy > BUSY_TRIES) txFail(202, "the link stayed busy (" + BUSY_TRIES + " tries)", now);
     }
 
+    // 0.147.0 H1 begin
+    /** The listed sizes of the SAMPLES.BPB files of the running listing (path -> bytes; -1 = not listed). */
+    private final java.util.Map<String, Long> size147 = new java.util.HashMap<String, Long>();
+    /** The listed size of the file the running GET fetches, or -1. */
+    private long listed147() { if (step != ST_GET || foundAt >= found.size()) return -1L; Long s = size147.get(found.get(foundAt)); return s == null ? -1L : s; }
+    /** A GET that has received more than its file's listed size plus one frame: the H10 is not sending that file (19 Dec: 118 s of MORE frames for a 60-B file hid until the STOP limit). */
+    private boolean tooLong147() { long s = listed147(); return sizeRule147(phase) && rx != null && s >= 0L && rx.size() > s + H10Psftp.frameSize(mtu); }
+    /** FIX-A (REVIEW-FREEZE F6): the 'longer than listed' rule applies only to a recording that has ended (the STOP fetch, or the fetch after the H10 stopped by itself); a fetch while it
+     *  still records (PH_MID) may see the file grow between the listing and the GET, so there the rule is off. Pure. */
+    static boolean sizeRule147(int phase) { return phase != PH_MID; }
+    /** The first 3 MORE frames of a GET: one log line each with the frame header. */
+    private void more147(byte[] v) { if (step == ST_GET && rx != null && rx.frames <= 3) log("RX " + txWhat + ": frame " + rx.frames + " MORE (" + H10Psftp.hex(v, 4) + "), " + rx.size() + " bytes so far" + (listed147() >= 0L ? " of " + listed147() + " listed" : "")); }
+    /** " (fetch x: n frames, m bytes received)" for the running transaction, "" when none. */
+    private String rxInfo147() { return rx == null ? "" : " (" + txWhat + ": " + rx.frames + " frames, " + rx.size() + " bytes received)"; }
+    // 0.147.0 H1 end
     private void endTx() { txFrames = null; rx = null; txAt = 0; txBusy = 0; txWhat = ""; }
     private void abortTx() { endTx(); }
 

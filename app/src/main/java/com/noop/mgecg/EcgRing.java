@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (R1) ECGRING 3B2 (his pick): the first 10 beats of the reading at their own gaps (MAX_PER_TURN 40 -> 10), the R spike OUTWARD (radius R x (1 + amp x v), amp 0.28 = AMP_OUT; was AMP_TODAY 0.18 inward), the ring radius cut to R / (1 + amp) so the spikes stay in view; sphere, line widths and colours unchanged; caption and content description say 'the first 10 beats'. (R1, C1) v clamped to [-1, 1] so a T wave taller than R stays inside the ring.
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -21,7 +22,9 @@ import java.util.List;
 final class EcgRing {
     private EcgRing() {}
 
-    static final int MAX_PER_TURN = 40, MIN_BEATS = 5;
+    // was: static final int MAX_PER_TURN = 40, MIN_BEATS = 5;      // 0.147.0 R1 (was)
+    static final int MAX_PER_TURN = 10, MIN_BEATS = 5;      // 0.147.0 R1: the first 10 beats of the reading, at their own gaps (his pick 3B2; was 40)
+    static final float AMP_OUT = 0.28f;      // 0.147.0 R1: the R spike points OUTWARD by 28 % of the ring radius (was SphereRing.AMP_TODAY 0.18, inward); the ring radius is cut to R / (1 + AMP_OUT)
     static final int FS = EcgBoard.FS;
     /** The early-beat mark (+-60 ms about the R wave) and the baseline step between beat windows (ms). Each beat window is drawn at every sample (2 ms). */
     static final double EARLY_MS = 60.0, FILL_MS = 20.0;
@@ -83,7 +86,8 @@ final class EcgRing {
         if (!pts.isEmpty()) pts.add(pts.get(0).clone());      // the turn closes
         float[] xy = new float[2 * pts.size()]; int[] cc = new int[pts.size()];
         for (int i = 0; i < pts.size(); i++) {
-            double[] q = pts.get(i); double u = ((q[0] % T) + T) % T / T, rr = R * (1.0 - amp * q[1]);
+            // was: double[] q = pts.get(i); double u = ((q[0] % T) + T) % T / T, rr = R * (1.0 - amp * q[1]);      // 0.147.0 R1 (was)
+            double[] q = pts.get(i); double u = ((q[0] % T) + T) % T / T, rr = R * (1.0 + amp * Math.max(-1.0, Math.min(1.0, q[1])));      // 0.147.0 R1: radius R x (1 + amp x v), v clamped to [-1, 1] (C1: a tall T stays inside the ring): the R spike points outward
             xy[2 * i] = cx + (float) (rr * Math.sin(2 * Math.PI * u)); xy[2 * i + 1] = cy - (float) (rr * Math.cos(2 * Math.PI * u)); cc[i] = (int) q[2];
         }
         return new Object[] { xy, cc };
@@ -91,10 +95,23 @@ final class EcgRing {
 
     /** The card caption for the ring (plain words). */
     static String caption(Layout L, boolean anyEarly) {
-        return "Your average beat from this reading, drawn round the ring at each beat's own time, clockwise from the top. Wider spacing is a longer gap. Grey was not measured."      // 0.144.0 REVIEWFIX: the shape is the average beat, the timing each beat's own
-                + (anyEarly ? " A white spike is an early beat." : "") + (L != null && L.truncated ? " The ring shows the first " + L.n + " of " + L.beatsInReading + " beats." : "");
+        // was: return "Your average beat from this reading, drawn round the ring at each beat's own time, clockwise from the top. Wider spacing is a longer gap. Grey was not measured."      // 0.144.0 REVIEWFIX: the shape is the average beat, the timing each beat's own      // 0.147.0 R1 (was)
+                // was: + (anyEarly ? " A white spike is an early beat." : "") + (L != null && L.truncated ? " The ring shows the first " + L.n + " of " + L.beatsInReading + " beats." : "");      // 0.147.0 R1 (was)
+        return "Your average beat from this reading, drawn round the ring at " + (L != null && L.n < MAX_PER_TURN ? "each of its " + L.n + " beats' own times" : "each of the first " + MAX_PER_TURN + " beats' own times") + ", clockwise from the top, the R spike pointing outward. Wider spacing is a longer gap. Grey was not measured."      // 0.147.0 R1: the 'average beat' words kept (F8), 'the first 10 beats'
+                + (anyEarly && shownEarly(L) ? " A white spike is an early beat." : "") + (L != null && L.truncated ? " The reading had " + L.beatsInReading + " beats." : "");      // 0.147.0 R1: the early words only when an early beat is among the beats shown
     }
 
+    // 0.147.0 R1 begin
+    /** The ring's radius for the room R (px): R / (1 + AMP_OUT), so a spike of v = 1 reaches R and stays in view. */
+    static int ringRadius(float R) { return Math.round(R / (1f + AMP_OUT)); }
+    /** The ring view's content description (plain words). */
+    static String contentDescription(Layout L) {
+        return "This reading's average beat drawn round a ring at " + (L.n < MAX_PER_TURN ? "each of its " + L.n + " beats' own times" : "each of the first " + MAX_PER_TURN + " beats' own times") + ", clockwise from the top, the R spike pointing outward; wider spacing is a longer gap"
+                + (L.truncated ? "; " + L.beatsInReading + " beats in the reading" : "") + ".";
+    }
+    /** True when an early beat is among the beats shown (or no layout to tell). */
+    static boolean shownEarly(Layout L) { if (L == null || L.early == null) return true; for (boolean e : L.early) if (e) return true; return false; }
+    // 0.147.0 R1 end
     /** The ring view for a reading, or null (fewer than MIN_BEATS beats, no measured gap or no usable averaged beat): the caller keeps the beat disc and its caption. */
     static View view(Context c, double[] seqMs, boolean[] early, float[] avg) {
         Layout L = layout(seqMs, early, MAX_PER_TURN); float[] v = shape(avg, EcgBoard.AVG_PRE);
@@ -108,7 +125,8 @@ final class EcgRing {
         private final ArrayList<Path> paths = new ArrayList<>(); private final ArrayList<Paint> glows = new ArrayList<>(), cores = new ArrayList<>();
         RingView(Context c, Layout L, float[] v, int pre) {
             super(c); this.L = L; this.v = v; this.pre = pre;
-            setContentDescription("This reading's average beat drawn round a ring at each beat's own time, " + L.n + " beats clockwise from the top; wider spacing is a longer gap" + (L.truncated ? "; the first " + L.n + " of " + L.beatsInReading + " beats" : "") + ".");
+            // was: setContentDescription("This reading's average beat drawn round a ring at each beat's own time, " + L.n + " beats clockwise from the top; wider spacing is a longer gap" + (L.truncated ? "; the first " + L.n + " of " + L.beatsInReading + " beats" : "") + ".");      // 0.147.0 R1 (was)
+            setContentDescription(contentDescription(L));      // 0.147.0 R1: 'the first 10 beats'
         }
         @Override protected void onMeasure(int w, int h) { int s = MeasureSpec.getSize(w); setMeasuredDimension(s, s); }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
@@ -116,11 +134,13 @@ final class EcgRing {
             paths.clear(); glows.clear(); cores.clear(); base = null; lit = null;
             int size = Math.min(w, h); if (size < 16) return;
             float density = getResources().getDisplayMetrics().density, R = size / 2f * 0.82f;
-            int Ri = Math.round(R), side = SphereRing.side(Ri), color = HealthViews.GOLD;
+            // was: int Ri = Math.round(R), side = SphereRing.side(Ri), color = HealthViews.GOLD;      // 0.147.0 R1 (was)
+            int Ri = ringRadius(R), side = SphereRing.side(Ri), color = HealthViews.GOLD;      // 0.147.0 R1: R / (1 + AMP_OUT), so the outward spikes stay in view
             left = Math.round(w / 2f - side / 2f); top = Math.round(h / 2f - side / 2f);
             float cx = left + side / 2f, cy = top + side / 2f;
             try { Bitmap[] l = SphereRing.layers(Ri, color, 0x45C6L, true); base = l[0]; lit = l[1]; } catch (Throwable e) { base = null; lit = null; }
-            Object[] tr = traceXY(L, v, pre, cx, cy, Ri, SphereRing.AMP_TODAY); float[] xy = (float[]) tr[0]; int[] cc = (int[]) tr[1];
+            // was: Object[] tr = traceXY(L, v, pre, cx, cy, Ri, SphereRing.AMP_TODAY); float[] xy = (float[]) tr[0]; int[] cc = (int[]) tr[1];      // 0.147.0 R1 (was)
+            Object[] tr = traceXY(L, v, pre, cx, cy, Ri, AMP_OUT); float[] xy = (float[]) tr[0]; int[] cc = (int[]) tr[1];      // 0.147.0 R1: outward, amp 0.28
             int i = 0, n = cc.length;
             while (i < n - 1) {
                 int j = i + 1; while (j < n - 1 && cc[j] == cc[i]) j++;

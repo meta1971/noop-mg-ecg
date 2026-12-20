@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXS3) THE WALKING CORRECTION PER STRAP, LOCK-LOST SECONDS ONLY (AUDIT-BODY S3; HRCROSS SUMMARY 3, chest strap, the same 6,309 walking seconds of all three straps, both halves: A +4.9, B +25.4, C +18.6 bpm; locked seconds +0.1): WALK_BIAS = 5 / 25 / 19 bpm by copy, walkHrLost applies it only with the pulse lock lost, walkText says so. Used by the 24-hour zones (HealthModel) and the Activity screen (ActivityDetector). WALK_HR_BIAS 24 stays for the stored rules that keep their version: effort (TodayModel, EFFORT_RULE 2: lock-held seconds only, where the bias is +0.1, so its -24 only fires in a lock-held walking minute: none in all held history), stress (StressV3 / StressModel and EnergyStore's undo) and the export's mg_day_load.csv (DayLoad, the MG_days.py 1.0 rule).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) ONE step-counting rule and ONE walking heart-rate correction for the whole app (AUD-REC 2, 3): stepDelta / MinuteSteps (a counter rise
 //   counts only between records one second apart and only when it is 11 or less; a minute's steps count when it holds 30 seconds of records) is used here, by Today / Health
 //   (TodayModel: the steps headline is now the corrected estimate, raw in the detail) and by Activity (ActivityDetector); walkHr (minutes of 100 or more steps: heart rate
@@ -36,6 +37,22 @@ final class MgCalibrations {
     static final int WALK_SPM = 100;
     static final double WALK_HR_BIAS = 24.0;
 
+    // 0.147.0 FIXS3 begin
+    /** S3: strap minus chest-strap (Polar H10) heart rate while walking, per strap (HRCROSS SUMMARY 3, OBSERVED both halves: the same 6,309 walking seconds, about 105 min, of all
+     *  three straps: A +4.9, B +25.4, C +18.6; walking with the lock lost by byte 63: A +4.6, B +25.6, C +16.8; locked seconds +0.1). The 24 of 0.39.0 came from one walk on 1 Nov
+     *  (strap A read +8.9 on it). C's value is for the ankle, where strap C is worn (site INFERRED from gravity). Copy H (no strap) takes A's. */
+    static final double WALK_BIAS_A = 5.0, WALK_BIAS_B = 25.0, WALK_BIAS_C = 19.0;
+    static final int WALK_BIAS_MIN = 105;      // minutes of walking behind the three numbers (6,309 s)
+    static double walkBias(char strap) { return strap == 'B' ? WALK_BIAS_B : strap == 'C' ? WALK_BIAS_C : WALK_BIAS_A; }
+    /** This copy's strap (CopyB: C, else B, else A). */
+    static final char STRAP = CopyB.C ? 'C' : CopyB.B ? 'B' : 'A';
+    static final double WALK_BIAS = walkBias(STRAP);
+    /** S3: this strap's walking correction on a LOCK-LOST second in a minute of WALK_SPM or more steps (heart rate minus WALK_BIAS); a locked second (bias +0.1) or a slower minute is unchanged. */
+    static double walkHrLost(double hr, int stepsInMinute, boolean lockLost) { return walkHrLost(hr, stepsInMinute, lockLost, WALK_BIAS); }
+    static double walkHrLost(double hr, int stepsInMinute, boolean lockLost, double bias) { return lockLost && stepsInMinute >= WALK_SPM ? hr - bias : hr; }
+    /** S3: 'the strap reads about N bpm high when walking with the pulse lock lost (chest strap, 105 min)'. */
+    static String walkText(char strap) { return "the strap reads about " + Math.round(walkBias(strap)) + " bpm high when walking with the pulse lock lost (chest strap, " + WALK_BIAS_MIN + " min)"; }
+    // 0.147.0 FIXS3 end
     /** Steps between two records by the rule above (0 when they are not one second apart or the counter jumped). The counter is 16 bit and wraps. */
     static int stepDelta(long prevT, long prevCounter, long t, long counter) {
         if (prevT < 0 || t != prevT + 1) return 0;

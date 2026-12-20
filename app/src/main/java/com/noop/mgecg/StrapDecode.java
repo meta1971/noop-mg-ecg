@@ -1,5 +1,11 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL S-1, SMOKE-2, 20 Dec) trustIn, eRows and the extra-word rule take C / D / E from a complete window with a real E whatever N (StrapBeatCheck.Ev118.ampReal147), so an N = 0 window's C / E is judged again (held L16 417: back to 'less reliable', C / E 0.847).
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-5, REVIEW-CODE-2, 20 Dec) hrvPick: a record that did not arrive (state -1 in mapRecords; was 0, read as 'state 0') right after the verdict no longer ends the search for the strap HRV sent after the verdict while its check still runs (state 2), so 'not released' is not shown when a later state-2 record holds a value.
+// FILE VERSION 0.147.0 (19 Dec 2026): (S1) beat-B slack 30 ms on R-up leads (B_SLACK_MS, was 4; held n1 equal 163 -> 190 of 224). (S2) 'Heart rate its way' gives the held numbers (191 of 227 result 1, 1 of 43 result 6) and says the HR byte covers the last 30 s before the verdict. (S4) E = the typical (median) beat height; ours stays the mean (it agreed more often). (S9) result-2 reasons: bit 0 likely about 176 uV (INFERRED), bits 1-3 best guesses, no 'press more firmly'. (C3) A = likely.
+// FILE VERSION 0.147.0 (19 Dec 2026): (S3) the strap HRV the report shows is the value AT the strap's verdict record, else the first one it sends after the verdict while its check still runs (state 2); never one from state 0 after an abort (11 held readings took it from there) or a later run; on a result 2 none (the verdict record always holds 65535, 93 of 93; a later value, 27 of 93, is named, not used); hrvPick says which (mapRecords sets Strip.strapRmssd from it). (K7) earlyInHrvWindow: our early beat inside the strap's last 31 kept intervals -> 'may be raised by an early beat' (INFERRED wording). (M2) the not-released words: also when the reading stopped or the check aborted first, or the verdict was 2; the 29-of-29 / earlier-record counts replaced.
+// FILE VERSION 0.147.0 (19 Dec 2026): (M3) event 118 end state (b39): a stopped or failed strap window is said so (window why, no n1 / E comparison), eRows only from a complete window with a real E (no 0x7FFF / 0x8000 placeholder shown as microvolts), trustIn passes event 118 to StrapTrust only from a complete window (has118) and never a placeholder E, plus the end state and its seconds for the HRV words.
+// FILE VERSION 0.147.0 (19 Dec 2026): (T2) the strap HRV rule in words is StrapBeatCheck.HRV_RULE (the last 31 kept beat intervals, rounded, a new value every 15 beats, the first after about 31 beats; within about 1 ms of a chest strap on clean readings): the superseded '31 adjacent-pair differences from B, beat B + 32 + D119' text replaced.
 // FILE VERSION 0.116.0 (6 Dec 2026): stripIdx places a short record (the first, 245 samples) at the END of its second, as the 0.116.0 report strip does (500 - n offset);
 // windowRmssd takes the intervals from the fractional beat times (Result.rrFineMs), so our RMSSD over the strap's window matches the report's HRV method (placement unchanged).
 // FILE VERSION 0.110.1 (4 Dec 2026, F1): trustIn() marks when the heart rate it passes is ours over the strap's window (StrapTrust.In.ourHrWindow) and passes our RMSSD over
@@ -10,7 +16,8 @@ package com.noop.mgecg;
 //   (b) extraBeatRows                result 6 on regular beats: the strap's n1 and HR byte against ours (A603.2, A605.2: on his heart a 6 came from strap double detections)
 //   (c) mapRecords / window          the 118 B / A on the lead-on clock (A604.5: strap ms of stream sample k = 541 + 2k - 2(c - 1), c = first contact run of at least 63 samples)
 //   (d) measureE                     118 E beside ours: mean R-to-S over [6100, 30289) strap ms after a causal 1.5 Hz Q 0.60 high-pass, 40 Hz low-pass, 50 Hz notch (A605.1, M10d)
-//   (e) hrvRows                      strap HRV missing: released at the beat that completes the 31st adjacent pair of accepted intervals from B, B + 32 + D119 (A604.6)
+// was: //   (e) hrvRows                      strap HRV missing: released at the beat that completes the 31st adjacent pair of accepted intervals from B, B + 32 + D119 (A604.6)      // 0.147.0 T2 (was)
+//   (e) hrvRows                      strap HRV missing: StrapBeatCheck.HRV_RULE (the first value about 31 kept intervals after A).      // 0.147.0 T2
 //   (f) qualityDrops                 each quality fall from 3 labelled contact loss (a contact-off sample in that second, A604.4) or other; a contact loss with the wrist moving
 //                                    (R18 accel step > 0.03 g in that second: 89 of 93 contact drops, 2.4 % of steady seconds, X6 finding 8 / I2) is said so
 //   (h) trustIn / headBeats          inputs of B4's StrapTrust (Z1 noise / second lobe, X4 C/E and D/E, X2 undercount, X6 optical) for the trust rows
@@ -40,6 +47,7 @@ final class StrapDecode {
     static final int HR_CODE_MAX = 30;
     /** XR3 row 26e (Y2 I2 range 54-88 ms): slack at B for counting our beats when the lead is inverted. */
     static final double B_SLACK_INV_MS = 64;
+    static final double B_SLACK_MS = 30;      // 0.147.0 S1: R-up leads: our fiducial may sit up to about 27 ms before B (B is 23.2 ms before the lead I apex, 8-ms grid, about 1 ms jitter; ECGX D4): held result-1 n1 equal 163 -> 190 of 224 (was 4 ms)
     /** 0.109.0 (X7-7f; switch added by X7b): a quality fall counts as contact loss also when the next record is contact-off from its first sample (XR1). false = own record only. */
     static final boolean NEXT_REC_OFF = true;
     /** Y2 finding 9 (INFERRED, post hoc, 3 of 4 readings): with a late lead-on of 4 s or more the n1 window ends inside (29514, 29708) lead-on ms; the middle is used. */
@@ -51,7 +59,8 @@ final class StrapDecode {
     static final double OFF_MEDIAN = 0.115; static final int OFF_COUNT_6 = 5;
     /** Strap fiducial against our apex (K4 / R4 constants): lead I R up -18.2 ms, R down (ankle) +8.1 ms. */
     static final double FID_UP_MS = -18.2, FID_DOWN_MS = 8.1;
-    /** A604.6: HRV is released at the beat B + RELEASE_BASE + D119, D119 = (118 n1 - 2) - 119 n2. */
+    // was: /** A604.6: HRV is released at the beat B + RELEASE_BASE + D119, D119 = (118 n1 - 2) - 119 n2. */      // 0.147.0 M2 (was)
+    /** Superseded (A604.6 rule B + 32 + D119; ECGH10B 1: the first value comes about 31 kept intervals after A): kept as a number only. */      // 0.147.0 M2
     static final int RELEASE_BASE = 32;
 
     static final byte HF_OFF = 1, HF_RAIL = 2, HF_FR = 4, HF_NONE = 8;      // headFlag bits
@@ -110,6 +119,7 @@ final class StrapDecode {
     static void mapRecords(EcgR16Analyzer.Strip s, List<byte[]> recs, long firstSeq, int nRec) {
         int[] cnt = new int[nRec], st0 = new int[nRec], off = new int[nRec], q = new int[nRec];
         int[] prog = new int[nRec], res = new int[nRec];      // 0.109.0 (B4)
+        int[] hv147 = new int[nRec], st147 = new int[nRec]; Arrays.fill(hv147, 0xFFFF); Arrays.fill(st147, -1);      // 0.147.0 S3: per record the HRV bytes 29-30 and the state byte 24 (FINAL NIT-5: -1 = a missing record)
         boolean[] firstOff = new boolean[nRec];
         Arrays.fill(st0, -1);
         int headN = (int) (HEAD_S * FS);
@@ -123,6 +133,7 @@ final class StrapDecode {
             if (idx < 0 || idx >= nRec) continue;
             q[(int) idx] = f[21] & 0xff;
             prog[(int) idx] = f[25] & 0xff; res[(int) idx] = f[23] & 0xff;      // 0.109.0 (B4): before the no-samples skip
+            hv147[(int) idx] = (f[29] & 0xff) | ((f[30] & 0xff) << 8); st147[(int) idx] = f[24] & 0xff;      // 0.147.0 S3
             int n = EcgWhoopSpec.r16Count(f);
             if (n <= 0 || st0[(int) idx] >= 0) continue;
             if (lastSeq >= 0 && seq > lastSeq + 1) { k += 500 * (int) Math.min(100, seq - lastSeq - 1); run = 0; }      // a missing record: its second passes on the strap's clock
@@ -146,10 +157,72 @@ final class StrapDecode {
         }
         s.recCount = cnt; s.recStream0 = st0; s.recOff = off; s.recQ = q; s.leadOnC = c;
         s.recProg = prog; s.recRes = res; s.recFirstOff = firstOff;
+        try { int[] pk = hrvPick(resAcross147(res, st147), st147, hv147); HRV_PICK.put(s, pk); s.strapRmssd = pk[0]; } catch (Throwable ignored) { }      // 0.147.0 S3: the strap HRV of the verdict (was the last value of the whole reading); FINAL NIT-5: across missing records
         int used = Math.min(headN, k);
         s.headUv = Arrays.copyOf(head, used); s.headFlag = Arrays.copyOf(hf, used);
     }
 
+    // 0.147.0 S3 begin
+    static final int HRV_NONE = 0, HRV_AT = 1, HRV_AFTER = 2, HRV_RES2 = 3, HRV_LEFT = 4, HRV_NOVERDICT = 5;
+    static final java.util.Map<EcgR16Analyzer.Strip, int[]> HRV_PICK = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<EcgR16Analyzer.Strip, int[]>());
+    static boolean hrvOk(int v) { return v > 0 && v != 0xFFFF; }
+    /** The strap HRV of a reading: {value or -1, source, record, a later value (result 2) or -1, records after the verdict}. Source HRV_AT = in the verdict record; HRV_AFTER = the first value
+     *  after it while the state byte stays 2 (the strap's check still running); HRV_RES2 = a result 2 (its verdict record always holds 65535; a later value is not used); HRV_LEFT = the check
+     *  stopped or contact broke before one came; HRV_NOVERDICT = no verdict: the last value in state 1 or 2 (never state 0, where values reappear after an abort); HRV_NONE = none at all.
+     *  The verdict record = the record where the result byte turns non-zero (StrapTrust.verdictRun). Pure.
+     *  FINAL (REVIEW-CODE-2 NIT-5): st -1 = a record that did not arrive (mapRecords); the search after the verdict passes over it (it ended there, so a later state-2 value was missed). */
+    static int[] hrvPick(int[] res, int[] st, int[] hv) {
+        int n = Math.min(res == null ? 0 : res.length, Math.min(st == null ? 0 : st.length, hv == null ? 0 : hv.length));
+        int[] run = StrapTrust.verdictRun(null, res); int j = run == null ? -1 : run[1];
+        if (j < 0 && n > 0 && res[0] != 0) j = 0;
+        if (j < 0 || j >= n) {
+            int v = -1, k0 = -1; for (int k = 0; k < n; k++) if ((st[k] == 1 || st[k] == 2) && hrvOk(hv[k])) { v = hv[k]; k0 = k; }
+            return new int[] { v, v > 0 ? HRV_NOVERDICT : HRV_NONE, k0, -1, -1 };
+        }
+        if (res[j] == 2) { int later = -1; for (int k = j + 1; k < n && (st[k] == 2 || st[k] == -1); k++) if (st[k] == 2 && hrvOk(hv[k])) { later = hv[k]; break; } return new int[] { -1, HRV_RES2, j, later, -1 }; }
+        if (hrvOk(hv[j])) return new int[] { hv[j], HRV_AT, j, -1, 0 };
+        for (int k = j + 1; k < n && (st[k] == 2 || st[k] == -1); k++) if (st[k] == 2 && hrvOk(hv[k])) return new int[] { hv[k], HRV_AFTER, k, -1, k - j };      // FINAL NIT-5: a missing record (-1) is passed over, not an end
+        return new int[] { -1, HRV_LEFT, j, -1, -1 };
+    }
+    /** FINAL (REVIEW-CODE-2 NIT-5): the result bytes for hrvPick with a missing record (st -1) carrying the one before it, so a gap after the verdict is not read as a new verdict
+     *  (StrapTrust.verdictRun takes the last change to a non-zero result); s.recRes keeps the bytes as they came. Pure. */
+    static int[] resAcross147(int[] res, int[] st) {
+        if (res == null) return null; int[] o = res.clone();
+        for (int k = 1; k < o.length && st != null && k < st.length; k++) if (st[k] == -1) o[k] = o[k - 1];
+        return o;
+    }
+    /** The pick mapRecords made for this strip, or null (a strip built another way). */
+    static int[] hrvPick(EcgR16Analyzer.Strip s) { return s == null ? null : HRV_PICK.get(s); }
+    /** Words for where the shown strap HRV came from ("" for none). */
+    static String hrvSource(int[] pk) {
+        if (pk == null) return "";
+        switch (pk[1]) {
+            case HRV_AT: return "the value in its verdict record";
+            case HRV_AFTER: return "its first value after the verdict (" + pk[4] + " s later, its check still running)";
+            case HRV_RES2: return pk[3] > 0 ? "not released with its unreadable verdict (65535 there); it sent " + pk[3] + " ms afterwards, which is not used" : "not released with its unreadable verdict (65535 there)";
+            case HRV_LEFT: return "not released: its check stopped or contact broke after the verdict before a value came";
+            case HRV_NOVERDICT: return "the last value it sent before the reading stopped (no verdict)";
+            default: return "";
+        }
+    }
+    /** K7 (INFERRED wording): true when one of our early beats (RhythmRule timing) lies inside the strap's last 31 kept intervals before the record the shown HRV came from
+     *  (they end at least 0.7 s before that record's end; 33 median intervals back, for the intervals it left out). An early beat inside them can raise it (11 -> 50 ms on one reading). Never throws. */
+    static boolean earlyInHrvWindow(EcgR16Analyzer.Strip s, EcgR16Analyzer.Result r) {
+        try {
+            int[] pk = hrvPick(s);
+            if (pk == null || pk[0] <= 0 || pk[2] < 0 || r == null || r.timing == null || r.timing.early == null || r.rrTimeS == null || r.rrMs == null || r.rrMs.length < 5) return false;
+            int stripRecs = s.rawUv == null ? 0 : s.rawUv.length / FS;
+            int off = r.settleDroppedS > 0 && r.secondStates != null ? stripRecs - r.secondStates.length : 0;
+            double[] rr = r.rrMs.clone(); Arrays.sort(rr); double med = rr[rr.length / 2] / 1000.0;
+            double te = pk[2] + 1 - 0.7, ts = te - 33 * med;
+            for (double e : RhythmRule.earlyTimes(r.timing.early, r.rrTimeS)) { double t = e + off; if (t >= ts && t <= te) return true; }
+            return false;
+        } catch (Throwable t) { return false; }
+    }
+    /** Review NIT 6: the beat (counted from B) at which the strap's first HRV value can come: A + 31 kept intervals; beatsBA = beats from B to A (-1 unknown: A taken as B + 1). One helper for both cards. */
+    static int hrvNeed147(int beatsBA) { return (beatsBA > 0 ? beatsBA : 1) + 31; }
+    static final String K7_NOTE = "the strap's HRV may be raised by an early beat inside its window (one early beat lifted it from 11 to 50 ms on one reading)";
+    // 0.147.0 S3 end
     /** Strap ms (118 clock) of stream sample k for lead-on index c. */
     static double strapMs(double k, int c) { return MS0 + 2.0 * k - 2.0 * (Math.max(1, c) - 1); }
     /** Stream sample of strap ms t for lead-on index c. */
@@ -188,6 +261,7 @@ final class StrapDecode {
             w.c = s.leadOnC; w.shiftMs = w.c >= 1 ? -2.0 * (w.c - 1) : 0;
             if (w.c < 1) { w.why = "no contact run of " + LEADON_RUN + " samples in the record"; return w; }
             if (e == null) { w.why = "no event 118"; return w; }
+            if (!e.done()) { w.why = "the strap's window " + e.endText(); return w; }      // 0.147.0 M3: stopped / failed (b39 0 / 3): its B, n1 and E are not a finished window
             if (e.noBeats) { w.why = "the strap found no beats"; return w; }
             w.bMs = e.b; w.aMs = e.a;
             try { measureOptical(w, s); } catch (Throwable ignored) { }      // (g) needs only B and c
@@ -210,7 +284,8 @@ final class StrapDecode {
             w.iB = nearest(w.fidMs, e.b); if (w.iB >= 0) w.dB = w.fidMs[w.iB] - e.b;
             if (e.a != 0xFFFFFFFFL) { w.iA = nearest(w.fidMs, e.a); if (w.iA >= 0) w.dA = w.fidMs[w.iA] - e.a; }
             // n1: beats in [B, 30289) (A602.2); half a tick of slack at B
-            final double bSlack = inverted ? B_SLACK_INV_MS : 4;      // XR3 26e: on R-down leads the strap's B sits 56-64 ms after our fiducial (later lobe) in 3 of 12
+            // was: final double bSlack = inverted ? B_SLACK_INV_MS : 4;      // XR3 26e: on R-down leads the strap's B sits 56-64 ms after our fiducial (later lobe) in 3 of 12      // 0.147.0 S1 (was)
+            final double bSlack = inverted ? B_SLACK_INV_MS : B_SLACK_MS;      // 0.147.0 S1: 30 ms on R-up leads (was 4: beat B lost in 32 of 224 result-1 readings); n1, HR its way and the off count alike
             double n1End = n1EndMs(w.c);
             int n1 = 0; for (double t : w.fidMs) if (t >= e.b - bSlack && t < n1End) n1++;
             w.n1 = z < n && strapMs(z, w.c) < n1End ? -1 : n1;      // a stretch that ends inside the window gives no count
@@ -299,15 +374,20 @@ final class StrapDecode {
 
     static final String[] REASON = { "low amplitude", "significant noise", "unstable signal", "not enough data" };
     static final String[] REASON_WORDS = {
-        "the beats were too small for it: press the fingertip a little more firmly, or moisten the skin",
+        // was: "the beats were too small for it: press the fingertip a little more firmly, or moisten the skin",      // 0.147.0 S9 (was)
+        "the beats were too small against the noise: small beats are common on the wrist before evening (pressing harder does not make them bigger); try later in the day or another placement",      // 0.147.0 S9 (ECGCONTACT D1 / D5)
         "too much noise between the beats: rest the forearm, relax the hand and keep still",
         "the signal kept changing: hold still with steady, even contact",
         "it did not get enough beats in its window: keep contact unbroken for the whole first minute" };
     static final String[] REASON_RESEARCH = {
-        "Set when the median per-second 5-25 Hz peak stays under about 126 uV",
-        "Set when the smallest beat is under about 53 times the 12-40 Hz derivative background; fast rates also involved",
-        "Seen on lab inputs (broadband SNR under about 6.4); missed both natural ankle readings",
-        "N = 0, no quality 3, sparse large events or no strap detections" };
+        // was: "Set when the median per-second 5-25 Hz peak stays under about 126 uV",      // 0.147.0 S9 (was)
+        // was: "Set when the smallest beat is under about 53 times the 12-40 Hz derivative background; fast rates also involved",      // 0.147.0 S9 (was)
+        // was: "Seen on lab inputs (broadband SNR under about 6.4); missed both natural ankle readings",      // 0.147.0 S9 (was)
+        // was: "N = 0, no quality 3, sparse large events or no strap detections" };      // 0.147.0 S9 (was)
+        "Likely set when the median 5-25 Hz swing of its last 30 s stays under about 176 uV (seen clear at 254 uV and above; 355 of 355 held readings, INFERRED)",      // 0.147.0 S9 (ECGSTAT 1)
+        "Not settled; best guess so far: its smallest beat C at or under about 585 uV (94 % of held readings)",      // 0.147.0 S9
+        "Not settled; best guess so far: 8 or fewer accepted intervals (n2; 93 % of held readings)",      // 0.147.0 S9
+        "Not settled; best guess so far: its beats in the window under about a fifth of N (n1 / N at or under 0.21; 98 % of held readings)" };      // 0.147.0 S9
 
     /** One line for the reading page: empty unless the strap said 2. */
     static String verdictWhy(int code, int mask) {
@@ -324,11 +404,13 @@ final class StrapDecode {
     static List<String[]> reasonRows(int code, int mask) {
         List<String[]> o = new ArrayList<>();
         if (code != 2) return o;
-        if (mask <= 0) { o.add(new String[] { "Why unreadable", "no reason bit set (byte 26 = 0; on 181 of 181 earlier verdicts a 2 always came with a bit, so this is new)" }); return o; }
+        // was: if (mask <= 0) { o.add(new String[] { "Why unreadable", "no reason bit set (byte 26 = 0; on 181 of 181 earlier verdicts a 2 always came with a bit, so this is new)" }); return o; }      // 0.147.0 M2 (was)
+        if (mask <= 0) { o.add(new String[] { "Why unreadable", "no reason bit set (byte 26 = 0; a 2 has always come with a reason bit so far, so this is new)" }); return o; }      // 0.147.0 M2 (audit text S5: no stale count)
         for (int i = 0; i < 4; i++) if ((mask & (1 << i)) != 0)
             o.add(new String[] { "Why unreadable: " + REASON[i], REASON_WORDS[i] + ". Bit " + i + " of byte 26 (named in OpenStrap labrador.dart, rev21 s100.1); " + REASON_RESEARCH[i] + "." });
         if ((mask & ~15) != 0) o.add(new String[] { "Why unreadable: other bits", "0x" + Integer.toHexString(mask & ~15) + " (never seen before)" });
-        o.add(new String[] { "Which run the reasons describe", "the strap's LAST 30 s analysis run; after a contact reset that run starts later than the window of events 118 / 119 (in 16 of 29 result-2 readings). Its verdict record always carries heart rate 0 and HRV 65535 (29 of 29); an HRV shown elsewhere comes from an earlier record." });
+        // was: o.add(new String[] { "Which run the reasons describe", "the strap's LAST 30 s analysis run; after a contact reset that run starts later than the window of events 118 / 119 (in 16 of 29 result-2 readings). Its verdict record always carries heart rate 0 and HRV 65535 (29 of 29); an HRV shown elsewhere comes from an earlier record." });      // 0.147.0 M2 (was)
+        o.add(new String[] { "Which run the reasons describe", "the strap's LAST 30 s analysis run; after a contact reset that run starts later than the window of events 118 / 119. Its verdict record always carries heart rate 0 and HRV 65535 (479 of 479 and 93 of 93 held verdicts); a value it sends later, after the verdict (27 of 93), is not used here." });      // 0.147.0 M2 (S3: later, not earlier)
         return o;
     }
 
@@ -379,11 +461,13 @@ final class StrapDecode {
         long extra = w.n1 >= 0 ? e.n1 - w.n1 : Long.MIN_VALUE;
         String hrPart = strapHr > 0 && !Double.isNaN(w.hr) ? String.format(L, "; its heart rate %d against our %.0f bpm over the same span (%+.1f)", strapHr, w.hr, strapHr - w.hr) : "";
         int kind = countKind(extra, strapHr, w);
-        if (StrapTrust.EXTRA_WORD_RULE && kind == 2 && extra == 1 && !(e.e > 0 && e.e != 0xFFFF && e.c >= 0 && e.c / (double) e.e < StrapTrust.CE_EXTRA)) kind = 1;      // 0.109.0 (X7b-5c): +1 needs C / E < 0.85
+        // was: if (StrapTrust.EXTRA_WORD_RULE && kind == 2 && extra == 1 && !(e.e > 0 && e.e != 0xFFFF && e.c >= 0 && e.c / (double) e.e < StrapTrust.CE_EXTRA)) kind = 1;      // 0.109.0 (X7b-5c): +1 needs C / E < 0.85      // 0.147.0 M3 (was)
+        if (StrapTrust.EXTRA_WORD_RULE && kind == 2 && extra == 1 && !(e.ampReal147() && e.c >= 0 && e.c / (double) e.e < StrapTrust.CE_EXTRA)) kind = 1;      // 0.147.0 M3: C / E only from a real E (FINAL S-1: whatever N)
         if (kind == 2) {
             o.add(new String[] { "Inconclusive (6) on regular beats", String.format(L, "the strap counted %d more beat%s than we found: n1 %d where we found %d in its window%s. Our beats there were regular (%d of %d intervals off the median by more than %.1f %%; its decoded rule needs about %d). Our rhythm reading: %s.",
                     extra, extra == 1 ? "" : "s", e.n1, w.n1, hrPart, w.offCount, w.offOf, 100 * OFF_MEDIAN, OFF_COUNT_6, ourRhythm(r)) });
-            o.add(new String[] { "Why that gives a 6", "each extra detection splits a beat gap into two that are off the median; about 5 such gaps give a 6 (the registered form of this rule failed its held-out test, 62 of 74). On his heart with an H10, 3 of the 4 result-6 readings had strap n1 above the H10 count (the 4th was a strap miss). Where in the beat the extras sit is not settled." });
+            // was: o.add(new String[] { "Why that gives a 6", "each extra detection splits a beat gap into two that are off the median; about 5 such gaps give a 6 (the registered form of this rule failed its held-out test, 62 of 74). On his heart with an H10, 3 of the 4 result-6 readings had strap n1 above the H10 count (the 4th was a strap miss). Where in the beat the extras sit is not settled." });      // 0.147.0 C2 (was)
+            o.add(new String[] { "Why that gives a 6", "each extra detection splits a beat gap into two that are off the median; about 5 such gaps give a 6 (the registered form of this rule failed its held-out test, 62 of 74). On your heart with an H10, 3 of the 4 result-6 readings had strap n1 above the H10 count (the 4th was a strap miss). Where in the beat the extras sit is not settled." });      // 0.147.0 C2: second person
         } else if (kind == -2) {
             o.add(new String[] { "Inconclusive (6) on regular beats", String.format(L, "our beats there were regular (%d of %d intervals off the median by more than %.1f %%) but the strap counted FEWER beats than we did (n1 %d, ours %d)%s: it missed %d, and each miss makes a long gap (a strap miss, as 1793996623). Our rhythm reading: %s.",
                     w.offCount, w.offOf, 100 * OFF_MEDIAN, e.n1, w.n1, hrPart, -extra, ourRhythm(r)) });
@@ -431,10 +515,12 @@ final class StrapDecode {
         o.add(new String[] { "First beat the strap used (B)", String.format(L, "%.2f s after the first sample (B = %d ms on the strap's clock)%s", bFirst, e.b, bOurs) });
         if (e.a != 0xFFFFFFFFL) {
             String aOurs = w.iA >= 0 && Math.abs(w.dA) <= 40 ? String.format(L, "; our beat %d, %+.0f ms", w.iA + 1, w.dA) : "";
-            o.add(new String[] { "First accepted interval ends (A)", String.format(L, "%.2f s after the first sample, %.0f ms after B (A = the end of the first ACCEPTED interval; a skip is a run of leading drops)%s", (e.a - MS0 - w.shiftMs) / 1000.0, (double) (e.a - e.b), aOurs) });
+            // was: o.add(new String[] { "First accepted interval ends (A)", String.format(L, "%.2f s after the first sample, %.0f ms after B (A = the end of the first ACCEPTED interval; a skip is a run of leading drops)%s", (e.a - MS0 - w.shiftMs) / 1000.0, (double) (e.a - e.b), aOurs) });      // 0.147.0 C3 (was)
+            o.add(new String[] { "First accepted interval ends (A)", String.format(L, "%.2f s after the first sample, %.0f ms after B (A = likely the end of the first ACCEPTED interval; a skip is a run of leading drops)%s", (e.a - MS0 - w.shiftMs) / 1000.0, (double) (e.a - e.b), aOurs) });      // 0.147.0 C3: INFERRED, so 'likely'
         }
         if (w.ok && w.n1 >= 0) o.add(new String[] { "Beats in its window, strap / ours", String.format(L, "n1 %d / %d (B to %.1f s on its clock; %+d)", e.n1, w.n1, n1EndMs(w.c) / 1000.0, e.n1 - w.n1) });
-        if (w.ok && !Double.isNaN(w.hr)) o.add(new String[] { "Heart rate its way", String.format(L, "ours %.1f bpm = 60000 / mean beat gap from B to B + 29 s (%d beats; the strap's HR byte follows this rule, exact 50 of 51)", w.hr, w.hrBeats) });
+        // was: if (w.ok && !Double.isNaN(w.hr)) o.add(new String[] { "Heart rate its way", String.format(L, "ours %.1f bpm = 60000 / mean beat gap from B to B + 29 s (%d beats; the strap's HR byte follows this rule, exact 50 of 51)", w.hr, w.hrBeats) });      // 0.147.0 S2 (was)
+        if (w.ok && !Double.isNaN(w.hr)) o.add(new String[] { "Heart rate its way", String.format(L, "ours %.1f bpm = 60000 / mean beat gap from B to B + 29 s (%d beats). The strap's heart-rate byte matched this rule exactly in 191 of 227 result-1 readings (1 of 43 result 6); it covers the last 30 s before its verdict, which after a progress reset is a different span", w.hr, w.hrBeats) });      // 0.147.0 S2: the held numbers, not 'exact 50 of 51'
         if (!w.ok && !w.why.isEmpty()) o.add(new String[] { "Our beats in its window", "not compared: " + w.why });
         return o;
     }
@@ -443,10 +529,13 @@ final class StrapDecode {
 
     static List<String[]> eRows(StrapBeatCheck.Ev118 e, Win w) {
         List<String[]> o = new ArrayList<>();
-        if (e == null || e.noBeats || e.e <= 0 || e.e == 0xFFFF) return o;
+        // was: if (e == null || e.noBeats || e.e <= 0 || e.e == 0xFFFF) return o;      // 0.147.0 M3 (was)
+        if (e == null || !e.ampReal147()) return o;      // 0.147.0 M3: a complete window with a real E only (stopped 0x8000, failed / no beats 0x7FFF are placeholders); FINAL S-1: whatever N
         Locale L = Locale.UK;
-        String ours = w != null && !Double.isNaN(w.eUv) ? String.format(L, "; ours the strap's way %.0f uV (%d beats, %+.1f %%); C / D (smallest / largest beat) strap %d / %d, ours %.0f / %.0f", w.eUv, w.eBeats, 100 * (w.eUv / e.e - 1), e.c, e.d, w.cUv, w.dUv) : "; ours not measured";
-        o.add(new String[] { "The strap's beat height (E)", String.format(L, "%d uV = the MEAN R-trough-to-S-peak height of its beats over 6.1-30.3 s after a 1.5 Hz high-pass%s. Clean readings agree within 1 %% (18 of 18); a gap over 3 %% has always been a different beat set (21 of 21).", e.e, ours) });
+        // was: String ours = w != null && !Double.isNaN(w.eUv) ? String.format(L, "; ours the strap's way %.0f uV (%d beats, %+.1f %%); C / D (smallest / largest beat) strap %d / %d, ours %.0f / %.0f", w.eUv, w.eBeats, 100 * (w.eUv / e.e - 1), e.c, e.d, w.cUv, w.dUv) : "; ours not measured";      // 0.147.0 S4 (was)
+        String ours = w != null && !Double.isNaN(w.eUv) ? String.format(L, "; ours the strap's way %.0f uV (the mean of %d beats; on held readings our mean agreed within 1 %% more often than our median, 196 vs 158 of 361; %+.1f %%); C / D (smallest / largest beat) strap %d / %d, ours %.0f / %.0f", w.eUv, w.eBeats, 100 * (w.eUv / e.e - 1), e.c, e.d, w.cUv, w.dUv) : "; ours not measured";      // 0.147.0 S4
+        // was: o.add(new String[] { "The strap's beat height (E)", String.format(L, "%d uV = the MEAN R-trough-to-S-peak height of its beats over 6.1-30.3 s after a 1.5 Hz high-pass%s. Clean readings agree within 1 %% (18 of 18); a gap over 3 %% has always been a different beat set (21 of 21).", e.e, ours) });      // 0.147.0 S4 (was)
+        o.add(new String[] { "The strap's beat height (E)", String.format(L, "%d uV = the TYPICAL R-trough-to-S-peak height of its beats over 6.1-30.3 s after a 1.5 Hz high-pass (the median in the settled decode)%s. Clean readings agree within 1 %% (18 of 18); a gap over 3 %% has always been a different beat set (21 of 21).", e.e, ours) });      // 0.147.0 S4: typical (median), not the mean
         return o;
     }
 
@@ -455,11 +544,16 @@ final class StrapDecode {
     static List<String[]> hrvRows(int strapRmssd, StrapBeatCheck.Ev118 e, StrapBeatCheck.Ev119 e9, Win w, double recordS) {
         List<String[]> o = new ArrayList<>();
         Locale L = Locale.UK;
-        if (strapRmssd > 0) { o.add(new String[] { "Strap HRV", strapRmssd + " ms (RMSSD of 31 adjacent-pair differences of its accepted intervals, released at beat B + 32 + D119)" }); return o; }
-        if (e == null || e.noBeats) { o.add(new String[] { "Strap HRV", "not released (65535): the strap found no first beat B" }); return o; }
+        // was: if (strapRmssd > 0) { o.add(new String[] { "Strap HRV", strapRmssd + " ms (RMSSD of 31 adjacent-pair differences of its accepted intervals, released at beat B + 32 + D119)" }); return o; }      // 0.147.0 T2 (was)
+        if (strapRmssd > 0) { o.add(new String[] { "Strap HRV", strapRmssd + " ms (" + StrapBeatCheck.HRV_RULE + ")" }); return o; }      // 0.147.0 T2: the superseded rule text replaced (ECGH10B 1)
+        // was: if (e == null || e.noBeats) { o.add(new String[] { "Strap HRV", "not released (65535): the strap found no first beat B" }); return o; }      // 0.147.0 M2 (was)
+        if (e != null && !e.done()) { o.add(new String[] { "Strap HRV", "not released (65535): the strap's window " + e.endText() }); return o; }      // 0.147.0 M2: stopped / failed first
+        if (e == null || e.noBeats) { o.add(new String[] { "Strap HRV", "not released (65535): " + (e == null ? "no event 118 to say why" : "the strap found no first beat B") }); return o; }      // 0.147.0 M2
         int d119 = e9 == null ? 0 : (int) ((e.n1 - 2) - e9.n2);
-        int need = RELEASE_BASE + Math.max(0, d119);
-        String rule = String.format(L, "it is released at the beat that completes the 31st ADJACENT PAIR of accepted intervals counted from B: beat B + 32 + D119, D119 = (118 n1 - 2) - 119 n2 = %s (each dropped interval costs two pairs; never early in 75)", e9 == null ? "unknown (no event 119), taken as 0" : String.valueOf(d119));
+        // was: int need = RELEASE_BASE + Math.max(0, d119);      // 0.147.0 T2 (was)
+        int need = hrvNeed147(w != null && w.ok && w.iA > w.iB && w.iB >= 0 ? w.iA - w.iB : -1);      // 0.147.0 T2: the first value about 31 kept intervals after A (one helper with StrapTrust, review NIT 6)
+        // was: String rule = String.format(L, "it is released at the beat that completes the 31st ADJACENT PAIR of accepted intervals counted from B: beat B + 32 + D119, D119 = (118 n1 - 2) - 119 n2 = %s (each dropped interval costs two pairs; never early in 75)", e9 == null ? "unknown (no event 119), taken as 0" : String.valueOf(d119));      // 0.147.0 T2 (was)
+        String rule = "the first value comes about 31 kept beat intervals after A, the end of its first accepted interval (" + StrapBeatCheck.HRV_RULE + "; D119 = " + (e9 == null ? "unknown, no event 119" : String.valueOf(d119)) + ", what it counts is OPEN)";      // 0.147.0 T2: the first value about 31 kept intervals after A (D119 only as a number)
         String where;
         if (w != null && w.ok && w.iB >= 0) {
             int after = w.beatK.length - 1 - w.iB;
@@ -482,7 +576,9 @@ final class StrapDecode {
             o.addAll(extraBeatRows(code, s.strapHr, c.e118, c.win, r));
             o.addAll(clockRows(c.e118, c.win));
             o.addAll(eRows(c.e118, c.win));
-            o.addAll(hrvRows(c.strapRmssd, c.e118, c.e119, c.win, s.rawUv.length / (double) FS));
+            // was: o.addAll(hrvRows(c.strapRmssd, c.e118, c.e119, c.win, s.rawUv.length / (double) FS));      // 0.147.0 S3 (was)
+            int[] pk147 = hrvPick(s); if (pk147 != null && (pk147[1] == HRV_RES2 || pk147[1] == HRV_LEFT)) o.add(new String[] { "Strap HRV", hrvSource(pk147) + "." }); else o.addAll(hrvRows(c.strapRmssd, c.e118, c.e119, c.win, s.rawUv.length / (double) FS));      // 0.147.0 S3: result 2 / check ended first: one consistent line
+            if (c.strapRmssd > 0 && earlyInHrvWindow(s, r)) o.add(new String[] { "Strap HRV and early beats", Character.toUpperCase(K7_NOTE.charAt(0)) + K7_NOTE.substring(1) + "." });      // 0.147.0 K7
             o.addAll(dropRows(s));
         } catch (Throwable t) { o.add(new String[] { "Strap verdict explained", "not available (" + t.getClass().getSimpleName() + ")" }); }
         return o;
@@ -523,11 +619,13 @@ final class StrapDecode {
             if (s == null) return in;
             in.result = s.strapResult; in.mask = s.strapMask; in.hrByte = s.strapHr; in.hrvByte = s.strapRmssd; in.leadOnC = s.leadOnC;
             if (s.strapHr >= 0 && s.strapHr < HR_CODE_MAX) { in.hrByte = -1; in.hrvByte = -1; }      // X7: HR byte 1 = the strap's 'too slow' code, not a rate (A602.2; LabD 27 / 28 result 3, HR byte 1, HRV 1-2)
-            if (c != null && c.e118 != null) { StrapBeatCheck.Ev118 e = c.e118; in.has118 = true; in.a = e.a; in.b = e.b; in.c = e.c; in.d = e.d; in.e = e.e; in.n = e.n; in.n1 = e.n1; in.n2 = e.n2; }
+            // was: if (c != null && c.e118 != null) { StrapBeatCheck.Ev118 e = c.e118; in.has118 = true; in.a = e.a; in.b = e.b; in.c = e.c; in.d = e.d; in.e = e.e; in.n = e.n; in.n1 = e.n1; in.n2 = e.n2; }      // 0.147.0 M3 (was)
+            if (c != null && c.e118 != null) { StrapBeatCheck.Ev118 e = c.e118; in.end118 = e.end; in.secs118 = e.secs; if (e.done()) { in.has118 = true; in.a = e.a; in.b = e.b; in.n = e.n; in.n1 = e.n1; in.n2 = e.n2; if (e.ampReal147()) { in.c = e.c; in.d = e.d; in.e = e.e; } } }      // 0.147.0 M3: a complete window only; C / D / E only when E is real (FINAL S-1: whatever N, so C / E is judged on an N = 0 window too)
             if (c != null && c.e119 != null) { in.has119 = true; in.n119 = c.e119.n; in.n1x119 = c.e119.n1; in.n2x119 = c.e119.n2; }
             Win w = c == null ? null : c.win;
             if (w != null) { in.optHr = w.optHr; in.optCv = w.optCv; in.optN = w.optN; }
             if (w != null && w.ok) { in.ourN1 = w.n1; in.ourHr = w.hr; in.ourHrWindow = !Double.isNaN(w.hr); if (w.iB >= 0) in.ourBeatsAfterB = w.beatK.length - 1 - w.iB; }      // 0.110.1 (F1): ourHrWindow
+            if (w != null && w.ok && w.iB >= 0 && w.iA > w.iB) in.beatsBA147 = w.iA - w.iB;      // 0.147.0 M2 (review NIT 6): beats from B to A for the HRV words
             if (w != null && w.ok && r != null) { double[] wr = windowRmssd(s, w, r); in.ourRmssdWin = wr[0]; in.ourRmssdWinPairs = (int) wr[1]; }      // 0.110.1 (F1): StrapTrust HRV sign
             if (Double.isNaN(in.ourHr) && r != null) in.ourHr = r.hr;
             if (r != null) in.noHeart = r.notHeart != null || Double.isNaN(EcgReport.reportHr(r));      // 0.109.0 round 3 (X7d, StrapTrust.HEADLINE_NEEDS_HEART)

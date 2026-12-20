@@ -8,6 +8,7 @@ package com.noop.mgecg;
 //   reading for the survivor; the next agreeing reading settles it). Each T row carries its flag in the note (I = may support, U = not); replay() honours it (rows without a flag
 //   are judged again from the replayed state). DELTA (review D3): narrow() (AFRULE) follows the same rule: a family gains support only when the reading drops every other live
 //   family (or it is the only one live), with the same I / U note on its N rows, honoured by replay().
+// FILE VERSION 0.147.0 (19 Dec 2026): (L2) seeded() adds the items of the ECGLAB / ECGH10B designs (l2Items: SEARCHB, HRVWIN, HRBYTE, D119, HRVP); the 0.146.0 items are unchanged.
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -88,9 +89,23 @@ final class HypothesisBank {
         String[][] ids = { { "ID119_N", "119 u32@1 = 118 N" }, { "ID119_N1", "119 u32@5 = max(118 n1 - 1, 0)" }, { "ID119_F13", "119 f32@13 = 100 u32@5 / N" }, { "ID119_F17", "119 f32@17 = 100 u32@9 / N" },
                            { "ID119_Q", "119 q0..q3 = quality counts of the 30 frames after the first frame with samples" }, { "ID118_8MS", "118 A and B multiples of 8 ms" } };
         for (String[] x : ids) { Item it = b.add(new Item(x[0], x[1], "", false, false)); it.cands.add(new Cand("HOLDS", Double.NaN, Double.NaN)); }
+        l2Items(b);      // 0.147.0 L2: the items the ECGLAB / ECGH10B designs test
         return b;
     }
     private Item add(Item it) { items.put(it.id, it); return it; }
+    // 0.147.0 L2 begin
+    /** 0.147.0 L2: items of the ECGLAB D4 / ECGH10B designs (EcgDesigns.l2()) not in the 0.146.0 seeds: SEARCHB (A - B = 1.12 RR or RR + 103 ms), HRVWIN (the HRV byte's window of
+     *  kept pairs), HRBYTE (the heart-rate byte's rule and window), D119 (what event 119's drop count counts), HRVP (the RR-RATIO family of the HRV filter, ECGH10B, OBSERVED-favoured:
+     *  an RR dropped iff |RR - last kept RR| > p x last kept RR, p in [0.25, 0.33) in bins of 0.01), the rival of HRVF (the PAIR family, ECGLAB: a pair kept iff |dRR| <= f x median);
+     *  the HRV-filter designs list both, so a reading can split them. DET, REFR, HRVF, RES6, NRULE, G7T and AFRULE are the 0.146.0 items. All OPEN. */
+    static void l2Items(HypothesisBank b) {
+        Item sb = b.add(new Item("SEARCHB", "search-back: A - B after a small 2nd beat", "ms", false, false)); sb.cands.add(new Cand("RR112", Double.NaN, Double.NaN)); sb.cands.add(new Cand("RRP103", Double.NaN, Double.NaN));
+        Item hw = b.add(new Item("HRVWIN", "HRV byte window (kept pairs)", "pairs", false, false)); for (int p : new int[] { 29, 30, 31 }) hw.cands.add(new Cand("P" + p, p, p));
+        Item hb = b.add(new Item("HRBYTE", "heart-rate byte rule", "bpm", false, false)); for (String c : new String[] { "ROUND_MEAN_B29", "ROUND_MEAN_N1", "FLOOR_MEAN_B29" }) hb.cands.add(new Cand(c, Double.NaN, Double.NaN));
+        Item d1 = b.add(new Item("D119", "event 119 drop count", "count", false, false)); for (String c : new String[] { "OFF_RR", "OFF_PAIR", "SHORT_ONLY" }) d1.cands.add(new Cand(c, Double.NaN, Double.NaN));
+        Item hp = b.add(new Item("HRVP", "HRV filter, RR-ratio family (ECGH10B): an RR dropped iff |RR - last kept RR| > p x last kept RR", "ratio", true, false)); bins(hp, 0.25, 0.33, 0.01, "p_%.2f-%.2f");      // audit L2: the rival of HRVF's pair family
+    }
+    // 0.147.0 L2 end
     private static void bins(Item it, double lo, double hi, double step, String fmt) {
         int n = (int) Math.round((hi - lo) / step); for (int i = 0; i < n; i++) { double a = lo + i * step, z = lo + (i + 1) * step; it.cands.add(new Cand(String.format(Locale.US, fmt, a, z), a, z)); }
     }

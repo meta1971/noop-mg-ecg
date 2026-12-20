@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (M1) a reading whose Baseline numbers meet LabMark's test-signal rule (RMSSD 2 ms or less over 30 or more pairs) also goes to the Lab shelf, badge LAB (ReadingsIndex.markLab147, before stamp()); the time and strap rules stay in stamp().
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): NEW. The rows of the Readings page, built from what the app already holds, off the main thread and kept:
 //   the report files ecg_report_<s>.html (late tails left out, HealthModel's rule) and their heads (ecg-grade, ecg-hr, ecg-rhythm, ecg-sum, ecg-sum1; each head read once, cached by
 //   name|time|length as HealthModel does); QTc Fridericia and R from BaselineStore (the store behind 'your usual': the 0.117.0 tags or the report text, R re-based to the scale in use
@@ -82,6 +83,7 @@ final class ReadingsData {
                 it.cuffBefore = ReadingsIndex.cuffPair(nt.get("bp_before")); it.cuffAfter = ReadingsIndex.cuffPair(nt.get("bp_after"));
                 Baseline.Reading br = bs.get(ts);
                 if (br != null) { it.qtcF = br.val(Baseline.QTC); double r = br.val(Baseline.R); it.rMv = Double.isNaN(r) ? Double.NaN : r / 1000.0; }
+                ReadingsIndex.markLab147(it, br);      // 0.147.0 M1: the test-signal rule through the reading's Baseline numbers (FIX-B NEEDS, applied at the merge)
                 out.add(ReadingsIndex.stamp(it, tz));
             } catch (Throwable ignored) { }
         }

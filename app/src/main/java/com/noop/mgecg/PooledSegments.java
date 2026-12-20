@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL BAT, main session, 20 Dec) labOut147: a reading with the note 'bat_design' (ECG design battery session) is left out of the pooled card.
+// FILE VERSION 0.147.0 (19 Dec 2026): (S7, PR) the pooled QT row carries the wrist lead's QT note (15-25 ms longer than a chest strap, EcgReport.QT_WRIST_NOTE); the PR lower bound says the lead reads PR short.
+// FILE VERSION 0.147.0 (19 Dec 2026): (M1) the pooled card leaves out readings that are not his heart at rest: addReading skips a Lab S or guided run (reading note run), a reading in a LabMark time block or strap rule, and a test signal (RMSSD <= 2 ms over >= 30 pairs of its own beats); summarize skips stored lines in a LabMark time block or strap rule (lines pooled before 0.147.0).
 import android.content.Context;
 
 import java.io.BufferedReader;
@@ -73,6 +76,7 @@ public final class PooledSegments {
         try {
             Reading r = extract(s);
             if (r == null) return;
+            if (labOut147(c, s)) return;      // 0.147.0 M1: not his heart at rest (run note, LabMark time / strap rule, test signal)
             r.tag = c.getSharedPreferences("labrador_ecg_control", Context.MODE_PRIVATE).getString("reading_tag", "");
             if (r.tag == null) r.tag = "";
             List<Reading> all = load(c);
@@ -240,11 +244,29 @@ public final class PooledSegments {
 
     // ------------------------------------------------------------------ pooled measurement (pure)
 
+    // 0.147.0 M1 begin
+    /** 0.147.0 M1: true for a reading the pooled card must not take: a Lab S or guided run (note run), a LabMark time block or strap rule on this app's copy, or a test signal (RMSSD <= 2 ms over >= 30 pairs of its beats). */
+    static boolean labOut147(Context c, EcgR16Analyzer.Strip s) {
+        String run = ""; boolean bat = false;
+        try { java.util.Map<String, String> n = ReadingNotes.forReading(c.getExternalFilesDir(null), s.startUnix); String v = n.get("run"); run = v == null ? "" : v.trim(); bat = !LabMark.whyNotes(n).isEmpty(); } catch (Throwable ignored) { }      // FINAL BAT: a battery session's reading too
+        return bat || labOut147(run, BaselineStore.appCopy(), s.startUnix, s.beats);
+    }
+    /** Pure: run = the reading note run; beats = sample indices at 500 Hz. */
+    static boolean labOut147(String run, String copy, long unix, int[] beats) {
+        if (run != null && (run.trim().startsWith("S") || Baseline.provoked(run))) return true;
+        double[] ms = new double[beats == null ? 0 : beats.length]; for (int i = 0; i < ms.length; i++) ms[i] = beats[i] * 1000.0 / FS;
+        double[] h = LabMark.rmssdOf(ms);
+        return !LabMark.why(copy, unix, h[0], h[1]).isEmpty();
+    }
+    static Summary summarize(List<Reading> all, String tag, double rRef) { return summarize(all, tag, rRef, BaselineStore.appCopy()); }
+    // 0.147.0 M1 end
     /** tag empty = all readings. Readings the strap called unreadable (result 2) and readings with few beats are left out. */
-    static Summary summarize(List<Reading> all, String tag, double rRef) {
+    // was: static Summary summarize(List<Reading> all, String tag, double rRef) {      // 0.147.0 M1 (was)
+    static Summary summarize(List<Reading> all, String tag, double rRef, String copy) {      // 0.147.0 M1: copy = the strap copy of this app (LabMark's strap rules)
         List<Reading> use = new ArrayList<>();
         for (Reading r : all) {
             if (r.res == 2 || r.n < MIN_BEATS) continue;
+            if (!LabMark.whyTime(copy, r.unix).isEmpty()) continue;      // 0.147.0 M1: a line pooled before 0.147.0 from a lab / rig block, subject D or an earlier owner
             if (rRef > 0 && (r.rUv < 0.75 * rRef || r.rUv > 1.33 * rRef)) continue;
             if (tag != null && !tag.isEmpty() && !tag.equals(r.tag)) continue;
             use.add(r);
@@ -417,9 +439,11 @@ public final class PooledSegments {
         r.add(new String[] { "S dip after R", String.format(Locale.US, "%.0f uV against the PR level at about +24 ms (%s); notch %.0f uV deep", sDip, sDip < -30 ? "a clear dip" : "small or none", m.notch * k) });
         r.add(new String[] { "ST level", String.format(Locale.US, "%.0f / %.0f / %.0f uV at +60 / +80 / +100 ms against the PR level", m.st60 * k, m.st80 * k, m.st100 * k) });
         r.add(new String[] { "P wave", String.format(Locale.US, "%.0f uV at %.0f ms, onset %.0f ms", m.pAmp * k, m.pTime, m.pOnset) });
-        r.add(new String[] { "PR interval", "at least " + rng(m.pr, s.lo[7], s.hi[7], "%.0f") + " ms (lower bound: the P wave is small)" });
+        // was: r.add(new String[] { "PR interval", "at least " + rng(m.pr, s.lo[7], s.hi[7], "%.0f") + " ms (lower bound: the P wave is small)" });      // 0.147.0 PR (was)
+        r.add(new String[] { "PR interval", "at least " + rng(m.pr, s.lo[7], s.hi[7], "%.0f") + " ms (lower bound: this lead reads PR short, and a chest strap reads it just as short)" });      // 0.147.0 PR (audit text S2)
         r.add(new String[] { "T wave", String.format(Locale.US, "%.0f uV, peak %s ms, end %s ms", m.tAmp * k, rng(m.tTime, s.lo[12], s.hi[12], "%.0f"), rng(m.tEnd, s.lo[13], s.hi[13], "%.0f")) });
-        r.add(new String[] { "QT interval", rng(m.qt, s.lo[14], s.hi[14], "%.0f") + " ms; corrected Fridericia " + rng(m.qtcF, s.lo[16], s.hi[16], "%.0f") + ", Bazett " + rng(m.qtcB, s.lo[15], s.hi[15], "%.0f") });
+        // was: r.add(new String[] { "QT interval", rng(m.qt, s.lo[14], s.hi[14], "%.0f") + " ms; corrected Fridericia " + rng(m.qtcF, s.lo[16], s.hi[16], "%.0f") + ", Bazett " + rng(m.qtcB, s.lo[15], s.hi[15], "%.0f") });      // 0.147.0 S7 (was)
+        r.add(new String[] { "QT interval", rng(m.qt, s.lo[14], s.hi[14], "%.0f") + " ms; corrected Fridericia " + rng(m.qtcF, s.lo[16], s.hi[16], "%.0f") + ", Bazett " + rng(m.qtcB, s.lo[15], s.hi[15], "%.0f") + "; " + EcgReport.QT_WRIST_NOTE });      // 0.147.0 S7: the QT offset line on the pooled card too
         return r.toArray(new String[0][]);
     }
 }

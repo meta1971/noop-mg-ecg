@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-3, REVIEW-CODE-2, 20 Dec) battery-pack frames: the day cap is checked before a frame joins the unique set, so the set holds at most 1,000 frames a day (it kept growing after the cap) and is cleared with the day caps (packSeen147()).
+// FILE VERSION 0.147.0 (19 Dec 2026): (PACKCAP) frame types 53 / 54 / 55 are kept once per frame a day (the live 0004 frame and its byte-identical 0005 copy from the pull count once), day cap 1,000 (was 400 counting both; AUDIT-DATA S1); the Live frames screen names type 54 'battery pack'. Storage and names only.
 // FILE VERSION 0.146.0 (18 Dec 2026): (NIGHTCON, UNKFRAME) B1: console frames (type 50) are kept outside a reading's window too while keepConsole is on (set by MainActivity from the day logger), with their own 30 MB a day; every capture cap resets when the date changes; resetConsoleCaps(). B2: a frame of a type / layout the app does not know gives a key line UNKNOWN_FRAME (3 per type / layout a day, printable text masked) and is counted per day.
 // FILE VERSION 0.107.0 (2 Dec 2026): cmdName tags 29 REBOOT_STRAP, 96 ENTER_HIGH_FREQ_SYNC and 140 SET_ADVERTISING_NAME "[destructive]" like the other blocked opcodes (all three are refused by MainActivity.isForbiddenOpcode). Names only.
 // 0.51.0 (10 Nov 2026): console frames also feed ConsoleCatalog (AfeDecode); lastLive16(). FILE VERSION 0.20.0 (27 Oct 2026): what the strap is sending, live. Pure Java (no Android), tested off the phone on real frames.
@@ -89,8 +91,19 @@ final class FrameMonitor {
     /** 0.146.0 (B1): resets the console caps (the reading window's 3,000 frames and the day's 30 MB), e.g. at the start of each ECG battery session. */
     public static void resetConsoleCaps() { synchronized (LOCK) { cap50 = 0; conBytes = 0L; } }
     /** Under LOCK, with the capture file's date: a new date resets every day cap (console, device-info, strap events, the 5 MB of the other kinds). */
-    private static void dayCaps(String day) { if (!day.equals(capDay)) { capDay = day; cap50 = 0; cap07 = 0; capPuf = 0; capBytes = 0L; conBytes = 0L; } }
+    // was: private static void dayCaps(String day) { if (!day.equals(capDay)) { capDay = day; cap50 = 0; cap07 = 0; capPuf = 0; capBytes = 0L; conBytes = 0L; } }      // 0.147.0 PACKCAP (was)
+    private static void dayCaps(String day) { if (!day.equals(capDay)) { capDay = day; cap50 = 0; cap07 = 0; capPuf = 0; capBytes = 0L; conBytes = 0L; packSeen147.clear(); } }      // 0.147.0 PACKCAP: PACKCAP: the unique-frame set starts again each day
     static long consoleBytesToday() { synchronized (LOCK) { return conBytes; } }
+    // 0.147.0 PACKCAP begin
+    /** 0.147.0 (AUDIT-DECODE / KNOWLEDGE 4): types 53 / 54 / 55 = strap frames of the battery pack (54) and its relatives; a live frame on channel 0004 comes again byte for byte on 0005 with
+     *  the next pull (19 Dec: 140 live, 249 pulled), so each frame is kept once a day (by its bytes) and the day cap counts unique frames: 1,000 (AUDIT-DATA S1). Storage only. */
+    static final int PACK_DAY_CAP147 = 1000;
+    private static final java.util.HashSet<String> packSeen147 = new java.util.HashSet<String>();
+    static String packKey147(byte[] f) { StringBuilder s = new StringBuilder(f.length * 2); for (byte b : f) s.append(String.format("%02X", b & 0xFF)); return s.toString(); }
+    static int packToday147() { synchronized (LOCK) { return capPuf; } }
+    /** FINAL (REVIEW-CODE-2 NIT-3): the frames in today's unique set (at most PACK_DAY_CAP147: the cap is checked before a frame is added; cleared with the day caps). */
+    static int packSeen147() { synchronized (LOCK) { return packSeen147.size(); } }
+    // 0.147.0 PACKCAP end
     // 0.146.0 NIGHTCON end
     // 0.146.0 UNKFRAME begin
     /** 0.146.0 (B2): where the UNKNOWN_FRAME key lines go (MainActivity sets it to its log). */
@@ -137,7 +150,8 @@ final class FrameMonitor {
         synchronized (LOCK) {
             dayCaps(new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.UK).format(new java.util.Date(nowMs)));      // 0.146.0 NIGHTCON
             // was: if (kind == 1) { if (cap50 >= 3000) return; cap50++; } else if (kind == 2) { if (capPuf >= 400) return; capPuf++; } else if (kind == 3) { if (capImu >= 400) return; capImu++; } else { if (cap07 >= 300) return; cap07++; }      // 0.146.0 NIGHTCON (was)
-            if (kind == 1) { if (!keepConsole && cap50 >= 3000) return; cap50++; } else if (kind == 2) { if (capPuf >= 400) return; capPuf++; } else if (kind == 3) { if (capImu >= 400) return; capImu++; } else { if (cap07 >= 300) return; cap07++; }      // 0.146.0 NIGHTCON: no frame cap while keepConsole (the day cap below holds)
+            // was: if (kind == 1) { if (!keepConsole && cap50 >= 3000) return; cap50++; } else if (kind == 2) { if (capPuf >= 400) return; capPuf++; } else if (kind == 3) { if (capImu >= 400) return; capImu++; } else { if (cap07 >= 300) return; cap07++; }      // 0.146.0 NIGHTCON: no frame cap while keepConsole (the day cap below holds)      // 0.147.0 PACKCAP (was)
+            if (kind == 1) { if (!keepConsole && cap50 >= 3000) return; cap50++; } else if (kind == 2) { if (capPuf >= PACK_DAY_CAP147 || !packSeen147.add(packKey147(f))) return; capPuf++; } else if (kind == 3) { if (capImu >= 400) return; capImu++; } else { if (cap07 >= 300) return; cap07++; }      // 0.147.0 PACKCAP: PACKCAP (AUDIT-DATA S1): types 53 / 54 / 55 count unique frames (the 0004 frame and its byte-identical 0005 copy from a pull once) and the day cap is 1,000 (was 400 counting both: 389 by 14:20 on 19 Dec) (FINAL NIT-3: the cap is checked first, so the set holds at most 1,000 frames a day)
             // was: if (capBytes > 5000000L) return;      // 0.146.0 NIGHTCON (was)
             if (kind == 1 ? conBytes > CONSOLE_DAY_CAP : capBytes > 5000000L) return;      // 0.146.0 NIGHTCON: console 30 MB a day, the other kinds 5 MB a day
             try (java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "unknown_frames_" + new java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.UK).format(new java.util.Date(nowMs)) + ".hex"), true)) {
@@ -296,7 +310,8 @@ final class FrameMonitor {
             case 47: return "47 " + layoutName(47, sub) + ", " + len + " B";
             case 48: return "48 event, " + len + " B";
             case 49: return "49 metadata, " + len + " B";
-            case 50: return "50 console log, " + len + " B";
+            // was: case 50: return "50 console log, " + len + " B";      // 0.147.0 PACKCAP (was)
+            case 50: return "50 console log, " + len + " B"; case 54: return "54 battery pack, " + len + " B";      // 0.147.0 PACKCAP: PACKCAP (AUDIT-TEXT, KNOWLEDGE 4): frame type 54 = the battery pack (EVENTS 3, CONSOLE 8)
             default: return type + " type " + type + ", " + len + " B";
         }
     }

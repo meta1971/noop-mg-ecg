@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL BAT, main session, 20 Dec) fromStored: a reading with the note 'bat_design' (ECG design battery session) gets excl = LabMark.BAT_WHY when no time / strap / test-signal reason applies (usual ranges, Trends series, Readings LAB through Reading.excl).
+// FILE VERSION 0.147.0 (19 Dec 2026): (S8) the moved-by-the-hour words say the clock stands in for hours awake (ECGH10B 2: R follows hours awake); the maths stays on the clock hour (INFERRED, wording only).
+// FILE VERSION 0.147.0 (19 Dec 2026): (M3) the E usual ignores an event-118 E note of 32767 or more (0x7FFF / 0x8000 / 0xFFFF placeholders of a stopped or failed strap window, written by older builds).
+// FILE VERSION 0.147.0 (19 Dec 2026): (M1) LabMark, the one exclusion rule: readings in the lab / rig blocks, subject D on strap B, straps B / C before 21 Nov and test signals (RMSSD <= 2 ms over >= 30 pairs) are out of every usual (Reading.excl, Band.outExcl, recent()); VERSION B5 (every cached band and the store are made again: the bands shift once).
+// FILE VERSION 0.147.0 (19 Dec 2026): (B1, X1) PROVOKED_RUNS adds H, I and X: the guided ECG readings (breath hold, exercise) stay out of every usual band, the Trends ring and the pooled card (audit F1).
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 2 + 4): (1) HRV of a reading whose rhythm word (report meta ecg-rhythm) is not Regular or Early beats never enters the HRV usual
 //   (AF-like, Inconclusive, Not judged and the old Irregular; a report without the tag keeps its HRV), nor one under the 0.122.0 HRV minimum (NnFilter.RMSSD_MIN_PAIRS: meta ecg-hrvn,
 //   else an older report's 'Heartbeats found in clean stretches' - 1, else its averaged beats - 1, when known): Reading.hrvOut says why, band() and recent() leave it out (Band.outHrv) also when a Trends series re-puts the value (only() copies it),
@@ -37,7 +42,8 @@ import java.util.TimeZone;
 final class Baseline {
     private Baseline() {}
 
-    static final String VERSION = "B4";      // goes into the cache key: a change of any rule below makes every cached band stale (0.122.0: B4, HRV rhythm / NN pair filter and short-reading scatter)
+    // was: static final String VERSION = "B4";      // goes into the cache key: a change of any rule below makes every cached band stale (0.122.0: B4, HRV rhythm / NN pair filter and short-reading scatter)      // 0.147.0 M1 (was)
+    static final String VERSION = "B5";      // 0.147.0 M1: B5 = LabMark (lab / rig blocks, subject D, earlier owners, test signals) out of every usual: every cached band is stale
 
     // ------------------------------------------------------------------ classes of a reading
     /** The usual way he wears it: strap on the left wrist, right fingertip on the clasp = lead I (TriGo.role "I: left wrist, ..."; a plain reading with position "" or "Wrist"). */
@@ -53,7 +59,8 @@ final class Baseline {
 
     /** 0.119.0 (S2): the guided runs that disturb the reading on purpose (GuidedRun ids; the reading note run): A left fist clench, B finger slip, C light touch, D forearm rotate,
      *  G lying to standing. E and F are still runs (a reading at rest) and stay in every usual. */
-    static final String PROVOKED_RUNS = "ABCDG";
+    // was: static final String PROVOKED_RUNS = "ABCDG";      // 0.147.0 B1 (was)
+    static final String PROVOKED_RUNS = "ABCDGHIX";      // 0.147.0 B1: the guided ECG runs H / I (breath hold) and X (exercise) stay out of every usual too (audit F1)
 
     /** True for the note run of a guided provocation run (one letter of PROVOKED_RUNS). */
     static boolean provoked(String run) { String r = run == null ? "" : run.trim(); return r.length() == 1 && PROVOKED_RUNS.indexOf(r.charAt(0)) >= 0; }
@@ -136,10 +143,12 @@ final class Baseline {
         boolean sim;                               // 0.117.0 (B1): a Lab S run (note run = "S" + mode): a simulator or meter signal, not a heart
         boolean lab;                               // 0.119.0 (S2): a guided provocation run (note run = A, B, C, D or G): a heart, disturbed on purpose
         String hrvOut = "";                        // 0.122.0: why this reading's HRV stays out of every HRV usual ("" = it may enter): see Baseline.hrvOutWhy
+        String excl = "";      // 0.147.0 M1: why LabMark keeps this reading out of every usual ("" = it may count): a lab / rig block, subject D, an earlier owner, a test signal
         final Map<String, Double> v = new HashMap<String, Double>();      // metric key -> value (units of the metric; microvolts re-based to the scale in use now)
         final Map<String, Double> u = new HashMap<String, Double>();      // metric key -> this reading's own measurement uncertainty, when known
         final Map<String, String> tags = new HashMap<String, String>();   // method tags (M_*)
 
+        boolean labOut() { return sim || lab || (excl != null && !excl.isEmpty()); }      // 0.147.0 M1: not his heart at rest (Lab S, a guided run, or LabMark): out of the Trends series and dots too
         boolean afeFault() { return (afe != null && afe.startsWith("AFE_NOT_APPLYING")) || inAfeWindow(copy, ts); }      // the note is "AFE_NOT_APPLYING reason=... boot=..." (AfeHealth.note)
         boolean good() { return (grade.startsWith("A") || grade.startsWith("B")) && !afeFault(); }
         String why() { return afeFault() ? "sensor chip not taking its settings" : good() ? "" : "grade " + grade; }
@@ -157,7 +166,8 @@ final class Baseline {
         /** 0.117.0 (B1): the same reading (classes, method tags) carrying only number m = x and its own uncertainty, for a series that shows its own figure of m (the Trends cards). */
         Reading only(Metric m, double x) {
             Reading r = new Reading(); r.ts = ts; r.localDay = localDay; r.hour = hour; r.copy = copy; r.lead = lead; r.posture = posture; r.grade = grade; r.afe = afe;
-            r.sim = sim; r.lab = lab; r.hrvOut = hrvOut; r.tags.putAll(tags); r.put(m, x); Double uu = u.get(m.key); if (uu != null) r.u.put(m.key, uu); return r;
+            // was: r.sim = sim; r.lab = lab; r.hrvOut = hrvOut; r.tags.putAll(tags); r.put(m, x); Double uu = u.get(m.key); if (uu != null) r.u.put(m.key, uu); return r;      // 0.147.0 M1 (was)
+            r.sim = sim; r.lab = lab; r.hrvOut = hrvOut; r.excl = excl; r.tags.putAll(tags); r.put(m, x); Double uu = u.get(m.key); if (uu != null) r.u.put(m.key, uu); return r;      // 0.147.0 M1: + excl
         }
     }
 
@@ -229,6 +239,7 @@ final class Baseline {
         int outSim;                                                       // 0.117.0 (B1): of them, Lab S runs (simulator or meter signal)
         int outLab;                                                       // 0.119.0 (S2): of them, guided provocation runs (A to D, G)
         int outHrv;                                                       // 0.122.0: of them (HRV only), readings whose rhythm word or NN pair count keeps their HRV out (Reading.hrvOut)
+        int outExcl;      // 0.147.0 M1: of them, readings LabMark keeps out (lab / rig blocks, subject D, earlier owners, test signals)
         Trend t30, t90;
         double[] day = new double[0], val = new double[0];               // the readings behind the band, oldest first (unix days; bridged values)
         String key() { return VERSION + "|" + m.key + "|" + copy + "|" + lead + "|" + posture + "|" + (Double.isNaN(perHour) ? String.valueOf(bucket) : "h") + "|" + segment; }
@@ -267,6 +278,7 @@ final class Baseline {
             if (h.ts >= t.ts) { b.outLater++; continue; }
             if (h.sim) { b.outSim++; continue; }                          // 0.117.0 (B1): not a heart
             if (h.lab) { b.outLab++; continue; }                          // 0.119.0 (S2): disturbed on purpose
+            if (h.excl != null && !h.excl.isEmpty()) { b.outExcl++; continue; }      // 0.147.0 M1: LabMark (not his heart at rest)
             if (m == HRV && h.hrvOut != null && !h.hrvOut.isEmpty()) { b.outHrv++; continue; }      // 0.122.0: not a regular rhythm, or too few NN pairs
             if (o.afeOut && h.afeFault()) { b.outAfe++; continue; }      // 0.117.0 (B1): its own count (was part of outQuality)
             if (!m.anyQuality && !(h.grade.startsWith("A") || h.grade.startsWith("B"))) { b.outQuality++; continue; }
@@ -377,6 +389,7 @@ final class Baseline {
         if (hist != null && t != null && m != null) for (Reading h : hist) {
             if (h == null || h == t || h.ts >= t.ts || Double.isNaN(h.val(m)) || h.sim || h.lab) continue;      // 0.119.0 (S2): + guided provocation runs
             if (m == HRV && h.hrvOut != null && !h.hrvOut.isEmpty()) continue;      // 0.122.0
+            if (h.excl != null && !h.excl.isEmpty()) continue;      // 0.147.0 M1: LabMark
             if (o.afeOut && h.afeFault()) continue;
             if (!m.anyQuality && !(h.grade.startsWith("A") || h.grade.startsWith("B"))) continue;
             if (!eq(h.copy, t.copy) || !eq(h.lead, t.lead) || (o.byPosture && !eq(h.posture, t.posture))) continue;
@@ -431,7 +444,8 @@ final class Baseline {
 
     static String who(Band b) {
         return "strap " + b.copy + ", lead " + b.lead.replace("@", " ") + ", " + b.posture + (b.bucket >= 0 ? ", " + BUCKET[b.bucket] + "s" : "")
-                + (Double.isNaN(b.perHour) ? "" : String.format(Locale.UK, ", moved to this hour at your %+.0f %s an hour", b.perHour, b.m.unit)) + (b.segment.isEmpty() ? "" : ", " + b.segment);
+                // was: + (Double.isNaN(b.perHour) ? "" : String.format(Locale.UK, ", moved to this hour at your %+.0f %s an hour", b.perHour, b.m.unit)) + (b.segment.isEmpty() ? "" : ", " + b.segment);      // 0.147.0 S8 (was)
+                + (Double.isNaN(b.perHour) ? "" : String.format(Locale.UK, ", moved to this hour at your %+.0f %s an hour (the clock stands in for hours awake, which the R wave follows)", b.perHour, b.m.unit)) + (b.segment.isEmpty() ? "" : ", " + b.segment);      // 0.147.0 S8: wording only (the maths stays on the clock hour)
     }
 
     static String say(Band b, Call c) {
@@ -549,7 +563,8 @@ final class Baseline {
         r.put(QTC, qtc);
         r.put(QRS, d(T0, "qrs")); r.put(PR, d(T0, "pr")); r.put(TPE, d(T0, "tpe"));
         r.put(P, d(T0, "p") * f); r.put(T, d(T0, "t") * f); r.put(ST, d(T0, "st") * f);
-        r.put(E, numOf(get(notes, "ev118_E"))); r.put(P2P, numOf(get(notes, "our_p2p_uV")) * f);
+        // was: r.put(E, numOf(get(notes, "ev118_E"))); r.put(P2P, numOf(get(notes, "our_p2p_uV")) * f);      // 0.147.0 M3 (was)
+        double e118 = numOf(get(notes, "ev118_E")); r.put(E, e118 >= 32767 ? Double.NaN : e118); r.put(P2P, numOf(get(notes, "our_p2p_uV")) * f);      // 0.147.0 M3: a placeholder E (stopped 0x8000, failed 0x7FFF) is not an amplitude
         double beats = d(T0, "beats"); r.put(BEATS, beats);
         if (beats >= 30) { double e = ReadingRules.expectedQtErrorMs((int) Math.round(beats)); r.putU(QT, e); r.putU(QTC, e); }
         else if (beats > 0) { r.putU(QT, 10.0); r.putU(QTC, 10.0); }      // under 30 beats the QT error was not measured: "more than 7.7 ms"
@@ -557,6 +572,8 @@ final class Baseline {
         double hb = d(T0, "hbeats");
         r.hrvOut = Double.isNaN(r.val(HRV)) ? "" : hrvOutWhy(get(meta, "rhythm"), Double.isNaN(hp) ? -1 : hp, hb > 0 ? hb : beats);      // 0.122.0: rhythm word and NN pair minimum (the value stays, out of every HRV usual)
         double hv = r.val(HRV), hk = hp; if (!(hk >= 1)) hk = beats > 1 ? beats - 1.0 : Double.NaN;      // 0.122.0: the NN pairs, else the beat count - 1
+        r.excl = LabMark.why(r.copy, ts, r.val(HRV), hp >= 1 ? hp : hb > 1 ? hb - 1.0 : beats > 1 ? beats - 1.0 : Double.NaN);      // 0.147.0 M1: the one exclusion rule (pairs: ecg-hrvn, else clean-stretch beats - 1, else beats - 1, as hrvOutWhy)
+        if (r.excl.isEmpty()) r.excl = LabMark.whyNotes(notes);      // 0.147.0 FINALBAT: an ECG design battery session (note bat_design) is out of every usual, the Trends series and the Readings page's usual shelf (LAB)
         if (!Double.isNaN(hv) && !Double.isNaN(hk)) r.putU(HRV, Math.max(HRV.uAbs, hv * hrvScatter(hk)));      // 0.122.0: NSRDB short-reading scatter (was hv / sqrt(2 (beats - 1)))
         double rN = r.val(R), an = d(T0, "avgNoise") * f; if (!Double.isNaN(rN)) r.putU(R, Math.max(R.uFor(rN), Double.isNaN(an) ? 0 : an));
         return r;

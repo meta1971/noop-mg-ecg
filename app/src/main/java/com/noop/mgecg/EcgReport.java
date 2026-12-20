@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (S6) R height texts: rises about 30 uV an hour awake while contact stays flat (not contact). (T8) one microvolt-scale statement (5 Dec held runs 0.0636, nominal to about 5 %). (TV) event 118 / 119 hint says first 30 s; the 51-reading verdict-check measures named as older heuristics beside the settled SNR rule. (TN) strap, not band (naming147 renames the pinned row labels in the finished html), one result-5 label. (PR) wristLead147 from the reading's lead class.
+// FILE VERSION 0.147.0 (19 Dec 2026): (T2) the PR lines (parameter table and times table) add PR_WRIST_NOTE '(the wrist lead reads PR short; a chest strap reads the same)' (s146.1). (V1) VERDICT WINDOW (s146.6): after an R16 progress reset before the verdict the strap card leaves out the trust / decode lines that mix its verdict window with the 118 window (StrapBeatCheck.mixesWindows), the verdict-check hint names the first 30-s window, and a 'Band's own check covers' row labels the verdict / HR byte 'last 30 s before the verdict'. (T2 audit) PR note 'PR probably reads short on the wrist lead; a chest strap reads it short too', QT note 'the wrist lead reads QT about 15-25 ms longer than a chest strap' on both QT rows, the strap-HRV caption = StrapBeatCheck.HRV_RULE. (V1 audit) the 'Band's own check covers' row on every reading with a verdict.
 // FILE VERSION 0.144.0 (17 Dec 2026): (REVIEWFIX) (review 144 finding 1) the 'Band's own check' sentence uses the heart rate the report shows (showHr), none on a grade-D reading where the tile shows a dash.
 // FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) the 'Band's own check' row adds one sentence when the band's heart rate is more than 5 bpm from the report's own (Labels.strapHrNote). Text only.
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 2 / 4 / 7 / 8): HRV (tiles, ecg-hrv, own range, opinion, parameter table, beat panel, explain) only through hrvShown():
@@ -194,7 +196,8 @@ public final class EcgReport {
         try {
             StrapBeatCheck.Result c = res != null ? StrapBeatCheck.compute(appCtx, strip, res.inverted) : StrapBeatCheck.compute(appCtx, strip);
             StringBuilder b = new StringBuilder("<section class=\"card\"><div class=\"row2\"><h2>The strap's own beat analysis</h2><span class=\"pill\">Research</span></div>");
-            b.append("<p class=\"hint\">What the strap reported at the end of its 30 s window (events 118 and 119), beside the same numbers measured here.</p>");
+            // was: b.append("<p class=\"hint\">What the strap reported at the end of its 30 s window (events 118 and 119), beside the same numbers measured here.</p>");      // 0.147.0 TV (was)
+            b.append("<p class=\"hint\">What the strap reported about its first 30 s (events 118 and 119), beside the same numbers measured here.</p>");      // 0.147.0 TV: which window (audit text S17)
             StrapTrust.Verdict tv = null;
             try { tv = StrapTrust.evaluate(StrapDecode.trustIn(strip, c, res)); } catch (Throwable t) { tv = null; }      // 0.109.0 (X7b-6): once, before the rows (B4 step 6b)
             for (String[] rw : StrapBeatCheck.rows(c, tv)) b.append(row(esc(rw[0]), esc(rw[1])));
@@ -203,17 +206,21 @@ public final class EcgReport {
                 java.util.List<String[]> tr = tv.trustRows();
                 if (!tr.isEmpty() && tv.level != StrapTrust.TRUST_NA) {
                     b.append("<h2>Can the strap's own numbers be trusted here?</h2><p class=\"hint\">Checks measured on earlier readings with a chest strap; nothing is sent to the strap.</p>");
-                    for (String[] rw : tr) if (!(strip.strapResult == 6 && rw[0].startsWith("Strap heart rate vs your pulse"))) b.append(row(esc(rw[0]), esc(rw[1])));      // the optical line once: StrapDecode shows it on a result 6
+                    // was: for (String[] rw : tr) if (!(strip.strapResult == 6 && rw[0].startsWith("Strap heart rate vs your pulse"))) b.append(row(esc(rw[0]), esc(rw[1])));      // the optical line once: StrapDecode shows it on a result 6      // 0.147.0 V1 (was)
+                    for (String[] rw : tr) if (!(strip.strapResult == 6 && rw[0].startsWith("Strap heart rate vs your pulse")) && !StrapBeatCheck.mixesWindows(c, rw[0])) b.append(row(esc(rw[0]), esc(rw[1])));      // the optical line once: StrapDecode shows it on a result 6      // 0.147.0 V1: after a progress reset no line lays the verdict-window heart rate beside the first window
                 }
             } catch (Throwable ignored) { }
             java.util.List<String[]> ex = StrapDecode.rows(strip, c, res);      // 0.109.0 (X7-7): (a) result 2 reasons, (b) result 6 on regular beats, (c) B / A on the lead-on clock, (d) E beside ours, (e) HRV release, (f) quality falls
             if (!ex.isEmpty()) {
                 b.append("<h2>The strap's verdict, explained</h2><p class=\"hint\">From the strap's own bytes and events, decoded on earlier readings (addenda 602-605); our beats measured on its clock. Nothing is sent to the strap.</p>");
-                for (String[] rw : ex) b.append(row(esc(rw[0]), esc(rw[1])));
+                // was: for (String[] rw : ex) b.append(row(esc(rw[0]), esc(rw[1])));      // 0.147.0 V1 (was)
+                for (String[] rw : ex) if (!StrapBeatCheck.mixesWindows(c, rw[0])) b.append(row(esc(rw[0]), esc(rw[1])));      // 0.147.0 V1: never both windows in one line
             }
-            b.append("<h2>Verdict check</h2><p class=\"hint\">Measures that separated the strap's results on 51 earlier readings (sinus 1, inconclusive 6, unreadable 2).</p>");
+            // was: b.append("<h2>Verdict check</h2><p class=\"hint\">Measures that separated the strap's results on 51 earlier readings (sinus 1, inconclusive 6, unreadable 2).</p>");      // 0.147.0 V1 (was)
+            b.append("<h2>Verdict check</h2><p class=\"hint\">Older heuristics that separated the strap's results on 51 earlier readings (sinus 1, inconclusive 6, unreadable 2); the settled rule for unreadable is a signal-to-noise under about 12 (40 of 40)." + (c.progReset ? " Here they are measured over the strap's first 30-s window (events 118 / 119); its verdict came from the last 30 s before it." : "") + "</p>");      // 0.147.0 V1: which window
             for (String[] rw : StrapBeatCheck.checkRows(c)) b.append(row(esc(rw[0]), esc(rw[1])));
-            b.append("<p class=\"cap\">The strap's HRV is the RMSSD of 31 adjacent-pair differences of the intervals it accepted, refreshed about every 15 beats. It first appears at the beat that completes the 31st adjacent pair of accepted intervals after its first beat B, so each interval it drops delays it by two beats (A604.6).</p>");
+            // was: b.append("<p class=\"cap\">The strap's HRV is the RMSSD of 31 adjacent-pair differences of the intervals it accepted, refreshed about every 15 beats. It first appears at the beat that completes the 31st adjacent pair of accepted intervals after its first beat B, so each interval it drops delays it by two beats (A604.6).</p>");      // 0.147.0 T2 (was)
+            b.append("<p class=\"cap\">The strap's HRV is " + StrapBeatCheck.HRV_RULE + ".</p>");      // 0.147.0 T2: the superseded rule text replaced (ECGH10B 1)
             b.append("<p class=\"cap\">Amplitudes use " + String.format(java.util.Locale.US, "%.5f", ScaleSetting.uv()) + " uV per count (the strap's own microvolt conversion, in use from app 0.53.0; reports made before it used 0.0621, 2.3 % lower; the absolute scale was measured on held runs (meter run \u00d7 the strap's own pole: 0.0636, 95 % 0.059-0.066) and agrees with an Apple Watch comparison; a known-voltage check is pending" + (ScaleSetting.verified() ? "" : ": " + ScaleSetting.SCALE_TAG) + "). Not a diagnosis.</p></section>");
             return b.toString();
         } catch (Throwable t) {
@@ -270,6 +277,8 @@ public final class EcgReport {
 
     /** 0.119.0 (E1 task 4): on the P and PR rows. Two side-by-side lead runs (l7, l7b: A lead I wrist, B lead II left ankle, both right fingertip): P 111 / 122 uV on the ankle
      *  against 57 / 48 uV on the wrist (x 1.95 / 2.55); the table's PR range +-6 / +-23 ms against +-96 / +-107 ms (gate +-10 ms: 1 of 2 against 0 of 2); PR odd against even beats 10 / 30 ms against 40 / 130 ms. */
+    static final String PR_WRIST_NOTE = "(PR probably reads short on the wrist lead; a chest strap reads it short too)";      // 0.147.0 T2 (s146.1, audit text): on the PR lines of the report; MetricMeaning PR says the same
+    static final String QT_WRIST_NOTE = "the wrist lead reads QT about 15-25 ms longer than a chest strap";      // 0.147.0 T2 (audit S7: strap - H10 QT +15 / +26 ms, ECGH10 / ECGH10B)
     static final String P_LEAD_TIP = "Tip: for P and PR, an ankle reading with the right fingertip (strap on the left ankle) shows the P wave about 2 x larger than the wrist";
 
     /** 0.40.0: segments from the average beat of all readings together (PooledSegments). Never throws. Research only. */
@@ -309,9 +318,17 @@ public final class EcgReport {
 
     public static String html(EcgR16Analyzer.Result r, EcgR16Analyzer.Strip strip, Meta meta) {
         STRAP_RMSSD.set(strip == null ? -1 : strip.strapRmssd);      // 0.109.0 (X7-9): for strapHrvCheck() in the segment tables
-        try { return htmlImpl(r, strip, meta); } finally { STRAP_RMSSD.remove(); }
+        // was: try { return htmlImpl(r, strip, meta); } finally { STRAP_RMSSD.remove(); }      // 0.147.0 TN (was)
+        try { return naming147(htmlImpl(r, strip, meta)); } finally { STRAP_RMSSD.remove(); }      // 0.147.0 TN: display names (strap, not band; one result-5 label)
     }
 
+    // 0.147.0 TN begin
+    /** Display names in the finished report: 'strap' for the device ('band' stays for a usual range), one result-5 label (StrapVerdict.display147). Row labels written by older pinned lines are renamed here. */
+    static String naming147(String html) {
+        if (html == null) return null;
+        return html.replace("Band's own check", "Strap's own check").replace("High heart rate, no AFib detected", StrapVerdict.HIGH_READABLE).replace("High heart rate (result code 5", StrapVerdict.HIGH_READABLE + " (result code 5");
+    }
+    // 0.147.0 TN end
     /** 0.109.0 (X7-9, X3 V2): the strap RMSSD of the report being written (-1 = none); per thread, as two reports can be written at once. */
     private static final ThreadLocal<Integer> STRAP_RMSSD = new ThreadLocal<>();
 
@@ -457,7 +474,8 @@ public final class EcgReport {
                     .append(qualityBar(r)).append("<div class=\"legend\"><span><i style=\"background:var(--green)\"></i>Measured</span><span><i style=\"background:var(--amber)\"></i>Settling or too short</span>")
                     .append("<span><i style=\"background:var(--grey)\"></i>Signal too weak</span><span><i style=\"background:var(--red)\"></i>Contact lost</span></div>")
                     .append("<p class=\"cap\">").append(r.noiseFraction > 0.10
-                            ? "Green here means the band had a signal, not that the heartbeats were clean: this reading was too noisy."
+                            // was: ? "Green here means the band had a signal, not that the heartbeats were clean: this reading was too noisy."      // 0.147.0 TN (was)
+                            ? "Green here means the strap had a signal, not that the heartbeats were clean: this reading was too noisy."      // 0.147.0 TN: strap, not band
                             : "Gaps in the bar are where contact slipped or the signal was too noisy. A steadier hold fills it in.").append(qualityDropCaption(strip)).append("</p></section>");      // 0.109.0 (X7-7f)
         }
 
@@ -476,6 +494,7 @@ public final class EcgReport {
             String why = StrapDecode.verdictWhy(strip.strapResult, strip.strapMask);
             // was: b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT (was)
             b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why) + Labels.strapHrNote(strip.strapHr, showHr ? (int) Math.round(hrShown) : 0))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT: the report's own heart rate beside the band's; 0.144.0 REVIEWFIX: only when the report shows it (showHr; no sentence on a grade-D reading)
+            b.append(row("Strap's own check covers", esc(StrapBeatCheck.progressReset(strip) ? StrapBeatCheck.LAST_WIN + ": " + StrapBeatCheck.TWO_WINDOWS : StrapBeatCheck.VERDICT_WINDOW)));      // 0.147.0 V1: the verdict / HR byte always labelled with its own window
         }
         if (strip != null && strip.strapResult != 0) try {      // 0.109.0 (B4): the trust headline only when the level is low
             StrapTrust.Verdict tv = StrapTrust.evaluate(StrapDecode.trustIn(strip, StrapBeatCheck.compute(appCtx, strip, r.inverted), r));
@@ -581,6 +600,7 @@ public final class EcgReport {
             else if (mn.rs != null && mn.rs.kind == RhythmStatement.AF_LIKE) mn.x.rhythm = ReadingSummary.AF_LIKE;   // nor less than the rhythm card's "a pattern like AF"
             java.util.List<Baseline.Reading> hist = appCtx != null && dir != null ? BaselineStore.load(appCtx, dir) : java.util.Collections.<Baseline.Reading>emptyList();
             mn.target = MeaningBridge.target(r, mn.x, start, java.util.TimeZone.getDefault(), notes, posture, BaselineStore.appCopy(), tagMeta);
+            try { mn.x.wristLead147 = mn.target == null || Baseline.LEAD_I_WRIST.equals(mn.target.lead); } catch (Throwable ignored) { }      // 0.147.0 PR: a short PR is a note on the wrist lead
             Baseline.Options o = new Baseline.Options(); o.trends = false;
             for (Baseline.Metric m : new Baseline.Metric[] { Baseline.HR, Baseline.HRV, Baseline.QT, Baseline.NOISE, Baseline.R }) mn.bands.put(m.key, Baseline.band(hist, mn.target, m, o));
             mn.sum = ReadingSummary.build(mn.x, MeaningBridge.usual(hist, mn.target));
@@ -849,12 +869,14 @@ public final class EcgReport {
 
     static String qualitySentence(EcgR16Analyzer.Result r, Grade g, int secs, Meta meta) {
         if (r.noiseFraction > 0.10 && r.usableSeconds > 0) {
-            return "The band had a signal for " + r.usableSeconds + " of " + Math.max(secs, r.usableSeconds) + " seconds, but "
+            // was: return "The band had a signal for " + r.usableSeconds + " of " + Math.max(secs, r.usableSeconds) + " seconds, but "      // 0.147.0 TN (was)
+            return "The strap had a signal for " + r.usableSeconds + " of " + Math.max(secs, r.usableSeconds) + " seconds, but "      // 0.147.0 TN
                     + Math.round(r.noiseFraction * 100) + "% of the heartbeats looked distorted, so it was too noisy to trust.";
         }
         String s = r.usableSeconds + " of " + Math.max(secs, r.usableSeconds) + " seconds were clean enough to measure (" + Math.round(g.fraction * 100) + "%).";
         if (meta.strapCategory != null && (meta.strapCategory.equals("Unreadable") || meta.strapCategory.equals("Inconclusive"))) {
-            s += " The band also flagged noise.";
+            // was: s += " The band also flagged noise.";      // 0.147.0 TN (was)
+            s += " The strap also flagged noise.";      // 0.147.0 TN
         }
         return s;
     }
@@ -1038,7 +1060,8 @@ public final class EcgReport {
                 "It needs about 40 clean beats, a T wave at least 8 times the noise, and a rate between 40 and 110 beats a minute, and it is withheld when the rhythm is uneven. It is experimental and has not been checked against a 12-lead ECG."));
         b.append(why("The average heartbeat, R wave height and T wave vs noise",
                 "Every clean beat is laid on top of the others and averaged, which cancels random noise and leaves the typical beat. <b>P</b> is the top chambers contracting, <b>Q R S</b> the main pump, <b>T</b> the pump resetting.",
-                "R wave height is the size of the main spike. It changes with how you sit or lie, arm position, breathing, skin dryness and electrode contact, so a different value on another day is usually one of these and not a sign about your heart. The band's own contact check is not sensitive enough to tell which. T wave vs noise says how many times larger the T wave is than the leftover noise; QT is only measured above 8 times.",
+                // was: "R wave height is the size of the main spike. It changes with how you sit or lie, arm position, breathing, skin dryness and electrode contact, so a different value on another day is usually one of these and not a sign about your heart. The band's own contact check is not sensitive enough to tell which. T wave vs noise says how many times larger the T wave is than the leftover noise; QT is only measured above 8 times.",      // 0.147.0 S6 (was)
+                "R wave height is the size of the main spike. It changes with how you sit or lie, arm position, breathing and skin, and on your readings it rises about 30 microvolts for each hour awake while the strap's contact reading stays flat, so that rise is not contact (the cause is not settled, probably posture). A different value on another day is usually one of these and not a sign about your heart. T wave vs noise says how many times larger the T wave is than the leftover noise; QT is only measured above 8 times.",      // 0.147.0 S6 / TN: hours awake, not contact; strap, not band
                 "The width of the R wave and the span between the Q and S dips are shape measurements only. They are not the QRS duration clinicians quote, which depends on the filter and needs a 12-lead ECG to check."));
         b.append(why("Fine detail of the main spike (the wide-band view)",
                 "The strap does not low-pass its stored ECG at 40 Hz: it records 500 samples a second and the noise and signal both extend towards 250 Hz. The standard view filters to 0.5&ndash;40 Hz to keep noise down. The detail view uses 0.5&ndash;150 Hz on the same averaged beat.",
@@ -1049,7 +1072,8 @@ public final class EcgReport {
                 "<b>Heart rate across the reading</b>: the average in 12-second steps; rises and falls with breathing are normal. <b>Which seconds counted</b>: green seconds were measured, amber were settling or too short, grey were too weak, red lost contact."));
         b.append(why("How the numbers were produced",
                 "The stored 500-per-second ECG is filtered between 0.67 and 40 Hz with no phase shift (zero-phase filtering, within the limit the AHA allows for linear digital filters) and a 50 Hz notch. Beats are found with a band-pass peak detector and checked for shape against the median beat. Beat gaps are cleaned before the rhythm screen and the variability numbers.",
-                "Everything is computed on the phone from the band's stored recording. Nothing is sent anywhere."));
+                // was: "Everything is computed on the phone from the band's stored recording. Nothing is sent anywhere."));      // 0.147.0 TN (was)
+                "Everything is computed on the phone from the strap's stored recording. Nothing is sent anywhere."));      // 0.147.0 TN
         b.append(otherFolds());      // 0.117.0 (B1)
         return b.append("</section>").append(lifestyleCard(r)).toString();
     }
@@ -1236,7 +1260,8 @@ public final class EcgReport {
         }
         b.append("</div><p class=\"cap\">Evidence for 0.40 Hz: the strap's own start-ups on skin decay as one exponential of 0.39 to 0.41 s (282 start-ups), the tone rig's start-up decay (0.44 to 0.45 s), and the tone curve (one pole near 0.40 Hz that moved with a series resistor exactly as the amplitude did). "
                 + "Against: the Polar H10 comparison (strap QT already longer as recorded; the leads differ) and slower decays of 2 to 9 s after overload. The sister chips' own high-pass would be 0.27 to 0.50 Hz with a 1 &micro;F capacitor. "
-                + "Step decays with no phone in the path (24 Nov 2026) gave 0.38 to 0.42 Hz for the strap's own corner. A first direct check of the amplitude scale (24 Nov 2026: a DC meter and the strap on the same slow voltage) gave 0.055 &micro;V per count (0.048 to 0.063). This app uses the strap firmware's own 0.06358, at the top of that range, so microvolt figures may read up to a third too large until a repeat at a higher level narrows it; times and shapes are not affected. Change the headline under Settings &rsaquo; Your numbers &rsaquo; ECG strap model. From 0.102.0 the waves-and-segments table undoes the same corner (QT, ST and the T amplitude move with it most; R height, P amplitude and PR move less; the rhythm cards are as recorded; a report saved by an earlier build keeps its own table). Not a diagnosis.</p></section>");
+                // was: + "Step decays with no phone in the path (24 Nov 2026) gave 0.38 to 0.42 Hz for the strap's own corner. A first direct check of the amplitude scale (24 Nov 2026: a DC meter and the strap on the same slow voltage) gave 0.055 &micro;V per count (0.048 to 0.063). This app uses the strap firmware's own 0.06358, at the top of that range, so microvolt figures may read up to a third too large until a repeat at a higher level narrows it; times and shapes are not affected. Change the headline under Settings &rsaquo; Your numbers &rsaquo; ECG strap model. From 0.102.0 the waves-and-segments table undoes the same corner (QT, ST and the T amplitude move with it most; R height, P amplitude and PR move less; the rhythm cards are as recorded; a report saved by an earlier build keeps its own table). Not a diagnosis.</p></section>");      // 0.147.0 T8 (was)
+                + "Step decays with no phone in the path (24 Nov 2026) gave 0.38 to 0.42 Hz for the strap's own corner. A first direct check of the amplitude scale (24 Nov 2026: a DC meter and the strap on the same slow voltage) gave 0.055 &micro;V per count (0.048 to 0.063). That was a small swing. Held runs on 5 Dec measured 0.0636 (95 % 0.059 to 0.066), which matches the strap firmware's own 0.06358 this app uses, so microvolt figures are nominal to about 5 % until the known-voltage check; times and shapes are not affected. Change the headline under Settings &rsaquo; Your numbers &rsaquo; ECG strap model. From 0.102.0 the waves-and-segments table undoes the same corner (QT, ST and the T amplitude move with it most; R height, P amplitude and PR move less; the rhythm cards are as recorded; a report saved by an earlier build keeps its own table). Not a diagnosis.</p></section>");      // 0.147.0 T8: one statement with the 5 Dec held runs
         return b.toString();
     }
 
@@ -1441,7 +1466,8 @@ public final class EcgReport {
         b.append(prow("P wave", s.pPresent ? String.format(Locale.US, "%s &micro;V (%s)", sgn(s.pAmpUv), s.pAmpUv >= 0 ? "upright" : "inverted") : "not clear",
                 "presence and height only; start and end are approximate, duration is not reported (error 26 ms). " + P_LEAD_TIP));
         b.append(prow("Q wave depth", f0(Math.abs(s.qUv)) + " &micro;V", "not checked"));
-        b.append(prow("R wave height", f0(s.rUv) + " &micro;V", "not checked; depends on the lead and on contact. A wrist lead reads about 0.4 of the chest-lead R wave (middle half 0.3-0.5 in 51 healthy adults), and in one person it rose by about 30 microvolts for every hour since waking"));
+        // was: b.append(prow("R wave height", f0(s.rUv) + " &micro;V", "not checked; depends on the lead and on contact. A wrist lead reads about 0.4 of the chest-lead R wave (middle half 0.3-0.5 in 51 healthy adults), and in one person it rose by about 30 microvolts for every hour since waking"));      // 0.147.0 S6 (was)
+        b.append(prow("R wave height", f0(s.rUv) + " &micro;V", "not checked; depends on the lead and posture. A wrist lead reads about 0.4 of the chest-lead R wave (middle half 0.3-0.5 in 51 healthy adults); on your readings it rises about 30 microvolts for every hour awake while the contact reading stays flat (probably posture, not contact)"));      // 0.147.0 S6
         b.append(prow("S wave depth", f0(Math.abs(s.sUv)) + " &micro;V", "not checked"));
         b.append(prow("T wave", Double.isNaN(s.tAmpUv) ? no : String.format(Locale.US, "%s &micro;V (%s), %.0f%% of raw R", sgn(s.tAmpUv), s.tAmpUv >= 0 ? "upright" : "inverted", 100.0 * Math.abs(s.tOverR)),
                 "height not checked; peak time checked: typical error 8 ms. The share uses this reading's R as measured, not moved for the time of day: R rises through the day and T does not follow it, so the share is lower later in the day"));      // 0.122.0 (AUD-ECG 8)
@@ -1463,8 +1489,10 @@ public final class EcgReport {
                 "a screen for missing atrial activity; research only; tested on our own recordings only: found in 92% of blocks (median; range 27-100%) over 12 usable readings; it cannot run above about 70 bpm"));
         b.append(prow("PR drift between blocks", Double.isNaN(s.pBlockLagSdMs) ? "n/a" : String.format(Locale.US, "&plusmn;%.1f ms", s.pBlockLagSdMs),
                 "spread of the P timing between 10-beat averages; includes measurement noise (median about 4 ms on our recordings)"));
-        b.append(prow("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) : no, "typical error 10 ms, but about one in four values is off by more than 20 ms. " + P_LEAD_TIP));
-        b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no, qtBasis));
+        // was: b.append(prow("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) : no, "typical error 10 ms, but about one in four values is off by more than 20 ms. " + P_LEAD_TIP));      // 0.147.0 T2 (was)
+        b.append(prow("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) : no, "typical error 10 ms, but about one in four values is off by more than 20 ms " + PR_WRIST_NOTE + ". " + P_LEAD_TIP));      // 0.147.0 T2
+        // was: b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no, qtBasis));      // 0.147.0 T2 (was)
+        b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no, qtBasis + "; " + QT_WRIST_NOTE));      // 0.147.0 T2: the QT offset against a chest strap (audit S7)
         if (s.qtOk) {
             b.append(prow("QTc Fridericia", f0(s.qtcFMs) + " ms (&plusmn;" + f0(s.qtcFHwMs) + ")", "the most reliable across heart rates in a study of 22,000 healthy people. In 51 healthy adults measured with this same code, lead I (what a wrist gives) has a median of 400 ms, middle half 390-412 ms"));
             b.append(prow("QTc Bazett", f0(s.qtcBMs) + " ms", "over-corrects at higher heart rates"));
@@ -1567,9 +1595,11 @@ public final class EcgReport {
         // ---- intervals
         b.append("<table class=\"bt\"><tr><th>Times, milliseconds</th><th></th><th></th></tr>");
         b.append(bt("RR", f0(s.rrMs), "79 of 79 within 6 ms of a chest strap"));
-        b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms"));
+        // was: b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms"));      // 0.147.0 T2 (was)
+        b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms " + PR_WRIST_NOTE));      // 0.147.0 T2
         b.append(bt("QRS", s.qrsOk ? f0(s.qrsMs) + " &plusmn;" + f0(s.qrsHwMs) : no, "typical error 8 ms"));
-        b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "typical error 12 ms"));
+        // was: b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "typical error 12 ms"));      // 0.147.0 T2 (was)
+        b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "typical error 12 ms; " + QT_WRIST_NOTE));      // 0.147.0 T2
         b.append(bt("QTc Fridericia", s.qtOk ? f0(s.qtcFMs) + " &plusmn;" + f0(s.qtcFHwMs) : no, "from QT and RR"));
         b.append(bt("QTc Bazett", s.qtOk ? f0(s.qtcBMs) : no, "over-corrects at fast rates"));
         if (s.qtOk) b.append(bt("T peak to T end", f0(s.tpeMs), "typical error 11 ms"));
@@ -1839,7 +1869,8 @@ public final class EcgReport {
 
     static String ring(Grade g) {
         double circ = 2 * Math.PI * 36;
-        return "<svg class=\"ring\" viewBox=\"0 0 96 96\" role=\"img\" aria-label=\"Reading quality grade " + g.letter + ", " + Math.round(g.fraction * 100) + " percent of the reading was clean\">"
+        // was: return "<svg class=\"ring\" viewBox=\"0 0 96 96\" role=\"img\" aria-label=\"Reading quality grade " + g.letter + ", " + Math.round(g.fraction * 100) + " percent of the reading was clean\">"      // 0.147.0 C11 (was)
+        return "<svg class=\"ring\" viewBox=\"0 0 96 96\" role=\"img\" aria-label=\"Reading quality grade " + g.letter + ", " + Math.round(g.fraction * 100) + " per cent of the reading was clean\">"      // 0.147.0 C11: British 'per cent' (screen reader)
                 + "<circle cx=\"48\" cy=\"48\" r=\"36\" class=\"rtrack\"></circle><circle cx=\"48\" cy=\"48\" r=\"36\" class=\"rfill " + (g.letter <= 'B' ? "g" : g.letter == 'C' ? "a" : "r")
                 + "\" stroke-dasharray=\"" + f(circ * (g.letter == 'D' ? Math.min(g.fraction, 0.25) : Math.min(1, g.fraction))) + " " + f(circ) + "\" transform=\"rotate(-90 48 48)\"></circle>"
                 + "<text x=\"48\" y=\"57\" text-anchor=\"middle\" class=\"grade\">" + g.letter + "</text></svg>";

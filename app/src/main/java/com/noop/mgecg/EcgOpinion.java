@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (QTC) the QTc item adds the chest-strap comparison sentence of MetricMeaning's QTc range (QTC_CHEST147): the strap's QT reads 15 to 26 ms longer than a chest strap on the same beats, a chest strap reads shorter than the 12-lead, so a value just over the limit after the offset may be the method.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the QTc 'compared as' sentence states the 8.3 ms offset, not a rounded sum ('this reading's 441 ms plus 8 ms' could say 'compared as 450').
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 2 / 3 / 4): the HRV item only through EcgReport.hrvShown (regular rhythm, not the AF regime, 30 NN pairs over 30 s), SDNN only
 //   through NnFilter.sdnnOk (60 kept over 60 s; was 30); the QTc item compares QTc + MetricMeaning's lead-I offset (8.3 ms, PTB-XL) with the limit of the sex set in the app (450 men,
@@ -59,6 +60,8 @@ public final class EcgOpinion {
 
     public static Result build(EcgR16Analyzer.Result r, EcgReport.Grade g) { return build(r, g, false); }
 
+    /** 0.147.0 QTC: the QTc offset checked against the chest-strap comparison (ECGH10 3, ECGH10B 4), the words of MetricMeaning's QTc range. */      // 0.147.0 QTC
+    static final String QTC_CHEST147 = "On your own readings the strap's QT reads 15 to 26 ms longer than a chest strap (Polar H10) on the same beats; a chest strap's single lead reads shorter than the 12-lead QT the limits use, so the two do not contradict each other, but a value just over the limit after the offset may be the method. ";      // 0.147.0 QTC
     /** 0.122.0: female = the sex set in the app (Healthspan "male" false): the QTc limit 460 ms, else 450 ms. */
     public static Result build(EcgR16Analyzer.Result r, EcgReport.Grade g, boolean female) {
         Result o = new Result();
@@ -180,6 +183,7 @@ public final class EcgOpinion {
             String v = Math.round(qtcHead) + " ms corrected" + (useBands ? " (middle of " + EcgReport.okBands(r.qtBands) + " heart-rate bands, spread " + Math.round(spread) + " ms)" : " (QT " + Math.round(qtHead) + " ms)");
             String base = MetricMeaning.QTC_REF + " " + String.format(Locale.UK, "Compared as %d ms (this reading plus %.1f ms: lead I through this strap reads QTc about that much shorter than a 12-lead, public PTB-XL records) against the %s limit of %.0f ms. ",
                     Math.round(qtc), mq.leadOffset, female ? "women's" : "men's", lim);      // REV122: no rounded sum in words (a 441.3 ms reading printed '441 ms plus 8 ms' compared as 450: a wrong sum on about 3 readings in 10)      // 0.117.0 (B1): one QTc range text; 0.122.0: + the offset sentence
+            base += QTC_CHEST147;      // 0.147.0 QTC: the chest-strap comparison, as MetricMeaning's QTc range (FIX-B NEEDS, optional)
             if (qtc >= 500) {
                 o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "Yours is well above the usual limit. Take the reading again; if a repeat shows the same, show the reports to a doctor and ask for a 12-lead ECG with a measured QT: this device is not accurate enough to tell."));
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT well above the usual limit on this single-lead method");

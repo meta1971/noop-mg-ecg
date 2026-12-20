@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (SXCOLS) mg_v26.csv gains r18_b106 / r18_b107 (bytes 106 and 107 apart: slot B / slot A, 8 x the green photocurrent; AUDIT-DECODE S21); r18_det106 kept as it was. (TOKENS147) MAIN_STALL, STRAP_RESTART and EXPORT_ALL are key-line tokens (AUDIT-STABLE S3).
 // FILE VERSION 0.146.1 (19 Dec 2026): (TOKENS) the key lines of the app log also take AFE_WATCH (the sensor-chip watch, A970).
 // FILE VERSION 0.146.0 (18 Dec 2026): (UNKFRAME) B2: mg_export_info gets one row a day of unknown strap frames, unknown_frames_<yyyyMMdd>,<count> (the count FrameMonitor keeps, stored by MainActivity in prefs UNKNOWN_PREFS under UNKNOWN_KEY + day; days of the export's raw period; today's live count when higher). Pure helper unknownFrameRows; nothing else changes.
 // FILE VERSION 0.146.0 (18 Dec 2026): (TOKENS, B9EXPORT) the key lines of the app log also take TODAY_LOAD_STUCK and the new 0.146.0 lines (CATCH_, SPO2_, PROBE62, UNKNOWN_FRAME, DECODE_, GTEST_, SENDGATE, BATTERY_; a strap battery-level line still is not one); before export_info the research test files of the period are added when present (TestFiles.export: mg_spo2_catch.csv, mg_spo2_calc.csv, mg_probe62.csv, mg_decode_check.csv, mg_tests.csv, test_* / *_score.txt, battery_*.csv). Minutes, rows, columns and the events part unchanged.
@@ -101,7 +102,8 @@ final class SummaryExport {
 
         // was: static final String V26_HEADER = "ts,idx,run_number,level_u32,level,first,last,min,max,mean,sd,sum,mean_abs_step,acc_step_g,gain_word,poor_signal,good_pulse,mode10,"      // 0.53.6: named after decode log 169.2 (24 pulse-wave samples a second, 40 s every 20 minutes)      // 0.144.0 TEXTS (was)
         static final String V26_HEADER = "ts,idx,run_number,level_u32,level,first,last,min,max,mean,sd,sum,mean_abs_step,acc_step_g,gain_word,poor_signal,good_pulse,mode10,"      // 0.53.6: named after decode log 169.2 (25 pulse-wave samples a second: the first and 24 differences, 40 s every 20 minutes)      // 0.144.0 TEXTS
-                + "r18_hr,r18_det106,r18_psnr108,r18_psnr109";
+                // was: + "r18_hr,r18_det106,r18_psnr108,r18_psnr109";      // 0.147.0 SXCOLS (was)
+                + "r18_hr,r18_det106,r18_psnr108,r18_psnr109,r18_b106,r18_b107";      // 0.147.0 SXCOLS: SXCOLS (AUDIT-DECODE S21): bytes 106 and 107 apart (slot B / slot A, each 8 x the green photocurrent, OPTICAL 4); r18_det106 kept as it was (b106 + 256 x b107) for old scripts
         static final String V16_HEADER = "ts,sub_s,idx,b10,quality,b22,result,state,progress,mask,avg_hr,live_hr,hrv,n_leadoff,lead_i,lead_q,"
                 + "contact_frac,fastrec_frac,hf_uv";
         static final String EVENT_HEADER = "log_ms,id,name,seq,src,strap_ts,sub_s,phone_minus_strap_s,payload_len,payload_hex";
@@ -757,7 +759,8 @@ final class SummaryExport {
     // 0.146.0 UNKFRAME end
     // was: static final String[] LOG_TOKENS = {"HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.0 TOKENS (was)
     // was: static final String[] LOG_TOKENS = {"TODAY_LOAD_STUCK", "TODAY_LOAD", "CATCH_", "SPO2_", "PROBE62", "UNKNOWN_FRAME", "DECODE_", "GTEST_", "SENDGATE", "BATTERY_", "READING_WAIT", "READING_DURING_CAPTURE", "SLOT_TEST", "READING_R20_CUT", "INREAD_CAP", "HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.0 TOKENS: the stuck Today load (HealthActivity) and the 0.146.0 lines first (wave 3: + the reading that waits for a catch / starts during a capture, the slot-rule test); the rest as before      // 0.146.1 TOKENS (was)
-    static final String[] LOG_TOKENS = {"TODAY_LOAD_STUCK", "TODAY_LOAD", "CATCH_", "SPO2_", "PROBE62", "UNKNOWN_FRAME", "DECODE_", "GTEST_", "SENDGATE", "AFE_WATCH", "BATTERY_", "READING_WAIT", "READING_DURING_CAPTURE", "SLOT_TEST", "READING_R20_CUT", "INREAD_CAP", "HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.1 TOKENS: + AFE_WATCH (A970)
+    // was: static final String[] LOG_TOKENS = {"TODAY_LOAD_STUCK", "TODAY_LOAD", "CATCH_", "SPO2_", "PROBE62", "UNKNOWN_FRAME", "DECODE_", "GTEST_", "SENDGATE", "AFE_WATCH", "BATTERY_", "READING_WAIT", "READING_DURING_CAPTURE", "SLOT_TEST", "READING_R20_CUT", "INREAD_CAP", "HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.1 TOKENS: + AFE_WATCH (A970)      // 0.147.0 TOKENS147 (was)
+    static final String[] LOG_TOKENS = {"TODAY_LOAD_STUCK", "TODAY_LOAD", "CATCH_", "SPO2_", "PROBE62", "UNKNOWN_FRAME", "DECODE_", "GTEST_", "SENDGATE", "AFE_WATCH", "MAIN_STALL", "STRAP_RESTART", "EXPORT_ALL", "BATTERY_", "READING_WAIT", "READING_DURING_CAPTURE", "SLOT_TEST", "READING_R20_CUT", "INREAD_CAP", "HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.1 TOKENS: + AFE_WATCH (A970)      // 0.147.0 TOKENS147: TOKENS147 (AUDIT-STABLE S3): main-thread stalls, Restart strap and export-everything lines reach app_log_key_lines (stalls were invisible in every 24h export)
             // was142: "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_"};      // 0.27.1; 0.140.0: the last line (why a process ended, the logger alarm, the timed raw motion capture)
             "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_", "SELFTEST", "NIGHT_REBUILD"};      // 0.142.0 AUTOTEST: and the self-test lines (SELFTEST, SELFTEST_AUTO, SELFTEST_ROW) and the night rebuild lines
 
@@ -1206,6 +1209,11 @@ final class SummaryExport {
     /** One per-second record source in time order (the r18 table). Pure interface so that the join can be tested without a database. */
     interface SecondSource { boolean next(); boolean valid(); long ts(); long hr(); long det(); long p8(); long p9(); }
 
+    // 0.147.0 SXCOLS begin
+    /** 0.147.0 (AUDIT-DECODE S21): ',b106,b107' from r18_det106 (= byte 106 + 256 x byte 107 of the record): two separate bytes, slot B and slot A (each 8 x the green photocurrent, uA;
+     *  OPTICAL 4); ',,' when the record had no such bytes (det < 0). Pure. */
+    static String b106107(long det) { return det < 0 ? ",," : "," + (det & 0xFF) + "," + ((det >> 8) & 0xFF); }
+    // 0.147.0 SXCOLS end
     static final int V26_PART_ROWS = 20000;
 
     /** Joins the packet rows (key = ts x 65536 + counter, ascending) with the per-second source (ascending ts, positioned on its first row) and puts the CSV into [files]: one file mg_v26.csv, or mg_v26_p1.csv, mg_v26_p2.csv ...
@@ -1217,8 +1225,10 @@ final class SummaryExport {
             long ts = e.getKey() / 65536L;
             while (src.valid() && src.ts() < ts) src.next();
             b.append(e.getValue());
-            if (src.valid() && src.ts() == ts) b.append(',').append(src.hr()).append(',').append(src.det()).append(',').append(src.p8()).append(',').append(src.p9()).append('\n');
-            else b.append(",,,,\n");
+            // was: if (src.valid() && src.ts() == ts) b.append(',').append(src.hr()).append(',').append(src.det()).append(',').append(src.p8()).append(',').append(src.p9()).append('\n');      // 0.147.0 SXCOLS (was)
+            if (src.valid() && src.ts() == ts) b.append(',').append(src.hr()).append(',').append(src.det()).append(',').append(src.p8()).append(',').append(src.p9()).append(b106107(src.det())).append('\n');      // 0.147.0 SXCOLS: SXCOLS
+            // was: else b.append(",,,,\n");      // 0.147.0 SXCOLS (was)
+            else b.append(",,,,,,\n");      // 0.147.0 SXCOLS: SXCOLS: two more empty columns
             rows++;
             if (rows % V26_PART_ROWS == 0 || rows == total) { part++; files.put(nparts == 1 ? "mg_v26.csv" : "mg_v26_p" + part + ".csv", b.toString()); b = new StringBuilder(Rows.V26_HEADER).append('\n'); }
         }
@@ -1236,8 +1246,10 @@ final class SummaryExport {
                 while (src.valid() && src.ts() < ts) src.next();
                 b.setLength(0);
                 b.append(new String(e.getValue(), StandardCharsets.ISO_8859_1));
-                if (src.valid() && src.ts() == ts) b.append(',').append(src.hr()).append(',').append(src.det()).append(',').append(src.p8()).append(',').append(src.p9()).append('\n');
-                else b.append(",,,,\n");
+                // was: if (src.valid() && src.ts() == ts) b.append(',').append(src.hr()).append(',').append(src.det()).append(',').append(src.p8()).append(',').append(src.p9()).append('\n');      // 0.147.0 SXCOLS (was)
+                if (src.valid() && src.ts() == ts) b.append(',').append(src.hr()).append(',').append(src.det()).append(',').append(src.p8()).append(',').append(src.p9()).append(b106107(src.det())).append('\n');      // 0.147.0 SXCOLS: SXCOLS
+                // was: else b.append(",,,,\n");      // 0.147.0 SXCOLS (was)
+                else b.append(",,,,,,\n");      // 0.147.0 SXCOLS: SXCOLS: two more empty columns
                 p.write(b.toString());
                 rows++;
                 if (rows % V26_PART_ROWS == 0 || rows == total) { p.close(); p = null; }

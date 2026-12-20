@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL KWORD, TESTS-2 note, 20 Dec) event 63 'Remaining capacity' note: a K above 0 but outside 1900-2030 falls back to the copy's usual K and now says 'the usual value for this copy' (it said 'learnt by the decode check'; DecodeCheck.K63 never stores such a K, so held values do not change).
+// FILE VERSION 0.147.0 (19 Dec 2026): (BAT63) STRAP BATTERY (EVENT 63): 'Current now' = bytes 1-2 (instant) and 'Current, smoothed (about 16 s)' = bytes 3-4 (s145.4: the old 'Average' / 'Present' names were reversed); remaining capacity = battery % x full capacity (K / 10 mAh, learnt K of DecodeCheck or the copy's usual 1960 / 1970), the '21.93-21.95, not a fixed factor' note gone (M3); STATUS 'Strap battery current' and 'Strap battery detail' rebuilt from the stored inner bytes (old stored rows read right too), event 3 / 29 byte 9 = the battery pack ('on the battery pack'; 'charging' only from event 110 byte 2 / event 117), the strap's own time left / time to full (event 3, COULD C1). (EVTXT) ECG END-OF-READING notes: 118 b3 / b2 / last byte (complete / stopped / failed), B first beat, C / D / E smallest / largest / median, placeholders named; 119 = the first 30-s window (S10). (SDROWS) per-second rows: f113 'Heart-rate tracker uncertainty (ln P)' (KALMAN; B's floor -4.614), byte 33 bit 3 = fit flag 2 (exact) and bit 7 a doubtful beat interval (INFERRED), 'Byte 32 bit 7' set / clear (not a stillness flag: set in ~5 % of still seconds), green LED steps 5-11 in mA (AfeApply map); STORAGE: room left (bytes 42-45 / 15, exact), records not yet sent (38-41, probably), oldest page pointer (14-17) instead of 'Undecoded bytes'. (EV112) STRAP BATTERY rows from the newest event 112 (sent at boot: health %, full capacity = event 63's K, cycles, cell voltage / temperature / current seen; EVENTS 3, console-checked; COULD C2).
 // FILE VERSION 0.144.0 (17 Dec 2026): (AFEAPPLY, TEXTS) (AFEAPPLY) one STATUS row 'Optical settings applied' (AfeApply, the newest analysed reading, memory only). (TEXTS) words: bytes 106 / 107 shown as two values, 8 x the green photocurrent of slot B / A (was one 'Detector level' u16); the pulse strength index is relative to the light level; the gain word is the request; SpO2 windows 19.5 min after sleep starts then every 20 min; pulse-wave snapshots 40 s every 20 min. Display only: no BLE, command or stored value changes.
 // FILE VERSION 0.129.0 (10 Dec 2026, review): the per-second record's bytes 71-72 row is named as event 63's board row, 'Board temperature (near skin)' (one sensor, one name; it was
 //   'Ambient (inside the strap)'). Display words only: no stored text, CSV header or export changes.
@@ -109,8 +111,10 @@ final class StrapData {
      * "96 %, charging" or "88 %" while there is too little history. The rate uses the non-charging reports of the last 24 hours (since the last charge if there was one) and needs
      * at least 6 hours and a fall of at least 1 point. Pure.
      */
-    static String batteryText(List<String[]> ev, long nowSec) {
-        java.util.regex.Pattern pb = java.util.regex.Pattern.compile("battery ([0-9.]+) %"), pc = java.util.regex.Pattern.compile("charging (\\d)");
+    // was: static String batteryText(List<String[]> ev, long nowSec) {      // 0.147.0 BAT63 (was)
+    static String batteryText(List<String[]> ev, long nowSec, int charging) {      // 0.147.0 BAT63: charging 1 / 0 / -1 (chargingFlag) for the battery-pack words
+        // was: java.util.regex.Pattern pb = java.util.regex.Pattern.compile("battery ([0-9.]+) %"), pc = java.util.regex.Pattern.compile("charging (\\d)");      // 0.147.0 BAT63 (was)
+        java.util.regex.Pattern pb = java.util.regex.Pattern.compile("battery ([0-9.]+) %"), pc = java.util.regex.Pattern.compile("(?:charging|pack on) (\\d)");      // 0.147.0 BAT63: byte 9 is the battery pack (stored text before 0.147.0 says charging, from 0.147.0 pack on): both read
         List<double[]> pts = new ArrayList<>();                      // {ts, percent, charging}, oldest first
         for (int i = ev.size() - 1; i >= 0; i--) {
             String[] r = ev.get(i);
@@ -122,7 +126,8 @@ final class StrapData {
         if (pts.isEmpty()) return null;
         double[] last = pts.get(pts.size() - 1);
         String now = Math.round(last[1]) + " %";
-        if (last[2] == 1) return now + ", charging";
+        // was: if (last[2] == 1) return now + ", charging";      // 0.147.0 BAT63 (was)
+        if (last[2] == 1) return now + packWord(charging);      // 0.147.0 BAT63: byte 9 = the battery pack is on (BATTERY E3 / E29, OBSERVED); charging only from event 110 byte 2 / event 117
         int from = 0;
         for (int i = 0; i < pts.size(); i++) { if (pts.get(i)[2] == 1 || pts.get(i)[0] < nowSec - 86400L) from = i + 1; }
         if (from >= pts.size() - 1) return now;
@@ -148,7 +153,8 @@ final class StrapData {
 
     /** 0.21.0: the strap battery line (see batteryText), by event id. Reads the database: call off the main thread. */
     static String batteryLine(Context a) {
-        try { return batteryText(StrapEvents.byIds(a, System.currentTimeMillis() / 1000L - 3 * 86400L, 600, 29), System.currentTimeMillis() / 1000L); } catch (Throwable t) { return null; }
+        // was: try { return batteryText(StrapEvents.byIds(a, System.currentTimeMillis() / 1000L - 3 * 86400L, 600, 29), System.currentTimeMillis() / 1000L); } catch (Throwable t) { return null; }      // 0.147.0 BAT63 (was)
+        try { return batteryText(StrapEvents.byIds(a, System.currentTimeMillis() / 1000L - 3 * 86400L, 600, 29), System.currentTimeMillis() / 1000L, chargingNow(a)); } catch (Throwable t) { return null; }      // 0.147.0 BAT63: charging from events 110 / 117
     }
 
     /** 0.21.0: the logger's own counters in one line, from preferences (cheap, main thread is fine). */
@@ -229,10 +235,12 @@ final class StrapData {
         r.add(row(G, "Not yet pulled", String.format(L, "%,d pages at the start of the last pull (%.2f %% of the ring)", d.behind, 100.0 * d.behind / d.ring), "the backlog when the last pull began (the range is asked before the data): write pointer (bytes 22-25) " + d.write + " minus read pointer (bytes 26-29) " + d.read + ", with the wrap; flash pages, not records"));
         if (d.readPtrUnix > 0) r.add(row(G, "Time at the read pointer", clock(d.readPtrUnix), "bytes 54-57" + (d.readPtr2Unix == d.readPtrUnix ? " (= 62-65)" : ", 62-65 = " + clock(d.readPtr2Unix)) + "; INFERRED: the oldest record not yet pulled"));
         r.add(row(G, "Flash ring", String.format(L, "%,d pages", d.ring), "bytes 34-37; bytes 30-33 = " + d.cycle + " (ring-cycle value)"));
-        if (d.raw != null && d.raw.length == 84) {
+        // was: if (d.raw != null && d.raw.length == 84) {      // 0.147.0 SDROWS (was)
+        if (d.raw != null && d.raw.length == 84) { r.addAll(drRows(d));      // 0.147.0 SDROWS: bytes 38-45 decoded (LIVEAPP 3), 14-17 the oldest page (EVENTS 4)      // 0.147.0 SDROWS
             StringBuilder u = new StringBuilder("byte 13 = ").append(d.b13).append("; 38-45 =");
             for (int i = 38; i <= 45; i++) u.append(' ').append(String.format(Locale.UK, "%02X", d.raw[i] & 0xff));
-            r.add(row(G, "Undecoded bytes", u.toString(), "shown raw; meaning open"));
+            // was: r.add(row(G, "Undecoded bytes", u.toString(), "shown raw; meaning open"));      // 0.147.0 SDROWS (was)
+            r.add(row(G, "Byte 13 and bytes 38-45 (raw)", u.toString(), "shown raw; byte 13 open; 38-45 decoded above"));      // 0.147.0 SDROWS: SDROWS (S23): 38-45 are no longer undecoded
         }
         r.add(row(G, "Answer received", ansS > 0 ? clock(ansS) : "?", (ansS > 0 ? ageText(nowS - ansS) + " ago, " : "")
                 + ("log".equals(d.source) ? "found in the app log (the newest answer line). " : "kept by the app. ") + never));
@@ -241,6 +249,31 @@ final class StrapData {
         return r;
     }
 
+    // 0.147.0 SDROWS begin
+    /** 0.147.0 (AUDIT-DECODE S23; LIVEAPP 3, EVENTS 4): the decoded words of the data-range answer: bytes 42-45 = 15 x (ring - pages not yet pulled) exactly (4,226 / 4,226 answers), so the room
+     *  left; bytes 38-41 = the records not yet sent (exact in 348 / 366: 'probably'); bytes 14-17 = the oldest page pointer (above the write pointer after the ring wrapped; the console's
+     *  FLASH INIT 'Oldest'). Pure. */
+    static List<String[]> drRows(DataRange.Info d) {
+        List<String[]> r = new ArrayList<>();
+        if (d == null || d.raw == null || d.raw.length != 84) return r;
+        Locale L = Locale.UK; String G = "STORAGE";
+        long room = DataRange.u32(d.raw, 42), unsent = DataRange.u32(d.raw, 38);
+        boolean exact = room == 15L * (d.ring - d.behind);
+        r.add(row(G, "Room left", String.format(L, "%,d pages (%.1f %% of the ring)", room / 15L, d.ring > 0 ? 100.0 * (room / 15L) / d.ring : 0.0), "bytes 42-45 / 15: 15 x (ring - pages not yet pulled), exact in every held answer (4,226 / 4,226)" + (exact ? "" : "; this answer does not fit it (" + room + ")")));
+        r.add(row(G, "Records not yet sent", String.format(L, "%,d", unsent), "bytes 38-41: probably the count of records not yet sent (exact in 348 of 366 held answers)"));
+        r.add(row(G, "Oldest page pointer", String.format(L, "%,d", d.writePrev), "bytes 14-17: the oldest stored page (it sits above the write pointer once the ring has wrapped; the strap console calls it Oldest); bytes 18-21 = " + d.readPrev + " (usually the read / trim pointer)"));
+        return r;
+    }
+    /** 0.147.0 (S14 decode, S8 body; KALMAN 1-2 / 6, VERIFY 6 OBSERVED): R18 float 113-116 is ln P of the heart-rate tracker. */
+    static final String F113_LABEL = "Heart-rate tracker uncertainty (ln P)";
+    static final String F113_NOTE = "bytes 113 to 116 (float): the log of the heart-rate tracker's uncertainty; -5.287 at rest is its fixed point (firmware 50.40, straps A and C) and it rises while it predicts without beats or the wrist moves. "
+            + "On strap B (firmware 50.35) the floor is -4.614 and it stays there when the lock is lost, so there it does not show a lost lock";
+    /** 0.147.0 (S15; DecodeCheck r18_b33_fit exact on 6.9 M seconds, HRCROSS 6): byte 33. */
+    static final String B33_NOTE = "byte 33: bits 4-6 = pulse signal level (0 clean; 32, 96, 112 increasingly poor); bit 3 = the fit check's flag 2 (byte 81 bits 2-3 = 2, exact); "
+            + "bit 7 marks a doubtful beat interval (INFERRED: its beats match the ECG in only 25-38 %, at most 4 % truly early); bit 0 = beat-interval irregularity (INFERRED); bits 1-2 never set";
+    /** 0.147.0 (S16; KALMAN 3 OBSERVED): byte 32 bit 7 is set only in still seconds (about 5 % of them); the tracker never makes a full update in a second with it set. */
+    static final String B32_NOTE = "byte 32 bit 7: set only in still seconds (about 5 % of them, never with the wrist moving); the heart-rate tracker skips its full update in those seconds; meaning open";
+    // 0.147.0 SDROWS end
     // ------------------------------------------------------------------ the newest second, every field
     static List<String[]> nowRows(byte[] f) {
         List<String[]> r = new ArrayList<>();
@@ -260,7 +293,8 @@ final class StrapData {
         r.add(row(H, "Green light, slot B / A", String.format(L, "%.1f / %.1f uA", R18Codec.u8(f, 106) / 8.0, R18Codec.u8(f, 107) / 8.0), "bytes 106 and 107: each 8 x the green photocurrent of slot B / slot A (uA); held from the previous second while the pulse lock is lost (108 / 109 = -128)"));      // 0.144.0 TEXTS
         r.add(row(H, "Lock-loss value", String.valueOf(R18Codec.u8(f, 105)), "byte 105; non-zero almost only when the pulse lock is lost; meaning of the number open"));
         {   int w1 = R18Codec.u8(f, 75) | (R18Codec.u8(f, 76) << 8), led = (w1 >> 8) & 15, sat = (w1 >> 12) & 15;      // 0.27.1: gain word 1 (OpenStrap layout, checked on 438,764 s)
-            String ledTxt = led == 12 ? "green paused" : led == 8 ? "17.5 mA" : led == 9 ? "22.0 mA" : led == 10 ? "27.5 mA" : led == 11 ? "33.5 mA" : "step " + led;
+            // was: String ledTxt = led == 12 ? "green paused" : led == 8 ? "17.5 mA" : led == 9 ? "22.0 mA" : led == 10 ? "27.5 mA" : led == 11 ? "33.5 mA" : "step " + led;      // 0.147.0 SDROWS (was)
+            String ledTxt = led == 12 ? "green paused" : AfeApply.ledCurrent(led) > 0 ? String.format(L, "%.1f mA", AfeApply.ledCurrent(led) / 100.0) : "step " + led;      // 0.147.0 SDROWS: SDROWS (C6): steps 5-11 in mA by AfeApply.LED_STEP_CURRENT (9.0 / 11.5 / 14.0 / 17.5 / 22.0 / 27.5 / 33.5; R20 used = this map in 74,314 healthy records, FAULTRISK): the fault froze at 11.5 and 14.0
             // was: r.add(row(H, "Green LED and offsets", ledTxt + ", offsets " + 8 * ((w1 >> 4) & 3) + " / " + 8 * ((w1 >> 6) & 3) + " uA" + (sat != 0 ? ", SATURATED (flags " + sat + ")" : ""), "bytes 75-76: LED current step, photodiode offset steps (8 uA each), saturation flags"));      // 0.144.0 TEXTS (was)
             r.add(row(H, "Green LED and offsets", ledTxt + ", offsets " + 8 * ((w1 >> 4) & 3) + " / " + 8 * ((w1 >> 6) & 3) + " uA" + (sat != 0 ? ", SATURATED (flags " + sat + ")" : ""), "bytes 75-76: LED current step, photodiode offset steps (8 uA each), saturation flags (requested; the sensor chip may apply other values: see Optical settings applied)"));      // 0.144.0 TEXTS
             int fit = (R18Codec.u8(f, 81) >> 2) & 3;
@@ -269,9 +303,11 @@ final class StrapData {
             // was: r.add(row(H, "SpO2 channels", R18Codec.spo2Window(f) ? "measuring (red and infrared on)" : "idle", "gain words 2 and 3; they switch on only in the SpO2 windows (strap sleep state, every 20 min; the marker values change with the strap's gain)"));      // 0.144.0 TEXTS (was)
             r.add(row(H, "SpO2 channels", R18Codec.spo2Window(f) ? "measuring (red and infrared on)" : "idle", "gain words 2 and 3; they switch on only in the SpO2 windows (strap sleep state: 19.5 min after it starts, then every 20 min; the marker values change with the strap's gain)"));      // 0.144.0 TEXTS
         }
-        r.add(row(H, "Signal-quality value", String.format(L, "%.3f", R18Codec.f32(f, 113)), "bytes 113 to 116 (float); about -5.3 when clean, moves toward -2 with motion"));
+        // was: r.add(row(H, "Signal-quality value", String.format(L, "%.3f", R18Codec.f32(f, 113)), "bytes 113 to 116 (float); about -5.3 when clean, moves toward -2 with motion"));      // 0.147.0 SDROWS (was)
+        r.add(row(H, F113_LABEL, String.format(L, "%.3f", R18Codec.f32(f, 113)), F113_NOTE));      // 0.147.0 SDROWS: SDROWS (S14 decode / S8 body): f113 = ln P of the heart-rate tracker (KALMAN 1-2, VERIFY 6), not a signal-quality value
         r.add(row(H, "Pulse-search counter", String.valueOf(R18Codec.u8(f, 36) & 15), "byte 36 low nibble: steps about every 5 s while the pulse is not locked, almost never when it is (INFERRED)"));
-        r.add(row(H, "Cardiac flags", String.valueOf(R18Codec.u8(f, 33)), "byte 33: bits 4-6 = pulse signal level (0 clean; 32, 96, 112 increasingly poor), bit 7 an independent flag, bit 0 = beat-interval irregularity (INFERRED), bits 1-3 never set"));
+        // was: r.add(row(H, "Cardiac flags", String.valueOf(R18Codec.u8(f, 33)), "byte 33: bits 4-6 = pulse signal level (0 clean; 32, 96, 112 increasingly poor), bit 7 an independent flag, bit 0 = beat-interval irregularity (INFERRED), bits 1-3 never set"));      // 0.147.0 SDROWS (was)
+        r.add(row(H, "Cardiac flags", String.valueOf(R18Codec.u8(f, 33)), B33_NOTE));      // 0.147.0 SDROWS: SDROWS (S15): bit 3 = the fit check's flag 2, exact (DecodeCheck r18_b33_fit); bit 7 a doubtful beat interval (INFERRED)
         r.add(row(H, "Heart-rate quality flags", String.valueOf(R18Codec.u8(f, 36)), "byte 36: bit 7 is set in almost every second (OpenStrap: the two heart-rate estimates agree), bit 4 = infrared source (never set in 88,209 s); other bits open"));
         String M = "MOTION";
         double gx = R18Codec.f32(f, 45), gy = R18Codec.f32(f, 49), gz = R18Codec.f32(f, 53);
@@ -281,7 +317,8 @@ final class StrapData {
         r.add(row(M, "Step interval (about x 5 ms)", String.valueOf(R18Codec.u16(f, 59)), "byte 59"));
         int act = R18Codec.u8(f, 63);
         r.add(row(M, "Activity class", R18Codec.activityName(act), "byte 63; none, walk or run (walk against run not yet separated)"));
-        r.add(row(M, "Stillness flag", (R18Codec.u8(f, 32) & 0x80) != 0 ? "still" : "moving or unset", "byte 32 bit 7; a candidate, not proven"));
+        // was: r.add(row(M, "Stillness flag", (R18Codec.u8(f, 32) & 0x80) != 0 ? "still" : "moving or unset", "byte 32 bit 7; a candidate, not proven"));      // 0.147.0 SDROWS (was)
+        r.add(row(M, "Byte 32 bit 7", (R18Codec.u8(f, 32) & 0x80) != 0 ? "set" : "clear", B32_NOTE));      // 0.147.0 SDROWS: SDROWS (S16): set only in still seconds but in only 3-6 % of them, so 'moving or unset' was wrong for ~95 % of still seconds; the tracker skips its full update then (KALMAN 3)
         String T = "TEMPERATURE";
         r.add(row(T, "Skin", R18Codec.skinOk(f) ? String.format(L, "%.2f \u00b0C", R18Codec.skinC(f)) : "not available", "bytes 73 and 74"));
         r.add(row(T, "Strap battery cell", String.format(L, "%.1f \u00b0C", R18Codec.i16(f, 69) / 10.0), "bytes 69 and 70"));
@@ -405,29 +442,115 @@ final class StrapData {
      * (event 29) when one is given ([pct] > 0, at strap time [pctTs]), and no level line otherwise.
      * 0.129.0: the two temperatures follow R18 (StrapEvents.ev63CellC / ev63BoardC; INFERRED post hoc, D3 T2): 'Cell temperature' = body 7-8, 'Board temperature
      * (near skin)' = body 5-6. Before, the cell was read from 5-6 and 7-8 was called ambient. Values and the stored event text are unchanged.
+     * 0.147.0 (M1-M3, s145.4 / VERIFY 2 OBSERVED): bytes 1-2 are the current NOW (instant) and 3-4 the same current smoothed over about 16 s (the names above are the old,      // 0.147.0 BAT63
+     * reversed reading); remaining = floor(battery % x 10 x K / 1000) on every held event, K = the full capacity in 0.1 mAh (A 1960, B / C 1970): a fixed factor per strap.      // 0.147.0 BAT63
      */
     static final String EV63_CELL_LABEL = "Cell temperature", EV63_BOARD_LABEL = "Board temperature (near skin)";      // 0.129.0
 
     static List<String[]> battery63Rows(byte[] in, long ts, long nowSec) { return battery63Rows(in, ts, nowSec, Double.NaN, 0L); }
+    // 0.147.0 BAT63 begin
+    /** 0.147.0 (M1, s145.4 OBSERVED): bytes 1-2 = the current now (instant), 3-4 = the same current smoothed over about 16 s. */
+    static final String CUR_NOW_LABEL = "Current now", CUR_SMOOTH_LABEL = "Current, smoothed (about 16 s)";
+    /** 0.147.0 (M3, VERIFY 2 / BATTERY OBSERVED): remaining (bytes 9-10) = floor(battery % x 10 x K / 1000) on every held event, K = the full capacity in 0.1 mAh. */
+    static final String REM_NOTE = "bytes 9-10, 0.1 mAh: worked out by the strap from its battery % (battery % x full capacity, rounded down), not measured separately";
+    /** 0.147.0 (M3): the usual K of this copy (strap A 1960, B and C 1970: VERIFY 2 / D1 on the 19 Dec exports). */
+    static int defaultK() { return BuildConfig.COPY_B || BuildConfig.COPY_C ? 1970 : 1960; }
+    static List<String[]> battery63Rows(byte[] in, long ts, long nowSec, double pct, long pctTs) { return battery63Rows(in, ts, nowSec, pct, pctTs, 0); }
+    /** 0.147.0: this strap's learnt K (DecodeCheck D1, prefs decode_check, key per strap), 0 when not learnt yet. */
+    static int learntK(Context a) {
+        try { String k = DecodeCheck.k63Key(StrapLock.serial(a, MainActivity.RESEARCH_STRAP_SERIAL)); return DecodeCheck.K63.decode(a.getSharedPreferences(MainActivity.DECODE_PREFS147, Context.MODE_PRIVATE).getString(k, "")).k; }
+        catch (Throwable t) { return 0; }
+    }
+    /** 0.147.0 (S6 body, S13 decode): the battery-pack words of the battery line: byte 9 says the pack is on; charging = 1 / 0 from event 110 byte 2 or event 117, -1 unknown. Pure. */
+    static String packWord(int charging) { return charging == 1 ? ", charging on the battery pack" : charging == 0 ? ", on the battery pack, not charging" : ", on the battery pack"; }
+    /** 0.147.0: as batteryText(ev, nowSec) with the charging state (1 / 0 / -1). Pure. */
+    static String batteryText(List<String[]> ev, long nowSec) { return batteryText(ev, nowSec, -1); }
+    /** 0.147.0 (BATTERY E110 / E117, OBSERVED): is the strap charging now? The newer of event 110 (byte 2 = charging, exact 1,013 / 1,013 on A) and event 117 (state 2 / 3 = constant
+     *  current / voltage = charging, 0 / 4 = off or done): 1 / 0, or -1 when neither is held or the newer one is over 30 min old. Pure. */
+    static int chargingFlag(byte[] in110, long ts110, byte[] in117, long ts117, long nowSec) {
+        boolean h110 = in110 != null && in110.length >= 3, h117 = in117 != null && in117.length >= 2;
+        if (h110 && (!h117 || ts110 >= ts117)) return nowSec - ts110 > 1800L ? -1 : (in110[2] & 0xFF) == 1 ? 1 : 0;
+        if (h117) { int s = in117[1] & 0xFF; return nowSec - ts117 > 1800L ? -1 : s == 2 || s == 3 ? 1 : 0; }
+        return -1;
+    }
+    static int chargingNow(Context a) {
+        try { StrapEvents.Raw e110 = StrapEvents.newest(a, 110), e117 = StrapEvents.newest(a, 117); return chargingFlag(e110 == null ? null : e110.in, e110 == null ? 0L : e110.ts, e117 == null ? null : e117.in, e117 == null ? 0L : e117.ts, System.currentTimeMillis() / 1000L); }
+        catch (Throwable t) { return -1; }
+    }
+    /** 0.147.0 (M2): the STATUS line of the newest event 63, rebuilt from its stored inner bytes (StrapEvents.ev63Text), so a row stored before 0.147.0 is not shown with the old
+     *  'average ... now' words; the stored line (fallback) when the bytes cannot be read. */
+    static String ev63Status(Context a, String stored) {
+        try { StrapEvents.Raw r = StrapEvents.newest(a, 63); if (r != null && r.in.length >= 11) return new SimpleDateFormat("EEE d MMM HH:mm", Locale.UK).format(new Date(r.ts * 1000L)) + "  " + StrapEvents.ev63Text(r.in); }
+        catch (Throwable ignored) { }
+        return stored;
+    }
+    /** 0.147.0 (S13, C1): the STATUS line of the newest event 3 from its stored bytes: level, mV, the battery pack, and the strap's own time left / time to full. */
+    static String ev3Status(Context a, String stored) {
+        try { StrapEvents.Raw r = StrapEvents.newest(a, 3); if (r != null && r.in.length >= 10) return new SimpleDateFormat("EEE d MMM HH:mm", Locale.UK).format(new Date(r.ts * 1000L)) + "  " + ev3Text(r.in); }
+        catch (Throwable ignored) { }
+        return stored;
+    }
+    /** 0.147.0 (S13, C1; BATTERY E3 OBSERVED): event 3 in words: level (u32 @1 / 10), mV (u32 @5), byte 9 = the battery pack on; the strap's own time left T = b13 x 1440 + b12 x 60 + b11 min
+     *  (= floor(level x 10 x T100 / 1000) on every held event; it re-learns T100 in steps) and time to full F = b16 x 60 + b15 min (a linear estimate it keeps at every level). Pure. */
+    static String ev3Text(byte[] in) {
+        if (in == null || in.length < 10) return "";
+        StringBuilder s = new StringBuilder(String.format(Locale.UK, "battery %.1f %%, %d mV, %s", StrapEvents.u32(in, 1) / 10.0, StrapEvents.u32(in, 5), (in[9] & 0xFF) == 1 ? "on the battery pack" : "battery pack off"));
+        if (in.length >= 14) { int t = (in[13] & 0xFF) * 1440 + (in[12] & 0xFF) * 60 + (in[11] & 0xFF); if (t > 0) s.append("; the strap's own estimate: ").append(dhm(t)).append(" left"); }
+        if (in.length >= 17) { int f = (in[16] & 0xFF) * 60 + (in[15] & 0xFF); if (f > 0) s.append((in[9] & 0xFF) == 1 ? ", " + dhm(f) + " to full" : ", a charge to full would take about " + dhm(f)); }
+        return s.toString();
+    }
+    /** 0.147.0: minutes as '4 d 22 h 27 min' / '50 min'. Pure. */
+    static String dhm(int min) { int d = min / 1440, h = (min % 1440) / 60, m = min % 60; return (d > 0 ? d + " d " : "") + (d > 0 || h > 0 ? h + " h " : "") + m + " min"; }
+    // 0.147.0 BAT63 end
 
-    static List<String[]> battery63Rows(byte[] in, long ts, long nowSec, double pct, long pctTs) {
+    // was: static List<String[]> battery63Rows(byte[] in, long ts, long nowSec, double pct, long pctTs) {      // 0.147.0 BAT63 (was)
+    static List<String[]> battery63Rows(byte[] in, long ts, long nowSec, double pct, long pctTs, int k) {      // 0.147.0 BAT63: k = this strap's learnt K (0 = not learnt: the copy's usual K)
         List<String[]> r = new ArrayList<>();
         String G = "STRAP BATTERY (EVENT 63)";
         if (in == null || in.length < 11) { r.add(row(G, "Extended battery", "none stored yet", "kept from 0.39.0 on; the strap sends event 63 now and then while connected")); return r; }
         int rem = StrapEvents.u16(in, 9);
+        int kk = k >= DecodeCheck.K63_MIN && k <= DecodeCheck.K63_MAX ? k : defaultK();      // 0.147.0 BAT63: K for the remaining-capacity notes
         double avg = (short) StrapEvents.u16(in, 1) / 100.0, now = (short) StrapEvents.u16(in, 3) / 100.0;
         double cell = StrapEvents.ev63CellC(in), board = StrapEvents.ev63BoardC(in);      // 0.129.0: cell = body 7-8, board = body 5-6 (as R18 69-70 / 71-72)
         r.add(row(G, "Received", clock(ts), ageText(Math.max(0, nowSec - ts)) + " ago"));
-        r.add(row(G, "Remaining capacity", String.format(Locale.UK, "%d (about %.1f mAh)", rem, rem / 10.0), "bytes 9-10; unit INFERRED 0.1 mAh"));
-        if (pct > 0) r.add(row(G, "Remaining / battery %", String.format(Locale.UK, "%.1f", rem / pct), String.format(Locale.UK, "remaining %d / battery %.1f %% of the newest condition report", rem, pct)
-                + (pctTs > 0 ? " (" + clock(pctTs) + ")" : "") + "; not a fixed factor: 21.93 to 21.95 against the event 3 level in 11 events on 3 Nov"));
-        r.add(row(G, "Average current", String.format(Locale.UK, "%+.2f mA", avg), "bytes 1-2, 0.01 mA; negative = draining, positive = charging"));
-        r.add(row(G, "Present current", String.format(Locale.UK, "%+.2f mA", now), "bytes 3-4, 0.01 mA"));
+        // was: r.add(row(G, "Remaining capacity", String.format(Locale.UK, "%d (about %.1f mAh)", rem, rem / 10.0), "bytes 9-10; unit INFERRED 0.1 mAh"));      // 0.147.0 BAT63 (was)
+        r.add(row(G, "Remaining capacity", String.format(Locale.UK, "%d (about %.1f mAh)", rem, rem / 10.0), REM_NOTE + String.format(Locale.UK, " (this strap: K %d, full capacity %.1f mAh%s)", kk, kk / 10.0, kk == k && k > 0 ? ", learnt by the decode check" : ", the usual value for this copy")));      // 0.147.0 BAT63: unit 0.1 mAh OBSERVED: = battery % x full capacity, not measured separately (M3) (FINAL KWORD: a K outside 1900-2030 falls back to the usual value and says so)
+        // was: if (pct > 0) r.add(row(G, "Remaining / battery %", String.format(Locale.UK, "%.1f", rem / pct), String.format(Locale.UK, "remaining %d / battery %.1f %% of the newest condition report", rem, pct)      // 0.147.0 BAT63 (was)
+        if (pct > 0) r.add(row(G, "Remaining / battery %", String.format(Locale.UK, "%.2f", rem / pct), String.format(Locale.UK, "remaining %d / battery %.1f %% of the newest condition report", rem, pct)      // 0.147.0 BAT63: two decimals: K / 100 = 19.60 (A) or 19.70 (B, C), rounded down
+                // was: + (pctTs > 0 ? " (" + clock(pctTs) + ")" : "") + "; not a fixed factor: 21.93 to 21.95 against the event 3 level in 11 events on 3 Nov"));      // 0.147.0 BAT63 (was)
+                + (pctTs > 0 ? " (" + clock(pctTs) + ")" : "") + String.format(Locale.UK, "; a fixed factor per strap: full capacity / 100 = %.2f for K %d (floor(battery %% x 10 x K / 1000) in every held event 63: A 1960 in 524 / 524, B and C 1970 in 93 / 93 and 85 / 85)", kk / 100.0, kk)));      // 0.147.0 BAT63: the 21.93-21.95 text (3 Nov) is superseded (VERIFY 2, OBSERVED)
+        // was: r.add(row(G, "Average current", String.format(Locale.UK, "%+.2f mA", avg), "bytes 1-2, 0.01 mA; negative = draining, positive = charging"));      // 0.147.0 BAT63 (was)
+        r.add(row(G, CUR_NOW_LABEL, String.format(Locale.UK, "%+.2f mA", avg), "bytes 1-2, 0.01 mA: the current at that moment (it dips when the charger pauses); negative = draining, positive = charging"));      // 0.147.0 BAT63: bytes 1-2 = the INSTANT current (s145.4, OBSERVED); avg keeps its old name
+        // was: r.add(row(G, "Present current", String.format(Locale.UK, "%+.2f mA", now), "bytes 3-4, 0.01 mA"));      // 0.147.0 BAT63 (was)
+        r.add(row(G, CUR_SMOOTH_LABEL, String.format(Locale.UK, "%+.2f mA", now), "bytes 3-4, 0.01 mA: the same current smoothed over about 16 s"));      // 0.147.0 BAT63: bytes 3-4 = the smoothed current (EMA, about 16 s; s145.4, OBSERVED)
         r.add(row(G, EV63_CELL_LABEL, String.format(Locale.UK, "%.1f C", cell), "bytes 7-8, 0.1 C; the battery cell (inferred); equals 'Strap battery cell' of the per-second record (bytes 69-70)"));
         r.add(row(G, EV63_BOARD_LABEL, String.format(Locale.UK, "%.1f C", board), "bytes 5-6, 0.1 C; a sensor on the board near the skin and the charge input (inferred); equals the per-second record's 'Board temperature (near skin)' (bytes 71-72); 0.9-2.2 C below R18 skin on the MG"));
         return r;
     }
 
+    // 0.147.0 EV112 begin
+    /** 0.147.0 (AUDIT-DECODE C2; EVENTS 3 OBSERVED, checked against the strap console's health register dump at both boots): event 112 (sent at boot) inner 20 B = 01 | u16 SoH x10 |
+     *  u16 full capacity 0.1 mAh | u16 cycles x10 | u16 max / min cell mV | i16 max / min temperature x10 | i16 max / min current 0.01 mA | 00. k = the learnt K of event 63 (0 none). Pure. */
+    static List<String[]> ev112Rows(byte[] in, long ts, long nowSec, int k) {
+        List<String[]> r = new ArrayList<>();
+        if (in == null || in.length < 19 || (in[0] & 0xFF) != 1) return r;
+        String G = "STRAP BATTERY (EVENT 63)"; Locale L = Locale.UK; int cap = StrapEvents.u16(in, 3);
+        String when = "event 112, sent at the strap's boot: " + clock(ts) + " (" + ageText(Math.max(0L, nowSec - ts)) + " ago)";
+        r.add(row(G, "Battery health", String.format(L, "%.1f %%", StrapEvents.u16(in, 1) / 10.0), when + "; the fuel gauge's state of health"));
+        r.add(row(G, "Full capacity", String.format(L, "%.1f mAh", cap / 10.0), "bytes 3-4, 0.1 mAh" + (k > 0 ? (k == cap ? "; the same as event 63's K (" + k + ")" : "; event 63's K is " + k) : "")));
+        r.add(row(G, "Charge cycles", String.format(L, "%.1f", StrapEvents.u16(in, 5) / 10.0), "bytes 5-6 / 10"));
+        r.add(row(G, "Cell voltage seen", String.format(L, "%.3f to %.3f V", StrapEvents.u16(in, 9) / 1000.0, StrapEvents.u16(in, 7) / 1000.0), "bytes 9-10 lowest, 7-8 highest (mV)"));
+        r.add(row(G, "Cell temperature seen", String.format(L, "%.1f to %.1f C", (short) StrapEvents.u16(in, 13) / 10.0, (short) StrapEvents.u16(in, 11) / 10.0), "bytes 13-14 lowest, 11-12 highest (0.1 C)"));
+        r.add(row(G, "Current seen", String.format(L, "%+.2f to %+.2f mA", (short) StrapEvents.u16(in, 17) / 100.0, (short) StrapEvents.u16(in, 15) / 100.0), "bytes 17-18 lowest, 15-16 highest (0.01 mA; + = charging)"));
+        return r;
+    }
+    // 0.147.0 EV112 end
+    // 0.147.0 EVTXT begin
+    /** 0.147.0 (AUDIT-DECODE S10; ECGX 1 / 4, ECGH10 2 OBSERVED): what events 118 / 119 hold. Both describe the strap's FIRST 30-s window (they differ from the verdict when its count restarted). */
+    static final String EV118_NOTE = "window = b3, seconds of the strap's first 30-s window done; progress b2 = floor(100 x b3 / 30) (255 = failed); the last byte 2 complete / 0 stopped / 3 failed; "
+            + "B = the first beat of the window (8-ms grid); C / D / E = smallest / largest / typical (median) beat size (E 32768 on a stopped reading and 32767 on a failed one are placeholders, not microvolts); A and n2 open";
+    static final String EV119_NOTE = "the strap's own beat counts and quality mix (q0-q3) for its first 30-s window, counted from its first lead-on run of 100 samples + 250-290 samples";
+    // 0.147.0 EVTXT end
     static List<String[]> eventRows(Context c, long nowSec) {
         List<String[]> r = new ArrayList<>();
         StrapEvents.Raw e63 = StrapEvents.newest(c, 63);                  // 0.39.0
@@ -439,7 +562,8 @@ final class StrapData {
             java.util.regex.Matcher m = pb.matcher(e[3]);
             if (m.find()) { try { pct = Double.parseDouble(m.group(1)); pctTs = Long.parseLong(e[0]); } catch (Throwable ignored) { } break; }
         }
-        r.addAll(battery63Rows(e63 == null ? null : e63.in, e63 == null ? 0 : e63.ts, nowSec, pct, pctTs));
+        // was: r.addAll(battery63Rows(e63 == null ? null : e63.in, e63 == null ? 0 : e63.ts, nowSec, pct, pctTs));      // 0.147.0 BAT63 (was)
+        r.addAll(battery63Rows(e63 == null ? null : e63.in, e63 == null ? 0 : e63.ts, nowSec, pct, pctTs, learntK(c))); try { StrapEvents.Raw e112 = StrapEvents.newest(c, 112); if (e112 != null) r.addAll(ev112Rows(e112.in, e112.ts, nowSec, learntK(c))); } catch (Throwable ignored) { }      // 0.147.0 BAT63: with the learnt K; EV112 (COULD C2): the battery health the strap sends at boot
         String G = "STRAP EVENTS";
         if (ev.isEmpty()) { r.add(row(G, "Events in the last 24 hours", "none stored yet", "kept from this version on; the strap sends them while the app is connected")); return r; }
         int[] ids = {9, 10, 7, 8, 14, 60, 11, 12, 113, 114};
@@ -452,7 +576,8 @@ final class StrapData {
         for (String[] e : ev) {
             int id = Integer.parseInt(e[1]);
             if (id != 118 && id != 119) continue;
-            r.add(row("ECG END-OF-READING EVENTS", StrapEvents.name(id) + "  " + clock(Long.parseLong(e[0])), e[3], id == 119 ? "the strap's own beat count and quality mix for its 30 s window" : "A to E and n2 are only partly decoded"));
+            // was: r.add(row("ECG END-OF-READING EVENTS", StrapEvents.name(id) + "  " + clock(Long.parseLong(e[0])), e[3], id == 119 ? "the strap's own beat count and quality mix for its 30 s window" : "A to E and n2 are only partly decoded"));      // 0.147.0 EVTXT (was)
+            r.add(row("ECG END-OF-READING EVENTS", StrapEvents.name(id) + "  " + clock(Long.parseLong(e[0])), e[3], id == 119 ? EV119_NOTE : EV118_NOTE));      // 0.147.0 EVTXT: EVTXT (S10): the settled 118 / 119 fields (ECGX OBSERVED)
             if (++shown >= 6) break;
         }
         return r;
@@ -577,13 +702,16 @@ final class StrapData {
                                     + ". Last alarm: " + (alm > 0 ? hf.format(new java.util.Date(alm)) + (ld.getBoolean("alarm_alive", true) ? " (service was running)" : " (service was NOT running, the alarm started it)") : "not yet")
                                     + ". Restarts of the service by Android itself: see Link owner starts."));
                     {
-                        String bt = batteryText(StrapEvents.byIds(a, now - 3 * 86400L, 600, 29), now);
+                        // was: String bt = batteryText(StrapEvents.byIds(a, now - 3 * 86400L, 600, 29), now);      // 0.147.0 BAT63 (was)
+                        String bt = batteryText(StrapEvents.byIds(a, now - 3 * 86400L, 600, 29), now, chargingNow(a));      // 0.147.0 BAT63: charging from events 110 / 117
                         if (bt != null) st.add(Math.min(5, st.size()), row("STATUS", "Strap battery", bt, "From the strap's own condition report, every 10 minutes. The rate is the fall over the last 24 hours without charging; it includes ECG readings and the live stream."));
                     }
                     android.content.SharedPreferences bl = a.getSharedPreferences("backlog", Context.MODE_PRIVATE);
                     {   String b3 = StrapEvents.lastDec(a, 3), b63 = StrapEvents.lastDec(a, 63);      // 0.27.1
-                        if (b3 != null) st.add(Math.min(5, st.size()), row("STATUS", "Strap battery detail", b3, "Event 3: level, voltage and charger flag."));
-                        if (b63 != null) st.add(Math.min(6, st.size()), row("STATUS", "Strap battery current", b63, "Event 63: average and present current (negative on the wrist, about +137 mA on the charger), the two temperatures (first the board near the skin, then the battery cell), remaining capacity."));      // 0.129.0: the order named as stored (board 5-6, cell 7-8)
+                        // was: if (b3 != null) st.add(Math.min(5, st.size()), row("STATUS", "Strap battery detail", b3, "Event 3: level, voltage and charger flag."));      // 0.147.0 BAT63 (was)
+                        if (b3 != null) st.add(Math.min(5, st.size()), row("STATUS", "Strap battery detail", ev3Status(a, b3), "Event 3: level, voltage and the battery-pack flag (byte 9: the pack is on, not whether it charges), and the strap's own time left / time to full (bytes 11-13 / 15-16)."));      // 0.147.0 BAT63: built from the stored bytes (old rows said charger), pack wording, strap time left
+                        // was: if (b63 != null) st.add(Math.min(6, st.size()), row("STATUS", "Strap battery current", b63, "Event 63: average and present current (negative on the wrist, about +137 mA on the charger), the two temperatures (first the board near the skin, then the battery cell), remaining capacity."));      // 0.129.0: the order named as stored (board 5-6, cell 7-8)      // 0.147.0 BAT63 (was)
+                        if (b63 != null) st.add(Math.min(6, st.size()), row("STATUS", "Strap battery current", ev63Status(a, b63), "Event 63: the current now and the same current smoothed over about 16 s (negative on the wrist, about +137 mA on the charger), the two temperatures (first the board near the skin, then the battery cell), remaining capacity (battery % x full capacity). Built from the stored bytes, so rows stored before 0.147.0 read the right way round too."));      // 0.129.0: the order named as stored (board 5-6, cell 7-8)      // 0.147.0 BAT63: the line rebuilt from the stored inner bytes (M1 / M2)
                     }
                     String cond = StrapEvents.lastDec(a, 29);
                     if (bl.getLong("ring", 0L) > 0 || cond != null) {

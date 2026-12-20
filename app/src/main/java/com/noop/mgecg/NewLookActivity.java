@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (S10) the live strap-check line keeps the strap's verdict as latched at its verdict record after a later contact break (EcgPage.liveVerdict147, as the ECG page); before a verdict it reads as before.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H never launches another copy (triForward returns at once; copyhaudit fix). A no-op in A, B and C.
 // FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) the live strap-check line passes the ECG's own heart rate to StrapVerdict.describe (adds '; strap HR byte N vs ECG M bpm' when more than 5 bpm apart). Text only.
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) holding a report in the old list takes it off the list: it moves into files/removed (SafeKeep.setAside), never deleted. Nothing else changed.
@@ -1226,6 +1227,8 @@ public class NewLookActivity extends Activity {
             // was: if (cd != 0 && pr == 100) txt += "\nStrap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask);      // 0.144.0 HRTEXT (was)
             if (cd != 0 && pr == 100) txt += "\nStrap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask, Labels.ecgHr(Live500.medianRrS()));      // 0.144.0 HRTEXT
             else if (pr <= 100) txt += "\nStrap's own check: analysing " + pr + " %" + (Live500.lastMask != 0 ? " (" + StrapVerdict.reasons(Live500.lastMask) + ")" : "");
+            int[] lv147 = EcgPage.liveVerdict147(pr, cd, Live500.lastAvgHr, Live500.lastMask, Live500.verdictMs, Live500.verdictCode, Live500.verdictHr, Live500.verdictMask);      // 0.147.0 S10: the verdict as latched at its record (FIX-B NEEDS, as EcgPage)
+            if (lv147 != null && !(cd != 0 && pr == 100)) { int k147 = txt.lastIndexOf("\nStrap's own check: analysing "); if (pr <= 100 && k147 >= 0) txt = txt.substring(0, k147); txt += "\nStrap's own check (research): " + StrapVerdict.describe(lv147[0], lv147[1], lv147[2], Labels.ecgHr(Live500.medianRrS())); }      // 0.147.0 S10: kept after a later contact break (progress 255 / code 0) instead of 'analysing'
         }
         qualityView.setText(txt); qualityView.setTextColor(col);
         boolean auto = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE).getBoolean("auto_stop", true);

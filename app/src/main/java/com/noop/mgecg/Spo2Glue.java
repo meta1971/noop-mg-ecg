@@ -5,12 +5,15 @@ package com.noop.mgecg;
 //   81 / 82 / 106 while a timed capture runs, the night key of the 12-a-night cap, and the small frame reads the glue needs (event 108 rate, 81 / 82 replies, R18 state, R20 span,
 //   window seconds). Pure Java (no Android), tested off the phone (Spo2GlueTest). Sends nothing; builds no strap frame.
 //
-// Event 108 (OBSERVED, EVENTS_all A, 520 rows, all from pulls): payload 00 | ts u32 | sub u16 | inner length u16 = 4 | inner 01 rr 00 00, rr = 50 (0x32) when the optical rate goes
-//   to 50 Hz (a capture starts) and 25 (0x19) when it goes back. 81 reply (OBSERVED, lablog 9-10 Nov): result @12, revision @13, u32 LE ms @14 (result 1: the timer accepted;
+// was: // Event 108 (OBSERVED, EVENTS_all A, 520 rows, all from pulls): payload 00 | ts u32 | sub u16 | inner length u16 = 4 | inner 01 rr 00 00, rr = 50 (0x32) when the optical rate goes      // 0.147.0 CAP124 (was)
+// Event 108 (OBSERVED, EVENTS_all A, 520 rows, all from pulls): payload 00 | ts u32 | sub u16 | inner length u16 = 4 | inner 01 rr 00 00, rr = 50 (0x32) at the ECG session start (with      // 0.147.0 CAP124: CAP124 (S18)
+// was: //   to 50 Hz (a capture starts) and 25 (0x19) when it goes back. 81 reply (OBSERVED, lablog 9-10 Nov): result @12, revision @13, u32 LE ms @14 (result 1: the timer accepted;      // 0.147.0 CAP124 (was)
+//   event 113, 152 / 152) and 25 (0x19) at its stop (114, 152 / 152); never with a raw capture (0 / 29): a capture ends with event 124 act 2 stream 5 (StrapEvents.rawStreamOff). 81 reply (OBSERVED, lablog 9-10 Nov): result @12, revision @13, u32 LE ms @14 (result 1: the timer accepted;      // 0.147.0 CAP124: CAP124 (S18): 108 is the ECG session marker, not a capture marker (EVENTS 9, AUDIT-DECODE v108)
 //   result 0: the time left of the running timer). 82 reply: result @12.
 // FIX146 (reviews 146): pure helpers for the fixes: A4 frames accumulated across pulls (R5), a stale capture closer (R7), the R20 cut of a held reading (R9), the guided pull interval's
 //   expiry (R3), the raw capture paused for a reading and resumed after it (R2), the 106 after a re-sent raw 81 (R1), the window jobs standing aside for a guided window test (B2 / R4);
 //   newestState reads the newest record-index run (N7). DELTA (D2): staleImuOff.
+// FILE VERSION 0.147.0 (19 Dec 2026): (CAP124) comment only: event 108 = 50 at the ECG session start (113) and 25 at its stop (114), never a raw capture; a capture ends with event 124 act 2 stream 5 (AUDIT-DECODE S18). No code change.
 final class Spo2Glue {
     private Spo2Glue() {}
 

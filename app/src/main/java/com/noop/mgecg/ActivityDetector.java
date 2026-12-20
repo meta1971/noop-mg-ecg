@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXS3) a sustained-walking minute is scored at heart rate minus THIS strap's walking bias (MgCalibrations.WALK_BIAS: A 5 / B 25 / C 19 bpm, chest strap, both halves; was 24 for every strap). The bias belongs to lock-lost seconds; the detector has no lock data per second, and in all held data a walking minute had the lock lost (lock-held walking minutes: A 0 of 1,228, B 0 of 137, C 0 of 48), so the minute rule is the lock-lost rule there.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the app's ONE step rule (MgCalibrations.stepDelta: one second apart, 11 or less; it was 30 or less here) and ONE walking correction
 //   (MgCalibrations.walkHr) that the effort zones, the 24-hour zones and stress now use too; HRmax from age = HrProfile.tanaka (the callers pass HrProfile.maxHr: a measured peak first).
 // FILE VERSION 0.39.0 (3 Nov 2026): corrected steps (MgCalibrations cadence factors) beside the raw counter, and sustained-walking minutes (100 or more steps a
@@ -67,7 +68,8 @@ public final class ActivityDetector {
         public int sustainedMin = 20;           // a bout this long is called sustained
         public double shortEffortPct = 0.30;
         public int walkSteps = MgCalibrations.WALK_SPM;             // 0.39.0: sustained walking, steps a minute (decode log 101, MgCalibrations)
-        public double walkHrBias = MgCalibrations.WALK_HR_BIAS;     // 0.39.0: strap HR minus H10 HR in sustained walking, 1 Nov
+        // was: public double walkHrBias = MgCalibrations.WALK_HR_BIAS;     // 0.39.0: strap HR minus H10 HR in sustained walking, 1 Nov      // 0.147.0 FIXS3 (was)
+        public double walkHrBias = MgCalibrations.WALK_BIAS;     // 0.147.0 FIXS3: this strap's walking bias against the chest strap (A 5 / B 25 / C 19 bpm; HRCROSS, both halves)
     }
 
     public static final class Epoch {

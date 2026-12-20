@@ -1,3 +1,4 @@
+// FILE VERSION 0.147.0 (19 Dec 2026): (R2) STRAPR17 CHAIN (s146.3, ECGMISC r17final.py / r17model.py): R17 = trunc(HP_Q24(floor(FIR(trunc(notch(trunc uv)))))): the high-pass now runs on floor(Z) with the Q24-truncated coefficients (HPQ_*, DF1) and R17 is the truncated high-pass output (was trunc(Z - rint(Z - HP(Z))) with the -1.1e-8 fudge); held pairs (499 readings, 6,147,326 samples): 97.55 % exact (was 96.63 %). Display only (CrossChecks / EcgR17Fit model).
 // FILE VERSION 0.116.0 (6 Dec 2026): new. Sample-exact model of the strap firmware's R16 -> R17 chain (decoded 6 Dec 2026), streaming + batch + integrity check. Pure Java 8, no Android.
 package com.noop.mgecg;
 
@@ -41,6 +42,8 @@ public final class StrapR17 {
     private static final double N60_B0 = 0.93593110693958725, N60_A1 = -1.3645288287735065, N60_A2 = 0.8718622138791744;
     // high-pass: b = HP_B0 x {1, -2, 1}, a = {1, HP_A1, HP_A2}
     private static final double HP_B0 = 0.99556698656926557, HP_B1 = -1.9911339731385311, HP_A1 = -1.9911143324339067, HP_A2 = 0.99115361384315537;
+    // 0.147.0 R2: the high-pass the strap runs (ECGMISC 19 Dec, r17final.py): DF1 biquad on floor(Z) with Q24-truncated coefficients; R17 = trunc of its output      // 0.147.0 R2
+    static final double HPQ_B0 = 0.9955669641494751, HPQ_B1 = -2 * HPQ_B0, HPQ_A1 = -1.9911142587661743, HPQ_A2 = 0.9911535382270813;      // 0.147.0 R2
     // low-pass, first half (taps 30..59 mirror these)
     private static final double[] H = {
             -5.5812605187992066e-05, 0.00029318074275971439, 0.00071610305911026936, 0.0014568496501406679, 0.0021902055206841041,
@@ -83,7 +86,8 @@ public final class StrapR17 {
         p1 = p2 = q1 = q2 = r1 = r2 = t1 = t2 = x;
         java.util.Arrays.fill(s, x);
         double z = x * LP_DC_GAIN;
-        z1 = z2 = z; y1 = y2 = 0;
+        // was: z1 = z2 = z; y1 = y2 = 0;      // 0.147.0 R2 (was)
+        z1 = z2 = Math.floor(z); y1 = y2 = 0;      // 0.147.0 R2: steady state of the HP input (floor(Z))
     }
 
     /** Test hooks (StrapR17Test gaps): high-pass state to zero; R16 index override after reset(). */
@@ -110,11 +114,14 @@ public final class StrapR17 {
             if (++b == TAPS) b = 0;
         }
         if (++pos == TAPS) pos = 0;
-        double y = HP_B0 * z + HP_B1 * z1 + HP_B0 * z2 - HP_A1 * y1 - HP_A2 * y2;
-        z2 = z1; z1 = z; y2 = y1; y1 = y;
+        // was: double y = HP_B0 * z + HP_B1 * z1 + HP_B0 * z2 - HP_A1 * y1 - HP_A2 * y2;      // 0.147.0 R2 (was)
+        double zf = Math.floor(z), y = HPQ_B0 * zf + HPQ_B1 * z1 + HPQ_B0 * z2 - HPQ_A1 * y1 - HPQ_A2 * y2;      // 0.147.0 R2: HP_Q24 (Q24-truncated coefficients, DF1) on floor(Z)
+        // was: z2 = z1; z1 = z; y2 = y1; y1 = y;      // 0.147.0 R2 (was)
+        z2 = z1; z1 = zf; y2 = y1; y1 = y;      // 0.147.0 R2: the HP input history is floor(Z)
         if ((n + OFFSET) % DECIM == 0) {
-            double base = z - y;
-            enqueue((n + OFFSET) / DECIM, (int) (long) (z - Math.rint(base)));
+            // was: double base = z - y;      // 0.147.0 R2 (was)
+            // was: enqueue((n + OFFSET) / DECIM, (int) (long) (z - Math.rint(base)));      // 0.147.0 R2 (was)
+            enqueue((n + OFFSET) / DECIM, (int) (long) y);      // 0.147.0 R2: R17 = trunc(HP_Q24(floor(Z))): 97.55 % exact on the 499 held pairs (was 96.63 %)
         }
         n++;
     }

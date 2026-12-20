@@ -4,6 +4,7 @@ package com.noop.mgecg;
 //   second (designs.py placed it 4 s late, sign error); Q2 regular RR 845 ms beside Q1 (Q1 alone cannot split floor-on-8-ms from round-on-2-ms); P1's 2.0x / 2.5x pauses,
 //   the last L1-L4 events and A1's x0.2 block inside the strap's scoring window; F1-F3 CV 0.20 measured inside that window. Each design records its purpose, the rules it
 //   tests and its truth beat times. Nothing here plays or writes anything: SimLabSheet plays a Signal (fill48), BatteryRunner saves the session WAV (pcm16).
+// FILE VERSION 0.147.0 (19 Dec 2026): (L2) ECG DESIGNS: twelve new WAVs in all() (l2(): ECGLAB D4 detector threshold, search-back, refractory, HRV filter, HRV window, result 6 long-only, N rule, T0 / Lp, D119, AF, HR byte; ECGH10B drop rule p at R-R ratios 1.25-1.32 / 0.68-0.75) and their l2* makers for the other ladder values; each names its HypothesisBank item.
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -303,6 +304,7 @@ final class EcgDesigns {
         // cue-only steps (nothing played)
         Design body = make("BODY", "Body reading", "Own heartbeat, no rig: posture / breath hold / time of day (QRS axis, R by hour).", new String[] { "AXIS" }, new double[0], true); body.audio = false; body.durS = 60; body.playS = 60; put(D, body);
         Design cs = make("CS1_cellsteps", "Cell steps", "K: the cell, switch and divider on the strap (as Scale lab run B), three straps at once.", new String[] { "K" }, new double[0], true); cs.audio = false; cs.durS = 425; cs.playS = 425; put(D, cs);
+        for (Design d : l2().values()) put(D, d);      // 0.147.0 L2: the ECGLAB / ECGH10B designs
         return ALL = D;
     }
     private static Map<String, Design> ALL;
@@ -403,6 +405,113 @@ final class EcgDesigns {
         d.thisPhoneOnly = true; d.oDesign = o; d.events = new double[] { tb }; d.params = "target_ms=" + fmt(strapMs, 1) + ";rr=" + fmt(rr, 3) + ";fid_ms=" + fmt(fidMs, 1); d.playS = Math.min(d.durS, 44); return d;
     }
 
+    // 0.147.0 L2 begin
+    /** 0.147.0 L2: one WAV for each design of ECGLAB D4 (19 Dec: threshold, search-back, refractory, HRV filter, HRV window, result 6, N, T0 / Lp, D119, AF, HR byte) and ECGH10B's
+     *  drop-rule design (normal beats at R-R ratios 1.25-1.32 and 0.68-0.75); the other values of each ladder through the l2* makers. Each names the HypothesisBank item it tests. */
+    static Map<String, Design> l2() {
+        Map<String, Design> D = new LinkedHashMap<>();
+        for (Design d : new Design[] { l2Det(0.38, false), l2SearchBack(857), l2Refr(150), l2HrvFilter(), l2HrvWindow(), l2Res6(15.0, 4, false), l2NRule(), l2T0(0), l2D119("short"), l2Af(0.15, false), l2HrByte(849, false), l2DropP() }) D.put(d.id, d);
+        return D;
+    }
+    static final double L2_BASE = 0.857;
+    /** DET: every 2nd beat (single = every 8th) at ratio r of the big one, 70 bpm, 60 beats (ladder 0.38 / 0.41 / 0.44 / 0.47; singles 0.40 / 0.45). Counted iff r >= the threshold. */
+    static Design l2Det(double r, boolean single) {
+        double[] bt = rrToTimes(regular(L2_BASE, 60)); double[] a = new double[bt.length];
+        for (int i = 0; i < a.length; i++) a[i] = (single ? i % 8 == 7 : i % 2 == 1) ? r : 1;
+        Design d = make(String.format(Locale.US, "L2_DET_%s%03d", single ? "s" : "a", (int) Math.round(r * 100)), "Detector " + (single ? "single " : "alternate ") + fmt(r, 2), "Detector threshold (ECGLAB D4 DET): " + (single ? "every 8th beat" : "every 2nd beat") + " at " + fmt(r, 2) + " x R, 70 bpm; the strap counts it iff the ratio reaches its threshold (0.35-0.49 open).", new String[] { "DET" }, bt, true);
+        d.amps = a; d.params = "ratio=" + fmt(r, 3) + ";single=" + (single ? 1 : 0); d.playS = Math.min(d.durS, 46); return d;
+    }
+    /** Search-back: the 2nd beat after B (nominal B, o = O_NOM) at 0.45 x R, regular rrMs (700 / 857 / 1000): A - B = 1.12 RR or RR + 103 ms. */
+    static Design l2SearchBack(double rrMs) {
+        double rr = rrMs / 1000.0; double[] bt = rrToTimes(regular(rr, 60)); double tb = trackAt(B_NOM_S, O_NOM); int iB = 0; while (iB < bt.length && bt[iB] <= tb) iB++;
+        double[] a = new double[bt.length]; Arrays.fill(a, 1.0); a[iB + 2] = 0.45;
+        Design d = make(String.format(Locale.US, "L2_SB_rr%04d", (int) Math.round(rrMs)), "Search-back rr " + Math.round(rrMs), "Search-back (ECGLAB D4): the 2nd beat after B small (0.45 x R), regular " + Math.round(rrMs) + " ms: A - B = 1.12 RR or RR + 103 ms.", new String[] { "SEARCHB" }, bt, true);
+        d.amps = a; d.events = new double[] { bt[iB + 2] }; d.params = "rr_ms=" + fmt(rrMs, 1) + ";small_beat=" + (iB + 2) + ";ratio=0.45"; d.playS = Math.min(d.durS, 46); return d;
+    }
+    /** Refractory: a QRS-like 0.8 x R second peak dMs after every beat, 60 bpm (ladder 150 / 200 / 250 / 300 / 350 ms, one delay per reading). */
+    static Design l2Refr(double dMs) {
+        Design r = refractory(dMs); Design d = make(String.format(Locale.US, "L2_REFR_d%03d", (int) Math.round(dMs)), "Refractory " + Math.round(dMs) + " ms (ECGLAB)", "Refractory (ECGLAB D4 REFR): a 0.8 x R QRS-like second peak " + Math.round(dMs) + " ms after each beat, 60 bpm; one delay of 150-350 ms per reading.", new String[] { "REFR" }, r.bt, true);
+        d.sec = r.sec; d.params = r.params; d.playS = Math.min(d.durS, 46); return d;
+    }
+    static final double[] L2_HRVF_X = { 0.31, 0.32, 0.33, 0.34 };
+    static final int L2_HRVF_PERIODS = 11;
+    /** HRV filter: period 5 {N, N, N, L, S}, L = N (1 + x / 2), S = N (1 - x / 2), so the long-short pair has |dRR| = x N; four blocks x = 0.31 / 0.32 / 0.33 / 0.34, 11 periods each
+     *  (about 186 s); the HRV byte jumps when the big pair is let in (kept iff x <= f). */
+    static Design l2HrvFilter() {
+        List<Double> rr = new ArrayList<>(); List<Double> ev = new ArrayList<>(); double t = T0;
+        for (double x : L2_HRVF_X) { ev.add(t); for (int p = 0; p < L2_HRVF_PERIODS; p++) for (int j = 0; j < 5; j++) { double v = j == 3 ? L2_BASE * (1 + x / 2) : j == 4 ? L2_BASE * (1 - x / 2) : L2_BASE; rr.add(v); t += v; } }
+        addN(rr, L2_BASE, 4);
+        Design d = make("L2_HRVF_186s", "HRV filter long-short", "HRV filter (ECGLAB D4 HRVF): period-5 long-short pairs with |dRR| = 0.31 / 0.32 / 0.33 / 0.34 x 857 ms, 11 periods each; the HRV byte jumps when the big pair is let in (pair family HRVF; the RR-ratio family HRVP predicts its own jumps).", new String[] { "HRVF", "HRVP" }, rrToTimes(arr(rr)), true);
+        d.events = arr(ev); d.params = "x=0.31,0.32,0.33,0.34;periods=" + L2_HRVF_PERIODS + ";base_ms=857"; return d;
+    }
+    /** HRV window: regular 857 ms for 40 intervals, then alternans +-50 ms for 60: the HRV byte ramps in steps of 1/30 per new pair (a 30-pair window). */
+    static Design l2HrvWindow() {
+        double[] rr = new double[100]; for (int i = 0; i < 100; i++) rr[i] = i < 40 ? L2_BASE : L2_BASE + (i % 2 == 0 ? 0.050 : -0.050);
+        double[] bt = rrToTimes(rr);
+        Design d = make("L2_HRVW_step", "HRV window step", "HRV window (ECGLAB D4): regular 857 ms, then alternans +-50 ms from interval 40 at a known beat; the byte should ramp 1/30 per pair.", new String[] { "HRVWIN" }, bt, true);
+        d.events = new double[] { bt[40] }; d.params = "step_interval=40;alt_ms=50"; return d;
+    }
+    /** Result 6 (ECGLAB D4 RES6): isolated single intervals devPct % LONG (no compensatory pause), count inside [B, 30.289), one more in (30.289, B + 30] when extra; 3 normal apart. */
+    static Design l2Res6(double devPct, int count, boolean extra) {
+        double base = 1.0, dv = devPct / 100.0; List<Double> rr = new ArrayList<>(); int lead = (int) Math.ceil((T_WIN_LO - T0) / base) + 1; addN(rr, base, lead);
+        List<Double> ev = new ArrayList<>(); double t = T0 + lead * base;
+        for (int k = 0; k < count; k++) { ev.add(t); rr.add(base * (1 + dv)); t += base * (1 + dv); addN(rr, base, 3); t += 3 * base; }
+        if (extra) { double te = 0.5 * (trackAt(N1_END_S, O_LO) + T_B30_HI); while (t + base <= te) { rr.add(base); t += base; } ev.add(t); rr.add(base * (1 + dv)); t += base * (1 + dv); }
+        addN(rr, base, 12);
+        Design d = make(String.format(Locale.US, "L2_RES6_l%03d_k%d%s", (int) Math.round(devPct * 10), count, extra ? "x" : ""), "Result 6 long " + fmt(devPct, 1) + " % x" + count + (extra ? " + late" : ""), "Result 6 (ECGLAB D4 RES6): " + count + " isolated intervals " + fmt(devPct, 1) + " % long, no compensatory pause" + (extra ? ", one more between 30.289 s and B + 30 s" : "") + ".", new String[] { "RES6" }, rrToTimes(arr(rr)), true);
+        d.events = arr(ev); d.params = "dev_pct=" + fmt(devPct, 2) + ";count=" + count + ";extra=" + (extra ? 1 : 0) + ";long_only=1"; d.playS = Math.min(d.durS, 46); return d;
+    }
+    /** N rule (ECGLAB D4 NRULE): 857 ms for the first 15 s of the strap clock, then 1000 ms: an early window gives 35, the whole window 30-31. */
+    static Design l2NRule() {
+        double ts = trackAt(15.0, O_NOM);
+        Design d = make("L2_NRULE_857to1000", "N rule 857 -> 1000 ms", "N rule (ECGLAB D4 NRULE): 857 ms for the first 15 s (strap clock), then 1000 ms; N 35 = an early median window, 30-31 = the whole window.", new String[] { "NRULE" }, rrToTimes(step(L2_BASE, 1.0, ts, 55)), true);
+        d.events = new double[] { ts }; d.params = String.format(Locale.US, "step_track_s=%.3f;step_strap_s=15", ts); d.playS = Math.min(d.durS, 46); return d;
+    }
+    /** T0 / Lp (ECGLAB D4 G7): 150 bpm regular, the lattice shifted by phaseMs (0-400 in steps that bracket T) with the progress-start frame read from the strap. */
+    static Design l2T0(double phaseMs) {
+        double[] bt = rrToTimes(regular(0.4, 140), T0 + phaseMs / 1000.0);
+        Design d = make(String.format(Locale.US, "L2_T0LP_p%03d", (int) Math.round(phaseMs)), "T0 / Lp 150 bpm +" + Math.round(phaseMs) + " ms", "Start threshold T0 / Lp (ECGLAB D4): 150 bpm regular, the beat lattice shifted " + Math.round(phaseMs) + " ms; brackets T to 400 ms with fp.", new String[] { "G7T" }, bt, true);
+        d.params = "rr_ms=400;phase_ms=" + fmt(phaseMs, 1); d.playS = Math.min(d.durS, 46); return d;
+    }
+    /** D119 (ECGLAB D4): kind short / long = isolated non-compensatory intervals 15 / 20 / 25 / 30 % short / long (the next one 857); SL / LS = pairs at 0.20. */
+    static Design l2D119(String kind) {
+        double[] rr; double[] dv = { .15, .20, .25, .30 };
+        if ("long".equals(kind)) rr = isolated(L2_BASE, dv, 3, 5, 24);
+        else if ("SL".equals(kind)) rr = pairs(L2_BASE, new double[] { .20, .20, .20 }, true, 3, 5, 24);
+        else if ("LS".equals(kind)) rr = pairs(L2_BASE, new double[] { .20, .20, .20 }, false, 3, 5, 24);
+        else { double[] neg = new double[dv.length]; for (int i = 0; i < dv.length; i++) neg[i] = -dv[i]; rr = isolated(L2_BASE, neg, 3, 5, 24); kind = "short"; }
+        double[] bt = rrToTimes(rr);
+        Design d = make("L2_D119_" + kind, "D119 " + kind, "D119 (ECGLAB D4): " + ("short".equals(kind) ? "isolated short intervals only (15-30 %, non-compensatory)" : "long".equals(kind) ? "isolated long intervals only (15-30 %)" : kind + " pairs at 20 %") + ", 3 normal apart.", new String[] { "D119" }, bt, true);
+        d.events = startTimes(bt, rr, L2_BASE, 0.05); d.params = "kind=" + kind + ";base_ms=857"; return d;
+    }
+    /** AF (ECGLAB D4): random jitter of CV cv (13 / 15 / 17 %) or, with prematures, 8 random premature beats (coupling c, compensatory 2 - c) whose CV over the 60 intervals is cv. */
+    static Design l2Af(double cv, boolean prem) {
+        double[] rr;
+        if (!prem) rr = afLike(L2_BASE, cv, 60, 41, 0.0);
+        else {
+            int n = 60, m = 8; double c = 1 - cv / Math.sqrt(2.0 * m / n); rr = regular(L2_BASE, n); Random r = new Random(43); boolean[] used = new boolean[n]; int put = 0;
+            while (put < m) { int i = 2 + r.nextInt(n - 4); if (used[i] || used[i + 1] || used[i - 1] || (i + 2 < n && used[i + 2])) continue; used[i] = used[i + 1] = true; rr[i] = L2_BASE * c; rr[i + 1] = L2_BASE * (2 - c); put++; }
+        }
+        Design d = make(String.format(Locale.US, "L2_AF_%s%03d", prem ? "pre" : "cv", (int) Math.round(cv * 100)), (prem ? "Prematures CV " : "Jitter CV ") + fmt(cv, 2), "AF rule (ECGLAB D4): " + (prem ? "8 random premature beats with compensatory pauses" : "random jitter") + " at CV " + fmt(cv, 2) + " over the 60 intervals (jitter against prematures at matched CV).", new String[] { "AFRULE" }, rrToTimes(rr), true);
+        d.params = "cv=" + fmt(cv(rr), 4) + ";prematures=" + (prem ? 1 : 0); d.playS = Math.min(d.durS, 46); return d;
+    }
+    /** HR byte (ECGLAB D4): regular rrMs (849 / 851 ms = 70.67 / 70.51 bpm); with step, 800 ms from strap 25 s on (the window end). */
+    static Design l2HrByte(double rrMs, boolean stepAt25) {
+        double rr = rrMs / 1000.0; double ts = trackAt(25.0, O_NOM);
+        double[] bt = stepAt25 ? rrToTimes(step(rr, 0.800, ts, 55)) : rrToTimes(regular(rr, 60));
+        Design d = make(String.format(Locale.US, "L2_HRB_rr%04d%s", (int) Math.round(rrMs), stepAt25 ? "s" : ""), "HR byte rr " + Math.round(rrMs) + (stepAt25 ? " + step" : ""), "HR byte (ECGLAB D4): regular " + Math.round(rrMs) + " ms (" + fmt(60000.0 / rrMs, 2) + " bpm)" + (stepAt25 ? ", 800 ms from strap 25 s (window end)" : "") + ": round(60000 / mean RR) over [B, B + 29 s) or not.", new String[] { "HRBYTE" }, bt, true);
+        if (stepAt25) d.events = new double[] { ts };
+        d.params = "rr_ms=" + fmt(rrMs, 1) + ";step25=" + (stepAt25 ? 1 : 0); d.playS = Math.min(d.durS, 46); return d;
+    }
+    static final double[] L2_P_LONG = { 1.25, 1.26, 1.27, 1.28, 1.29, 1.30, 1.31, 1.32 }, L2_P_SHORT = { 0.75, 0.74, 0.73, 0.72, 0.71, 0.70, 0.69, 0.68 };
+    /** ECGH10B drop rule p: normal-shape beats at R-R ratios 1.25-1.32 and 0.75-0.68 of the base (isolated, non-compensatory, 5 normal apart): an RR is dropped iff |RR / last kept - 1| > p. */
+    static Design l2DropP() {
+        double[] dv = new double[16]; for (int i = 0; i < 8; i++) { dv[i] = L2_P_LONG[i] - 1; dv[8 + i] = L2_P_SHORT[i] - 1; }
+        double[] rr = isolated(L2_BASE, dv, 5, 5, 12); double[] bt = rrToTimes(rr);
+        Design d = make("L2_P_drop", "Drop rule p ratios", "HRV drop rule p (ECGH10B): isolated normal beats at R-R ratios 1.25-1.32 and 0.75-0.68 of 857 ms, 5 normal apart; an RR is dropped iff |RR / last kept - 1| > p (p in [0.270, 0.275) on real beats); the pair family (HRVF) predicts other drops, so it splits the two.", new String[] { "HRVP", "HRVF" }, bt, true);
+        d.events = startTimes(bt, rr, L2_BASE, 0.05); d.params = "ratios=1.25..1.32,0.75..0.68;gap=5;base_ms=857"; return d;
+    }
+    // 0.147.0 L2 end
     private static double APEX = Double.NaN;
     /** Seconds from a beat's t to the R apex of the template (gen.beat; about -0.04 ms). */
     static synchronized double apexS() {

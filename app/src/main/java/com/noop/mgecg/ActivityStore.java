@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXS3) cache version 5: sustained-walking minutes are scored at heart rate minus this strap's walking bias (A 5 / B 25 / C 19 bpm, MgCalibrations.WALK_BIAS), so cached days are worked out again (the day-load history redoes rows by its own rule versions only).
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) compaction is REMOVED: compact(), maybeCompact(), the settings autoCompact / keepDays and SQL_DELETE_DAY / SQL_INSERT_MIN are gone,
 //   so nothing can replace per-second r18 rows by minute rows any more (it kept a decoded CSV subset only: lossy). The old prefs auto_compact / keep_days / last_compact
 //   are ignored and reset once (SafeKeep.migrate). Days compacted before (r18_min rows, archive/r18_*.csv.gz files) are still read and kept as they are.
@@ -39,7 +40,8 @@ final class ActivityStore {
     private ActivityStore() {}
 
     static final String PREFS = "activity";
-    static final String CACHE_VERSION = "4";      // 0.122.0 (B122-R): the shared step rule and the profile's maximum heart rate; was "3"       // 0.39.0: sustained-walking minutes scored at HR - 24, so cached days are recomputed
+    // was: static final String CACHE_VERSION = "4";      // 0.122.0 (B122-R): the shared step rule and the profile's maximum heart rate; was "3"       // 0.39.0: sustained-walking minutes scored at HR - 24, so cached days are recomputed      // 0.147.0 FIXS3 (was)
+    static final String CACHE_VERSION = "5";      // 0.147.0 FIXS3: walking minutes scored at heart rate minus this strap's bias (MgCalibrations.WALK_BIAS), so cached days are redone
     static final String EXPORT_FOLDER = "MGactivity" + CopyB.SFX;
 
     // ---- SQL, kept as constants so they can be checked against a real SQLite file off the phone

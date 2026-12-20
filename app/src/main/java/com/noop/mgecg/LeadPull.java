@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (CRASHLOG) onCreate installs CrashLog (AUDIT-STABLE S3; FIX-A NEEDS, applied at the merge): a copy whose process is started by this provider records an uncaught crash too.
+// FILE VERSION 0.147.0 (19 Dec 2026): (E1) the provider also serves a copy's export-everything part (servable(): a Full pull name, as before, or ExportAll.isZipName); registerServed() for it. Nothing else changed (bundle, H10 part and their levels untouched).
 import android.content.ContentProvider;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -122,12 +124,19 @@ public class LeadPull extends ContentProvider {
     /** The zip this copy saved, so the provider may serve it to another copy (60 minutes). Older entries are dropped. */
     private static void register(Context c, String name, Uri media) {
         try {
-            if (!LeadCue.pullName(name) || media == null) return;
+            // was: if (!LeadCue.pullName(name) || media == null) return;      // 0.147.0 E1 (was)
+            if (!servable(name) || media == null) return;      // 0.147.0 E1: a Full pull or an export-everything part (audit M3)
             SharedPreferences pr = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); SharedPreferences.Editor e = pr.edit(); long now = System.currentTimeMillis();
             for (Map.Entry<String, ?> en : pr.getAll().entrySet()) { long ms = msOf(String.valueOf(en.getValue())); if (now - ms > SERVE_MS) e.remove(en.getKey()); }
             e.putString(KEY + name, media.toString() + "|" + now).apply();
         } catch (Throwable ignored) { }
     }
+    // 0.147.0 E1 begin
+    /** The names this provider may serve: a Full pull (LeadCue.pullName, unchanged) or a copy's export-everything part MG_exall_<B|C>_<13 digits>.zip (ExportAll.isZipName). */
+    static boolean servable(String name) { return LeadCue.pullName(name) || ExportAll.isZipName(name); }
+    /** E1: copy B / C registers its export-everything part for copy A (60 minutes, as a pull). */
+    static void registerServed(Context c, String name, Uri media) { register(c, name, media); }
+    // 0.147.0 E1 end
     private static long msOf(String v) { int k = v == null ? -1 : v.lastIndexOf('|'); if (k < 0) return 0L; try { return Long.parseLong(v.substring(k + 1)); } catch (NumberFormatException e) { return 0L; } }
 
     // ------------------------------------------------------------------ the home copy: the line and the one zip
@@ -299,7 +308,8 @@ public class LeadPull extends ContentProvider {
     }
 
     // ------------------------------------------------------------------ the provider: another copy reads a pull zip of this copy
-    @Override public boolean onCreate() { return true; }      // nothing at process start
+    // was: @Override public boolean onCreate() { return true; }      // nothing at process start      // 0.147.0 CRASHLOG (was)
+    @Override public boolean onCreate() { try { CrashLog.install(getContext()); } catch (Throwable ignored) { } return true; }      // 0.147.0 CRASHLOG (AUDIT-STABLE S3): a copy whose provider starts the process (E1 / lead pull) records an uncaught crash; nothing else at process start
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) { return null; }
     @Override public String getType(Uri uri) { return "application/zip"; }
     @Override public Uri insert(Uri uri, ContentValues values) { return null; }
@@ -311,7 +321,8 @@ public class LeadPull extends ContentProvider {
         Context c = getContext(); String caller = null, name = null;
         try { caller = getCallingPackage(); } catch (Throwable ignored) { }
         try { List<String> seg = uri.getPathSegments(); if (seg != null && seg.size() == 2 && PATH.equals(seg.get(0))) name = seg.get(1); } catch (Throwable ignored) { }
-        String no = c == null ? "no_context" : !"r".equals(mode) ? "mode_" + mode : !TriGo.isCopy(caller) ? "caller" : !LeadCue.pullName(name) ? "name" : "";
+        // was: String no = c == null ? "no_context" : !"r".equals(mode) ? "mode_" + mode : !TriGo.isCopy(caller) ? "caller" : !LeadCue.pullName(name) ? "name" : "";      // 0.147.0 E1 (was)
+        String no = c == null ? "no_context" : !"r".equals(mode) ? "mode_" + mode : !TriGo.isCopy(caller) ? "caller" : !servable(name) ? "name" : "";      // 0.147.0 E1: a Full pull or an export-everything part (audit M3)
         String media = "";
         if (no.isEmpty()) {
             try {

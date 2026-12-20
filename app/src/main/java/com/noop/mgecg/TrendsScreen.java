@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.147.0 (19 Dec 2026): (C11) 'in %' for the sleep pulse scatter text (FIX-B). (M1) the ECG card notes add TrendText.labLine (the lab / test readings left out; merge of FIX-B's NEEDS).
 // FILE VERSION 0.145.0 (17 Dec 2026): (NIGHTZ) OVERNIGHT 2 (agent nightz): an 'HRV STEADINESS (7 NIGHTS) · RESEARCH' card above NIGHTS (HrvSteady.line / NOTE: 100 x SD / mean of ln night RMSSD, 5 or more nights in the last 7 days, against his own usual band). Text only.
 // FILE VERSION 0.130.0 (11 Dec 2026): (TRENDSSTALL) show() no longer calls TrendSeries.rhythm on the main thread: the Sleep pulse scatter is read on its own thread ("trends-rhythm") and added to the night series before a second render (7 Dec 20:29: 12.6 s main-thread stall in ensureTable, A748.3).
 // FILE VERSION 0.129.0 (10 Dec 2026): (MEANING 0.129.0, builder M) the Trends ring page (show(a, d, true)) gets 'WHAT THE NUMBERS MEAN' under the ring card (RingMeaning.trends, refilled with the ring's model on each redraw); nothing else changes.
@@ -116,6 +117,7 @@ final class TrendsScreen {
         StringBuilder b = new StringBuilder();
         String ul = TrendText.usualLine(s, u); if (!ul.isEmpty()) b.append(ul);
         String af = TrendText.afeLine(s); if (!af.isEmpty()) b.append(b.length() > 0 ? " " : "").append(af);
+        String lb147 = TrendText.labLine(s); if (!lb147.isEmpty()) b.append(b.length() > 0 ? " " : "").append(lb147);      // 0.147.0 M1: the lab / test readings left out (FIX-B NEEDS TrendText note)
         if (s != null && s.stepNote != null && !s.stepNote.isEmpty()) b.append(b.length() > 0 ? " " : "").append(s.stepNote).append('.');
         return b.toString();
     }
@@ -153,7 +155,8 @@ final class TrendsScreen {
         if (e != null && !e.isEmpty()) return e;
         if ("QT".equals(name)) return "The QT interval of your average beat, as the report's QT card shows it (a QT the report marks not reliable is left out). QT lengthens as the heart slows, so read it beside your heart rate, or use QTc, which takes the heart rate out.";
         if ("Clean beats".equals(name)) return "How many clean beats went into each reading's average beat. More clean beats make the averaged measures (QT, QRS, R height) steadier; a low count usually means a short or noisy reading. Every reading counts here, whatever its grade.";
-        if ("Sleep pulse scatter".equals(name)) return "How uneven the optical pulse intervals were while you slept (the median normalised successive difference, in percent, over the night's usable windows). It has no better direction: only a change in your own line is worth a look.";
+        // was: if ("Sleep pulse scatter".equals(name)) return "How uneven the optical pulse intervals were while you slept (the median normalised successive difference, in percent, over the night's usable windows). It has no better direction: only a change in your own line is worth a look.";      // 0.147.0 C11 (was)
+        if ("Sleep pulse scatter".equals(name)) return "How uneven the optical pulse intervals were while you slept (the median normalised successive difference, in %, over the night's usable windows). It has no better direction: only a change in your own line is worth a look.";      // 0.147.0 C11
         return "Your own values over time against your own usual.";
     }
 

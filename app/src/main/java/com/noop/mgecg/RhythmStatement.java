@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (TN) 'strap' for the device in every shown sentence ('band' kept only for a usual range); result 1 to 6 at a heart rate WHOOP shows as unreadable says so (audit text S14). (S9) low-amplitude tip: pressing harder does not help, small beats are common before evening. (C10) no mains-cable tip.
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 5): the band classifies AF only at 50 to 150 bpm (WHOOP's FDA clearance K243236; StrapVerdict: code 4 or 5 at 151-200 bpm =
 //   "High heart rate"): such a result reads "fast heart rate, AF not assessed at this rate" (was "fast heart rate, no AF pattern"), does not count as agreeing with the app's Regular,
 //   and says why. strapClass is unchanged (S_FAST); Statement.strapAfNotAssessed carries the case.
@@ -42,14 +43,17 @@ final class RhythmStatement {
     static final int BIT_LOW_AMP = 1, BIT_NOISE = 2, BIT_UNSTABLE = 4, BIT_NOT_ENOUGH = 8;
     static final String[] BIT_WHY = { "the heartbeats were too small (low amplitude)", "there was too much electrical noise", "the signal kept changing (unstable)", "there were not enough beats in its window" };
     static final String[] BIT_TIP = {
-        "Small signal: press the fingertip flat and firmly on the clasp, and wet the fingertip and the skin under the band a little.",
-        "Noise: rest both forearms on a table, relax the hand and shoulders, keep still and quiet, and keep away from chargers and mains cables.",
+        // was: "Small signal: press the fingertip flat and firmly on the clasp, and wet the fingertip and the skin under the band a little.",      // 0.147.0 S9 (was)
+        "Small signal: keep a fingertip still on the metal clasp with steady, even contact (pressing harder does not make the beats bigger); small beats are common on the wrist before evening, so try later in the day or another placement.",      // 0.147.0 S9 (ECGCONTACT D1 / D5; audit text S10)
+        // was: "Noise: rest both forearms on a table, relax the hand and shoulders, keep still and quiet, and keep away from chargers and mains cables.",      // 0.147.0 C10 (was)
+        "Noise: rest both forearms on a table, relax the hand and shoulders, and keep still and quiet.",      // 0.147.0 C10: mains at everyday levels does not change the result (ECGCONTACT 4)
         "Unsteady signal: keep the finger still with even pressure for the whole reading; do not lift, slide or press harder midway.",
         "Too little data: keep the finger on for the whole reading without a break; if it slips off, start again." };
     static final String TIP_SHORT = "Too few clean beats in a row: sit still for the whole reading; the app needs at least 10 clean beat gaps to judge the rhythm.";
     static final String TIP_UNEVEN = "Uneven beat gaps: movement, loose contact or early beats can cause them. Sit still, breathe normally and take another reading.";
     static final String TIP_REPEAT = "Rest for 5 minutes, then take another reading, to see whether the pattern comes again.";
-    static final String TIP_NO_BIT = "The band could not read it and gave no reason: check the band is snug and the fingertip covers the clasp, then repeat.";
+    // was: static final String TIP_NO_BIT = "The band could not read it and gave no reason: check the band is snug and the fingertip covers the clasp, then repeat.";      // 0.147.0 TN (was)
+    static final String TIP_NO_BIT = "The strap could not read it and gave no reason: check the strap is snug and the fingertip covers the clasp, then repeat.";      // 0.147.0 TN: strap, not band
 
     // ------------------------------------------------------------------ input and output
     static final class Input {
@@ -106,7 +110,8 @@ final class RhythmStatement {
     /** 0.122.0: the band's AF check works at 50 to 150 bpm only (WHOOP, FDA K243236): a code 4 or 5 at 151 to 200 bpm is a fast rate with AF not assessed. */
     static boolean afNotAssessed(int code, int hr) { return (code == 4 || code == 5) && hr >= 151 && hr <= 200; }
     static final String AF_NA = "fast heart rate, AF not assessed at this rate";
-    static final String AF_NA_WHY = "the band does not judge AF above 150 bpm";
+    // was: static final String AF_NA_WHY = "the band does not judge AF above 150 bpm";      // 0.147.0 TN (was)
+    static final String AF_NA_WHY = "the strap does not judge AF above 150 bpm";      // 0.147.0 TN: strap, not band
 
     /** 0.122.0: the band's words with its heart rate (above 150 bpm: AF not assessed). */
     static String strapWords(int sc, boolean afNa) { return sc == S_FAST && afNa ? AF_NA : strapWords(sc); }
@@ -138,7 +143,8 @@ final class RhythmStatement {
         Statement s = new Statement();
         int sc = strapClass(in.strapCode, in.strapHr), ac = appClass(in.appWord);
         s.strapClass = sc; s.appClass = ac; s.strapAfNotAssessed = afNotAssessed(in.strapCode, in.strapHr);      // 0.122.0
-        s.sources = "The app's beat-timing check: " + appWords(ac) + ". The band's own check: " + strapWords(sc, s.strapAfNotAssessed)
+        // was: s.sources = "The app's beat-timing check: " + appWords(ac) + ". The band's own check: " + strapWords(sc, s.strapAfNotAssessed)      // 0.147.0 TN (was)
+        s.sources = "The app's beat-timing check: " + appWords(ac) + ". The strap's own check: " + strapWords(sc, s.strapAfNotAssessed)      // 0.147.0 TN: strap, not band
                 + (in.strapCode > 0 ? " (code " + in.strapCode + ")" : "") + ".";
         // ---- the kind
         if (ac == A_AF) s.kind = AF_LIKE;
@@ -150,9 +156,12 @@ final class RhythmStatement {
         if (!Double.isNaN(in.appHr) && in.appHr > 0) {
             if (in.appHr >= 100) s.rate = "fast heart rate (about " + Math.round(in.appHr) + " bpm)";
             else if (in.appHr < 50) s.rate = "slow heart rate (about " + Math.round(in.appHr) + " bpm)";
-        } else if (in.strapHr > 0 && in.strapCode != 2 && (in.strapHr >= 100 || in.strapHr < 50)) s.rate = (in.strapHr >= 100 ? "fast" : "slow") + " heart rate (about " + in.strapHr + " bpm, band)";
-        else if (sc == S_FAST) s.rate = "fast heart rate (band)";
-        else if (sc == S_SLOW) s.rate = "slow heart rate (band)";
+        // was: } else if (in.strapHr > 0 && in.strapCode != 2 && (in.strapHr >= 100 || in.strapHr < 50)) s.rate = (in.strapHr >= 100 ? "fast" : "slow") + " heart rate (about " + in.strapHr + " bpm, band)";      // 0.147.0 TN (was)
+        } else if (in.strapHr > 0 && in.strapCode != 2 && (in.strapHr >= 100 || in.strapHr < 50)) s.rate = (in.strapHr >= 100 ? "fast" : "slow") + " heart rate (about " + in.strapHr + " bpm, strap)";      // 0.147.0 TN: strap, not band
+        // was: else if (sc == S_FAST) s.rate = "fast heart rate (band)";      // 0.147.0 TN (was)
+        else if (sc == S_FAST) s.rate = "fast heart rate (strap)";      // 0.147.0 TN: strap, not band
+        // was: else if (sc == S_SLOW) s.rate = "slow heart rate (band)";      // 0.147.0 TN (was)
+        else if (sc == S_SLOW) s.rate = "slow heart rate (strap)";      // 0.147.0 TN: strap, not band
         // ---- why and tips
         whyAndTips(s, in, sc, ac);
         // ---- words
@@ -160,14 +169,18 @@ final class RhythmStatement {
         switch (s.kind) {
             case REGULAR:
                 s.headline = "Regular rhythm" + rt;
-                s.detail = (ac == A_REGULAR ? "The gaps between beats were even." : "The band's own check found a regular rhythm; the app could not judge this reading itself.")
-                        + (sc == S_INCONCLUSIVE ? " The band's check was inconclusive; on this strap that has come from the band counting extra beats." : "")
+                // was: s.detail = (ac == A_REGULAR ? "The gaps between beats were even." : "The band's own check found a regular rhythm; the app could not judge this reading itself.")      // 0.147.0 TN (was)
+                s.detail = (ac == A_REGULAR ? "The gaps between beats were even." : "The strap's own check found a regular rhythm; the app could not judge this reading itself.")      // 0.147.0 TN: strap, not band
+                        // was: + (sc == S_INCONCLUSIVE ? " The band's check was inconclusive; on this strap that has come from the band counting extra beats." : "")      // 0.147.0 TN (was)
+                        + (sc == S_INCONCLUSIVE ? " The strap's check was inconclusive; so far that has come from it counting extra beats." : "")      // 0.147.0 TN: strap, not band
                         + " This check reads beat timing only: it cannot rule out problems that keep a steady beat, such as atrial flutter.";
                 break;
             case AF_LIKE:
                 s.headline = "Irregular rhythm: a pattern like atrial fibrillation (AF)" + rt;
-                s.detail = (ac == A_AF ? "The gaps between beats varied in the way seen with AF." : "The band's own check saw a pattern like AF; the app's check could not confirm it on this reading.")
-                        + (sc == S_REGULAR ? " The band's own check called it regular, so treat it with care." : "")
+                // was: s.detail = (ac == A_AF ? "The gaps between beats varied in the way seen with AF." : "The band's own check saw a pattern like AF; the app's check could not confirm it on this reading.")      // 0.147.0 TN (was)
+                s.detail = (ac == A_AF ? "The gaps between beats varied in the way seen with AF." : "The strap's own check saw a pattern like AF; the app's check could not confirm it on this reading.")      // 0.147.0 TN: strap, not band
+                        // was: + (sc == S_REGULAR ? " The band's own check called it regular, so treat it with care." : "")      // 0.147.0 TN (was)
+                        + (sc == S_REGULAR ? " The strap's own check called it regular, so treat it with care." : "")      // 0.147.0 TN: strap, not band
                         + " A research screen cannot diagnose AF: repeat the reading; if this rhythm is new to you and shows again on the repeat, it is worth showing to a doctor.";      // 0.119.0 (S2): the condition of SAFETY
                 if (!s.tips.contains(TIP_REPEAT)) s.tips.add(0, TIP_REPEAT);
                 break;
@@ -181,7 +194,8 @@ final class RhythmStatement {
                 break;
             case MIXED:
                 s.headline = "Mixed result: please check again" + rt;
-                s.detail = "The band's own check saw a pattern like AF, but the app's beat timing was " + (ac == A_EARLY ? "regular apart from early beats" : "regular") + ". One of them is wrong on this reading.";
+                // was: s.detail = "The band's own check saw a pattern like AF, but the app's beat timing was " + (ac == A_EARLY ? "regular apart from early beats" : "regular") + ". One of them is wrong on this reading.";      // 0.147.0 TN (was)
+                s.detail = "The strap's own check saw a pattern like AF, but the app's beat timing was " + (ac == A_EARLY ? "regular apart from early beats" : "regular") + ". One of them is wrong on this reading.";      // 0.147.0 TN: strap, not band
                 if (!s.tips.contains(TIP_REPEAT)) s.tips.add(0, TIP_REPEAT);
                 break;
             default:
@@ -195,16 +209,22 @@ final class RhythmStatement {
     private static void whyAndTips(Statement s, Input in, int sc, int ac) {
         int mask = in.strapMask;
         if (in.strapCode == 2) {
-            if (mask <= 0) { s.why.add("the band could not read it and gave no reason"); s.tips.add(TIP_NO_BIT); }
+            // was: if (mask <= 0) { s.why.add("the band could not read it and gave no reason"); s.tips.add(TIP_NO_BIT); }      // 0.147.0 TN (was)
+            if (mask <= 0) { s.why.add("the strap could not read it and gave no reason"); s.tips.add(TIP_NO_BIT); }      // 0.147.0 TN: strap, not band
             else {
-                for (int i = 0; i < 4; i++) if ((mask & (1 << i)) != 0) { s.why.add("the band says " + BIT_WHY[i]); s.tips.add(BIT_TIP[i]); }
-                if ((mask & ~15) != 0) s.why.add("the band gave a reason this app does not know (0x" + Integer.toHexString(mask & ~15) + ")");
+                // was: for (int i = 0; i < 4; i++) if ((mask & (1 << i)) != 0) { s.why.add("the band says " + BIT_WHY[i]); s.tips.add(BIT_TIP[i]); }      // 0.147.0 TN (was)
+                for (int i = 0; i < 4; i++) if ((mask & (1 << i)) != 0) { s.why.add("the strap says " + BIT_WHY[i]); s.tips.add(BIT_TIP[i]); }      // 0.147.0 TN: strap, not band
+                // was: if ((mask & ~15) != 0) s.why.add("the band gave a reason this app does not know (0x" + Integer.toHexString(mask & ~15) + ")");      // 0.147.0 TN (was)
+                if ((mask & ~15) != 0) s.why.add("the strap gave a reason this app does not know (0x" + Integer.toHexString(mask & ~15) + ")");      // 0.147.0 TN: strap, not band
             }
         } else if (sc == S_UNREADABLE) {
-            if (in.strapCode >= 1 && in.strapCode <= 6) s.why.add(in.strapHr == 0 ? "the band found no heart rate" : "the band's heart rate (" + in.strapHr + " bpm) was outside the range its check works in");
-            else s.why.add("the band gave a result code this app does not know (" + in.strapCode + ")");
+            // was: if (in.strapCode >= 1 && in.strapCode <= 6) s.why.add(in.strapHr == 0 ? "the band found no heart rate" : "the band's heart rate (" + in.strapHr + " bpm) was outside the range its check works in");      // 0.147.0 TN (was)
+            if (in.strapCode >= 1 && in.strapCode <= 6) s.why.add(in.strapHr == 0 ? "the strap found no heart rate" : "the strap gave result " + in.strapCode + " at " + in.strapHr + " bpm, which WHOOP's app shows as unreadable");      // 0.147.0 TN: strap, not band
+            // was: else s.why.add("the band gave a result code this app does not know (" + in.strapCode + ")");      // 0.147.0 TN (was)
+            else s.why.add("the strap gave a result code this app does not know (" + in.strapCode + ")");      // 0.147.0 TN: strap, not band
         }
-        else if (sc == S_INCONCLUSIVE && s.kind != REGULAR) s.why.add("the band's check was inconclusive");
+        // was: else if (sc == S_INCONCLUSIVE && s.kind != REGULAR) s.why.add("the band's check was inconclusive");      // 0.147.0 TN (was)
+        else if (sc == S_INCONCLUSIVE && s.kind != REGULAR) s.why.add("the strap's check was inconclusive");      // 0.147.0 TN: strap, not band
         else if (s.strapAfNotAssessed && ac == A_NONE) s.why.add(AF_NA_WHY);      // 0.122.0
         if (ac == A_NONE || in.grade == 'D') {
             if (in.usableS >= 0 && in.totalS > 0 && in.usableS * 2 < in.totalS) s.why.add("only " + in.usableS + " of " + in.totalS + " seconds were clean");
@@ -230,10 +250,13 @@ final class RhythmStatement {
         boolean agree = (sc == S_AF && ac == A_AF) || (sc == S_REGULAR && ac == A_REGULAR) || (((sc == S_FAST && !afNa) || sc == S_SLOW) && ac == A_REGULAR);
         if (contradict) { q = 1; w.add("the two checks disagree"); }
         else if (agree) w.add("both checks agree");
-        else if (appSays && !strapSays) { q = Math.max(1, q - 1); w.add(sc == S_NONE ? "the band gave no result" : sc == S_INCONCLUSIVE ? "the band's check was inconclusive" : afNa ? AF_NA_WHY : "the band could not read it"); }
-        else if (strapSays && !appSays) { q = Math.max(1, q - 1); w.add("only the band's check judged it"); }
+        // was: else if (appSays && !strapSays) { q = Math.max(1, q - 1); w.add(sc == S_NONE ? "the band gave no result" : sc == S_INCONCLUSIVE ? "the band's check was inconclusive" : afNa ? AF_NA_WHY : "the band could not read it"); }      // 0.147.0 TN (was)
+        else if (appSays && !strapSays) { q = Math.max(1, q - 1); w.add(sc == S_NONE ? "the strap gave no result" : sc == S_INCONCLUSIVE ? "the strap's check was inconclusive" : afNa ? AF_NA_WHY : "the strap could not read it"); }      // 0.147.0 TN: strap, not band
+        // was: else if (strapSays && !appSays) { q = Math.max(1, q - 1); w.add("only the band's check judged it"); }      // 0.147.0 TN (was)
+        else if (strapSays && !appSays) { q = Math.max(1, q - 1); w.add("only the strap's check judged it"); }      // 0.147.0 TN: strap, not band
         else if (sc == S_AF && ac == A_UNEVEN) { q = Math.max(1, q - 1); w.add("the app saw uneven gaps but not the AF pattern"); }
-        else if ((sc == S_FAST || sc == S_SLOW) && ac == A_AF) { q = Math.max(1, q - 1); w.add("the band saw a " + (sc == S_FAST ? "fast" : "slow") + " rate without the AF pattern"); }
+        // was: else if ((sc == S_FAST || sc == S_SLOW) && ac == A_AF) { q = Math.max(1, q - 1); w.add("the band saw a " + (sc == S_FAST ? "fast" : "slow") + " rate without the AF pattern"); }      // 0.147.0 TN (was)
+        else if ((sc == S_FAST || sc == S_SLOW) && ac == A_AF) { q = Math.max(1, q - 1); w.add("the strap saw a " + (sc == S_FAST ? "fast" : "slow") + " rate without the AF pattern"); }      // 0.147.0 TN: strap, not band
         if (ac == A_UNEVEN || s.kind == UNEVEN) q = Math.min(q, 2);
         s.confidenceLevel = q;
         s.confidence = q >= 3 ? "high" : q == 2 ? "medium" : "low";

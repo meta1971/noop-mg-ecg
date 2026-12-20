@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (TN) MERGE of FIX-B's NEEDS: the live strap-verdict line shows result 5 at 100-200 bpm as 'High heart rate (readable)' (StrapVerdict.HIGH_READABLE; not red), strapCategory() strings unchanged (keys); 'Strap-reported' (was 'Band-reported').
+// FILE VERSION 0.147.0 (19 Dec 2026): (D1) decodeCheck146 keeps this copy's ev63_u9 K (DecodeCheck.K63) in prefs decode_check, key decode.ev63_k, and logs DECODE_EV63_K when it is learnt. (N6) afeWatch1461: when a flag starts, afeTag147 writes the afe_health note on the readings since its onset. (R4) pullWork146 keeps the plan's R18 records (lastPlanFrames147); afeWatch1461 runs AfeWatch.windowStep on them (winStep147, prefs afe_watch key 'win'): 2 predicted SpO2 windows missed in a row in SLEEP raise the flag too. (T2) the official-mode log line names the strap HRV field as the RMSSD of its last 31 kept beat intervals (was 'about the last 45 s'). (EVTXT) log names 115 / 116 DATA_SOURCE_ON_115? / DATA_SOURCE_OFF_116? (also raw and motion starts: EVENTS 9), 120 WEAR_DETECT_REPORT_120 (S22). (DC20) decodeCheck146 also fetches events 110 / 117 (7 days back) / 118 / 119 / 124 and checks dr34_free on DataRange.latest (read only; nothing sent). (CAP124) a timed capture ends on live event 124 act 2 stream 5 (raw stream off; on124_147, CATCH_EV124), no longer on event 108 (the ECG session marker, which came only with pulls) (S18). (AFEWIN) busy spans (prefs afe_watch 'busy') marked at every timed capture, raw-capture send and ECG reading; winStep147 runs the wrist path (events 9 / 10, 123 sub 4, 113-116) and the window path with the spans; jobStart146 skips a catch / report capture while AfeWatch is flagged (AUDIT-STABLE S5). (PULLDROP) a pull marked running ends with its link (GATT_DISCONNECTED: PULL_LINK_LOST, generation + 1, the usual pull end) and the day-log tick ends one while disconnected (pullStallCheck147): no ack loop runs into the next link (AUDIT-STABLE M4: 11 / 11 stalls had a disconnect inside, 557 blind 0x17 acks in a week); saved bins and the counter check unchanged. (RSSI) the 1-Hz RSSI read stays; its app-log line only on a move of more than 5 dB, once a minute or a failed read (AUDIT-STABLE S6; live HR frame lines unchanged). (TEXTS) the legacy verdict note says 'the strap's own analysis' (AUDIT-TEXT S7). (REVIEW-CODE BUG-2 / RISK-6 / RISK-9) winStep147 seeds a fresh window state from this pull's first record; a short or false flag gives its readings back (afeUntag147, 'afe_health OK source=afe_watch_cleared'); lastPlanFrames147 released after the watch. (RISK-7) the DECODE_EV63_K / DECODE_K_CHANGED line carries event 112's full capacity when one is held. (FINAL F1, REVIEW-FREEZE-2) on124_147 leaves a MOTION capture to its own closer, so its IMU mode still goes off (106 [01 00], then 82) as in 0.146.1; nothing new is sent. (FINAL BUG-1, REVIEW-CODE-2) the untag line says 'within' AfeWatch.SHORT_FLAG_S (2,700 s, at most). (FINAL NIT-6, REVIEW-CODE-2) decodeCheck146 checks dr34_free once per data-range answer (DecodeCheck.dataRangeOnce), not the same kept answer on every pull. (FINAL WRIST30, SMOKE-2) wrist147 passes this pull's R18 seconds, so a wrist event is judged only when the strap kept recording about 30 s after it.
 // FILE VERSION 0.146.1 (19 Dec 2026): (NO62, AFEWATCH) NO62: windowProbe146 starts no WIN / NIGHT17 / STATE plan (they read opcode 62; nothing sent, no line); SendGate refuses 62 everywhere. AFEWATCH: after every pull afeWatch1461 runs AfeWatch on the pull's records and the event-123 sub-4 rows of its span: AFE_WATCH lines and the Home banner (AfeHealthPrefs.saveWatch) when strap's sensor chip stops taking its settings (A970).
 // FILE VERSION 0.146.0 (18 Dec 2026): (SENDGATE, D1, CATCH, PROBE62, A2, RWAIT, LEN81, NIGHTCON, B8, GLUE, RAWPAUSE) L-BLE. F1: ONE send gate: every direct write of the command characteristic (17 sites) passes SendGate.allowsFrame first (a refused frame: SENDGATE line, not written, the queued op ends), isForbiddenOpcode ends in the SendGate allow-list (14 / 15 / 33 / 48 / 61 / 103 / 119 / 120 and every custom frame type refused; 29 / 147 / 151 / 152 only on their guarded paths, decided when the frame is queued), the five 119 buttons are no longer added. D1: the raw capture sends 81 [02][u32 LE ms] (at most 600 s a send, again every 590 s while it runs) and checks its stop (82 reply result 1, else once more). The SpO2 window jobs after every pull (A1 catch, A5 slot test, B4 report capture: one exact alarm 7102), the window probes (A3 T-60 / T+10, NIGHT17; B6 PACK; B8 STATE at live wrist / charger / battery events), A4 awake test, A2 15-min night pulls and no pull next to a planned catch, B7 decode self-check, B1 night console, the timed captures' hold of other paths' 81 / 82 / 106, the reading start waiting (shown, cancellable) for a capture that ends within 122 s, the reading's 81 length worked out when it is sent, GuidedTest.Hooks and BatteryRunner.Host, statics for HealthActivity (spo2CatchSetEnabled / Status / AwakeTest / A4Passed, guidedHooks, slotTestArm, requestWindowProbe). No new strap write opcode; copy H: every entry returns first. FIX146 (reviews 146 + SMOKE146): guided scoring on a worker; window jobs and their probes stand aside while a guided window test runs; the TRI-GO / lead-run press never waits and no capture starts during a shared-start countdown; a re-sent raw 81 that started a timer gets 106 again; a reading pauses the raw capture (its own 82) and resumes it after; the guided pull interval expires (planned end + 30 min) and is cleared at start without a run; A4 counted over consecutive pulls; a late capture closer never re-arms holds; a live event 120 / WRIST_ON recomputes the report job only (stale / missing plan recomputed); READING_R20_CUT; the TX lines after the gate; one wake lock per request kind.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H (MG Heart H10, BuildConfig.COPY_H) never scans for, connects to, pairs with or pulls from a WHOOP strap: one guard line returns at once at each entry (connectBondedResearchStrap, scan, runPassiveAdvertScan, startLinkHost, requestPull, requestPullUser) and right before each connectGatt / startScan / createBond call. COPY_H is a compile-time false in copies A, B and C, so their code is unchanged (Build145Test: the file without the 0.145.0 lines = the file before this build, and every 0.145.0 line here is such a guard).
@@ -351,6 +353,12 @@ public class MainActivity extends NewLookActivity {
      * retrieve data over DATA_NOTIFY (0005).
      * ------------------------------------------------------------------
      */
+    // 0.147.0 RSSI begin
+    /** 0.147.0 (AUDIT-STABLE S6): the last RSSI written to the app log and when (binder thread only). */
+    private volatile int lastRssiLogged147 = Integer.MIN_VALUE; private volatile long lastRssiLogMs147 = 0L;
+    /** 0.147.0 (S6): write an RSSI line? A failed read always; else a move of more than 5 dB since the last line, or 60 s since it. Pure. */
+    static boolean rssiLogDue147(int rssi, int status, int lastLogged, long lastMs, long nowMs) { return status != 0 || lastLogged == Integer.MIN_VALUE || Math.abs(rssi - lastLogged) > 5 || nowMs - lastMs >= 60000L; }
+    // 0.147.0 RSSI end
     private boolean pullAckActive = false;
     private int pullAckCounter = 0;
     private int pullGeneration = 0;
@@ -873,6 +881,7 @@ public class MainActivity extends NewLookActivity {
 
                 line("GATT DISCONNECTED");
                 logRaw("GATT_DISCONNECTED");
+                if (pullAckActive) { pullAckActive = false; pullGeneration++; logRaw("PULL_LINK_LOST the running pull ended with the link (" + historicalFragments.size() + " frames saved; chunks not acked stay on the strap for the next pull)"); mainH.post(() -> { try { recordPullOutcomeAndSummarize(); } catch (Throwable t) { logRaw("PULL_LINK_LOST summary failed " + t); } }); }      // 0.147.0 PULLDROP (AUDIT-STABLE M4): 11 / 11 PULL_WATCHDOG stalls had a disconnect inside; the old loop blind-acked 0x17 on the next link (557 writes in 4 pulls)
                 try {      // 0.115.0: the strap acting on a restart; with the day logger off nothing else reconnects, so one reconnect at +30 s
                     double ds = StrapRestart.dropped(System.currentTimeMillis());
                     if (ds >= 0) {
@@ -1070,7 +1079,8 @@ public class MainActivity extends NewLookActivity {
              * MARK_TOUCH_START/END timestamps independent of
              * whatever the strap chooses to send us.
              */
-            logRaw("RSSI value=" + rssi + " status=" + status);
+            // was: logRaw("RSSI value=" + rssi + " status=" + status);      // 0.147.0 RSSI (was)
+            { long nowR = System.currentTimeMillis(); if (rssiLogDue147(rssi, status, lastRssiLogged147, lastRssiLogMs147, nowR)) { logRaw("RSSI value=" + rssi + " status=" + status); lastRssiLogged147 = rssi; lastRssiLogMs147 = nowR; } }      // 0.147.0 RSSI: RSSI (AUDIT-STABLE S6): the line only when it moved more than 5 dB, once a minute, or on a failed read (29-46k lines a day at 1 Hz); the 1-s read itself is unchanged
 
             if (rssiMonitoringActive) {
 
@@ -4361,7 +4371,8 @@ public class MainActivity extends NewLookActivity {
             }
             b.append("<br><br>");
         }
-        b.append("<small>Strap verdict = the band's own analysis (official mapping, via " +
+        // was: b.append("<small>Strap verdict = the band's own analysis (official mapping, via " +      // 0.147.0 TEXTS (was)
+        b.append("<small>Strap verdict = the strap's own analysis (official mapping, via " +      // 0.147.0 TEXTS: TEXTS (AUDIT-TEXT S7): 'strap' for the device, 'band' only for a usual range
                 "OpenStrap). Not a diagnosis.</small>");
         return b.toString();
     }
@@ -11410,6 +11421,7 @@ public class MainActivity extends NewLookActivity {
             requestBluetoothOn("daylog");
         }
         if (!connected) {
+            pullStallCheck147(now);      // 0.147.0 PULLDROP (AUDIT-STABLE M4): the stall check runs while disconnected too
             if (gatt == null && now - dayLogLastReconnectMs >= dayLogBackoffMs) {
                 String addr = DayLog.lastAddr(this);
                 if (adapter != null) {
@@ -11462,6 +11474,18 @@ public class MainActivity extends NewLookActivity {
         if (say) android.widget.Toast.makeText(this, why == null ? "Pull started" : "Pull not started: " + why + ". It is checked again each time you tap.", android.widget.Toast.LENGTH_LONG).show();
     }
 
+    // 0.147.0 PULLDROP begin
+    /** 0.147.0 (AUDIT-STABLE M4): with no link, a pull still marked running is ended at once (PULL_WATCHDOG ... link=none), so no ack loop runs on into the next link; the record counter
+     *  check and the saved bins are untouched (recordPullOutcomeAndSummarize, as every pull end). Main thread (day-log tick). */
+    private void pullStallCheck147(long now) {
+        try {
+            if (!pullAckActive || gatt != null) return;
+            pullWatchdogResets++; pullAckActive = false; pullGeneration++;
+            logRaw("PULL_WATCHDOG stalled pull ended: link=none history_age_s=" + (now - Math.max(lastHistRxMs, pullStartMs)) / 1000L + " resets=" + pullWatchdogResets);
+            try { recordPullOutcomeAndSummarize(); } catch (Throwable t) { logRaw("PULL_WATCHDOG summary failed " + t); }
+        } catch (Throwable t) { logRaw("PULL_WATCHDOG error " + t); }
+    }
+    // 0.147.0 PULLDROP end
     /** 0.26.0: ends a pull that stopped moving and clears flags left on, each with a log line; then the normal schedule can pull again. */
     private void pullWatchdog(long now, boolean userAsked) {
         try {
@@ -11612,11 +11636,14 @@ public class MainActivity extends NewLookActivity {
             case 110: return "TEN_MINUTE_REPORT_110";
             case 113: return "ECG_SESSION_START?";
             case 114: return "ECG_SESSION_STOP?";
-            case 115: return "ECG_RECORD_START?";
-            case 116: return "ECG_RECORD_STOP?";
+            // was: case 115: return "ECG_RECORD_START?";      // 0.147.0 EVTXT (was)
+            case 115: return "DATA_SOURCE_ON_115?";      // 0.147.0 EVTXT: EVTXT (S22): also with START_RAW_DATA 29 / 29 and IMU on 15 / 15, not only ECG (EVENTS 9); data source INFERRED, hence the ?
+            // was: case 116: return "ECG_RECORD_STOP?";      // 0.147.0 EVTXT (was)
+            case 116: return "DATA_SOURCE_OFF_116?";      // 0.147.0 EVTXT: EVTXT (S22): as 115; also after BOOT
             case 118: return "ECG_END_RESULT_A?";
             case 119: return "ECG_END_RESULT_B?";
-            case 120: return "TWO_HOUR_REPORT_120";
+            // was: case 120: return "TWO_HOUR_REPORT_120";      // 0.147.0 EVTXT (was)
+            case 120: return "WEAR_DETECT_REPORT_120";      // 0.147.0 EVTXT: EVTXT (S22): the wear-detect report, at each wear-state change and every 2 h in sleep (CONSOLE 4, EVENTS 5)
             case 123: return "GENERIC_FIRMWARE_EVENT";
             case 124: return "ECG_STATE_124? (float at end)";
             default: return "UNKNOWN";
@@ -11739,6 +11766,7 @@ public class MainActivity extends NewLookActivity {
     private void startEcgScreenSession() {
 
         ecgSessionRunning = true; ecgStopSent = false;      // 0.108.1
+        try { long s147 = strapNowFloor(this); markBusy147(s147 - 10L, s147 + 620L); } catch (Throwable ignored) { }      // 0.147.0 AFEWIN: an ECG reading (at most ~600 s) for the missed-window and wrist paths
         synchronized (frameCensus) { frameCensus.clear(); }
         resetEcgSessionRules();
         try { logRaw("QUIET_PHONE begin " + QuietPhone.begin(this, getSharedPreferences("labrador_ecg_control", MODE_PRIVATE))); } catch (Throwable ignored) { }      // 0.57.0: optional Do Not Disturb (Alarms only) for the reading
@@ -12047,6 +12075,7 @@ public class MainActivity extends NewLookActivity {
         capMs146 = ms; capSeq146++;
         last81Owner = owner; last81Ms = now;
         sendPuffinPayload(81, Spo2Catch.body(ms), "START_RAW_DATA rev2 " + ms + " ms " + label);
+        { long s147 = strapNowFloor(this); markBusy147(s147 - 5L, s147 + ms / 1000L + 15L); }      // 0.147.0 AFEWIN (AUDIT-BODY M4): this capture's span (a catch starts at its window - 20 s) for the missed-window and wrist paths
         if (motion) mainH.postDelayed(() -> { if (capRunning(System.currentTimeMillis()) && label.equals(capLabel)) sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON " + label); }, 600);
         mainH.removeCallbacks(capCloser);
         capCloseFor146 = capSeq146; mainH.postDelayed(capCloser, closeAfterMs);
@@ -12067,10 +12096,12 @@ public class MainActivity extends NewLookActivity {
                 if (imuOff) sendPuffinPayload(106, new byte[] { 1, 0 }, "TOGGLE_IMU_MODE_OFF " + label);
                 capClear(); return;
             }
-            if (cap108 && !"user".equals(why)) { logRaw("CAPTURE_TIMED_END " + label + " ended by the strap (live event 108, rate 25) after " + (now - capStartMs) / 1000L + " s"); capClear(); return; }
+            // was: if (cap108 && !"user".equals(why)) { logRaw("CAPTURE_TIMED_END " + label + " ended by the strap (live event 108, rate 25) after " + (now - capStartMs) / 1000L + " s"); capClear(); return; }      // 0.147.0 CAP124 (was)
+            if (cap108 && !"user".equals(why)) { logRaw("CAPTURE_TIMED_END " + label + " ended by the strap (live event 124: raw stream off) after " + (now - capStartMs) / 1000L + " s"); capClear(); return; }      // 0.147.0 CAP124: CAP124 (S18): the capture end is event 124 act 2 stream 5 (cap108 keeps its name: set by on124_147 now)
             if (!linked146()) { logRaw("CAPTURE_TIMED_END " + label + " why=" + why + ": not connected, the strap's own timer ends it"); capClear(); return; }
             if (ecgSessionRunning) { capUntilMs = Math.max(capUntilMs, now + 20000L); mainH.removeCallbacks(capCloser); capCloseFor146 = capSeq146; mainH.postDelayed(capCloser, 15000L); return; }
-            String l = owner == CAP_CATCH ? Spo2Catch.T_STOP_FORCED + " " + label + " why=" + why + " (no live event 108 by start + 120 s)" : "CAPTURE_TIMED_STOP " + label + " why=" + why;
+            // was: String l = owner == CAP_CATCH ? Spo2Catch.T_STOP_FORCED + " " + label + " why=" + why + " (no live event 108 by start + 120 s)" : "CAPTURE_TIMED_STOP " + label + " why=" + why;      // 0.147.0 CAP124 (was)
+            String l = owner == CAP_CATCH ? Spo2Catch.T_STOP_FORCED + " " + label + " why=" + why + " (no live event 124 'raw stream off' by start + 120 s)" : "CAPTURE_TIMED_STOP " + label + " why=" + why;      // 0.147.0 CAP124: CAP124 (S18)
             logRaw(l);
             if (owner == CAP_CATCH) { catchLast146 = l; appendFile146(Spo2Catch.FILE, Spo2Catch.CSV_HEADER, Spo2Catch.csvRow(now, strapNowFloor(this), "STOP_FORCED", cp146(this).getInt("mode", 0) & 1, lastPlan146, -1L, 0, why)); }
             if (capMotion) {
@@ -12122,6 +12153,7 @@ public class MainActivity extends NewLookActivity {
     private void onStrapEvent146(int id, byte[] payload) {
         if (BuildConfig.COPY_H || pullAckActive) return;
         if (id == 108) { final int rate = Spo2Glue.ev108Rate(payload); if (rate > 0) mainH.post(() -> on108_146(rate)); }
+        if (id == 124 && StrapEvents.rawStreamOff(StrapEvents.inner(payload))) mainH.post(() -> on124_147());      // 0.147.0 CAP124 (S18): event 124 act 2 stream 5 (raw stream off, live 50 / 50 in 7 days of A) ends a timed capture
         final String tr = WindowProbe.stateTrigger(id, payload);
         if (tr != null) for (final long d : WindowProbe.STATE_DELAYS_MS) mainH.postDelayed(() -> windowProbe146(WindowProbe.STATE, tr + "+" + d / 1000L, false), d);
         if (id == 120 || id == 9) mainH.postDelayed(() -> DayLog.bg(() -> replanEv120_146()), 3000L);
@@ -12130,9 +12162,20 @@ public class MainActivity extends NewLookActivity {
     private void on108_146(int rate) {
         long now = System.currentTimeMillis();
         logRaw("CATCH_EV108 rate=" + rate + " live" + (capRunning(now) ? " capture=" + capLabel + " at_s=" + (now - capStartMs) / 1000L : ""));
-        if (rate == 25 && capRunning(now) && now - capStartMs > 30000L) { cap108 = true; capClose("event108"); }
+        // was: if (rate == 25 && capRunning(now) && now - capStartMs > 30000L) { cap108 = true; capClose("event108"); }      // 0.147.0 CAP124 (was)
+        // event 108 = the ECG session (50 at its start with 113, 25 at its stop with 114, 152 / 152 each), never a raw capture (0 / 29): it no longer closes one      // 0.147.0 CAP124: CAP124 (S18): logged only; the capture end is event 124 act 2 stream 5 (on124_147)
     }
 
+    // 0.147.0 CAP124 begin
+    /** 0.147.0 (AUDIT-DECODE S18): the strap's raw stream went off (live event 124 act 2 stream 5: at STOP_RAW_DATA or when the asked time ran out, EVENTS 2, 31 / 31): a timed capture
+     *  running over 30 s ended by itself, so no 82 is sent (CAPTURE_TIMED_END). Event 108 came only with pulls (30 / 30 in 7 days of A) and marks the ECG session, so it never did this. Main thread.
+     *  FINAL (REVIEW-FREEZE-2 F1): not for a MOTION capture (the guided tests' long captures): its own closer still sends 106 [01 00] (IMU mode off) and then 82, as in 0.146.1. */
+    private void on124_147() {
+        long now = System.currentTimeMillis();
+        logRaw("CATCH_EV124 raw stream off live" + (capRunning(now) ? " capture=" + capLabel + " at_s=" + (now - capStartMs) / 1000L : ""));
+        if (capRunning(now) && now - capStartMs > 30000L && !capMotion) { cap108 = true; capClose("event124"); }      // FINAL (REVIEW-FREEZE-2 F1): a MOTION capture keeps the closer (106 [01 00] then 82, as 0.146.1)
+    }
+    // 0.147.0 CAP124 end
     // ---------------------------------------------------------------- D1: the raw capture's revision-2 sends and checked stop
     private volatile long rawResendAtMs146;
     private final Runnable rawCapResend81 = new Runnable() { @Override public void run() { rawCap81("resend"); } };
@@ -12151,6 +12194,7 @@ public class MainActivity extends NewLookActivity {
             int ms = RawCapture.chunkMs(rem);
             last81Owner = OWN_RAWCAP; last81Ms = now; last81Why146 = why;
             sendPuffinPayload(81, RawCapture.body81(ms), "START_RAW_DATA rev2 " + ms + " ms " + RawCapture.LABEL);
+            { long s147 = strapNowFloor(this); markBusy147(s147 - 5L, s147 + ms / 1000L + 15L); }      // 0.147.0 AFEWIN: the raw capture's span
             if (!"start".equals(why)) logRaw("CAPTURE_RESEND why=" + why + " rev2 ms=" + ms + " left_min=" + rem / 60000L);
             if (RawCapture.needsResend(rem)) { rawResendAtMs146 = now + RawCapture.RESEND_EVERY_MS; mainH.postDelayed(rawCapResend81, RawCapture.RESEND_EVERY_MS); }
         } catch (Throwable ignored) { }
@@ -12219,6 +12263,7 @@ public class MainActivity extends NewLookActivity {
 
     // ---------------------------------------------------------------- A1 / A3 / A4 / A5 / B4 / B7: after every pull
     static volatile Spo2Catch.Plan lastPlan146;
+    static volatile java.util.List<byte[]> lastPlanFrames147;      // 0.147.0 R4: the R18 records the newest plan used (AfeWatch.windowStep judges its windows on them)
     static volatile java.util.List<byte[]> lastPull146 = new java.util.ArrayList<byte[]>();
     static volatile int lastState146 = -1;
     static volatile int gtPullEvery146 = 0;
@@ -12260,7 +12305,8 @@ public class MainActivity extends NewLookActivity {
             Context c = getApplicationContext();
             long nowMs = System.currentTimeMillis(), nowS = strapNowFloor(c);
             int snapSt = Spo2Glue.newestState(snap), st = snapSt >= 0 ? snapSt : lastState146;
-            Spo2Catch.Plan p = Spo2Catch.plan(planFrames146(c, snap, nowS, st == 2), nowS + 30L);
+            // was: Spo2Catch.Plan p = Spo2Catch.plan(planFrames146(c, snap, nowS, st == 2), nowS + 30L);      // 0.147.0 R4 (was)
+            java.util.List<byte[]> pf147 = planFrames146(c, snap, nowS, st == 2); Spo2Catch.Plan p = Spo2Catch.plan(pf147, nowS + 30L); lastPlanFrames147 = pf147;      // 0.147.0 R4: the plan's records kept for the missed-window path
             lastPlan146 = p;
             if (p.lastState >= 0) { lastState146 = p.lastState; cp146(c).edit().putInt("last_state", p.lastState).apply(); }
             logRaw(Spo2Catch.line(p));
@@ -12271,6 +12317,7 @@ public class MainActivity extends NewLookActivity {
             planJobs146(c, p, nowS, nowMs);
             decodeCheck146(c, snap, nowMs);
             afeWatch1461(c, snap);      // 0.146.1 AFEWATCH: is the sensor chip still taking its settings (A970)
+            lastPlanFrames147 = null;      // 0.147.0 AFEWIN (REVIEW-CODE RISK-9): the 14 h of R18 (about 7-8 MB) are not kept until the next pull
             spo2Calc146(snap);      // 0.146.0 SPO2CALC: A7 rows of this pull's red / infrared seconds (catches, A4, slot test, guided captures) for the Rest card and the export
         } catch (Throwable t) { logRaw("CATCH_ERROR after the pull: " + t); }
         mainH.post(() -> { try { GuidedTest.afterPull(guidedHooks(MainActivity.this)); } catch (Throwable t) { logRaw("GTEST_ERROR afterPull " + t); } });
@@ -12430,6 +12477,7 @@ public class MainActivity extends NewLookActivity {
         else if (sp.getLong("a4_pass_ms", 0L) <= 0L) why = "A4 not passed";
         else if (j.kind == Spo2Glue.J_CATCH && sp.getInt("n_tonight", 0) >= Spo2Catch.MAX_PER_NIGHT) why = Spo2Catch.MAX_PER_NIGHT + " catches tonight";
         else if (j.kind != Spo2Glue.J_EV120 && !planHas146(j.windowS)) why = "the window is no longer planned";
+        else if ((j.kind == Spo2Glue.J_CATCH || j.kind == Spo2Glue.J_EV120) && afeFlagged147(c)) why = "the sensor chip is not taking its settings (AfeWatch flag): no catch until Restart strap";      // 0.147.0 AFEWIN (AUDIT-STABLE S5)
         String gt = why.isEmpty() ? gtestWindow146(c) : null;
         if (gt != null) why = "gtest";      // FIX146 (B2 / R4): a guided window test runs its steps: its own captures, not the app's
         if (why.isEmpty()) {
@@ -12492,13 +12540,22 @@ public class MainActivity extends NewLookActivity {
         mainH.post(() -> { if (windowProbe146(WindowProbe.NIGHT17, "NIGHT", false).isEmpty()) sp.edit().putString("night17", night).apply(); });
     }
 
+    static final String DECODE_PREFS147 = "decode_check";      // 0.147.0 D1: prefs of the decode self-check (key decode.ev63_k)
     /** B7: the decode identities on this pull's frames and the events of its span (DECODE_MISMATCH lines, decode_check.csv). Database thread. */
     private void decodeCheck146(Context c, java.util.List<byte[]> snap, long nowMs) {
         long[] span = Spo2Glue.r18Span(snap);
         if (span == null) return;
         java.util.List<DecodeCheck.Ev> ev = new java.util.ArrayList<DecodeCheck.Ev>();
-        for (int id : new int[] { 3, 11, 12, 29, 63, 120, 123 }) for (StrapEvents.Raw r : StrapEvents.raw(c, id, span[0] - (id == 3 ? DecodeCheck.EV3_MAX_AGE_S : 0L), span[1], 5000)) ev.add(new DecodeCheck.Ev(id, r.ts, r.in));
-        java.util.List<DecodeCheck.Result> rs = DecodeCheck.run(snap, ev);
+        // was: for (int id : new int[] { 3, 11, 12, 29, 63, 120, 123 }) for (StrapEvents.Raw r : StrapEvents.raw(c, id, span[0] - (id == 3 ? DecodeCheck.EV3_MAX_AGE_S : 0L), span[1], 5000)) ev.add(new DecodeCheck.Ev(id, r.ts, r.in));      // 0.147.0 DC20 (was)
+        for (int id : new int[] { 3, 11, 12, 29, 63, 120, 123, 110, 117, 118, 119, 124 }) for (StrapEvents.Raw r : StrapEvents.raw(c, id, span[0] - (id == 3 ? DecodeCheck.EV3_MAX_AGE_S : id == 117 ? 7L * 86400L : 0L), span[1], 5000)) ev.add(new DecodeCheck.Ev(id, r.ts, r.in));      // 0.147.0 DC20: DC20 (AUDIT-DECODE S2): also 110 / 117 / 118 / 119 / 124 for the 0.147.0 identities (117 from 7 days back: ev110_b3_117 needs the latest one before each 110); R16 / R20 frames are in snap already
+        // was: java.util.List<DecodeCheck.Result> rs = DecodeCheck.run(snap, ev);      // 0.147.0 D1 (was)
+        android.content.SharedPreferences dp = c.getSharedPreferences(DECODE_PREFS147, Context.MODE_PRIVATE);      // 0.147.0 D1: this copy's own prefs (A / B / C are separate apps)
+        final String k63Key = DecodeCheck.k63Key(strapSerial());      // 0.147.0 D1 (S9): one K per strap: the pref key carries a hash of the serial (never the serial), so a strap swap learns afresh
+        DecodeCheck.K63 k63 = DecodeCheck.K63.decode(dp.getString(k63Key, "")); String[] learnt = new String[1];      // 0.147.0 D1
+        java.util.List<DecodeCheck.Result> rs = DecodeCheck.run(snap, ev, k63, learnt);      // 0.147.0 D1: ev63_u9 with K learnt per strap (pref decode.ev63_k), not strap A's 196 / 100
+        try { DataRange.Info dr = DataRange.latest; DecodeCheck.dataRangeOnce(rs, dr == null ? null : dr.raw); } catch (Throwable ignored) { }      // 0.147.0 DC20: dr34_free on the newest data-range answer this process kept (read only); FINAL NIT-6: each answer once
+        if (learnt[0] != null) { try { StrapEvents.Raw e112 = StrapEvents.newest(c, 112); if (e112 != null) learnt[0] += DecodeCheck.k112(k63.k, e112.in); } catch (Throwable ignored) { } }      // 0.147.0 DC20 (REVIEW-CODE RISK-7): a learnt / changed K beside event 112's full capacity
+        dp.edit().putString(k63Key, k63.encode()).apply(); if (learnt[0] != null) logRaw(learnt[0]);      // 0.147.0 D1
         for (String l : DecodeCheck.lines(rs)) logRaw(l);
         for (DecodeCheck.Result r : rs) if (r.n > 0) appendFile146(DecodeCheck.FILE, DecodeCheck.CSV_HEADER, DecodeCheck.csvRow(nowMs, r));
     }
@@ -12518,15 +12575,96 @@ public class MainActivity extends NewLookActivity {
             long from = Math.max(judgeFrom, pend > 0L ? Math.min(span[0], pend) : span[0]) - AfeWatch.MATCH_S - 2L;
             java.util.List<Long> s4 = new java.util.ArrayList<Long>();
             for (StrapEvents.Raw r : StrapEvents.raw(c, 123, from, span[1] + AfeWatch.MATCH_S + 2L, 20000)) if (AfeWatch.isSub4(r.in)) s4.add(r.ts);
+            final long flagTs147 = st.flagged ? st.flagTs : 0L;      // 0.147.0 AFEWIN (REVIEW-CODE RISK-6): the flag before this pull
             AfeWatch.Out o = AfeWatch.step(st, snap, s4, System.currentTimeMillis(), judgeFrom);
+            try { winStep147(sp, st, snap, o); } catch (Throwable t) { logRaw(AfeWatch.TOKEN + " window error " + t); }      // 0.147.0 R4: 2 predicted SpO2 windows missed in a row in SLEEP also flag
             sp.edit().putString("state", st.encode()).apply();
             for (String l : o.lines) logRaw(l);
             if (o.startFlag || o.cleared || (st.flagged && o.refresh))      // review B1: the state after the whole pull; fresh evidence refreshes the banner
                 AfeHealthPrefs.saveWatch(c, st.flagged, st.flagged ? AfeWatch.banner(ExportMark.copyLetter(c), st.flagTs) : "");
+            if (o.startFlag && st.flagged) afeTag147(c, st);      // 0.147.0 N6: the readings since the onset get the afe_health note (out of Baseline / Trends)
+            if (o.cleared && !st.flagged && AfeWatch.shortFlag(flagTs147 > 0L ? flagTs147 : o.sinceTs, o.clearedTs)) afeUntag147(c, flagTs147 > 0L ? flagTs147 : o.sinceTs, o.clearedTs);      // 0.147.0 AFEWIN (RISK-6): a short / false flag gives its readings back
         } catch (Throwable t) { logRaw(AfeWatch.TOKEN + " error " + t); }
     }
 
     // 0.146.1 AFEWATCH end
+    // 0.147.0 R4 begin
+    /** 0.147.0 R4: AfeWatch's missed-window path on the newest plan (Spo2Catch slots of the current SLEEP run) and the records it used plus this pull's raw optical frames; state in prefs
+     *  afe_watch key 'win'. Database thread; sends nothing. */
+    private void winStep147(android.content.SharedPreferences sp, AfeWatch.State st, java.util.List<byte[]> snap, AfeWatch.Out o) {
+        AfeWatch.Win w = AfeWatch.Win.decode(sp.getString("win", ""));
+        java.util.List<long[]> busy = busySpans147(sp);      // FIX-A AFEWIN (AUDIT-BODY M4): the app's own captures and ECG readings (strap s)
+        try { wrist147(st, w, snap, busy, o); } catch (Throwable t) { logRaw(AfeWatch.TOKEN + " wrist error " + t); }      // FIX-A AFEWIN (AUDIT-BODY S2): the wrist path
+        Spo2Catch.Plan p = lastPlan146; java.util.List<byte[]> pf = lastPlanFrames147;
+        if (p != null && p.ok && pf != null) {
+            if (w.lastT == 0L) { long[] sp0 = Spo2Glue.r18Span(snap); if (sp0 != null) w.lastT = sp0[0]; }      // FIX-A (REVIEW-CODE BUG-2): on first use judge only this pull's own windows (their capture frames are in fr)
+            java.util.List<byte[]> fr = new java.util.ArrayList<byte[]>(pf);
+            if (snap != null) for (byte[] f : snap) if (f != null && f.length == 2140) fr.add(f);
+            AfeWatch.windowStep(st, w, p.slots, fr, System.currentTimeMillis(), o, busy);
+        }
+        sp.edit().putString("win", w.encode()).apply();
+    }
+    /** FIX-A AFEWIN (AUDIT-BODY S2): this pull's wrist events 9 / 10, the event-123 sub-4 times and the strap's sessions (113-114 ECG, 115-116 data source) around them, plus the app's busy
+     *  spans: AfeWatch.wristStep. Database thread; reads strap_events only. */
+    private void wrist147(AfeWatch.State st, AfeWatch.Win w, java.util.List<byte[]> snap, java.util.List<long[]> busy, AfeWatch.Out o) {
+        long[] span = Spo2Glue.r18Span(snap);
+        if (span == null) return;
+        Context c = getApplicationContext();
+        long from = Math.max(span[0] - 120L, w.lastWrist + 1L), judgeFrom = span[1] - 2L * 86400L;
+        java.util.List<Long> wr = new java.util.ArrayList<Long>(), s4 = new java.util.ArrayList<Long>(); java.util.List<long[]> sev = new java.util.ArrayList<long[]>();
+        for (int id : new int[] { 9, 10 }) for (StrapEvents.Raw r : StrapEvents.raw(c, id, from, span[1], 2000)) wr.add(r.ts);
+        if (wr.isEmpty()) return;
+        for (StrapEvents.Raw r : StrapEvents.raw(c, 123, from - AfeWatch.WRIST_MATCH_S - 2L, span[1] + AfeWatch.WRIST_MATCH_S + 2L, 20000)) if (AfeWatch.isSub4(r.in)) s4.add(r.ts);
+        for (int id : new int[] { 113, 114, 115, 116 }) for (StrapEvents.Raw r : StrapEvents.raw(c, id, from - 3600L, span[1], 2000)) sev.add(new long[] { r.ts, id });
+        java.util.List<long[]> ses = AfeWatch.sessions(sev, span[1] + 600L); if (busy != null) ses.addAll(busy);
+        AfeWatch.wristStep(st, w, wr, s4, ses, AfeWatch.recSeconds(snap), span[1], System.currentTimeMillis(), judgeFrom, o);      // FINAL (SMOKE-2): judged only when the strap kept recording about 30 s after it
+    }
+    // 0.147.0 R4 end
+    // 0.147.0 AFEWIN begin
+    /** 0.147.0 (AUDIT-BODY M4): the app's own busy spans in strap seconds (prefs afe_watch key 'busy', 'from:to;...', 2 days, at most 64): every timed capture (catch from its T - 20 start,
+     *  SLOT_TEST, report capture, A4, guided), the raw capture's sends and each ECG reading. A predicted SpO2 window under one is not a miss (the strap skips it by design), nor is a wrist
+     *  event inside one. Prefs only; sends nothing. */
+    private void markBusy147(long fromS, long toS) {
+        try {
+            android.content.SharedPreferences sp = getApplicationContext().getSharedPreferences(AfeWatch.PREFS, Context.MODE_PRIVATE);
+            java.util.List<long[]> l = busySpans147(sp); l.add(new long[] { fromS, toS });
+            long cut = strapNowFloor(this) - 2L * 86400L; java.util.List<String> keep = new java.util.ArrayList<String>();
+            for (long[] s : l) if (s[1] >= cut) keep.add(s[0] + ":" + s[1]);
+            sp.edit().putString("busy", android.text.TextUtils.join(";", keep.subList(Math.max(0, keep.size() - 64), keep.size()))).apply();
+        } catch (Throwable ignored) { }
+    }
+    private static java.util.List<long[]> busySpans147(android.content.SharedPreferences sp) {
+        java.util.List<long[]> l = new java.util.ArrayList<long[]>();
+        try { String s = sp.getString("busy", ""); if (s != null && !s.isEmpty()) for (String x : s.split(";")) { String[] p = x.split(":"); if (p.length == 2) l.add(new long[] { Long.parseLong(p[0]), Long.parseLong(p[1]) }); } }
+        catch (Throwable ignored) { }
+        return l;
+    }
+    /** 0.147.0 (REVIEW-CODE RISK-6): a flag that cleared within AfeWatch.SHORT_FLAG_S of its onset (FINAL BUG-1: 2,700 s, at most): the readings afe_watch tagged from flagTs to clearedTs get
+     *  'afe_health OK source=afe_watch_cleared' (the newest note wins), so a short or false flag does not keep them out of Baseline / Trends for good. Database thread; reading notes only. */
+    private void afeUntag147(Context c, long flagTs, long clearedTs) {
+        try {
+            java.io.File dir = c.getExternalFilesDir(null); if (dir == null || flagTs <= 0L) return;
+            int k = 0; for (long ts : AfeWatch.toUntag(ReadingNotes.all(dir), flagTs, Math.max(clearedTs, System.currentTimeMillis() / 1000L))) { ReadingNotes.put(dir, ts, AfeHealth.NOTE_KEY, AfeWatch.UNTAG_PREFIX + " since=" + flagTs + " cleared=" + clearedTs); k++; }
+            if (k > 0) logRaw(AfeWatch.TOKEN + " untagged " + k + " reading(s): the flag since " + flagTs + " cleared at " + clearedTs + " (within " + AfeWatch.SHORT_FLAG_S + " s: short or false)");
+        } catch (Throwable t) { logRaw(AfeWatch.TOKEN + " untag error " + t); }
+    }
+    /** 0.147.0 (AUDIT-STABLE S5): is the sensor-chip watch flagged (no SpO2 catch or report capture until Restart strap re-arms it)? */
+    private static boolean afeFlagged147(Context c) {
+        try { return AfeWatch.blocksCatch(AfeWatch.State.decode(c.getSharedPreferences(AfeWatch.PREFS, Context.MODE_PRIVATE).getString("state", ""))); } catch (Throwable t) { return false; }
+    }
+    // 0.147.0 AFEWIN end
+    // 0.147.0 N6 begin
+    /** 0.147.0 N6: when AfeWatch raises a flag, the readings from its onset (st.flagTs) to now without an AFE_NOT_APPLYING note get the afe_health note 'AFE_NOT_APPLYING source=afe_watch',
+     *  so Baseline / Trends leave them out (the sub-4 path flags up to hours after the onset). Database thread; reading notes only, sends nothing. */
+    private void afeTag147(Context c, AfeWatch.State st) {
+        try {
+            java.io.File dir = c.getExternalFilesDir(null); String n = AfeWatch.readingNote(st, 0L, st.flagTs);
+            if (dir == null || n == null) return;
+            int k = 0; for (long ts : AfeWatch.toTag(ReadingNotes.all(dir), st.flagTs, System.currentTimeMillis() / 1000L)) { ReadingNotes.put(dir, ts, AfeHealth.NOTE_KEY, n); k++; }
+            if (k > 0) logRaw(AfeWatch.TOKEN + " tagged " + k + " reading(s) since " + st.flagTs + " with afe_health AFE_NOT_APPLYING (left out of Baseline / Trends)");
+        } catch (Throwable t) { logRaw(AfeWatch.TOKEN + " tag error " + t); }
+    }
+    // 0.147.0 N6 end
     /** 0.146.0 (A7, wave 3): the phone's SpO2 from this pull's R20 red / infrared seconds (Spo2Calc, 'formula not yet checked'), appended to spo2_calc.csv (TestFiles exports it as
      *  mg_spo2_calc.csv; HealthActivity's Rest SpO2 card reads it beside the strap's byte 82) with one SPO2_CALC key line. Nothing without such seconds. Database thread; append only. */
     private void spo2Calc146(java.util.List<byte[]> snap) {
@@ -13519,20 +13657,25 @@ public class MainActivity extends NewLookActivity {
         }
         int hrForScreen = ecgStrapLiveHr > 0 ? ecgStrapLiveHr : ecgStrapHr;
         String cat = strapCategory(ecgStrapResult, hrForScreen);
-        String color = cat.contains("AFib") ? "#FF5555" :
+        String shown147 = ecgStrapResult == 5 && hrForScreen >= 100 && hrForScreen <= 200 ? StrapVerdict.HIGH_READABLE : cat;      // 0.147.0 TN: the one result-5 label on screen (display only; strapCategory() strings stay keys in the session file and the log)
+        // was: String color = cat.contains("AFib") ? "#FF5555" :      // 0.147.0 TN (was)
+        String color = shown147.contains("AFib") ? "#FF5555" :      // 0.147.0 TN: result 5 is a readable high heart rate, not red (its old key text named AFib)
                 cat.equals("Sinus rhythm") ? "#39FF6A" :
                 cat.equals("Inconclusive") || cat.equals("Unreadable") ? "#FFC947" : "#7FA7FF";
         StringBuilder b = new StringBuilder();
         b.append("<b>Strap verdict: <font color='").append(color).append("'>")
-                .append(cat).append("</font></b><br><small>code ").append(ecgStrapResult);
+                // was: .append(cat).append("</font></b><br><small>code ").append(ecgStrapResult);      // 0.147.0 TN (was)
+                .append(shown147).append("</font></b><br><small>code ").append(ecgStrapResult);      // 0.147.0 TN
         if (hrForScreen > 0) b.append(", heart rate ").append(hrForScreen).append(" bpm");
-        if (ecgStrapHrv > 0) b.append(", strap HRV field (RMSSD over about the last 45 s) ").append(ecgStrapHrv).append(" ms");
+        // was: if (ecgStrapHrv > 0) b.append(", strap HRV field (RMSSD over about the last 45 s) ").append(ecgStrapHrv).append(" ms");      // 0.147.0 T2 (was)
+        if (ecgStrapHrv > 0) b.append(", strap HRV field (RMSSD of its last 31 kept beat intervals) ").append(ecgStrapHrv).append(" ms");      // 0.147.0 T2: the superseded window text replaced (ECGH10B 1)
         if (ecgStrapMask != 0) {
             b.append(" &middot; reasons: ").append(android.text.TextUtils.join(", ",
                     EcgWhoopSpec.reasons(ecgStrapMask)));
         }
         b.append("<br>The strap's own analysis (official mapping; matches WHOOP's " +
-                "app line for line). Band-reported, not a diagnosis.</small>");
+                // was: "app line for line). Band-reported, not a diagnosis.</small>");      // 0.147.0 TN (was)
+                "app line for line). Strap-reported, not a diagnosis.</small>");      // 0.147.0 TN: 'strap' for the device (AUDIT-TEXT naming)
         if (ecgStrapResult == 6) {
             b.append("<br><small>The official app offers one retry after a first " +
                     "inconclusive reading.</small>");

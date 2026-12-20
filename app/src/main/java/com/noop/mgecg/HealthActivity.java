@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL N2, REVIEW-FINAL, 20 Dec) the grey band's row reads 'Estimate (lock lost)' (HealthModel.EST_BAND_*).
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-8, REVIEW-CODE-2, 20 Dec) when every heart-rate second of the 24 h was left out (no trusted low / average / high), the Heart page 'Last 24 hours' row and Today's 24-h strip show a dash with the left-out note (HealthModel.allLeftOut) instead of vanishing.
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL ZONE, main-session decision, 20 Dec) WHERE THE TIME WAS SPENT: the trusted zone bar is followed by the left-out time as its own grey band, with a row 'Estimate (lock lost)' and a line giving that time by zone at the walking-corrected heart rate (zoneBar147 / estBand147; HealthViews.ZoneBarView unchanged). Display only.
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXM2) MERGE of FIX-C's NEEDS: the HEART RATE NOW label and grey use the settled trust rule with motion (HealthModel.trustTag(d) / liveTrustTag(d, ms) / greyHr(d, live, ms): 'wrist still' and the re-lock guard C1). (FIXS4) the 24-hour low / average / high say how much was left out (HealthModel.leftOutNote(d.hr24LeftOutS)) on the Heart page, the 24-h card and Today. (FIXS3) the effort note no longer says 'as on the Activity screen' (that screen now uses this strap's own walking correction).
+// FILE VERSION 0.147.0 (19 Dec 2026): (N6) chipLine: 'It is checked after each pull from the strap, when the strap changes an optical setting.' (was 'after each reading': wrong, AfeWatch runs after every pull). (E1) You > Your data, copy A only: 'Export everything (all straps + H10)' with a period chooser (ExportService, ExportAll), its last result line and 'Send the last export of everything'. (TEXTS) the opcode probe text says opcode 62 is no longer sent (it set off the sensor-chip fault 3 / 3; AUDIT-DECODE S17, AUDIT-TEXT M3), the battery-pack probe file name explained (S18), 'the next pull or reading checks it again' (S15), the irregular-pulse steps ask for a reading of at least a minute (S6). (REVIEW-CODE BUG-1) the Export everything button refuses with a toast while an export runs. (FIX-A SMOKE-1) the export-everything note's three pref reads sit in a try.
 // FILE VERSION 0.146.0 (18 Dec 2026): (E1REM, SPO2NIGHT, SPO2CALC, GTEST, CATCH, B5HINT) Rest page: the architecture card through SleepArch's Context form (the night's REM latency kept in the cache, the 14-night median shown, E1); research mode: the SpO2 card adds the night line of the strap's windows (Spo2Night, A8) and, where this night's red / infrared catches exist, the phone's SpO2 beside the strap's byte 82 on the same seconds, labelled 'formula not yet checked' (Spo2Calc rows in spo2_calc*.csv, read on a worker, A7). You > Research and tests > RESEARCH: 'Guided tests' (TestSheet, copies A / B / C, not in copy H), the SpO2 window catch rows, and in copies B / C a one-line hint to run the settings and opcode readers on that strap too (B5). Display only: no strap command, stored value or setting is changed by these lines.
 // FILE VERSION 0.145.0 (17 Dec 2026): (DAILY) D1 the strap heart rate on Today's HEART RATE NOW card and the Heart tab says how long the pulse lock has been lost (HealthModel.trustTag: held or lost 10 s or less normal, 10-30 s ' · estimate', over 30 s grey + ' · estimate, pulse lock lost N min'); the heart-now rows give the measured trust (HealthModel.LOCK_INFO). D2 a coverage line under HEART RATE NOW: 'Pulse locked X % of awake time today · N still minutes' (TodayModel.coverLine; still minutes = stress v3's StillGate count). Text / colour only.
 // FILE VERSION 0.145.0 (17 Dec 2026): (REM) the Rest page says under the stages which beats staged the night (StageRingLayout.beatSourceLine: H10 chest beats or strap beats), when stager V3 drives the night; and adds NightCpc's 'HEART-BREATHING COUPLING · H10 · RESEARCH' card (nights with 2 h or more of H10 ECG; hidden otherwise).
@@ -372,14 +377,18 @@ public class HealthActivity extends Activity {
         return d == null ? 0 : d.nowHr;
     }
 
-    /** D1: the shown heart rate in grey when the pulse lock has been lost for over 30 s (live: only when the newest record is within 60 s of the live sample). */      // 0.145.0 DAILY
-    private boolean shownGrey(HealthModel.Data d) { if (d == null || d.nowTs <= 0) return false; LiveHr.Sample s = LiveHr.latest(); boolean live = s != null && System.currentTimeMillis() - s.ms < 90000L; return HealthModel.greyHr(d.nowSinceLock, live, live ? s.ms : 0L, d.nowTs); }      // 0.145.0 DAILY
+    // was: /** D1: the shown heart rate in grey when the pulse lock has been lost for over 30 s (live: only when the newest record is within 60 s of the live sample). */      // 0.145.0 DAILY      // 0.147.0 FIXM2 (was)
+    /** M2: the shown heart rate in grey at level 2 of the settled trust rule (live: only when the newest record is within 60 s of the live sample). */      // 0.147.0 FIXM2
+    // was: private boolean shownGrey(HealthModel.Data d) { if (d == null || d.nowTs <= 0) return false; LiveHr.Sample s = LiveHr.latest(); boolean live = s != null && System.currentTimeMillis() - s.ms < 90000L; return HealthModel.greyHr(d.nowSinceLock, live, live ? s.ms : 0L, d.nowTs); }      // 0.145.0 DAILY      // 0.147.0 FIXM2 (was)
+    private boolean shownGrey(HealthModel.Data d) { if (d == null || d.nowTs <= 0) return false; LiveHr.Sample s = LiveHr.latest(); boolean live = s != null && System.currentTimeMillis() - s.ms < 90000L; return HealthModel.greyHr(d, live, live ? s.ms : 0L); }      // 0.147.0 FIXM2: the settled rule with the wrist motion (dyn60) and the re-lock guard
     private String shownLabel(HealthModel.Data d) {
         // was: String lock = d == null ? "" : HealthModel.lockTag(d.nowB108);      // 0.140.0 (LIVETRUST): the newest per-second record's pulse lock (byte 108)      // 0.145.0 DAILY (was)
-        String lock = d == null ? "" : HealthModel.trustTag(d.nowSinceLock);      // 0.145.0 DAILY: D1: by the time since the pulse lock was last held (bytes 108 / 109)
+        // was: String lock = d == null ? "" : HealthModel.trustTag(d.nowSinceLock);      // 0.145.0 DAILY: D1: by the time since the pulse lock was last held (bytes 108 / 109)      // 0.147.0 FIXM2 (was)
+        String lock = d == null ? "" : HealthModel.trustTag(d);      // 0.147.0 FIXM2: the settled rule (lock lost <= 60 s with a still wrist stays normal; C1 'just regained')
         LiveHr.Sample s = LiveHr.latest();
         // was: if (s != null && System.currentTimeMillis() - s.ms < 90000L) return "bpm, " + LiveHr.ageText(s) + (d == null ? "" : HealthModel.liveLockTag(d.nowB108, s.ms, d.nowTs));      // review 140 (M5): only when the record is within 60 s of the live sample      // 0.145.0 DAILY (was)
-        if (s != null && System.currentTimeMillis() - s.ms < 90000L) return "bpm, " + LiveHr.ageText(s) + (d == null ? "" : HealthModel.liveTrustTag(d.nowSinceLock, s.ms, d.nowTs));      // 0.145.0 DAILY: D1: review 140 M5's 60-s rule kept
+        // was: if (s != null && System.currentTimeMillis() - s.ms < 90000L) return "bpm, " + LiveHr.ageText(s) + (d == null ? "" : HealthModel.liveTrustTag(d.nowSinceLock, s.ms, d.nowTs));      // 0.145.0 DAILY: D1: review 140 M5's 60-s rule kept      // 0.147.0 FIXM2 (was)
+        if (s != null && System.currentTimeMillis() - s.ms < 90000L) return "bpm, " + LiveHr.ageText(s) + (d == null ? "" : HealthModel.liveTrustTag(d, s.ms));      // 0.147.0 FIXM2: the settled rule; review 140 M5's 60-s rule kept
         if (d != null && d.nowHr > 0 && d.nowTs > 0) return "bpm, logged " + ago(d.nowTs) + lock;
         return "bpm";
     }
@@ -1056,6 +1065,7 @@ public class HealthActivity extends Activity {
         long dd = s / 86400; return dd + (dd == 1 ? " day ago" : " days ago");
     }
 
+    static final String CHIP_NOT_YET147 = "Sensor chip: not checked yet. It is checked after each pull from the strap, when the strap changes an optical setting.";      // 0.147.0 N6
     /** 0.117.0 (F4): the sensor-chip line at the top of Research and tests (both modes), from the AfeHealth state kept after each reading; reads prefs only. */
     private String chipLine() {
         try {
@@ -1063,10 +1073,13 @@ public class HealthActivity extends Activity {
             android.content.SharedPreferences p = getSharedPreferences(AfeHealthPrefs.P, MODE_PRIVATE);
             String st = p.getString("state", ""); long at = p.getLong("at_ms", 0L);
             if ("OK".equals(st) && at > 0) return "Sensor chip: taking its settings at the last check (" + agoWords(Math.max(0L, (System.currentTimeMillis() - at) / 1000L)) + ").";
-            if ("AFE_NOT_APPLYING".equals(st) && p.getLong("restart_ms", 0L) > at) return "Sensor chip: Restart strap was sent after the last notice; the next reading checks it again.";
+            // was: if ("AFE_NOT_APPLYING".equals(st) && p.getLong("restart_ms", 0L) > at) return "Sensor chip: Restart strap was sent after the last notice; the next reading checks it again.";      // 0.147.0 TEXTS (was)
+            if ("AFE_NOT_APPLYING".equals(st) && p.getLong("restart_ms", 0L) > at) return "Sensor chip: Restart strap was sent after the last notice; the next pull or reading checks it again.";      // 0.147.0 TEXTS: TEXTS (AUDIT-TEXT S15): AfeWatch runs after every pull, AfeHealth after a reading
             if ("AFE_NOT_APPLYING".equals(st)) return "Sensor chip: not taking its settings at the last check (" + agoWords(Math.max(0L, (System.currentTimeMillis() - at) / 1000L)) + "). Restart strap is the fix.";
-            return "Sensor chip: not checked yet. It is checked after each reading.";
-        } catch (Throwable t) { return "Sensor chip: not checked yet. It is checked after each reading."; }
+            // was: return "Sensor chip: not checked yet. It is checked after each reading.";      // 0.147.0 N6 (was)
+            return CHIP_NOT_YET147;      // 0.147.0 N6: the watch runs after each pull, not after each reading (wrong since the pull-time watch)
+        // was: } catch (Throwable t) { return "Sensor chip: not checked yet. It is checked after each reading."; }      // 0.147.0 N6 (was)
+        } catch (Throwable t) { return CHIP_NOT_YET147; }      // 0.147.0 N6
     }
 
     // ------------------------------------------------------------------ import a pull zip
@@ -1285,6 +1298,16 @@ public class HealthActivity extends Activity {
         t.setTextColor(li.level == LinkState.GOOD ? GREEN : li.level == LinkState.WARN ? GOLD : ROSE);
     }
 
+    // 0.147.0 E1 begin
+    /** E1, copy A: the period chooser of the export of everything; the job runs in ExportService (foreground) and ends with a notification with Send. */
+    private void exportAll147() {
+        if (ExportAll.running() || ExportJob.snapshot().running) { android.widget.Toast.makeText(this, ExportAll.running() ? "An export of everything is already being made: its notification says when it is saved." : "An export is being made: try again when it is saved.", android.widget.Toast.LENGTH_LONG).show(); return; }      // FIX-A (REVIEW-CODE BUG-1)
+        new AlertDialog.Builder(this).setTitle("Export everything (all straps + H10)").setItems(ExportAll.CHOICES, new android.content.DialogInterface.OnClickListener() { @Override public void onClick(android.content.DialogInterface d, int w) {
+            boolean ok = ExportService.startAll147(getApplicationContext(), w);
+            android.widget.Toast.makeText(HealthActivity.this, ok ? "Making the export of everything (" + ExportAll.CHOICES[w] + "): copies B and C are asked first. A notification says when it is saved, with Send." : "Android did not let the export start: try again with the app open.", android.widget.Toast.LENGTH_LONG).show();
+        } }).setNegativeButton("Cancel", null).show();
+    }
+    // 0.147.0 E1 end
     /** 0.101.0: adds the beat, QT and gap tags to reports saved by earlier builds, from the raw file beside each one (ReportRebuild). Nothing already in a report changes. */
     private void rebuildReadings() {
         final java.io.File dir = getExternalFilesDir(null);
@@ -1434,7 +1457,8 @@ public class HealthActivity extends Activity {
         kv(p, "Now", hr > 0 ? hr + " bpm  (" + ZONE_NAME[HealthModel.zoneOfHr(hr, mh)] + ")" : "\u2014");
         // was: kv(p, LiveBreathRolling.LABEL, LiveBreathRolling.LIVE.kvText(System.currentTimeMillis()));      // 0.141.0 (DAYLIVE): 'Breathing (live, last 5 min)'      // 0.141.0 REVIEWFIX (was)
         kv(p, LiveBreathRolling.LABEL, LiveBreathRolling.LIVE.kvText(System.currentTimeMillis()));      // 0.141.0 REVIEWFIX (F2, N7): 'Breathing (live, last minute)' = '13 a minute (estimate; not yet checked on you)' (LiveBreathRolling.kvText); the DAYLIVE comment's 'last 5 min' was the old window
-        if (d.hr24Max > 0) kv(p, "Last 24 hours", d.hr24Min + " low, " + Math.round(d.hr24Mean) + " average, " + d.hr24Max + " high");
+        // was: if (d.hr24Max > 0) kv(p, "Last 24 hours", d.hr24Min + " low, " + Math.round(d.hr24Mean) + " average, " + d.hr24Max + " high");      // 0.147.0 FIXS4 (was)
+        if (d.hr24Max > 0) kv(p, "Last 24 hours", d.hr24Min + " low, " + Math.round(d.hr24Mean) + " average, " + d.hr24Max + " high" + (d.hr24LeftOutS > 0 ? " (" + HealthModel.leftOutNote(d.hr24LeftOutS) + ")" : "")); else if (d.hr24LeftOutS > 0) kv(p, "Last 24 hours", HealthModel.allLeftOut(d.hr24LeftOutS));      // 0.147.0 FIXS4: trusted seconds only; how much was left out (FINAL NIT-8: every second an estimate -> the dash with the note, not a missing row)
         if (!Double.isNaN(day.restingHr)) kv(p, "Resting (last night's lowest 5 minutes asleep)", Math.round(day.restingHr) + " bpm");      // 0.122.0: one resting rate
         int[] ze = HealthModel.zoneEdges(mh);
         kv(p, "Zone edges (maximum " + mh + ")", ze[0] + " / " + ze[1] + " / " + ze[2] + " / " + ze[3] + " bpm" + (HrProfile.zonesUnreliable(this) ? "  (" + HrProfile.MED_LABEL + ")" : ""));
@@ -1559,11 +1583,42 @@ public class HealthActivity extends Activity {
         if (d == null || d.day == null) return;
         yours(p);
         if (d.hr24Max > 0) { kv(p, "Lowest", d.hr24Min + " bpm"); kv(p, "Average", Math.round(d.hr24Mean) + " bpm"); kv(p, "Highest", d.hr24Max + " bpm"); }
+        if (d.hr24LeftOutS > 0) kv(p, "Left out", HealthModel.leftOutNote(d.hr24LeftOutS));      // 0.147.0 FIXS4: estimates (not trusted by the settled rule) are not in low / average / high or the zones
         if (!Double.isNaN(d.day.restingHr)) kv(p, "Resting (last night's lowest 5 minutes asleep)", Math.round(d.day.restingHr) + " bpm");      // 0.122.0: one resting rate
         for (int i = 0; i < 5; i++) if (d.zoneSec[i] > 0) kv(p, ZONE_NAME[i], HealthModel.hm(d.zoneSec[i] / 3600.0));
         rows(p, Explain.hrChart());
     }
 
+    // 0.147.0 FINALZONE begin
+    /** FINAL (main-session ZONE decision, 20 Dec): he works on his feet all day, and on strap A most moving time is left out of the trusted 24-h zones (REVIEW-FREEZE-2: 9.1 h; zone 3+ 0 on
+     *  6 of 7 days). The zone card keeps the trusted zones and shows the left-out time beside them as its own grey band 'estimate (lock lost)'. Display only (no stored value);
+     *  HealthViews.ZoneBarView is unchanged and still draws the trusted zones. */
+    static final int EST_GREY147 = 0xFF8A93A0;
+    private View zoneBar147(HealthModel.Data d) {
+        long tr = 0; for (long v : d.zoneSec) tr += v; long lo = d.hr24LeftOutS;
+        if (lo <= 0L) return new ZoneBarView(this, d.zoneSec);
+        LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);
+        if (tr > 0L) r.addView(new ZoneBarView(this, d.zoneSec), new LinearLayout.LayoutParams(0, -1, (float) tr));
+        View g = new View(this); android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable(); gd.setColor(EST_GREY147); gd.setCornerRadius(dpi(5)); g.setBackground(gd);
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -1, (float) lo); if (tr > 0L) gl.leftMargin = dpi(3); r.addView(g, gl);
+        r.setContentDescription("Heart-rate zones, last 24 hours, then " + HealthModel.hm(lo / 3600.0) + " " + HealthModel.EST_BAND + " in grey");
+        return r;
+    }
+    /** FINAL ZONE: the grey band's row (dot, 'Estimate', '(lock lost)', its time) and the line under it (that time by zone at the walking-corrected heart rate). */
+    private void estBand147(LinearLayout z, HealthModel.Data d) {
+        if (d.hr24LeftOutS <= 0L) return;
+        LinearLayout r = hrow();
+        View dot = new View(this); android.graphics.drawable.GradientDrawable dg = new android.graphics.drawable.GradientDrawable(); dg.setColor(EST_GREY147); dg.setShape(android.graphics.drawable.GradientDrawable.OVAL); dot.setBackground(dg);
+        r.addView(dot, new LinearLayout.LayoutParams(dpi(8), dpi(8)));
+        r.addView(tv("  " + HealthModel.EST_BAND_NAME, 13, MUT, 400), new LinearLayout.LayoutParams(dpi(96), -2));
+        r.addView(tv(HealthModel.EST_BAND_WHY, 12, MUT, 400));
+        r.addView(spacer());
+        r.addView(tv(HealthModel.hm(d.hr24LeftOutS / 3600.0), 13, MUT, 600));
+        z.addView(r, lp(-1, dpi(26), 0));
+        String line = HealthModel.estZoneLine(d.zoneEstSec, MgCalibrations.STRAP);
+        if (!line.isEmpty()) z.addView(tv(line, 12, MUT, 400), lp(-1, -2, 6));
+    }
+    // 0.147.0 FINALZONE end
     private void fillZonesPanel(LinearLayout p) {
         int mh = maxHr();
         int[] ze = HealthModel.zoneEdges(mh);
@@ -2160,7 +2215,8 @@ public class HealthActivity extends Activity {
         kv(c, "Load points (minutes x zone weight)", String.format(Locale.UK, "%.1f", day.trimp));      // 0.128.0 review: the sphere chip's name and one decimal
         kv(c, "Where the load comes from", TodayModel.splitText(day.hrMin, day.trimpHr, day.motionMin, day.trimpMotion));      // 0.145.0 EFFORT
         note(c, "Heart-rate minutes use only the seconds where the strap held its pulse lock (it holds and smooths its heart-rate number while the lock is lost, 7 to 9 s late). A minute with fewer than " + TodayModel.HR_LOCK_SEC + " such seconds is counted from movement instead: still, light movement, arm work, walking or running, at what your chest strap measured on a work day (14 Dec: still and light 0, arm work 0.01, walking 0.12 of a zone point a minute; running 3 is a choice, no running minute was measured), moved toward the average zone of your own heart-rate minutes of that kind today the more of them there are (with " + Math.round(TodayModel.CAL_PRIOR_MIN) + " of them it is half way). Those that reach zone 1 or more are grey on the Effort ring.");      // 0.145.0 EFFORT
-        note(c, "Effort = 21 x (1 - e^(-load / 150)). A minute counts when the strap logged at least 20 heart-rate seconds in it; its median sets the zone from your maximum heart rate of " + day.maxHr + " bpm (" + HrProfile.source(this) + "). A minute of 100 or more steps is zoned at its heart rate minus 24, as on the Activity screen (the strap read 24 bpm high in sustained walking against a chest strap): " + day.walkCorrectedMin + " minutes today.");
+        // was: note(c, "Effort = 21 x (1 - e^(-load / 150)). A minute counts when the strap logged at least 20 heart-rate seconds in it; its median sets the zone from your maximum heart rate of " + day.maxHr + " bpm (" + HrProfile.source(this) + "). A minute of 100 or more steps is zoned at its heart rate minus 24, as on the Activity screen (the strap read 24 bpm high in sustained walking against a chest strap): " + day.walkCorrectedMin + " minutes today.");      // 0.147.0 FIXS3 (was)
+        note(c, "Effort = 21 x (1 - e^(-load / 150)). A minute counts when the strap logged at least 20 heart-rate seconds in it; its median sets the zone from your maximum heart rate of " + day.maxHr + " bpm (" + HrProfile.source(this) + "). A heart-rate minute of 100 or more steps is zoned at its heart rate minus 24 (this effort rule's walking correction; in practice the pulse lock is lost while walking, so walking minutes are counted from movement): " + day.walkCorrectedMin + " minutes today.");      // 0.147.0 FIXS3: not "as on the Activity screen" (that screen uses this strap's own walking correction now)
         kv(c, "Steps (estimate)", String.valueOf(day.steps));
         kv(c, "Strap step counter", day.stepsRaw + "  (the estimate weights each minute by its pace: the wrist over-counts when you are not walking steadily)");
         kv(c, "Walking / running (strap's class)", day.walkMin + " / " + day.runMin + " min");
@@ -2417,7 +2473,8 @@ public class HealthActivity extends Activity {
         note(c, r.advice);
         if (NavRules.ecgPill(r.rhythm.tier >= AlertEngine.WATCH, IrregularWatch.lastAlertEnd(this), System.currentTimeMillis() / 1000L)) c.addView(pillButton("Start an ECG now", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { startEcg(); } }), lp(-1, dpi(46), 12));
         c.addView(caps("IF THE PULSE FLAG SHOWS"), lp(-2, -2, 16));      // 0.64.0: wording per rule 50.1 (h): no disease is named; no alert rule changed
-        note(c, "1. Sit down, rest the wrist on a table and keep still for a minute.\n2. Take an ECG reading of at least 30 seconds (ECG tab, START ECG) and stay still the whole time.\n3. Open that reading's report and show it, with this page, to a doctor or nurse. They read the ECG; this app only counts and times beats and cannot say what a rhythm is.\nChest pain, fainting or being unable to get your breath: do not wait for a reading, call 999.");
+        // was: note(c, "1. Sit down, rest the wrist on a table and keep still for a minute.\n2. Take an ECG reading of at least 30 seconds (ECG tab, START ECG) and stay still the whole time.\n3. Open that reading's report and show it, with this page, to a doctor or nurse. They read the ECG; this app only counts and times beats and cannot say what a rhythm is.\nChest pain, fainting or being unable to get your breath: do not wait for a reading, call 999.");      // 0.147.0 TEXTS (was)
+        note(c, "1. Sit down, rest the wrist on a table and keep still for a minute.\n2. Take an ECG reading of at least a minute (ECG tab, START ECG) and stay still the whole time.\n3. Open that reading's report and show it, with this page, to a doctor or nurse. They read the ECG; this app only counts and times beats and cannot say what a rhythm is.\nChest pain, fainting or being unable to get your breath: do not wait for a reading, call 999.");      // 0.147.0 TEXTS: TEXTS (AUDIT-TEXT S6): the strap's own check needs about 40 s
         final boolean on = AlertWatch.on(this);
         c.addView(pillButton("Notify me on a CHECK of the heart rate or night signs: " + (on ? "On" : "Off"), 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { AlertWatch.setOn(HealthActivity.this, !on); renderKeepScroll(); } }), lp(-1, dpi(48), 8));
         note(c, "How it works: each time the strap syncs, this compares you with your own recent record, never with other people. The pulse check uses only still, clean five-minute windows and ignores single early beats. Limits: the levels were chosen on one person's 21 days (no alert in them) and on synthetic rhythms; they are NOT validated against illness or heart events, and no wearable method is proven to predict a heart attack. The strap's ECG, read by a doctor, is what confirms a rhythm. A quiet ring does not rule anything out.");
@@ -2821,7 +2878,8 @@ public class HealthActivity extends Activity {
         LinearLayout h = hrow();
         h.addView(caps("TODAY \u00b7 LAST 24 HOURS"));
         h.addView(spacer());
-        h.addView(tv(d.hr24Max > 0 ? d.hr24Min + " low \u00b7 " + Math.round(d.hr24Mean) + " avg \u00b7 " + d.hr24Max + " high" : "", 12, MUT, 400));
+        // was: h.addView(tv(d.hr24Max > 0 ? d.hr24Min + " low \u00b7 " + Math.round(d.hr24Mean) + " avg \u00b7 " + d.hr24Max + " high" : "", 12, MUT, 400));      // 0.147.0 FIXS4 (was)
+        h.addView(tv(d.hr24Max > 0 ? d.hr24Min + " low \u00b7 " + Math.round(d.hr24Mean) + " avg \u00b7 " + d.hr24Max + " high" + (d.hr24LeftOutS > 0 ? " \u00b7 " + HealthModel.leftOutNote(d.hr24LeftOutS) : "") : d.hr24LeftOutS > 0 ? HealthModel.allLeftOut(d.hr24LeftOutS) : "", 12, MUT, 400));      // 0.147.0 FIXS4 (FINAL NIT-8: the dash with the note when every second is an estimate)
         c.addView(h);
         View chartView = new HrChartView(this, day.hrT, day.hrV, day.night == null ? 0 : day.night.bedTs, day.night == null ? 0 : day.night.endTs, true);
         chartView.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openGraph(2); } });
@@ -2843,7 +2901,8 @@ public class HealthActivity extends Activity {
 
         LinearLayout z = card(16);
         z.addView(caps("WHERE THE TIME WAS SPENT"));
-        z.addView(new ZoneBarView(this, d.zoneSec), lp(-1, dpi(10), 12));
+        // was: z.addView(new ZoneBarView(this, d.zoneSec), lp(-1, dpi(10), 12));      // 0.147.0 FINALZONE (was)
+        z.addView(zoneBar147(d), lp(-1, dpi(10), 12));      // 0.147.0 FINALZONE: the trusted zones, then the left-out time as its own grey band
         int mh = maxHr();
         String[] nm = {"Resting", "Easy", "Steady", "Hard", "All out"};
         int[] colz = {0xFF6A73F2, 0xFF4CB4FF, 0xFF2EE0B8, 0xFFF2B35B, 0xFFFF6B6B};
@@ -2864,6 +2923,9 @@ public class HealthActivity extends Activity {
             r.addView(tv(d.zoneSec[i] == 0 ? "\u2014" : HealthModel.hm(d.zoneSec[i] / 3600.0), 13, INK, 600));
             z.addView(r, lp(-1, dpi(26), i == 0 ? 10 : 0));
         }
+        // 0.147.0 FINALZONE begin
+        estBand147(z, d);
+        // 0.147.0 FINALZONE end
         expandable("h_zones", z, new Filler() { @Override public void fill(LinearLayout p) { fillZonesPanel(p); } });
         col.addView(z, lp(-1, -2, 12));
 
@@ -4507,7 +4569,8 @@ public class HealthActivity extends Activity {
                     new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Opcode probe").setMessage(OpcodeReadProbe.lastDone ? OpcodeReadProbe.lastSummary : "No result within 5 minutes.").setPositiveButton("OK", null).show();
                 } }, 1500L);
             } }), lp(-1, dpi(48), 10));
-            TextView on = tv("Sends only read (GET) opcodes with the documented bodies: 26 battery (control), 11 and 147 clock, 1, 152 gyro status, 84, 141, 67, 2 / 76 / 80 and 40 / 42 / 44 / 98 with a revision body (expected unsupported) and 132 reads of 62 (AFE parameters: 6 channels x 22 settings). Nothing is written. Needs the strap connected and no reading running; the table goes into the Full pull as opcode_probe.txt.", 11.5f, MUT, 400); on.setLineSpacing(0, 1.2f); q.addView(on, lp(-1, -2, 6));
+            // was: TextView on = tv("Sends only read (GET) opcodes with the documented bodies: 26 battery (control), 11 and 147 clock, 1, 152 gyro status, 84, 141, 67, 2 / 76 / 80 and 40 / 42 / 44 / 98 with a revision body (expected unsupported) and 132 reads of 62 (AFE parameters: 6 channels x 22 settings). Nothing is written. Needs the strap connected and no reading running; the table goes into the Full pull as opcode_probe.txt.", 11.5f, MUT, 400); on.setLineSpacing(0, 1.2f); q.addView(on, lp(-1, -2, 6));      // 0.147.0 TEXTS (was)
+            TextView on = tv("Sends only read (GET) opcodes with the documented bodies: 26 battery (control), 11 and 147 clock, 1, 152 gyro status, 84, 141, 67, 2 / 76 / 80 and 40 / 42 / 44 / 98 with a revision body (expected unsupported). Opcode 62 (AFE parameters) is no longer sent: it set off the sensor-chip fault 3 times out of 3, so its 132 reads are skipped. Nothing is written. Needs the strap connected and no reading running; the table goes into the Full pull as opcode_probe.txt.", 11.5f, MUT, 400); on.setLineSpacing(0, 1.2f); q.addView(on, lp(-1, -2, 6));      // 0.147.0 TEXTS: TEXTS (AUDIT-DECODE S17, AUDIT-TEXT M3): GET 62 is refused by the send gate since the 19 Dec build (KNOWLEDGE 5)
             // 0.146.0 B6PACK begin
             if (!BuildConfig.COPY_H) {      // B6: the battery pack read (151, read-only; copies A / B / C)
                 q.addView(pillButton("Read battery pack (read-only)", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) {
@@ -4517,7 +4580,8 @@ public class HealthActivity extends Activity {
                     hh.postDelayed(new Runnable() { @Override public void run() {
                         if (isFinishing() || isDestroyed()) return;
                         if (WindowProbe.active() && System.currentTimeMillis() - t0 < 30000L) { hh.postDelayed(this, 1000L); return; }
-                        new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Battery pack").setMessage(WindowProbe.lastSummary + "\n\nThe reply (printable text masked) is in probe62_<date>.csv; the export carries it as mg_probe62.csv.").setPositiveButton("OK", null).show();
+                        // was: new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Battery pack").setMessage(WindowProbe.lastSummary + "\n\nThe reply (printable text masked) is in probe62_<date>.csv; the export carries it as mg_probe62.csv.").setPositiveButton("OK", null).show();      // 0.147.0 TEXTS (was)
+                        new android.app.AlertDialog.Builder(HealthActivity.this).setTitle("Battery pack").setMessage(WindowProbe.lastSummary + "\n\nThe reply (printable text masked) is in the window-probe file probe62_<date>.csv (named after the old probe: no opcode 62 is sent; this read is GET 151); the export carries it as mg_probe62.csv.").setPositiveButton("OK", null).show();      // 0.147.0 TEXTS: TEXTS (AUDIT-TEXT S18)
                     } }, 1500L);
                 } }), lp(-1, dpi(48), 10));
                 TextView b6 = tv("Sends one read-only GET, 151 [01] (battery pack information), and keeps the strap's answer with its printable text masked. Nothing is written to the strap.", 11.5f, MUT, 400); b6.setLineSpacing(0, 1.2f); q.addView(b6, lp(-1, -2, 6));
@@ -4638,6 +4702,18 @@ public class HealthActivity extends Activity {
         TextView exNote = tv("Pick a period, make one dated zip, send it. Earlier exports are listed with their date and time.", 11.5f, MUT, 400);
         exNote.setPadding(0, dpi(6), 0, 0);
         dt.addView(exNote);
+        // 0.147.0 E1 begin
+        if (!CopyB.B && !CopyB.H) {
+            dt.addView(pillButton("Export everything (all straps + H10)", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { exportAll147(); } }), lp(-1, dpi(48), 12));
+            String eaLine = "", eaU = "", eaN = "";      // FIX-A (SMOKE-1): the three pref reads in a try, as the rest of the screen
+            try { eaLine = ExportAll.uiLine(this); eaU = ExportAll.lastUri(this); eaN = ExportAll.lastName(this); } catch (RuntimeException e) { }
+            TextView eaNote = tv(eaLine, 11.5f, MUT, 400);
+            eaNote.setPadding(0, dpi(6), 0, 0);
+            dt.addView(eaNote);
+            final String eaUri = eaU, eaName = eaN;
+            if (!eaUri.isEmpty()) dt.addView(pillButton("Send the last export of everything", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { ExportCatalog.send(HealthActivity.this, eaUri, "application/zip", eaName); } }), lp(-1, dpi(48), 8));
+        }
+        // 0.147.0 E1 end
         dt.addView(pillButton("Daily backup", 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { BackupScreen.show(HealthActivity.this); } }), lp(-1, dpi(48), 12));
         dt.addView(pillButton("Storage: space, archive, weekly backup, restore", BLUE, 0xFF05131E, new View.OnClickListener() { @Override public void onClick(View v) { StorageScreen.show(HealthActivity.this); } }), lp(-1, dpi(48), 12));      // 0.36.0
         TextView bkNote = tv("Copies all the app's data every day at a time you choose into Download/" + Backup.ROOT + ".  Backup: " + Backup.shortStatus(this), 11.5f, MUT, 400);

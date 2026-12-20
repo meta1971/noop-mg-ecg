@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (TS) the stand-test card carries 'If you feel dizzy or faint when you stand, sit or lie down at once.'. (T6) the no-verdict line gives the one verdict-time figure (StrapVerdict.VERDICT_TIME: any lead-off sample restarts the count).
+// FILE VERSION 0.147.0 (19 Dec 2026): (S10) the live status line keeps the strap's verdict latched at its verdict record (Live500.verdictCode / verdictHr / verdictMask) after a later contact break (38 of 562 sessions lost contact after the verdict; the line went back to 'analysing'). (S12) the 'Ends when enough' rule does not wait 30 s for an HRV after an unreadable verdict (result 2: its verdict record always holds 65535, 93 of 93).
+// FILE VERSION 0.147.0 (19 Dec 2026): (N6) after each reading's sensor-chip check: a reading taken while AfeWatch is flagged gets the afe_health note AFE_NOT_APPLYING source=afe_watch (afeWatchNote147), so Baseline / Trends skip it. (C2) the live screen's no-contact start cue (LiveCue via cue147): 'No contact yet - rest two fingertips on the clasp' after a first 5 s under 5 % lead-on, 'This reading will probably fail' and a Restart button (the page's own stop, then start) after a first 10 s under 5 %; one cue on the status line and the live card. Text / UI only. (C3) the same one cue carries the SNR cue ('Probably unreadable: relax your hand and rest your forearm', LiveSnr < 12 at 20 s) merged with the early cue: only one shows. (B1, X1) GUIDED ECG on the guided-run framework: the Lab lists runs H / I / X (breath hold out / in, exercise with its type picked first) through startRun (cuff before / after and the get-ready kept); GuidedRun gives the cues and the tap-ended steps (the 'Breathing again' / 'Stopped' button on the live card), the run's marks set the phases, the cue slot shows the phase cue first (LiveCue); at the end the notes (guided_ecg, BH_ / EX_ START / END, EX_TYPE, gecg_<phase>) and the per-phase card under the result (GuidedEcg; H10 beats on copy A); no auto-send after it. No strap command beyond the reading. (T2) the live card's 'HRV SO FAR' is 'STRAP HRV' with HRV_RULE as its description (the strap's rolling value, not a running total).
 // FILE VERSION 0.146.0 (18 Dec 2026): (GLUE) for MainActivity's 0.146.0 strap glue only: the page that is built is kept in a static (current); showWait(text) puts MainActivity's reading-wait message ('SpO2 catch running, 84 s ...') on the cue pill and takes it away again, a tap on the pill cancels that wait (MainActivity.readingWaitCancel) before its old test-cancel; batteryStart() starts a battery reading on this page's own scale-lab sheet (BatteryRunner.Host). Readings, commands, notes and files are unchanged.
 // FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) the strap's check on the status line and the done card passes the ECG's own heart rate (Labels.ecgHr(Live500.medianRrS())) to Labels.strapCheck / StrapVerdict.describe, which add one sentence when the strap's heart-rate byte is more than 5 bpm away; the heart-rate ring's 'strap 70' reads 'strap 70, off' then. Text only.
 // FILE VERSION 0.144.0 (17 Dec 2026): (EARLYCUE) the early cue (EarlyCue, fed in Live500) takes the coach's place on the status line and the live tip card while it is on: 'Likely unreadable.' in rose, with a short what-to-do line (cueText; research mode adds the check value). It never covers the urgent hints (no data, no contact, resetting, buzz, moving): only NOISY or a calmer hint, or none. finishReading() writes the cue's summary line to the app log (EARLY_CUE p5=... at=... shown=... cleared=... iv=...). Nothing is stored: no note key, no column, no export.
@@ -130,7 +133,8 @@ final class EcgPage {
     private String endRuleUsed = "";
     private long cueUntil, standCueMs; private String lastCue = "";      // 0.54.0: standCueMs = when the "Stand up now" cue of run G fired
     private LiveMeasure.Out lastOut; private double[] lastBands;
-    private int stopReason;           // 0 by hand, 1 auto-stop, 2 guided run, 3 fingers lifted (0.45.0), 4 the fixed end of a lead run (0.104.0)
+    // was: private int stopReason;           // 0 by hand, 1 auto-stop, 2 guided run, 3 fingers lifted (0.45.0), 4 the fixed end of a lead run (0.104.0)      // 0.147.0 C2 (was)
+    private int stopReason;           // 0 by hand, 1 auto-stop, 2 guided run, 3 fingers lifted (0.45.0), 4 the fixed end of a lead run (0.104.0), 5 Restart (0.147.0 C2)      // 0.147.0 C2
     private String failures = "";
     private double lastDur;
 
@@ -281,7 +285,19 @@ final class EcgPage {
                 afeFor = bad ? startSec : -1L; showAfe();
             } catch (Throwable ignored) { } } });
         } catch (Throwable ignored) { }
+        try { afeWatchNote147(ctx, d, startSec); } catch (Throwable ignored) { }      // 0.147.0 N6: taken while AfeWatch is flagged -> afe_health AFE_NOT_APPLYING (out of Baseline / Trends)
     }
+    // 0.147.0 N6 begin
+    /** 0.147.0 N6: a reading taken while AfeWatch is flagged (prefs afe_watch; no Restart strap after the flag) gets the afe_health note 'AFE_NOT_APPLYING source=afe_watch ...' after the
+     *  console check's own note (the newest note wins), unless that one already says AFE_NOT_APPLYING. Baseline / Trends then leave the reading out. Worker thread; notes only. */
+    static void afeWatchNote147(android.content.Context ctx, File d, long startSec) {
+        String cur = ReadingNotes.forReading(d, startSec).get(AfeHealth.NOTE_KEY);
+        if (cur != null && cur.startsWith(AfeWatch.NOTE_PREFIX)) return;
+        AfeWatch.State st = AfeWatch.State.decode(ctx.getSharedPreferences(AfeWatch.PREFS, android.content.Context.MODE_PRIVATE).getString("state", ""));
+        String n = AfeWatch.readingNote(st, ctx.getSharedPreferences(AfeHealthPrefs.P, android.content.Context.MODE_PRIVATE).getLong("restart_ms", 0L), startSec);
+        if (n != null) ReadingNotes.put(d, startSec, AfeHealth.NOTE_KEY, n);
+    }
+    // 0.147.0 N6 end
     private void showAfe() {
         if (afeCard == null) return;
         boolean on = !running && afeFor > 0 && afeFor == startMs / 1000L;
@@ -1071,7 +1087,8 @@ final class EcgPage {
                 LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
                 mid.addView(t("G   Lying to standing (3 min)", 15, INK, 400), new LinearLayout.LayoutParams(-2, -2));
                 needLine(mid, RunNeeds.of("G"));      // 0.119.0
-                TextView pl = t("Lie flat 90 s, stand at the cue, stand still 90 s. Heart-rate rise at 15 s, the 30:15 ratio and the HRV change. Stays on the phone; also offered by the morning reminder.", 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));
+                // was: TextView pl = t("Lie flat 90 s, stand at the cue, stand still 90 s. Heart-rate rise at 15 s, the 30:15 ratio and the HRV change. Stays on the phone; also offered by the morning reminder.", 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));      // 0.147.0 TS (was)
+                TextView pl = t("Lie flat 90 s, stand at the cue, stand still 90 s. Heart-rate rise at 15 s, the 30:15 ratio and the HRV change. Stays on the phone; also offered by the morning reminder. If you feel dizzy or faint when you stand, sit or lie down at once.", 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));      // 0.147.0 TS
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView go = pill("Start", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
                 go.setOnClickListener(v -> { if (dd[0] != null) dd[0].dismiss(); startRun("G"); });
@@ -1090,6 +1107,20 @@ final class EcgPage {
                 LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, dp(42)); gp.leftMargin = dp(10); row.addView(go, gp);
                 box.addView(row, lp(-1, -2, 8));
             }
+            // 0.147.0 B1 begin
+            for (final String gid : new String[] { "H", "I", "X" }) {      // B1 / X1 on the guided-run framework (runs H / I / X, badge LAB H / I / X, out of every usual)
+                final GuidedRun.Def gd = GuidedRun.byId(gid);
+                LinearLayout row = hrow(); row.setBackground(HealthViews.glass(a, 16)); row.setPadding(dp(16), dp(12), dp(12), dp(12));
+                LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
+                mid.addView(t(gid + "   " + gd.title.substring(3) + ("X".equals(gid) ? " (3 min)" : " (2 min)"), 15, INK, 400), new LinearLayout.LayoutParams(-2, -2));
+                TextView pl = t(gd.setup + " " + gd.safety, 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));
+                row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
+                TextView go = pill("Start", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
+                go.setOnClickListener(v -> { if (dd[0] != null) dd[0].dismiss(); if ("X".equals(gid)) gecgType147(); else startRun(gid); });
+                LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, dp(42)); gp.leftMargin = dp(10); row.addView(go, gp);
+                box.addView(row, lp(-1, -2, 8));
+            }
+            // 0.147.0 B1 end
             for (final String lrun : RunNeeds.grouped(TriGo.RUNS)) {                        // 0.88.0: lead runs = TRI-GO with a tag and a wearing text; the copies write lead_run / lead_role into their notes; 0.119.0: hands only first
                 LinearLayout row = hrow(); row.setBackground(HealthViews.glass(a, 16)); row.setPadding(dp(16), dp(12), dp(12), dp(12));
                 LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
@@ -1306,6 +1337,7 @@ final class EcgPage {
                 ReadingNotes.put(dir(), startMs / 1000L, "tag", a.readingTag);
                 if (!(simRun && sim != null)) ReadingNotes.put(dir(), startMs / 1000L, "run", d.id);
                 ReadingNotes.put(dir(), startMs / 1000L, "pro", Live500.pro ? "1" : "0");
+                try { gecgStart147(); } catch (Throwable e) { fail("guided ecg start", e); }      // 0.147.0 B1: an armed guided ECG (breath hold / exercise) runs its cues in this reading
                 applyMode(RUN);
             } else if (!nowRunning && was) {
                 guide.cancel(); if (rings != null) rings.setPulse(-1); finishReading(); cancelStop(false);
@@ -1349,10 +1381,13 @@ final class EcgPage {
             String[] ct = coachText(coachKind); txt = "\u25cf  " + ct[0]; colr = coachColour(coachKind);
             final boolean resU = UxKit.research(a);
             { String[] cq = cueText(coachKind, Live500.CUE.showing(), resU, Live500.CUE.decidedMedian); if (cq != null) { txt = "\u25cf  " + cq[0]; colr = ROSE; } }      // 0.144.0 EARLYCUE: the early cue over NOISY or calmer hints
+            { String[] c7 = cue147(coachKind, resU); if (c7 != null) { txt = "\u25cf  " + c7[0]; colr = cueColour147(c7); } }      // 0.147.0 C2: ONE start cue (no contact / likely fail / unreadable) over the early cue's words
             int pg = Live500.lastProgress, cd = Live500.lastCode; String strap = "";
             // was: if (cd != 0 && pg == 100) strap = resU ? "Strap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask) : Labels.strapCheck(cd, Live500.lastAvgHr, Live500.lastMask);      // 0.144.0 HRTEXT (was)
             if (cd != 0 && pg == 100) strap = resU ? "Strap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask, Labels.ecgHr(Live500.medianRrS())) : Labels.strapCheck(cd, Live500.lastAvgHr, Live500.lastMask, Labels.ecgHr(Live500.medianRrS()));      // 0.144.0 HRTEXT: the ECG's heart rate beside the strap's byte
             else if (pg <= 100) strap = (resU ? "Strap's own check: analysing " : "The strap's rhythm check: ") + pg + " %" + (resU && Live500.lastMask != 0 ? " (" + StrapVerdict.reasons(Live500.lastMask) + ")" : "");
+            { int[] lv147 = liveVerdict147(pg, cd, Live500.lastAvgHr, Live500.lastMask, Live500.verdictMs, Live500.verdictCode, Live500.verdictHr, Live500.verdictMask);      // 0.147.0 S10: the verdict as latched at its record
+              if (lv147 != null && !(cd != 0 && pg == 100)) strap = resU ? "Strap's own check (research): " + StrapVerdict.describe(lv147[0], lv147[1], lv147[2], Labels.ecgHr(Live500.medianRrS())) : Labels.strapCheck(lv147[0], lv147[1], lv147[2], Labels.ecgHr(Live500.medianRrS())); }      // 0.147.0 S10: kept after a later contact break (the 0.144.0 line above shows the frame's own at progress 100)
             stTitle.setText(txt); stTitle.setTextColor(colr); stSub.setText(strap); strapLine.setText(strap);
             if (!Double.isNaN(b[1])) {
                 String bt = noiseLine(b[1]) + (UxKit.research(a) ? String.format(Locale.UK, "\nBetween beats by band: 8-25 Hz %.0f  \u00b7  25-48 Hz %.0f  \u00b7  50 Hz %.0f  \u00b7  drift %.0f \u00b5V", b[1], b[2], b[3], b[0]) : "");      // 0.117.0: "Signal noise 27 µV (good up to 27 µV)"; the bands in Research mode
@@ -1385,12 +1420,14 @@ final class EcgPage {
             boolean enough = "enough".equals(pref("end_rule", "quality"));      // 0.54.0 idea 1: end when the data is banked
             long cuffX = cuffExtra(now);      // 0.99.0: a cuff reading takes about a minute: while one is owed the clock below runs a minute behind, so the reading runs a minute longer
             long elA = Math.max(0L, el - cuffX);
-            int endDec = enough ? ReadingEnd.decide(elA, Live500.q3Sec(), clean, Live500.verdictMs, Live500.hrvMs, now) : 0;
+            // was: int endDec = enough ? ReadingEnd.decide(elA, Live500.q3Sec(), clean, Live500.verdictMs, Live500.hrvMs, now) : 0;      // 0.147.0 S12 (was)
+            int endDec = enough ? ReadingEnd.decide(elA, Live500.q3Sec(), clean, Live500.verdictMs, hrvMsForEnd147(), now) : 0;      // 0.147.0 S12: no HRV wait after a result 2
             boolean quality = enough ? endDec == 1 : (!Double.isNaN(est) && est <= a.autoTargetValue() && clean >= CLEAN_MIN);
             boolean timeUp = enough ? endDec == 2 : elA > NewLookActivity.AUTO_MAX_MS;
             if (auto && !autoStopped && (enough ? (quality || timeUp) : elA > NewLookActivity.AUTO_MIN_MS && (quality || timeUp))) {
                 autoStopped = true; stopReason = 1; endRuleUsed = enough ? (quality ? "enough" : "cap") : "quality";
-                a.toast(enough ? (quality ? String.format(Locale.UK, "Stopped: enough data (%d s good signal, %d clean beats)", Live500.q3Sec(), clean) : "Stopped at 5 minutes (" + ReadingEnd.waiting(Live500.q3Sec(), clean, Live500.verdictMs, Live500.hrvMs, now) + ")") : quality ? String.format(Locale.UK, "Stopped: report quality %.1f uV, %d clean beats", est, clean) : "Stopped at 5 minutes (report quality " + (Double.isNaN(est) ? "-" : String.format(Locale.UK, "%.1f", est)) + " uV, " + clean + " clean beats)");
+                // was: a.toast(enough ? (quality ? String.format(Locale.UK, "Stopped: enough data (%d s good signal, %d clean beats)", Live500.q3Sec(), clean) : "Stopped at 5 minutes (" + ReadingEnd.waiting(Live500.q3Sec(), clean, Live500.verdictMs, Live500.hrvMs, now) + ")") : quality ? String.format(Locale.UK, "Stopped: report quality %.1f uV, %d clean beats", est, clean) : "Stopped at 5 minutes (report quality " + (Double.isNaN(est) ? "-" : String.format(Locale.UK, "%.1f", est)) + " uV, " + clean + " clean beats)");      // 0.147.0 S12 (was)
+                a.toast(enough ? (quality ? String.format(Locale.UK, "Stopped: enough data (%d s good signal, %d clean beats)", Live500.q3Sec(), clean) : "Stopped at 5 minutes (" + ReadingEnd.waiting(Live500.q3Sec(), clean, Live500.verdictMs, hrvMsForEnd147(), now) + ")") : quality ? String.format(Locale.UK, "Stopped: report quality %.1f uV, %d clean beats", est, clean) : "Stopped at 5 minutes (report quality " + (Double.isNaN(est) ? "-" : String.format(Locale.UK, "%.1f", est)) + " uV, " + clean + " clean beats)");      // 0.147.0 S12
                 if (start != null && start.getText().toString().startsWith("STOP")) start.performClick();
             }
             else if (!autoStopped && live && liftStopArmed() && Live500.openRun >= LIFT_STOP_S) {      // 0.45.0 (b): the fingers came off late in a reading: stop now instead of recording the lift
@@ -1468,8 +1505,10 @@ final class EcgPage {
         live2Legend = t("", 12, MUT, 400); live2Legend.setGravity(Gravity.CENTER); live2Legend.setLineSpacing(0, 1.3f);
         live2.addView(live2Legend, lp(-1, -2, 12));
         LinearLayout stats = new LinearLayout(a); stats.setOrientation(LinearLayout.HORIZONTAL);
-        live2Hr = statCard(stats, "HEART RATE", true); live2Beats = statCard(stats, "CLEAN BEATS", false); live2Hrv = statCard(stats, "HRV SO FAR", false);
-        live2Hrv.setContentDescription("Heart rate variability so far, from the strap's own figure");
+        // was: live2Hr = statCard(stats, "HEART RATE", true); live2Beats = statCard(stats, "CLEAN BEATS", false); live2Hrv = statCard(stats, "HRV SO FAR", false);      // 0.147.0 T2 (was)
+        live2Hr = statCard(stats, "HEART RATE", true); live2Beats = statCard(stats, "CLEAN BEATS", false); live2Hrv = statCard(stats, "STRAP HRV", false);      // 0.147.0 T2: the strap's own value (last 31 kept intervals), not a running total
+        // was: live2Hrv.setContentDescription("Heart rate variability so far, from the strap's own figure");      // 0.147.0 T2 (was)
+        live2Hrv.setContentDescription("The strap's own heart rate variability: " + StrapBeatCheck.HRV_RULE);      // 0.147.0 T2
         live2.addView(stats, lp(-1, -2, 14));
         live2TipCard = glass(14);
         LinearLayout tr = hrow(); tr.setGravity(Gravity.TOP);
@@ -1479,6 +1518,9 @@ final class EcgPage {
         tx.addView(live2TipT); tx.addView(live2TipB, lp(-1, -2, 2));
         LinearLayout.LayoutParams txp = new LinearLayout.LayoutParams(0, -2, 1f); txp.leftMargin = dp(12); tr.addView(tx, txp);
         live2TipCard.addView(tr, new LinearLayout.LayoutParams(-1, -2));
+        live2Restart = new Button(a); live2Restart.setText("Restart"); live2Restart.setAllCaps(false); live2Restart.setVisibility(View.GONE); live2Restart.setContentDescription("Restart the reading: stop it and start a new one");      // 0.147.0 C2
+        live2Restart.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { restart147(); } }); live2TipCard.addView(live2Restart, lp(-1, -2, 8));      // 0.147.0 C2: the page's own stop, then start
+        gecgTap = new Button(a); gecgTap.setAllCaps(false); gecgTap.setVisibility(View.GONE); gecgTap.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { gecgTap147(); } }); live2TipCard.addView(gecgTap, lp(-1, -2, 8));      // 0.147.0 B1: 'Breathing again' / 'Stopped'
         live2TipCard.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         live2.addView(live2TipCard, lp(-1, -2, 12));
         LinearLayout sc = glass(12); live2Strip = new LiveStripView(a); sc.addView(live2Strip, new LinearLayout.LayoutParams(-1, -2)); live2StripCard = sc;
@@ -1492,7 +1534,8 @@ final class EcgPage {
 
     /** Shows the new screen while a reading runs (setting "live_v2", on by default) and hides the old header, status card and rings and the 500 Hz graph card; every other state is as before. */
     private void applyLive2(boolean run) {
-        boolean v2 = run && live2 != null && pr.getBoolean("live_v2", true);
+        // was: boolean v2 = run && live2 != null && pr.getBoolean("live_v2", true);      // 0.147.0 B1 (was)
+        boolean v2 = run && live2 != null && (pr.getBoolean("live_v2", true) || gecg != null);      // 0.147.0 B1 (review RISK-4): a guided ECG run (breath hold / exercise) always uses the v2 card, where its tap button is
         if (live2 != null) live2.setVisibility(v2 ? View.VISIBLE : View.GONE);
         int vis = v2 ? View.GONE : View.VISIBLE;
         if (headerRow != null) headerRow.setVisibility(vis);
@@ -1529,9 +1572,12 @@ final class EcgPage {
         setStat(live2Hrv, LiveScreenLogic.hrv(Live500.hrvMs, Live500.hrvVal), "ms");
         int kind = coachKind;      // 0.117.0 (F6): the coach's hint (stepped once a second in update()), in place of LiveScreenLogic.tip
         String[] cq = cueText(kind, Live500.CUE.showing(), UxKit.research(a), Live500.CUE.decidedMedian); if (cq != null) kind = CUE_KIND;      // 0.144.0 EARLYCUE: the cue takes the card (a key of its own, so the card is redrawn when it comes and goes; coachColour gives rose, the icon '!')
+        { String[] c7 = cue147(coachKind, UxKit.research(a)); if (c7 != null) { cq = new String[] { c7[0], c7[1] }; kind = Integer.parseInt(c7[2]); } }      // 0.147.0 C2: the one start cue takes the card (its own key per cue)
+        if (live2Restart != null) { boolean rs = restartShown147(running, guide.active(), LeadRun.active(), Live500.CONTACT.restartState(), coachKind); int vis = rs ? View.VISIBLE : View.GONE; if (live2Restart.getVisibility() != vis) live2Restart.setVisibility(vis); }      // 0.147.0 C2: Restart only while the reading will probably fail with no contact, never in a guided or lead run (review BUG-3)
         if (kind != live2TipKind) {
             live2TipKind = kind;
-            int c = coachColour(kind);
+            // was: int c = coachColour(kind);      // 0.147.0 B1 (was)
+            int c = kind == (int) LiveCue.KEY_GUIDED ? BLUE : coachColour(kind);      // 0.147.0 B1 (review NIT 2): a guided phase cue is not a warning
             live2TipIcon.setText(kind == CoachRules.GOOD || kind == CoachRules.ENOUGH ? "✓" : kind == CoachRules.SETTLING || kind == CoachRules.NONE ? "…" : "!"); live2TipIcon.setTextColor(c);
             GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor((c & 0x00FFFFFF) | 0x1A000000); g.setStroke(Math.max(1, dp(1)), (c & 0x00FFFFFF) | 0x66000000); live2TipIcon.setBackground(g);
             // was: String[] ct = coachText(kind); live2TipT.setText(ct[0]); live2TipB.setText(ct[1]); live2TipB.setVisibility(ct[1].isEmpty() ? View.GONE : View.VISIBLE);      // 0.144.0 EARLYCUE (was)
@@ -1574,6 +1620,98 @@ final class EcgPage {
             default: return ROSE;
         }
     }
+    // 0.147.0 B1 begin
+    private GuidedEcg gecg; private Button gecgTap; private boolean gecgRan147;
+    static final String GECG_TYPE = "gecg_type";
+    /** 0.147.0 X1: the exercise type is picked before Start (kept in prefs, written to the note EX_TYPE, never in 'run'), then the guided run X starts (cuff offer and get-ready as every run). */
+    private void gecgType147() {
+        if (running) return;
+        new AlertDialog.Builder(a).setTitle("Exercise type").setItems(GuidedEcg.EX_TYPES, (d2, w2) -> { pr.edit().putString(GECG_TYPE, GuidedEcg.EX_TYPES[w2]).apply(); startRun("X"); }).show();
+    }
+    /** At the reading's start: a guided run H / I / X takes this reading: its analysis object and the recorder of its live frames. */
+    private void gecgStart147() {
+        gecg = null; gecgRan147 = false; Live500.GREC.end(); LiveCue.guidedOff();
+        int kind = guidedThisRun ? GuidedEcg.kindOf(pref("run_id", "")) : 0;
+        if (kind == 0) return;
+        gecg = new GuidedEcg(kind, pref(GECG_TYPE, "")); gecg.start(startMs); Live500.GREC.begin();
+    }
+    /** A cue of the guided run: its phase mark (BH_ / EX_ START / END, phone ms) and the one cue slot with the safety line (LiveCue, audit F4). */
+    private void gecgCue147(String text, String mark) {
+        if (gecg == null) return;
+        long now = System.currentTimeMillis(); gecg.mark(mark, now); LiveCue.guidedCue(text, gecg.safety(), now);
+    }
+    private void gecgTapShow147(String label, boolean on) {
+        if (gecgTap == null) return;
+        gecgTap.setText(label); gecgTap.setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+    private void gecgTap147() {
+        try { if (guide.tap()) { alertUser("Noted", 1); if (gecgTap != null) gecgTap.setVisibility(View.GONE); } } catch (Throwable e) { fail("guided ecg tap", e); }
+    }
+    /** At the end: the notes (guided_ecg, BH_ / EX_ START / END in phone ms, EX_TYPE), then on a worker thread the per-phase card (H10 beats on copy A when it recorded) under the result. */
+    private void gecgFinish147(final long startSec, final File d, final long endMs) {
+        final GuidedEcg g = gecg; gecg = null; gecgRan147 = true; Live500.GREC.end(); LiveCue.guidedOff(); if (gecgTap != null) gecgTap.setVisibility(View.GONE);
+        final android.content.Context app = a.getApplicationContext(); final int res = Live500.GREC.lastResult, hrb = Live500.GREC.lastHr; final long t0 = g.t0Ms;      // review NIT 5: the run's own start, not the page's startMs (a newer reading may own it by then)
+        Thread th = new Thread(new Runnable() { @Override public void run() {
+            try {
+                final String lr = ReadingNotes.forReading(d, startSec).get("lead_run"); final boolean l1 = lr != null && lr.startsWith("L1");      // review NIT 4: the notes file is read and appended here, off the UI thread
+                for (String[] kv : g.notes(l1)) ReadingNotes.put(d, startSec, kv[0], kv[1]);
+                double[][] h10 = null;
+                if (!BuildConfig.COPY_B && !BuildConfig.COPY_C) {
+                    java.util.List<double[]> hb = H10Hrv.beatsBetween(app, startSec - 5, endMs / 1000L + 5);
+                    if (hb.size() >= 5) { h10 = new double[hb.size()][]; for (int i = 0; i < h10.length; i++) h10[i] = new double[] { hb.get(i)[0] - startSec - (t0 % 1000L) / 1000.0, hb.get(i)[1] }; }
+                }
+                java.util.List<GuidedEcg.Phase> ps = g.analyse(Live500.GREC, h10, endMs);
+                String role = ReadingNotes.forReading(d, startSec).get("lead_role"); String lead = gecgLead147(role, ExportMark.copyLetter(app));
+                double other = Double.NaN;
+                final String text = g.card(ps, res, hrb, lead, null, other);
+                for (GuidedEcg.Phase ph : ps) ReadingNotes.put(d, startSec, "gecg_" + ph.name.toLowerCase(Locale.US), String.format(Locale.US, "hr=%s rr=%s-%s rmssd=%s src=%s r=%s cv=%s t=%s snr=%s beats=%d loss=%d/%.1fs h10hr=%s",
+                        GuidedEcg.f0(ph.hr), GuidedEcg.f0(ph.rrMin), GuidedEcg.f0(ph.rrMax), GuidedEcg.f0(ph.rmssd), ph.src.replace(' ', '_'), GuidedEcg.f0(ph.rAmp), Double.isNaN(ph.rCv) ? "-" : String.format(Locale.US, "%.3f", ph.rCv),
+                        GuidedEcg.f0(ph.tAmp), Double.isNaN(ph.snr) ? "-" : String.format(Locale.US, "%.1f", ph.snr), ph.beats, ph.lossN, ph.lossS, GuidedEcg.f0(ph.h10Hr)));
+                h.post(new Runnable() { @Override public void run() { try { if (resultBody != null && startMs / 1000L == startSec && t0 / 1000L == startSec) resultBody.setText(resultBody.getText() + "\n\n" + text); } catch (Throwable ignored) { } } });
+            } catch (Throwable e) { try { MainActivity.appLog("GUIDED_ECG error " + e); } catch (Throwable ignored) { } }
+        } }, "guided-ecg"); th.setPriority(Thread.MIN_PRIORITY); th.start();
+    }
+    /** The strap's lead from the reading's lead_role note (a lead run), else this copy's usual place (A wrist lead I, B wrist -I, C ankle lead III). */
+    static String gecgLead147(String role, String copy) {
+        if (role != null && !role.isEmpty()) { String r = role.split(";")[0].trim(); if (r.startsWith("-I ") || r.equals("-I")) return "-I"; if (r.startsWith("III")) return "III"; if (r.startsWith("II ") || r.equals("II")) return "II"; if (r.startsWith("I ") || r.equals("I")) return "I"; }
+        return "C".equals(copy) ? "III" : "B".equals(copy) ? "-I" : "I";
+    }
+    // 0.147.0 B1 end
+    // 0.147.0 C2 begin
+    private Button live2Restart;
+    /** 0.147.0 C2 / C3: the ONE start cue for the status line and the live card (LiveCue.one: likely fail, no contact yet, then the unreadable cue merged with the early cue), or null. */
+    /** Review NIT 2: the guided phase cue ('Breathe normally', 'Sit still') in blue; the start cues (no contact, probably fail, unreadable) in the warning colour. */
+    static int cueColour147(String[] c7) { try { return c7 != null && c7.length > 2 && Long.parseLong(c7[2]) == LiveCue.KEY_GUIDED ? BLUE : ROSE; } catch (NumberFormatException e) { return ROSE; } }
+    static String[] cue147(int coachKind, boolean research) {
+        return LiveCue.now(coachKind, research);
+    }
+    /** 0.147.0 C2 (audit S8): Restart = the page's own STOP (the start button), then a wait of RESTART_WAIT_MS for the stopped reading's stored-ECG pull to begin and the page to settle,
+     *  then START (only if the page shows START and no reading runs). One restart at a time: taps while one is pending, and for 2 s after, are ignored. Nothing else is sent. */
+    static final long RESTART_WAIT_MS = 10000L;
+    static final int STOP_RESTART = 5;
+    /** The reading note 'stop' and the result words for a stop reason (review BUG-3: 5 = Restart). Pure. */
+    static String stopNote147(int r) { return r == 1 ? "auto" : r == 2 ? "run" : r == 3 ? "lift" : r == 4 ? "lead" : r == STOP_RESTART ? "restart" : "hand"; }
+    static String stopWords147(int r) { return r == 1 ? "by auto-stop" : r == 2 ? "by the guided run" : r == 3 ? "when your fingers lifted" : r == 4 ? "at the end of the lead run" : r == STOP_RESTART ? "by Restart (no contact)" : "by you"; }
+    /** Restart is offered only while the reading will probably fail with no contact, the coach shows no contact, and no guided run or lead run is active (review BUG-3 (2), NIT 3). Pure. */
+    static boolean restartShown147(boolean running, boolean guided, boolean leadRun, int contactState, int coachKind) { return running && !guided && !leadRun && contactState == LiveCue.LIKELY_FAIL && coachKind == CoachRules.NO_CONTACT; }
+    private long restartAt147 = 0L;
+    private void restart147() {
+        try {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (restartAt147 > 0L && now - restartAt147 < RESTART_WAIT_MS + 2000L) return;      // debounce
+            if (guide.active() || LeadRun.active()) return;      // review BUG-3: never inside a guided run or a lead run (the Restart button is hidden there too)
+            if (start == null || !start.getText().toString().startsWith("STOP")) return;
+            restartAt147 = now; stopReason = STOP_RESTART; start.performClick();      // review BUG-3: its own stop reason (was 2, the guided-run stop: stored 'stop=run', auto-send in runs A-F)
+            if (live2Restart != null) { live2Restart.setEnabled(false); live2Restart.setText("Restarting in 10 s"); }
+            h.postDelayed(new Runnable() { @Override public void run() { try {
+                if (live2Restart != null) { live2Restart.setEnabled(true); live2Restart.setText("Restart"); }
+                if (start == null || running) return;
+                if (MainActivity.readingRunning()) { if (android.os.SystemClock.elapsedRealtime() - restartAt147 < RESTART_WAIT_MS + 8000L) h.postDelayed(this, 500L); return; }
+                if (start.getText().toString().startsWith("START")) start.performClick();
+            } catch (Throwable ignored) { } } }, RESTART_WAIT_MS);
+        } catch (Throwable e) { fail("restart", e); }
+    }
+    // 0.147.0 C2 end
     // 0.144.0 EARLYCUE begin
     /** The live tip card's key while the early cue holds it (not a CoachRules kind). */
     static final int CUE_KIND = 100;
@@ -1586,12 +1724,18 @@ final class EcgPage {
     }
     // 0.144.0 EARLYCUE end
     /** "Signal noise 27 µV (good up to 27 µV)": the 8-25 Hz noise between the beats against the page's own good level. Pure. */
+    /** 0.147.0 S10: {code, heart rate, reason mask} of the strap's verdict for the live line: the one latched at its verdict record once there is one (a later contact break sets progress 255 / code 0), else the frame's own at progress 100; null = no verdict yet. Pure. */      // 0.147.0 S10
+    static int[] liveVerdict147(int pg, int cd, int hr, int mask, long verdictMs, int vCode, int vHr, int vMask) { return verdictMs > 0 && vCode != 0 ? new int[] { vCode, vHr, vMask } : cd != 0 && pg == 100 ? new int[] { cd, hr, mask } : null; }      // 0.147.0 S10
+    /** 0.147.0 S12: the HRV time the end rule sees: after an unreadable verdict (result 2: 65535 in its verdict record, 93 of 93) it does not wait for an HRV. */      // 0.147.0 S12
+    static long hrvMsForEnd147() { return hrvForEnd147(Live500.verdictCode, Live500.verdictMs, Live500.hrvMs); }      // 0.147.0 S12
+    static long hrvForEnd147(int verdictCode, long verdictMs, long hrvMs) { return verdictCode == 2 && verdictMs > 0 && hrvMs <= 0 ? verdictMs : hrvMs; }      // 0.147.0 S12: pure
     static String noiseLine(double uv) { return "Signal noise " + Labels.uv(uv) + " (good up to " + Labels.uv(CoachRules.BAND_GOOD) + ")"; }
 
     private void updateTarget(double est) {
         if (targetBtn == null) return;
         double tg = a.autoTargetValue(); boolean auto = pr.getBoolean("auto_stop", true);
-        if (auto && "enough".equals(pref("end_rule", "quality"))) { targetBtn.setText("Ends when enough: " + ReadingEnd.waiting(Live500.q3Sec(), Live500.cleanBeats(), Live500.verdictMs, Live500.hrvMs, System.currentTimeMillis()) + "  \u00b7  at most 5 min  (tap: Reading setup > Ends when)"); return; }
+        // was: if (auto && "enough".equals(pref("end_rule", "quality"))) { targetBtn.setText("Ends when enough: " + ReadingEnd.waiting(Live500.q3Sec(), Live500.cleanBeats(), Live500.verdictMs, Live500.hrvMs, System.currentTimeMillis()) + "  \u00b7  at most 5 min  (tap: Reading setup > Ends when)"); return; }      // 0.147.0 S12 (was)
+        if (auto && "enough".equals(pref("end_rule", "quality"))) { targetBtn.setText("Ends when enough: " + ReadingEnd.waiting(Live500.q3Sec(), Live500.cleanBeats(), Live500.verdictMs, hrvMsForEnd147(), System.currentTimeMillis()) + "  \u00b7  at most 5 min  (tap: Reading setup > Ends when)"); return; }      // 0.147.0 S12
         String e = Double.isNaN(est) ? "settling" : String.format(Locale.UK, "%.1f \u00b5V", est);
         int cb = Live500.cleanBeats();
         targetBtn.setText(auto ? "Report quality " + e + "  \u2192  " + String.format(Locale.UK, "%.0f", tg) + " \u00b5V  \u00b7  clean beats " + cb + " of " + CLEAN_TARGET + "  (tap: 3, 4, 5)" : "Auto-stop off  \u00b7  quality " + e + "  \u00b7  clean beats " + cb + " of " + CLEAN_TARGET + "  (tap: 3, 4, 5 turns it on)");
@@ -1617,7 +1761,9 @@ final class EcgPage {
             alertUser(text, 1 + (cueCount++ % 2));      // buzz (own vibrator), beep on the alarm stream and a spoken cue
             if (mark != null) clickMark(mark);
             ReadingNotes.put(dir(), startMs / 1000L, "cue", sec + ":" + text);
+            try { gecgCue147(text, mark); } catch (Throwable ignored) { }      // 0.147.0 B1: the guided ECG's phase marks and the one cue slot
         }
+        @Override public void tapStep(String label, boolean on) { gecgTapShow147(label, on); }      // 0.147.0 B1: 'Breathing again' / 'Stopped'
         @Override public void tick(String status) { if (cueView == null) return; cuePill.setVisibility(View.VISIBLE); if (System.currentTimeMillis() > cueUntil) cueView.setText(status); }
         @Override public void stop() { stopReason = 2; if (start != null && start.getText().toString().startsWith("STOP")) { start.performClick(); } }
     };
@@ -1678,7 +1824,8 @@ final class EcgPage {
             o = LiveMeasure.last(); if (o == null) { try { o = LiveMeasure.compute(Live500.windowsCopy(), Live500.medianRrS()); } catch (Throwable ignored) { } }
             lastOut = o; b = lastBands != null ? lastBands : LiveBands.rms();
             ReadingNotes.put(d, startSec, "dur_s", String.format(Locale.US, "%.0f", dur));
-            ReadingNotes.put(d, startSec, "stop", stopReason == 1 ? "auto" : stopReason == 2 ? "run" : stopReason == 3 ? "lift" : stopReason == 4 ? "lead" : "hand");
+            // was: ReadingNotes.put(d, startSec, "stop", stopReason == 1 ? "auto" : stopReason == 2 ? "run" : stopReason == 3 ? "lift" : stopReason == 4 ? "lead" : "hand");      // 0.147.0 C2 (was)
+            ReadingNotes.put(d, startSec, "stop", stopNote147(stopReason));      // 0.147.0 C2: + 'restart' (review BUG-3)
             ReadingNotes.put(d, startSec, "clean_beats_live", String.valueOf(ls.clean));
             ReadingNotes.put(d, startSec, "live_counts_rule", Live500.RETRO_FIRST ? "from_first_beat_v0.109" : "after_level_v0.108");      // 0.109.0 (X7-4): beats_live / clean_beats_live now count the first 7 / 8 beats too
             if (ls.previous) ReadingNotes.put(d, startSec, "live_counts_from", "session_before_reset");
@@ -1718,6 +1865,7 @@ final class EcgPage {
             final boolean resF = UxKit.research(a);      // 0.117.0 (F4): the strap's check in plain words in Simple mode (Labels.strapCheck), the 0.116.0 line in Research
             // was: String verdict = vc != 0 ? (resF ? "Strap verdict: " + StrapVerdict.describe(vc, ls.verdictHr, ls.verdictMask) : Labels.strapCheck(vc, ls.verdictHr, ls.verdictMask)) : (dur < 42 ? "No strap verdict yet: the reading was " + String.format(Locale.UK, "%.0f", dur) + " s (the strap needs about 41 s from Start, 37 s of it in unbroken contact)" : "No strap verdict (contact was broken before it finished, or it was stopped too early)");      // 0.144.0 HRTEXT (was)
             String verdict = vc != 0 ? (resF ? "Strap verdict: " + StrapVerdict.describe(vc, ls.verdictHr, ls.verdictMask, Labels.ecgHr(Live500.medianRrS())) : Labels.strapCheck(vc, ls.verdictHr, ls.verdictMask, Labels.ecgHr(Live500.medianRrS()))) : (dur < 42 ? "No strap verdict yet: the reading was " + String.format(Locale.UK, "%.0f", dur) + " s (the strap needs about 41 s from Start, 37 s of it in unbroken contact)" : "No strap verdict (contact was broken before it finished, or it was stopped too early)");      // 0.144.0 HRTEXT
+            verdict = verdict.replace("(the strap needs about 41 s from Start, 37 s of it in unbroken contact)", "(the strap needs " + StrapVerdict.VERDICT_TIME + ")");      // 0.147.0 T6: one verdict-time figure (the 0.144.0 line above stays as reviewed)
             double rr = Live500.medianRrS();
             String hrTxt = Double.isNaN(rr) ? "--" : String.valueOf(Math.round(60.0 / rr));
             if (!Double.isNaN(rr)) lastHr = hrTxt;
@@ -1738,7 +1886,8 @@ final class EcgPage {
             drawRings();
             if (o != null && o.avg != null) { t.append(t.length() > 0 ? "\n" : "").append(String.format(Locale.UK, "R %.0f uV", o.rUv)); if (!Double.isNaN(o.qrsMs)) t.append(String.format(Locale.UK, "  \u00b7  QRS %.0f ms", o.qrsMs)); if (!Double.isNaN(o.postDipUv)) t.append(String.format(Locale.UK, "  \u00b7  S/ST dip %.0f uV", o.postDipUv)); if (!Double.isNaN(o.qtMs)) t.append(String.format(Locale.UK, "  \u00b7  QT %.0f ms", o.qtMs)); t.append(ScaleSetting.tag()); }
             if (haveNoise) t.append("\n").append(noiseLine(b[1])).append(": ").append(lvl);      // 0.117.0: no population "usual 15-27" (his own usual is on Trends > Signal noise)
-            t.append("\nStopped ").append(stopReason == 1 ? "by auto-stop" : stopReason == 2 ? "by the guided run" : stopReason == 3 ? "when your fingers lifted" : stopReason == 4 ? "at the end of the lead run" : "by you").append(String.format(Locale.UK, " after %.0f s.", dur));
+            // was: t.append("\nStopped ").append(stopReason == 1 ? "by auto-stop" : stopReason == 2 ? "by the guided run" : stopReason == 3 ? "when your fingers lifted" : stopReason == 4 ? "at the end of the lead run" : "by you").append(String.format(Locale.UK, " after %.0f s.", dur));      // 0.147.0 C2 (was)
+            t.append("\nStopped ").append(stopWords147(stopReason)).append(String.format(Locale.UK, " after %.0f s.", dur));      // 0.147.0 C2: + 'by Restart' (review BUG-3)
             resultBody.setText(t.toString());
             boolean noisy = haveNoise && b[1] > 27;
             whyHint.setVisibility(noisy ? View.VISIBLE : View.GONE); whyRow.setVisibility(noisy ? View.VISIBLE : View.GONE);
@@ -1754,9 +1903,11 @@ final class EcgPage {
             try { if (cuePill != null) cuePill.setVisibility(View.GONE); if (sim != null) sim.finished(startSec, d); } catch (Throwable e) { fail("scale lab end", e); }
         }
         if (guidedThisRun && "G".equals(pref("run_id", ""))) { try { standResult(startSec, d); } catch (Throwable e) { fail("stand test", e); } }      // 0.54.0 idea 4
+        if (gecg != null) { try { gecgFinish147(startSec, d, endMs); } catch (Throwable e) { fail("guided ecg", e); } }      // 0.147.0 B1: notes and the per-phase card
         if (guidedThisRun) {
             guidedThisRun = false; boolean wasStand = "G".equals(pref("run_id", "")); pr.edit().putString("run_id", "").apply();      // a guided run is one-shot; it kept stopping every later reading at 45 s (23:10 reading of 5 Nov)
-            if (stopReason == 2 && !wasStand) { try { SendFlow.autoSend(a, startSec); a.toast("Done: sending"); } catch (Throwable e) { fail("auto send", e); } }
+            // was: if (stopReason == 2 && !wasStand) { try { SendFlow.autoSend(a, startSec); a.toast("Done: sending"); } catch (Throwable e) { fail("auto send", e); } }      // 0.147.0 B1 (was)
+            if (stopReason == 2 && !wasStand && !gecgRan147) { try { SendFlow.autoSend(a, startSec); a.toast("Done: sending"); } catch (Throwable e) { fail("auto send", e); } }      // 0.147.0 B1: no auto-send after a guided ECG (its card stays on the screen, as the stand test's)
         }
         applyMode(DONE);
         if (cuffAsk && !leadAsks) BpCapture.after(a, startSec);      // 0.104.0: the result is on the screen: "Cuff reading now?" (every stop reason; nothing when the switch is off; after a lead run from the dismiss of its result card)

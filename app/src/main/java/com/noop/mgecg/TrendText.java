@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (M1) labLine: the card says how many lab / test readings the one exclusion rule left out of the series (TrendSeries.Series.labOut), beside the sensor-chip line.
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) ECG cards on Baseline's usual (TrendStats.Usual.baseline): the headline quotes the middle 80 % (p10 to p90) of comparable earlier readings, the
 // pill says "Just above your usual" when the newest reading is outside it by no more than its own error and "Above your usual" for a clear change; usualLine() and afeLine() are the
 // card's two lines ("Your usual (evening readings): 61 to 69 bpm, the middle 80 % of 14 comparable readings in 30 days. Darker band: the middle half, 63 to 67 bpm." and the readings left
@@ -79,6 +80,13 @@ final class TrendText {
         return s.afeOut + (s.afeOut == 1 ? " reading" : " readings") + when + " left out: the strap's sensor chip was not taking its settings.";
     }
 
+    // 0.147.0 M1 begin
+    /** "4 lab or test readings are left out (lab and rig sessions, test signals, readings that were not yours)." or "" (FIX-B NEEDS, as afeLine: TrendSeries.Series.labOut). */
+    static String labLine(TrendSeries.Series s) {
+        if (s == null || s.labOut <= 0) return "";
+        return s.labOut + (s.labOut == 1 ? " lab or test reading is" : " lab or test readings are") + " left out (lab and rig sessions, guided runs, test signals, readings that were not yours).";
+    }
+    // 0.147.0 M1 end
     static String fmt(TrendSeries.Series s, double x) { return Double.isNaN(x) ? "\u2014" : String.format(Locale.UK, "%." + s.dec + "f", x); }
     static String fmtU(TrendSeries.Series s, double x) { return Double.isNaN(x) ? "\u2014" : fmt(s, x) + (s.unit.isEmpty() ? "" : " " + s.unit); }
     static String signed(TrendSeries.Series s, double x) { return (x > 0 ? "+" : x < 0 ? "\u2212" : "") + fmtU(s, Math.abs(x)); }

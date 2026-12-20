@@ -2,6 +2,7 @@ package com.noop.mgecg;
 // FILE VERSION 0.146.0 (18 Dec 2026): (BATTERY) NEW, pure Java (no Android). The ECG research battery's seven sessions as data (ecgapp 18 Dec): ordered steps, design ids, setup and
 //   cue texts, straps, play needs; each back-to-back session 25 minutes or less (readings + the 30 s gaps). Session 1 rig, one strap; 2 self-adjusting bisections (N window, result 6,
 //   detector threshold, refractory, HRV filter, AF rule); 3 timed finger lifts; 4 body + H10; 5 two / three straps; 6 resistor kit; 7 time-of-day readings. Nothing runs here.
+// FILE VERSION 0.147.0 (19 Dec 2026): (L2) session 8: the twelve ECGLAB / ECGH10B designs (EcgDesigns.l2()), one per reading on the rig. Sessions 1-7 unchanged.
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -88,6 +89,12 @@ final class EcgBattery {
         for (int day = 1; day <= 3; day++) for (int h : new int[] { 8, 13, 20 }) { Step st = cueOnly(s7, String.format(Locale.UK, "Day %d, %02d:00", day, h), 120, 1); st.atHour = h; st.day = day;
             st.instructions = String.format(Locale.UK, "Day %d at about %02d:00: sit, arm on the table, strap on the LEFT wrist, fingertip on the strap's sensor as for any reading. Two minutes, still.", day, h); }
         l.add(s7);
+        // 0.147.0 L2 begin
+        Session s8 = sess(8, "Rig, ECGLAB / ECGH10B designs: 12 readings", rig + " One design per reading; the other values of each ladder come from the same makers (EcgDesigns.l2*).",
+            "detector threshold, search-back, refractory, HRV filter / window, result 6, N rule, T0 / Lp, D119, AF, HR byte, HRV drop rule p");
+        for (String id : EcgDesigns.l2().keySet()) play(s8, id, "", null);
+        l.add(s8);
+        // 0.147.0 L2 end
         return ALL = Collections.unmodifiableList(l);
     }
 

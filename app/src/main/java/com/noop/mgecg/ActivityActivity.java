@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXS3) the sustained-walking texts give this strap's walking bias against the chest strap (MgCalibrations.walkText / WALK_BIAS: A 5 / B 25 / C 19 bpm, lock lost), not the 24 bpm of one walk on 1 Nov.
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) compaction is gone: no call when a day loads, no 'set up compaction' row, and the settings' STORAGE part keeps only the
 //   database size, 'Reclaim file space' (VACUUM, removes nothing) and 'Export this day for tuning'. Old files are packed by Storage's nightly archive instead.
 // FILE VERSION 0.127.0 (9 Dec 2026, review fixes E2): energy loads are ordered within a generation only (EnergyStore.showLoad: a later load of an older day can no longer block the
@@ -403,8 +404,10 @@ public class ActivityActivity extends Activity {
         stc.addView(tv("Corrected = each minute's wrist count times the cadence factor fitted against the Helio on 26 Oct to 1 Nov (0.27 below 20 a minute up to 0.80 at 100 or more); "
                 + "within -11 to +13 % of the Helio on 6 days. The strap counter stays the raw number.", 11, DIM, false), lp(-1, -2, 8));
         if (r.walkFlagMin > 0)
-            stc.addView(tv(hm(r.walkFlagMin) + " of sustained walking (100 or more steps a minute), " + hm(r.walkFlagActiveMin) + " of it active. In such minutes the strap read 24 bpm higher than the chest H10 on 1 Nov, "
-                    + "so their intensity is scored at the strap rate minus 24 bpm, not at face value. Heart rates shown stay the strap's own.", 11, STILL, false), lp(-1, -2, 8));
+            // was: stc.addView(tv(hm(r.walkFlagMin) + " of sustained walking (100 or more steps a minute), " + hm(r.walkFlagActiveMin) + " of it active. In such minutes the strap read 24 bpm higher than the chest H10 on 1 Nov, "      // 0.147.0 FIXS3 (was)
+                    // was: + "so their intensity is scored at the strap rate minus 24 bpm, not at face value. Heart rates shown stay the strap's own.", 11, STILL, false), lp(-1, -2, 8));      // 0.147.0 FIXS3 (was)
+            stc.addView(tv(hm(r.walkFlagMin) + " of sustained walking (100 or more steps a minute), " + hm(r.walkFlagActiveMin) + " of it active. In such minutes " + MgCalibrations.walkText(MgCalibrations.STRAP) + ", "      // 0.147.0 FIXS3
+                    + "so their intensity is scored at the strap rate minus " + Math.round(MgCalibrations.WALK_BIAS) + " bpm, not at face value. Heart rates shown stay the strap's own.", 11, STILL, false), lp(-1, -2, 8));      // 0.147.0 FIXS3
         addCard(stc);
 
         // ---- periods
@@ -493,7 +496,8 @@ public class ActivityActivity extends Activity {
                 "Heart rate averaged %.0f bpm and peaked near %.0f \u2014 about %.0f%% of the way from your resting to your maximum rate.\n"
                         + "Wrist movement %.2f g on average, %.0f steps a minute. %d of the %d minutes were active; the rest were short pauses.\nLoad %.0f.",
                 b.avgHr, b.peakHr, b.avgPct * 100, b.motion, b.stepsPerMin, b.activeMin, b.durationMin, b.load)
-                + (b.walkFlagMin > 0 ? "\n" + b.walkFlagMin + " min of sustained walking: intensity scored at the strap rate minus 24 bpm (strap reads high there against the H10)." : ""), 12, MUTED, false));
+                // was: + (b.walkFlagMin > 0 ? "\n" + b.walkFlagMin + " min of sustained walking: intensity scored at the strap rate minus 24 bpm (strap reads high there against the H10)." : ""), 12, MUTED, false));      // 0.147.0 FIXS3 (was)
+                + (b.walkFlagMin > 0 ? "\n" + b.walkFlagMin + " min of sustained walking: intensity scored at the strap rate minus " + Math.round(MgCalibrations.WALK_BIAS) + " bpm (" + MgCalibrations.walkText(MgCalibrations.STRAP) + ")." : ""), 12, MUTED, false));      // 0.147.0 FIXS3
         LinearLayout acts = new LinearLayout(this);
         acts.setOrientation(LinearLayout.HORIZONTAL);
         TextView name = chipButton("Name it");

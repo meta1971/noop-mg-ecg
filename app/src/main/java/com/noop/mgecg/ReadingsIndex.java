@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (M1) an ordinary reading that LabMark keeps out of his usual (lab / rig blocks, subject D on strap B, straps B / C before 21 Nov; stamp() on this app's copy, markLab147() with the reading's Baseline numbers for the test-signal rule too) goes to the Lab shelf with the badge LAB; the reason joins the search text.
+// FILE VERSION 0.147.0 (19 Dec 2026): (B1, X1) kindOf: run notes H / I / X are Lab runs (badge LAB H / I / X).
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): NEW. The pure logic of the Readings page (ReadingsActivity): one row per saved reading (Item), the three shelves (Ordinary / Lead runs /
 //   Lab) with their grade bars, the time-of-day x tag grid, the search, the chips and the day groups. ONE filter state (Filter): a shelf tap and a type tab set its kind, a grid tap
 //   sets its times and tags exactly as the time and tag chips do. No Android classes (tested off the phone); ReadingsData fills the items from the app's own files.
@@ -30,7 +32,8 @@ final class ReadingsIndex {
     static int kindOf(String leadRun, String run) {
         if (!s(leadRun).isEmpty()) return LEAD;
         String r = s(run);
-        if (r.length() == 1 && "ABCDEFG".indexOf(r.charAt(0)) >= 0) return LAB;
+        // was: if (r.length() == 1 && "ABCDEFG".indexOf(r.charAt(0)) >= 0) return LAB;      // 0.147.0 B1 (was)
+        if (r.length() == 1 && "ABCDEFGHIX".indexOf(r.charAt(0)) >= 0) return LAB;      // 0.147.0 B1: the guided ECG runs H / I / X are Lab runs (badge LAB H / I / X)
         if (r.length() >= 1 && r.charAt(0) == 'S') return LAB;
         return ORDINARY;
     }
@@ -67,6 +70,7 @@ final class ReadingsIndex {
         double bpm = Double.NaN, qtcF = Double.NaN, rMv = Double.NaN;      // the report's heart rate; QTc Fridericia (ms) and R (mV, at the scale in use now) as Baseline holds them
         String cuffBefore = "", cuffAfter = "";                              // "124/78" from the notes bp_before / bp_after
         String leadKey = "", leadRole = "";                                  // this copy's packet of the run (opens its result card), "" when none
+        String labWhy = "";      // 0.147.0 M1: why LabMark put this reading on the Lab shelf ("" = it did not)
         // set by stamp()
         int slot = NIGHT; long localDay; String hhmm = "", hay = "";
 
@@ -77,9 +81,22 @@ final class ReadingsIndex {
         char gradeLetter() { String g = s(grade).toUpperCase(Locale.UK); return g.isEmpty() || g.equals("-") ? '-' : g.charAt(0); }
     }
 
+    // 0.147.0 M1 begin
+    static final String LAB_CODE = "LAB";
+    /** This app's strap copy (CopyB; copy H has no strap and counts as A). */
+    static String appCopy() { return CopyB.C ? "C" : CopyB.B ? "B" : "A"; }
+    /** An ordinary reading with a LabMark reason goes to the Lab shelf, badge LAB. why "" = no change. */
+    static Item lab147(Item it, String why) {
+        if (it == null || why == null || why.isEmpty() || it.kind != ORDINARY) return it;
+        it.kind = LAB; it.code = LAB_CODE; it.labWhy = why; return it;
+    }
+    /** The whole LabMark rule (time blocks, strap rules and the test signal from the report's HRV) through the reading's Baseline reading (Reading.excl); call before stamp(). */
+    static Item markLab147(Item it, Baseline.Reading br) { return br == null ? it : lab147(it, br.excl); }
+    // 0.147.0 M1 end
     /** Local day, clock, slot and the search text of an item (call once, after its fields are set). */
     static Item stamp(Item it, TimeZone tz) {
         if (tz == null) tz = TimeZone.getDefault();
+        lab147(it, LabMark.whyTime(appCopy(), it.ts));      // 0.147.0 M1: the time and strap rules need no report numbers
         long ms = it.ts * 1000L;
         it.localDay = Math.floorDiv(ms + tz.getOffset(ms), 86400000L);
         Calendar c = Calendar.getInstance(tz, Locale.UK); c.setTimeInMillis(ms);
@@ -89,6 +106,7 @@ final class ReadingsIndex {
         StringBuilder b = new StringBuilder();
         add(b, it.code); add(b, it.kind == LEAD ? "lead run" : it.kind == LAB ? "lab" : "ordinary"); add(b, it.run); add(b, it.tag); add(b, it.where); add(b, it.pos);
         add(b, it.rhythm); add(b, it.sum1); add(b, it.gradeLetter() == '-' ? "" : "grade " + it.gradeLetter());
+        add(b, it.labWhy);      // 0.147.0 M1
         if (it.cuff()) add(b, "cuff " + it.cuffBefore + " " + it.cuffAfter);
         add(b, SLOT[it.slot]); add(b, it.hhmm);
         add(b, fmt("EEE d MMM yyyy", ms, tz)); add(b, fmt("EEEE d MMMM yyyy", ms, tz)); add(b, fmt("dd/MM/yyyy", ms, tz)); add(b, fmt("yyyy-MM-dd", ms, tz));

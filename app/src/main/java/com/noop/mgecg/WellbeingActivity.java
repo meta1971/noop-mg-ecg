@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (W6) the 'HOW ARE YOU RIGHT NOW' mood / energy card is hidden on the Wellbeing page (his 17 Nov wish; the Today card went in 0.68.0); the stored mind_log is kept, nothing is deleted.
 // FILE VERSION 0.112.0 (5 Dec 2026): HeroView writes the hours past the reach of the heart trace's S dip (SphereRing.OUT_MAX): the trace is now the wearer's own beat, 16 % deep; nothing else changes (one beat per night).
 // FILE VERSION 0.108.2 (3 Dec 2026): HeroView (the last nights, one beat per night, teal at the goal and amber under it, the hours written outside the limb, the white spark on the latest night) and MiniRingView are spheres (SphereRing); the dot fields stay as the fallback.
 // FILE VERSION 0.95.0 (28 Nov 2026): HeroView and MiniRingView are dot fields (DotRing).
@@ -800,6 +801,8 @@ public class WellbeingActivity extends Activity {
         editGood = false;
         fillGood();
     }
+    /** 0.147.0 W6 (his 17 Nov word: remove 'How are you right now' from the app): the Wellbeing page no longer shows the mood and energy check-in. The stored mind_log (prefs) is kept and the week card still reads it. */      // 0.147.0 W6
+    static final boolean SHOW_MOOD147 = false;      // 0.147.0 W6
     private void addMindCards() {
         whoCard = card();
         fillWho();
@@ -807,7 +810,8 @@ public class WellbeingActivity extends Activity {
         goodCard = card();
         fillGood();
         col.addView(goodCard, lp(12));
-        moodCard = card(); fillMood(); col.addView(moodCard, lp(12));      // 0.64.0
+        // was: moodCard = card(); fillMood(); col.addView(moodCard, lp(12));      // 0.64.0      // 0.147.0 W6 (was)
+        moodCard = card(); fillMood(); if (SHOW_MOOD147) col.addView(moodCard, lp(12));      // 0.147.0 W6: the mood / energy card is built (chosen() refills it) but not shown
         ifCard = card(); fillIf(); col.addView(ifCard, lp(12));
         weekCard = card(); fillWeek(); col.addView(weekCard, lp(12));
         workCard = card(); fillWork(); col.addView(workCard, lp(12));      // 0.64.0 preview cards

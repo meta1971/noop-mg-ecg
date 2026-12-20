@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (TN) MERGE of FIX-B's NEEDS: the result-code list says '5 high heart rate (readable)'; strapCheck shows StrapVerdict.label147 (the one result-5 label); code 0 uses StrapVerdict.VERDICT_TIME (one verdict-time figure everywhere).
+// FILE VERSION 0.147.0 (19 Dec 2026): (TEXTS) res.opcodes / res.opcodes_reading: opcode 62 is no longer sent / the in-reading probe is off since 0.146.1 (AUDIT-TEXT M3); strapCheck code 0: about 40 seconds, the last 30 with the finger never lifting (M6, the figure FIX-B uses in Explain / EcgPage).
 // FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) strapCheck(code, hr, mask, ourHr) and strapHrNote / strapHrOff / ecgHr: when the strap's heart-rate byte differs from the ECG's own heart rate by more than 5 bpm, one plain sentence says so (deepecg 17 Dec: 39 of 369 verdict readings, the byte higher in 37). Text only: the category, the result code and the stored strap_hr do not change.
 // FILE VERSION 0.117.0 (6 Dec 2026): NEW (UX plan U2; B2 fixes per plan117 section 4: pct "75 %", strapCheck "heart rate N bpm", res.restart "sensor-chip notice", term.noise_825
 //   "Your own usual is on Trends > Signal noise", Restart strap at the top of Research and tests; NO_STRAP_T etc. unchanged). Plain words for the technical names the screens show today, in ONE table: id, the 0.115.0 label, the plain label,
@@ -45,7 +47,8 @@ final class Labels {
         // ---- the ECG reading page
         {"ecg.strap_check", "STRAP CHECK", "STRAP'S RHYTHM CHECK", "The strap's built-in rhythm classification (status bytes 23-27 of the live frame), the same mapping as the WHOOP app. Research only.", "ECG reading page ring", ""},
         {"ecg.strap_verdict", "Strap verdict", "Strap's rhythm check", "The strap's own result code and heart rate at about 41 s (StrapVerdict).", "ECG result", ""},
-        {"ecg.strap_code", "strap code", "result code", "The strap's result byte: 1 sinus rhythm range, 2 unreadable, 3 low heart rate, 4 possible AFib, 5 high heart rate, 6 inconclusive.", "ECG result", ""},
+        // was: {"ecg.strap_code", "strap code", "result code", "The strap's result byte: 1 sinus rhythm range, 2 unreadable, 3 low heart rate, 4 possible AFib, 5 high heart rate, 6 inconclusive.", "ECG result", ""},      // 0.147.0 TN (was)
+        {"ecg.strap_code", "strap code", "result code", "The strap's result byte: 1 sinus rhythm range, 2 unreadable, 3 low heart rate, 4 possible AFib, 5 high heart rate (readable), 6 inconclusive.", "ECG result", ""},      // 0.147.0 TN: the one result-5 label (FIX-B)
         {"ecg.noise_ring", "NOISE", "SIGNAL NOISE", "Noise between the beats, 8-25 Hz band, µV. Under 27 is good.", "ECG reading page ring", ""},
         {"ecg.grade", "GRADE", "READING QUALITY", "The report's quality grade A to D, from the clean time and the beat noise.", "ECG ready page ring, readings list", ""},
         {"ecg.r_wave", "R WAVE", "BEAT HEIGHT", "Height of the R wave of the average beat, mV (scale measured ±5 %).", "ECG tiles", ""},
@@ -86,8 +89,10 @@ final class Labels {
         {"res.config_scan", "Read strap settings (read-only)", "List the strap's setting names (read-only)", "Sends only name-list and value reads (115 / 116 / 121, 117 / 118 / 128). Nothing is written.", "Research and tests > RESEARCH", "R"},
         {"tools.device_settings", "Read strap settings (read-only) [ECG tools]", "Show 8 strap settings (read-only)", "Reads 8 named settings (about 6 s). A different action from the RESEARCH reader of the same old name.", "ECG > More tools", "R"},
         {"res.afe_read", "Read AFE registers (read-only)", "Read the sensor chip's settings (read-only)", "Seven read-only GET commands (26, 34, 40, 42, 44, 84, 98).", "Research and tests > RESEARCH", "R"},
-        {"res.opcodes", "Read opcodes (read-only)", "Ask the strap for its settings (read-only)", "Read-only GET commands with documented bodies (26, 11, 147, 1, 152, 84, 141, 67, 2, 76, 80, 40, 42, 44, 98, 62 x 132).", "Research and tests > RESEARCH", "R"},
-        {"res.opcodes_reading", "Read opcodes during the next reading (read-only)", "Read strap settings during the next reading (read-only)", "Read-only GETs 11, 26, 62, 84, 147, 152 during one reading, then it switches itself off.", "Research and tests > RESEARCH", "R"},
+        // was: {"res.opcodes", "Read opcodes (read-only)", "Ask the strap for its settings (read-only)", "Read-only GET commands with documented bodies (26, 11, 147, 1, 152, 84, 141, 67, 2, 76, 80, 40, 42, 44, 98, 62 x 132).", "Research and tests > RESEARCH", "R"},      // 0.147.0 TEXTS (was)
+        {"res.opcodes", "Read opcodes (read-only)", "Ask the strap for its settings (read-only)", "Read-only GET commands with documented bodies (26, 11, 147, 1, 152, 84, 141, 67, 2, 76, 80, 40, 42, 44, 98). Opcode 62 is no longer sent: it set off the sensor-chip fault 3 times out of 3.", "Research and tests > RESEARCH", "R"},      // 0.147.0 TEXTS: TEXTS (AUDIT-TEXT M3; KNOWLEDGE 5: 0.146.1 refuses GET 62)
+        // was: {"res.opcodes_reading", "Read opcodes during the next reading (read-only)", "Read strap settings during the next reading (read-only)", "Read-only GETs 11, 26, 62, 84, 147, 152 during one reading, then it switches itself off.", "Research and tests > RESEARCH", "R"},      // 0.147.0 TEXTS (was)
+        {"res.opcodes_reading", "Read opcodes during the next reading (read-only)", "Read strap settings during the next reading (read-only)", "Off since 0.146.1: its 1-second reads were opcode 62, which set off the sensor-chip fault.", "Research and tests > RESEARCH", "R"},      // 0.147.0 TEXTS: TEXTS (AUDIT-TEXT M3): InReadingProbe refuses to arm since 0.146.1
         {"res.lab_s", "Scale lab (S) in the ECG Lab", "Scale test (needs the divider)", "Adds the scale and corner test S to Guided tests.", "Research and tests > RESEARCH", "R"},
         {"res.restart", "Restart strap", "Restart strap", "One user-confirmed REBOOT_STRAP (29). Stays visible in Simple mode: it is the fix for the sensor-chip notice.", "Research and tests (top)", ""},
         {"tools.live_frames", "Live frames (watch the strap's packets arrive)", "Live data packets", "Every packet the strap sends, counted and listed.", "You > Tools", "R"},
@@ -147,13 +152,15 @@ final class Labels {
 
     /** The strap's rhythm check in plain words, for the result card (code = status byte 23, mask = byte 26). Research only, never a diagnosis. */
     static String strapCheck(int code, int hr, int mask) {
-        if (code == 0) return "The strap's rhythm check did not finish: it needs about 40 seconds of steady contact.";
+        // was: if (code == 0) return "The strap's rhythm check did not finish: it needs about 40 seconds of steady contact.";      // 0.147.0 TEXTS (was)
+        if (code == 0) return "The strap's rhythm check did not finish: it needs " + StrapVerdict.VERDICT_TIME + ".";      // 0.147.0 TEXTS: the ONE verdict-time figure (StrapVerdict.VERDICT_TIME, as Explain's result card and EcgPage's no-verdict line; FIX-A M6 40 s / last 30 s, FIX-B T6 wording; merge)
         if (code == 6) return "Inconclusive: the strap's check could not decide from this reading. Take another reading, sitting still with the forearm on a table.";
         if (code == 2) {
             String why = unreadableWhy(mask);
             return "Unreadable: the strap could not read this one" + (why.isEmpty() ? "." : ": " + why + ".") + " Take another reading.";
         }
-        return StrapVerdict.category(code, hr) + " (the strap's own check, heart rate " + hr + " bpm). Research only, not a diagnosis.";
+        // was: return StrapVerdict.category(code, hr) + " (the strap's own check, heart rate " + hr + " bpm). Research only, not a diagnosis.";      // 0.147.0 TN (was)
+        return StrapVerdict.label147(code, hr) + " (the strap's own check, heart rate " + hr + " bpm). Research only, not a diagnosis.";      // 0.147.0 TN: display label (result 5 at 100-200 bpm = High heart rate (readable)); category() strings stay keys
     }
 
     // 0.144.0 HRTEXT begin

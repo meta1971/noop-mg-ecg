@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (S6) R height clause: rises with hours awake, not contact. (PR) a short PR on the wrist lead alone is not amber: the colour follows your usual and the clause says why (lead I = chest strap, lead III 30-50 ms longer; Reading.wristLead147). (TN) strap, not band.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the clause gives QTc's offset as 8.3 ms (it said 8, so 'QTc 441 ... compared as 450' read as a wrong sum).
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 3): PR, QRS and QTc are compared with the adult range as value + MetricMeaning.leadOffset (lead I reads shorter than a 12-lead;
 //   the red-edge confirmation of earlier readings too), and the clause says "compared as N because lead I reads about K ms short of a 12-lead". The value shown is unchanged.
@@ -84,6 +85,7 @@ final class ReadingSummary {
         /** Why the intervals were not given, in plain words (e.g. the QT gate), or null. */
         String intervalsWhy;
         boolean female;
+        boolean wristLead147 = true;      // 0.147.0 PR: the reading is lead I on the wrist (the usual way; EcgReport sets it from the reading's lead class)
     }
 
     // ------------------------------------------------------------------ one number judged
@@ -156,6 +158,17 @@ final class ReadingSummary {
         return l;
     }
 
+    // 0.147.0 PR begin
+    /** OBSERVED (ECGH10 3, 9 of 9 paired runs): lead I through this strap reads PR short, a chest strap reads it just as short (116 ms) and lead III at the ankle 30-50 ms longer. So on the wrist lead a PR
+     *  under the adult edge is not coloured amber (unless your own usual calls it lower): the colour follows your usual and the clause carries this note. */
+    static final String PR_WRIST_NOTE = " (the wrist lead reads PR short; a chest strap reads it just as short and lead III at the ankle 30 to 50 ms longer, so it is not flagged on the wrist lead alone)";
+    static void wristPr147(Line pl, Reading r) {
+        if (pl == null || r == null || !r.wristLead147) return;
+        if (!(pl.adult == AD_EDGE_LO || pl.adult == AD_OUT_LO) || pl.own == OWN_CLEAR_LO || pl.own == OWN_JUST_LO) return;
+        if (pl.colour == AMBER || pl.colour == RED) { pl.colour = pl.own == OWN_IN ? GREEN : GREY; pl.single = false; pl.confirmed = false; }
+        if (!pl.clause.contains(PR_WRIST_NOTE)) { pl.clause = pl.clause.replace(SINGLE, "") + PR_WRIST_NOTE; pl.text = pl.text.replace("Take the reading again first. ", "") + PR_WRIST_NOTE.trim() + "."; }
+    }
+    // 0.147.0 PR end
     /** A usual wider than the measure allows is not used (a guard: an HRV usual of 1 to 202 ms says the history holds noisy readings, not what is usual). */
     static boolean tooSpread(MetricMeaning m, Own o) {
         if (o == null || Double.isNaN(o.p10) || Double.isNaN(o.p90)) return false;
@@ -244,7 +257,8 @@ final class ReadingSummary {
             case EARLY_BEATS: rl.colour = AMBER; rs = "a regular rhythm with " + (r.early > 0 ? r.early + " early " + (r.early == 1 ? "beat" : "beats") : "some early beats") + ", which happen now and then in most healthy adults"; break;
             case INCONCLUSIVE: rl.colour = AMBER; rs = "an inconclusive rhythm: the gaps between beats were uneven, which movement, a lifted finger or early beats cause most often"; break;
             case AF_LIKE: rl.colour = RED; rs = "beat timing that was irregular in the way it is in atrial fibrillation (this screen reads timing only and cannot say what it is)"; break;
-            case MIXED: rl.colour = AMBER; rs = "a mixed rhythm result: the app's beat timing was regular, but the band's own check saw a pattern like atrial fibrillation, so take it again"; break;
+            // was: case MIXED: rl.colour = AMBER; rs = "a mixed rhythm result: the app's beat timing was regular, but the band's own check saw a pattern like atrial fibrillation, so take it again"; break;      // 0.147.0 TN (was)
+            case MIXED: rl.colour = AMBER; rs = "a mixed rhythm result: the app's beat timing was regular, but the strap's own check saw a pattern like atrial fibrillation, so take it again"; break;      // 0.147.0 TN: strap, not band
             default: rl.colour = GREY; rs = "too few clean beats in a row to judge the rhythm"; break;
         }
         rl.clause = rs; rl.text = cap(rs) + ".";
@@ -277,8 +291,10 @@ final class ReadingSummary {
         Line vl = judge(mHrv, uneven ? Double.NaN : r.rmssd, base.rmssd);
         if (uneven) { vl.clause = "HRV is not given when the beat timing is uneven"; vl.text = vl.clause + "."; vl.colour = GREY; }
         Line rhl = judge(mR, r.rMv, base.r);
-        if (rhl.colour == AMBER) rhl.clause += " (R height follows contact and the time of day, not the heart)";
+        // was: if (rhl.colour == AMBER) rhl.clause += " (R height follows contact and the time of day, not the heart)";      // 0.147.0 S6 (was)
+        if (rhl.colour == AMBER) rhl.clause += " (R height rises with hours awake, not with contact; on its own it is not a heart sign)";      // 0.147.0 S6
         Line pl = judge(mPr, r.prMs, base.pr), ql = judge(mQrs, r.qrsMs, base.qrs), tl = judge(mQtc, r.qtcMs, base.qtc);
+        wristPr147(pl, r);      // 0.147.0 PR: a short PR on the wrist lead alone is a note, not amber
         res.lines.add(hl); res.lines.add(vl); res.lines.add(rhl); res.lines.add(pl); res.lines.add(ql); res.lines.add(tl);
 
         for (Line l : res.lines) if (!COLOUR_EXEMPT.contains(l.id)) res.colour = Math.max(res.colour, l.colour);      // the card colour is the heart's

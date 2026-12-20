@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (TN) display147: one display label for result 5 (High heart rate (readable), 100-200 bpm; label147); category() unchanged (its strings are keys); VERDICT_TIME, the one figure for the verdict time (about 40 s from first contact, the last 30 s unbroken; any lead-off sample restarts the count).
 // FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) describe(code, hr, mask, ourHr): the research line adds '; strap HR byte 70 vs ECG 35 bpm' when they differ by more than 5 bpm (Labels.strapHrOff). Text only; category() unchanged.
 // FILE VERSION 0.27.1 (31 Oct 2026): the strap's own ECG verdict, decoded.
 // Result code (ECG status byte 23) and the strap's heart rate (byte 27) map to a category exactly as the WHOOP app does it
@@ -28,6 +29,15 @@ final class StrapVerdict {
         }
     }
 
+    // 0.147.0 TN begin
+    /** One display label for result 5 (it had four names): "High heart rate (readable)" (SPEC X1). category() stays as it is, because its strings are matched as keys (EcgBoard, MainActivity: "Sinus rhythm", contains("AFib")). */
+    static final String HIGH_READABLE = "High heart rate (readable)";
+    static String display147(String category) { return "High heart rate, no AFib detected".equals(category) ? HIGH_READABLE : category; }
+    /** The display label by code and heart rate: result 5 at 100-200 bpm is always HIGH_READABLE (category() gives two strings there, one shared with result 4); an HR byte outside it stays as category() says (Unreadable). */
+    static String label147(int code, int hr) { return code == 5 && hr >= 100 && hr <= 200 ? HIGH_READABLE : display147(category(code, hr)); }
+    /** One figure for when the strap gives its verdict (KNOWLEDGE 8 / ECGSTAT 3: progress starts 7-8 frames after the first, verdict at 30 progress frames; any lead-off sample resets the count in that frame, 74 of 74). */
+    static final String VERDICT_TIME = "about 40 s from first contact, the last 30 s without a break in contact (any lead-off sample, however short, restarts its count)";
+    // 0.147.0 TN end
     /** The unreadable-reason bits by name, or "" when none are set. */
     static String reasons(int mask) {
         StringBuilder s = new StringBuilder();
@@ -43,6 +53,7 @@ final class StrapVerdict {
     static String describe(int code, int hr, int mask, int ourHr) { return describe(code, hr, mask) + (code != 0 && Labels.strapHrOff(hr, ourHr) ? "; strap HR byte " + hr + " vs ECG " + ourHr + " bpm" : ""); }      // 0.144.0 HRTEXT: the ECG's own heart rate beside the strap's byte (text only)
     static String describe(int code, int hr, int mask) {
         String r = reasons(mask);
-        return category(code, hr) + " (strap code " + code + ", heart rate " + hr + ")" + (r.isEmpty() ? "" : "; reasons: " + r);
+        // was: return category(code, hr) + " (strap code " + code + ", heart rate " + hr + ")" + (r.isEmpty() ? "" : "; reasons: " + r);      // 0.147.0 TN (was)
+        return label147(code, hr) + " (strap code " + code + ", heart rate " + hr + ")" + (r.isEmpty() ? "" : "; reasons: " + r);      // 0.147.0 TN: the display label (category() stays the key)
     }
 }

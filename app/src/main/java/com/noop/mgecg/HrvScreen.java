@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXS3) the HEART RATE line of the calibration card gives this strap's walking bias against the chest strap (MgCalibrations.walkText: A 5 / B 25 / C 19 bpm with the lock lost), not the 24 bpm of one walk on 1 Nov.
 // FILE VERSION 0.113.0 (5 Dec 2026): no database call on the main thread: the four pills insert their marker on the daylog-bg thread (DayLog.addEventAsync, the tap's
 //   time), and the page's marker comparison and intake line (SQLiteHelper.markers, IntakeNotifier.todayLine) are read on that thread after any queued insert and
 //   posted into their lines (the last text is shown meanwhile). Texts unchanged.
@@ -278,7 +279,8 @@ final class HrvScreen {
         StringBuilder hv = new StringBuilder("NIGHTS, HRV: optical RMSSD in the first 3 h, then the ECG-equivalent estimate (still, pulse-locked windows; error about 11 % against the H10), and the ECG-equivalent in the last 3 h\n");
         for (MgCalibrations.NightH h : r.nights) hv.append(f.format(new Date(h.bed * 1000L))).append(":  ").append(Double.isNaN(h.rawFirst3) ? "-" : String.format(Locale.UK, "%.0f", h.rawFirst3)).append(" -> ").append(Double.isNaN(h.eqFirst3) ? "-" : String.format(Locale.UK, "%.0f", h.eqFirst3)).append("  |  ").append(Double.isNaN(h.eqLast3) ? "-" : String.format(Locale.UK, "%.0f", h.eqLast3)).append(" ms\n");
         card.addView(small(a, hv.toString().trim()), HeartGraph.lp(a, -1, -2, 8));
-        String hr = r.sustainedMin24 == 0 ? "HEART RATE: no sustained walking (100 or more steps a minute) in the last 24 hours." : String.format(Locale.UK, "HEART RATE: %d minutes of sustained walking in the last 24 hours; the pulse lock was lost in %d of them and the strap read a median of %.0f bpm there. In sustained walking the strap read about 24 bpm too high against the H10 (1 Nov), so use the H10 for those minutes.", r.sustainedMin24, r.sustainedLost24, r.sustainedHr24);
+        // was: String hr = r.sustainedMin24 == 0 ? "HEART RATE: no sustained walking (100 or more steps a minute) in the last 24 hours." : String.format(Locale.UK, "HEART RATE: %d minutes of sustained walking in the last 24 hours; the pulse lock was lost in %d of them and the strap read a median of %.0f bpm there. In sustained walking the strap read about 24 bpm too high against the H10 (1 Nov), so use the H10 for those minutes.", r.sustainedMin24, r.sustainedLost24, r.sustainedHr24);      // 0.147.0 FIXS3 (was)
+        String hr = r.sustainedMin24 == 0 ? "HEART RATE: no sustained walking (100 or more steps a minute) in the last 24 hours." : String.format(Locale.UK, "HEART RATE: %d minutes of sustained walking in the last 24 hours; the pulse lock was lost in %d of them and the strap read a median of %.0f bpm there. In sustained walking %s, so use the H10 for those minutes.", r.sustainedMin24, r.sustainedLost24, r.sustainedHr24, MgCalibrations.walkText(MgCalibrations.STRAP));      // 0.147.0 FIXS3: this strap's walking bias
         card.addView(body(a, hr), HeartGraph.lp(a, -1, -2, 6));
         card.addView(small(a, "Personal to this strap and this week of data; a second opinion beside the raw numbers, not a replacement."), HeartGraph.lp(a, -1, -2, 4));
     }

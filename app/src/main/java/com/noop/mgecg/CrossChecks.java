@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-2, REVIEW-CODE-2, 20 Dec) ev118: a window already skipped (stopped / failed / placeholder E) with no mean beat keeps its reason: ev118_skipped 'stopped;no_mean_beat' (was overwritten by 'no_mean_beat').
+// FILE VERSION 0.147.0 (19 Dec 2026): (M3) MERGE of FIX-B's NEEDS: the reading notes stop storing event 118 fill values: ev118() writes ev118_E (and E_pred / E_resid_pct) only for a complete window (b39 = 2) with a real E, else ev118_skipped = stopped / failed / placeholder_E (our_p2p_uV kept); ev118Window() writes ev118_C / ev118_D and the E / C / D ratios only then.
+// FILE VERSION 0.147.0 (19 Dec 2026): (ID119) the ECG battery's id119_q counts q over the 30 frames after the first frame with q > 0 (byte 21), not after the first frame with samples (AUDIT-DECODE S19; ECGSESS 3 430 / 439 against 160 / 172).
 // FILE VERSION 0.146.0 (18 Dec 2026): (BATTERY) own119 (the reading's own event 119, chosen by the 119 / 118 identities) and ids119 (the identities of a 119 against its 118 and the reading's R16 frames: N, n1 - 1, f32 @13 / @17, the quality window, 118 A / B on the 8-ms grid) for the ECG battery's scorer (BatteryScore). Nothing else changes.
 // FILE VERSION 0.116.0 (6 Dec 2026): R17 against R16 on the EXACT firmware chain (StrapR17, decoded 6 Dec): the reading's R16 counts from its first sample (first frame 245, then 500;
 //   a live gap is filled from the stored copy when given) run through the chain from zero state, R17[j] lines up with R16[5j] by index (no lag scan, no frame-stamp times).
@@ -171,7 +174,8 @@ final class CrossChecks {
     /** 0.146.0 (BATTERY): the identities of a 119 against its 118 and the reading's R16 frames, each "1" (holds), "0" (fails) or "" (not testable):
      *  id119_N    119 u32@1 = 118 N;                       id119_n1  119 u32@5 = max(118 n1 - 1, 0);
      *  id119_f13  f32@13 = 100 x u32@5 / N (0.01);         id119_f17 f32@17 = 100 x u32@9 / N (0.01);
-     *  id119_q    q0..q3 = 100 x the frames of quality (byte 21) 0..3 / 30 over the 30 frames after the first frame with samples (0.01; 160 / 172, ecgopen: late lead-on shifts it);
+     // was: *  id119_q    q0..q3 = 100 x the frames of quality (byte 21) 0..3 / 30 over the 30 frames after the first frame with samples (0.01; 160 / 172, ecgopen: late lead-on shifts it);      // 0.147.0 ID119 (was)
+     *  id119_q    q0..q3 = 100 x the frames of quality (byte 21) 0..3 / 30 over the 30 frames after the first frame with q > 0 (0.01; ECGSESS 3: 430 / 439; 0.146.0 used the first frame with samples, 160 / 172);      // 0.147.0 ID119: ID119 (S19)
      *  id118_8ms  118 A and B multiples of 8 ms (ECGV).
      *  Values: ev119_N, ev119_u5, ev119_u9, ev119_f13, ev119_f17, ev119_q (q0;q1;q2;q3), ev119_q_ours (our four counts x 100 / 30). Pure; never throws. */
     static Map<String, String> ids119(byte[] in119, byte[] in118, List<byte[]> f16) {
@@ -190,7 +194,8 @@ final class CrossChecks {
             if (ok119 && f16 != null && !f16.isEmpty()) {
                 java.util.TreeMap<Long, byte[]> byC = new java.util.TreeMap<>();
                 for (byte[] f : f16) if (f != null && f.length >= 34) byC.put(ProAnalysis.u32(f, 11), f);
-                long first = -1; for (Map.Entry<Long, byte[]> e : byC.entrySet()) if (ProAnalysis.u16(e.getValue(), 32) > 0) { first = e.getKey(); break; }
+                // was: long first = -1; for (Map.Entry<Long, byte[]> e : byC.entrySet()) if (ProAnalysis.u16(e.getValue(), 32) > 0) { first = e.getKey(); break; }      // 0.147.0 ID119 (was)
+                long first = -1; for (Map.Entry<Long, byte[]> e : byC.entrySet()) if ((e.getValue()[21] & 0xFF) > 0) { first = e.getKey(); break; }      // 0.147.0 ID119: ID119 (AUDIT-DECODE S19): the anchor is the first frame with q > 0 (byte 21), + 1 (ECGSESS 3: 430 / 439), not the first frame with samples (160 / 172)
                 if (first >= 0) {
                     int[] cnt = new int[4]; boolean all = true;
                     for (long k = first + 1; k <= first + 30; k++) { byte[] f = byC.get(k); if (f == null) { all = false; break; } int qq = f[21] & 0xFF; if (qq <= 3) cnt[qq]++; }
@@ -213,6 +218,7 @@ final class CrossChecks {
         Map<String, String> m = new LinkedHashMap<>();
         if (in == null || in.length < 31 || (in[0] & 0xFF) != 2 || f16 == null || f16.size() < 40) return m;
         long A = u32(in, 5), B = u32(in, 9); int C = u16(in, 13), D = u16(in, 15), E = u16(in, 17); long n1 = u32(in, 23);
+        int end147 = in.length >= 40 ? in[39] & 0xFF : 2; boolean real147 = end147 == 2 && E != 0x7FFF && E != 0x8000 && E != 0xFFFF;      // 0.147.0 M3: C / D / E are the strap's amplitudes only in a complete window (b39 = 2; an older short payload counts as complete) with a real E
         long c0 = ProAnalysis.u32(f16.get(0), 11); int S = (int) Math.min(900, ProAnalysis.u32(f16.get(f16.size() - 1), 11) - c0 + 1); if (S < 40) return m;
         double[] x = new double[S * 500]; int i0 = -1;
         for (byte[] f : f16) { long s = ProAnalysis.u32(f, 11) - c0; if (s < 0 || s >= S) continue; int n = Math.min(500, ProAnalysis.u16(f, 32)); for (int k = 0; k < n; k++) if (SpectrumBlock.sampleOk(f, k)) { int i = (int) s * 500 + k; x[i] = SpectrumBlock.counts(f, k) * ProAnalysis.uv(); if (i0 < 0 || i < i0) i0 = i; } }
@@ -227,15 +233,18 @@ final class CrossChecks {
             double mn = z[c]; for (int i = c; i < c + 30; i++) mn = Math.min(mn, z[i]);
             double t = (c - i0) / (double) FS; tb.add(t); if (t >= lo && t <= hi) amp.add(z[c] - mn);
         }
-        m.put("ev118_A_ms", String.valueOf(A)); m.put("ev118_B_ms", String.valueOf(B)); m.put("ev118_C", String.valueOf(C)); m.put("ev118_D", String.valueOf(D)); m.put("ev118_n1", String.valueOf(n1));
+        // was: m.put("ev118_A_ms", String.valueOf(A)); m.put("ev118_B_ms", String.valueOf(B)); m.put("ev118_C", String.valueOf(C)); m.put("ev118_D", String.valueOf(D)); m.put("ev118_n1", String.valueOf(n1));      // 0.147.0 M3 (was)
+        m.put("ev118_A_ms", String.valueOf(A)); m.put("ev118_B_ms", String.valueOf(B)); if (real147) { m.put("ev118_C", String.valueOf(C)); m.put("ev118_D", String.valueOf(D)); } m.put("ev118_n1", String.valueOf(n1));      // 0.147.0 M3: no placeholder C / D in the notes (stopped / failed window or a fill E)
         m.put("ev118_AB_ms", String.valueOf(A - B));
         { double best = Double.NaN; for (int i = 1; i < tb.size(); i++) if (tb.get(i - 1) >= B / 1000.0 - 0.5) { best = (tb.get(i) - tb.get(i - 1)) * 1000; break; } if (!Double.isNaN(best)) m.put("ev118_rr_ms", String.format(Locale.US, "%.0f", best)); }
         m.put("ev118_n1_ours", String.valueOf(amp.size()));
         if (amp.size() < 3) return m;
         double s = 0, mn = 1e18, mx = -1e18; for (double v : amp) { s += v; mn = Math.min(mn, v); mx = Math.max(mx, v); } double mean = s / amp.size();
         m.put("ev118_mean_ours", String.format(Locale.US, "%.0f", mean)); m.put("ev118_min_ours", String.format(Locale.US, "%.0f", mn)); m.put("ev118_max_ours", String.format(Locale.US, "%.0f", mx));
-        m.put("ev118_E_over_mean", String.format(Locale.US, "%.4f", E / mean)); m.put("ev118_E_over_mean_0p0621", String.format(Locale.US, "%.4f", E / (mean * ProAnalysis.UV_OLD / ProAnalysis.uv())));      // 0.53.2: the same ratio at the old scale 0.0621 (the series before 0.53.0 is on that scale)
-        m.put("ev118_C_over_min", String.format(Locale.US, "%.4f", C / mn)); m.put("ev118_D_over_max", String.format(Locale.US, "%.4f", D / mx));      // 0.116.0: were after the '//' above and never written
+        // was: m.put("ev118_E_over_mean", String.format(Locale.US, "%.4f", E / mean)); m.put("ev118_E_over_mean_0p0621", String.format(Locale.US, "%.4f", E / (mean * ProAnalysis.UV_OLD / ProAnalysis.uv())));      // 0.53.2: the same ratio at the old scale 0.0621 (the series before 0.53.0 is on that scale)      // 0.147.0 M3 (was)
+        if (real147) { m.put("ev118_E_over_mean", String.format(Locale.US, "%.4f", E / mean)); m.put("ev118_E_over_mean_0p0621", String.format(Locale.US, "%.4f", E / (mean * ProAnalysis.UV_OLD / ProAnalysis.uv()))); }      // 0.147.0 M3: no ratio of a placeholder E
+        // was: m.put("ev118_C_over_min", String.format(Locale.US, "%.4f", C / mn)); m.put("ev118_D_over_max", String.format(Locale.US, "%.4f", D / mx));      // 0.116.0: were after the '//' above and never written      // 0.147.0 M3 (was)
+        if (real147) { m.put("ev118_C_over_min", String.format(Locale.US, "%.4f", C / mn)); m.put("ev118_D_over_max", String.format(Locale.US, "%.4f", D / mx)); }      // 0.147.0 M3: only from a complete window with a real E
         return m;
     }
     private static long u32(byte[] b, int o) { return (b[o] & 0xFFL) | ((b[o + 1] & 0xFFL) << 8) | ((b[o + 2] & 0xFFL) << 16) | ((b[o + 3] & 0xFFL) << 24); }
@@ -487,11 +496,15 @@ final class CrossChecks {
         Map<String, String> m = new LinkedHashMap<>();
         if (inner118 == null || inner118.length < 19 || (inner118[0] & 0xFF) != 2) { m.put("ev118_skipped", "no_event"); return m; }
         int E = (inner118[17] & 0xFF) | ((inner118[18] & 0xFF) << 8);
-        m.put("ev118_E", String.valueOf(E));
+        int end147 = inner118.length >= 40 ? inner118[39] & 0xFF : 2; boolean skip147 = end147 != 2 || E == 0x7FFF || E == 0x8000 || E == 0xFFFF;      // 0.147.0 M3: b39 0 stopped / 3 failed, or a placeholder E (0x7FFF / 0x8000 / 0xFFFF)
+        // was: m.put("ev118_E", String.valueOf(E));      // 0.147.0 M3 (was)
+        if (skip147) m.put("ev118_skipped", end147 == 0 ? "stopped" : end147 == 3 ? "failed" : end147 != 2 ? "end_" + end147 : "placeholder_E"); else m.put("ev118_E", String.valueOf(E));      // 0.147.0 M3: the notes stop storing fill values (FIX-B NEEDS; Baseline ignores an older E >= 32767)
         double pp = p2p(meanFull);
-        if (Double.isNaN(pp)) { m.put("ev118_skipped", "no_mean_beat"); return m; }
+        // was: if (Double.isNaN(pp)) { m.put("ev118_skipped", "no_mean_beat"); return m; }      // 0.147.0 FINALNIT2 (was)
+        if (Double.isNaN(pp)) { m.put("ev118_skipped", skip147 ? m.get("ev118_skipped") + ";no_mean_beat" : "no_mean_beat"); return m; }      // 0.147.0 FINALNIT2 (REVIEW-CODE-2 NIT-2): a stopped / failed / placeholder window keeps its reason
         double pred = 1.326 * pp - 107;
         m.put("our_p2p_uV", String.format(Locale.US, "%.0f", pp));
+        if (skip147) return m;      // 0.147.0 M3: our own p2p stays (Baseline P2P); no E prediction residual against a fill value
         m.put("E_pred", String.format(Locale.US, "%.0f", pred));
         m.put("E_resid_pct", String.format(Locale.US, "%.1f", 100.0 * (E - pred) / pred));
         return m;

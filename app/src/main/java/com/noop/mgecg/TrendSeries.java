@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (M1) EcgPoint.labOut(): a Lab S or guided run, or a reading LabMark keeps out (lab / rig blocks, subject D, earlier owners, test signals), is left out of every ECG series (the noise and clean-beat lines too), the dots, the day grid and the ECG extras (EcgPoint.good); each series counts them (Series.labOut) for the card's note.
 // FILE VERSION 0.130.0 (11 Dec 2026): (TRENDSSTALL) rhythm() reads the Sleep pulse scatter of all nights with one database query (IrregularWatch.sleepScatterNights); its only main-thread caller (TrendsScreen.show) now calls it from a background thread.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the night series' band-width floors (minSpread) come from UsualRule's one table (resting HR 2.7 bpm, HRV 20 % of the median, ...).
 // FILE VERSION 0.117.0 (6 Dec 2026): (B1) every ECG point carries its Baseline reading (EcgPoint.base: strap copy, lead, posture, grade, afe_health, method tags; BaselineStore.fill /
@@ -38,6 +39,7 @@ final class TrendSeries {
         Baseline.Reading[] br = new Baseline.Reading[0];      // 0.117.0 (B1): ECG only: each point as a Baseline reading carrying this series' own figure (null = not known)
         Baseline.Metric bm;                                    // 0.117.0 (B1): the Baseline number of this series (null = none)
         int afeOut; long afeFrom, afeTo;                       // 0.117.0 (B1): readings with a value left out for the strap's sensor chip, first and last (unix s)
+        int labOut;      // 0.147.0 M1: readings with a value left out as not his heart at rest (Lab S, guided runs, LabMark)
         Series(String name, String unit, String group, int dec, int color, int good, double minSpread, double slopeUnit, boolean ecg) { this.name = name; this.unit = unit; this.group = group; this.dec = dec; this.color = color; this.good = good; this.minSpread = minSpread; this.slopeUnit = slopeUnit; this.ecg = ecg; this.key = name; }
         int size() { return v.length; }
         /** The same series cut to one time of day (ECG only). */
@@ -46,6 +48,7 @@ final class TrendSeries {
             s.day = new double[n]; s.v = new double[n]; s.ts = new long[n]; s.bucket = new int[n]; s.pos = new int[n]; s.br = new Baseline.Reading[n]; int k = 0;
             for (int i = 0; i < v.length; i++) if (bucket[i] == b) { s.day[k] = day[i]; s.v[k] = v[i]; s.ts[k] = ts[i]; s.bucket[k] = b; s.pos[k] = i < pos.length ? pos[i] : -1; s.br[k] = i < br.length ? br[i] : null; k++; }
             s.bm = bm; s.afeOut = afeOut; s.afeFrom = afeFrom; s.afeTo = afeTo; s.stepNote = stepNote; s.key = key;
+            s.labOut = labOut;      // 0.147.0 M1
             return s;
         }
     }
@@ -60,7 +63,10 @@ final class TrendSeries {
          Baseline.Reading base;      // 0.117.0 (B1): this reading as Baseline sees it (null = could not be made)
          /** 0.117.0 (B1): the reading was made while the strap's sensor chip was not taking its settings (note, or strap A's window). */
          boolean afe() { return base != null && base.afeFault(); }
-         boolean good() { return (grade.startsWith("A") || grade.startsWith("B")) && !afe(); } }
+         /** 0.147.0 M1: not his heart at rest: a Lab S or guided run, or LabMark (Baseline.Reading.labOut); without a Baseline reading the time and strap rules of LabMark on this app's copy. */      // 0.147.0 M1
+         boolean labOut() { return base != null ? base.labOut() : !LabMark.whyTime(BaselineStore.appCopy(), ts).isEmpty(); }      // 0.147.0 M1
+         // was: boolean good() { return (grade.startsWith("A") || grade.startsWith("B")) && !afe(); } }      // 0.147.0 M1 (was)
+         boolean good() { return (grade.startsWith("A") || grade.startsWith("B")) && !afe() && !labOut(); } }      // 0.147.0 M1: + not a lab / test reading
 
     static int bucketOf(long tsSec) {
         Calendar c = Calendar.getInstance(); c.setTimeInMillis(tsSec * 1000L); int h = c.get(Calendar.HOUR_OF_DAY); return h < 12 ? MORNING : h < 18 ? AFTERNOON : EVENING;
@@ -166,7 +172,8 @@ final class TrendSeries {
             for (EcgPoint p : pts) {
                 double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9))) continue;
                 if (p.afe()) { s.afeOut++; s.afeFrom = s.afeFrom == 0 ? p.ts : Math.min(s.afeFrom, p.ts); s.afeTo = Math.max(s.afeTo, p.ts); }      // 0.117.0 (B1): counted for the card's note
-                if (m != 5 && m != 12 && !p.good()) continue; use.add(p);
+                // was: if (m != 5 && m != 12 && !p.good()) continue; use.add(p);      // 0.147.0 M1 (was)
+                if (p.labOut()) { s.labOut++; continue; } if (m != 5 && m != 12 && !p.good()) continue; use.add(p);      // 0.147.0 M1: lab / test readings out of every series (noise and clean beats too)
             }      // measures need a grade A or B reading made with the sensor chip working; the noise and the clean beats (signal quality) of any reading count (their usual leaves the fault out)
             String nm = (String) def[m][0];
             if (nm.equals("QT") || nm.equals("QTc") || nm.equals("T wave") || nm.equals("Tp-Te")) s.stepNote = sameMethod(use);      // 0.109.0 (X7b-3)

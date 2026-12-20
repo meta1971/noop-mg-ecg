@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (SDROWS) comments only: bytes 14-17 = the oldest page pointer (not the write pointer a moment earlier), 38-41 records not yet sent (probably), 42-45 = 15 x (ring - behind) exactly (AUDIT-DECODE S23; LIVEAPP 3, EVENTS 4). No code change.
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP, review fix S 6) fromLogs also reads app logs the nightly archive packed (newest maxFiles by name among the folder's and the packed ones).
 // FILE VERSION 0.108.0 (2 Dec 2026): NEW. The strap's answer to GET_DATA_RANGE (command 34): a 20 B PENDING reply (result 2), then an 84 B result-1 reply that
 // MainActivity.noteDataRange already reads for the pointers (prefs "backlog": write, read, ring, behind, at_ms) but whose record times it does not keep.
@@ -7,8 +8,10 @@ package com.noop.mgecg;
 // MainActivity.noteDataRange, see CHANGES_f2.md) and, until that hook exists, finds the newest answer in the app's own log line
 // "GENERIC_COMMAND_RESPONSE cmd=34 resultByte=1 raw=..." (labrador_log_*.txt). It NEVER sends a command.
 // Layout (frame offsets, byte 0 = 0xAA; checked on 9 logged answers of 2 Dec from two straps, CRC32 over bytes 8-79 = u32 at 80 in all 9):
-//   12 result (1) | 13 = 1 (undecoded) | 14 / 18 write and read pointer a moment earlier | 22 write pointer (pages) | 26 read (trim) pointer | 30 ring-cycle value (17 / 18 / 19)
-//   34 ring size (131,072 pages) | 38-45 undecoded | four time pairs on an 8-byte stride: u32 unix + u16 sub-second (1/32768 s) + 2 zero bytes at 46 (first stored record),
+// was: //   12 result (1) | 13 = 1 (undecoded) | 14 / 18 write and read pointer a moment earlier | 22 write pointer (pages) | 26 read (trim) pointer | 30 ring-cycle value (17 / 18 / 19)      // 0.147.0 SDROWS (was)
+//   12 result (1) | 13 = 1 (undecoded) | 14 oldest page pointer (EVENTS 4: above the write pointer after a wrap; console FLASH INIT "Oldest") | 18 read pointer (= 26 in 96 %) | 22 write pointer (pages) | 26 read (trim) pointer | 30 ring-cycle value (17 / 18 / 19)      // 0.147.0 SDROWS: SDROWS (S23): 14 is not "the write pointer a moment earlier" (19 Dec 11:50: u32@14 74,752 > write 74,706)
+// was: //   34 ring size (131,072 pages) | 38-45 undecoded | four time pairs on an 8-byte stride: u32 unix + u16 sub-second (1/32768 s) + 2 zero bytes at 46 (first stored record),      // 0.147.0 SDROWS (was)
+//   34 ring size (131,072 pages) | 38 records not yet sent (probably: 348 / 366) | 42 = 15 x (ring - behind), exact 4,226 / 4,226 (LIVEAPP 3) | four time pairs on an 8-byte stride: u32 unix + u16 sub-second (1/32768 s) + 2 zero bytes at 46 (first stored record),      // 0.147.0 SDROWS: SDROWS (S23): 38-45 decoded; the field names writePrev / readPrev stay (StrapData shows them as oldest / read)
 //   54 and 62 (equal in 9 of 9; INFERRED: the time at the read pointer), 70 (newest record, 0 to 4 s before the answer in 9 of 9) | 76-79 zero | 80 CRC32.
 //   NOTE: the layout audit put the four pairs at 46-69 on a 6-byte stride; the logged answers put the newest pair at 70-75 (OBSERVED).
 

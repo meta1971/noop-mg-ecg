@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (T12) the irregular-pulse advice no longer says only the ECG can tell AF: the ECG shows the timing more clearly but cannot diagnose AF either; repeat, then show a doctor; the button named as on screen (START ECG).
 // FILE VERSION 0.129.1 (10 Dec 2026): (SPO2MARK) the Heart Watch SpO2 change reads 'points' (it is a difference of percentages).
 
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): Result.win24 keeps the rhythm windows of the last 24 h (start, nr, n, hr, flags) for the Heart Watch lane ring; no number changes.
@@ -246,7 +247,8 @@ final class AlertEngine {
         if (R.tier == NONE) return "Heart Watch needs more nights and some clean rest time before it can say anything. Keep wearing the strap, including at night.";
         if (R.tier == GREEN) return "Nothing to do. It keeps checking each time the strap syncs.";
         StringBuilder a = new StringBuilder();
-        if (R.rhythm.tier >= WATCH) a.append("Take an ECG reading now (ECG tab, Start an ECG). Only the ECG can tell whether the irregular pulse is atrial fibrillation or something harmless; an irregular pulse alone is not a diagnosis. ");
+        // was: if (R.rhythm.tier >= WATCH) a.append("Take an ECG reading now (ECG tab, Start an ECG). Only the ECG can tell whether the irregular pulse is atrial fibrillation or something harmless; an irregular pulse alone is not a diagnosis. ");      // 0.147.0 T12 (was)
+        if (R.rhythm.tier >= WATCH) a.append("Take an ECG reading now (ECG tab, START ECG). It shows the beat timing more clearly than the pulse, but it cannot diagnose atrial fibrillation either. If an irregular rhythm shows and comes back on a repeat, show the reports to a doctor. ");      // 0.147.0 T12: research wording, not a diagnosis (audit text M12)
         if (R.rest.tier >= WATCH) a.append(R.restHr >= HI_WATCH ? "A high heart rate while sitting still can come from caffeine, a fever, dehydration, stress or illness. Rest and drink some water, then look again in half an hour. " : "A low heart rate can be normal for you, but if you feel dizzy or faint, get checked. ");
         if (R.drift.tier >= WATCH) a.append("Several overnight signs are away from your own usual at once, which often comes with the start of an illness, poor sleep, alcohol, hard training or stress. Take it easy for a day or two and watch how you feel. ");
         a.append("This is a research estimate from one strap, not a medical device. If you have chest pain, fainting, severe breathlessness or a racing heart that does not settle, call your emergency number (999 in the UK) instead of waiting for the app.");

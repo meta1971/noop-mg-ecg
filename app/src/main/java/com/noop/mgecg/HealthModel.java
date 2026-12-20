@@ -1,5 +1,13 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL N2, REVIEW-FINAL, 20 Dec) the zone card's grey band is 'estimate (lock lost)' (EST_BAND / EST_BAND_WHY; was 'moving, lock lost': it also holds still seconds with the lock lost over 60 s).
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-8, REVIEW-CODE-2, 20 Dec) allLeftOut: '\u2014 (N h of estimates left out)' for the 24-h row / Today strip when every second of the 24 h was left out.
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-7, REVIEW-CODE-2, 20 Dec) LOCK_MEASURED: the PULSE LOCK row's numbers are labelled 'measured on your own H10 periods (Dec 2026)', with this rule and its re-lock guard (they differ from the older sheet without the guard).
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL ZONE, main-session decision, 20 Dec) Day24.estZones / Data.zoneEstSec: the 24-h seconds the trust rule leaves out, by zone at the walking-corrected heart rate (MgCalibrations.walkHrLost, this strap's bias on lock-lost seconds), for the zone card's grey band 'estimate (lock lost)' (EST_BAND, estZoneLine). Display only: low / average / high and the zones stay over trusted seconds; nothing stored; night paths untouched.
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXM2) THE SETTLED HR TRUST RULE replaces D1 (AUDIT-BODY M2 + C1; VERIFY 7 / HRCROSS R9, H10 chest strap, both halves): a heart rate is shown as measured (level 0) iff the newest record holds the pulse lock, or the lock was lost 60 s or less ago AND the wrist was still (mean dyn_g, R18 f32 @41, of the records in the last 60 s under 0.05 g); otherwise 'estimate' (level 1) while lost 30 s or less, grey (level 2) after. C1 guard: a locked record in the first 10 s of a re-lock while the 60-s motion mean is 0.1 g or more is 'estimate' (strap B's number lags about 8 s after a re-lock). load() reads dyn with the lock bytes (substr(rec, 42, 4), read only); the one-argument forms (no motion known) treat the wrist as moving. Text / colour only.
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXS5) LOCK_INFO per strap (A / B / C numbers against the chest strap). Night values do not use any of these paths.
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXS4) the 24-hour low / average / high and zones count trusted seconds only (level 0 of the rule above); Data.hr24LeftOutS = the heart-rate seconds left out.
+// FILE VERSION 0.147.0 (19 Dec 2026): (FIXS3) the 24-hour zones use the per-strap walking correction on lock-lost seconds only (MgCalibrations.walkHrLost).
 // FILE VERSION 0.145.0 (17 Dec 2026): (DAILY) D1 HR TRUST BY TIME SINCE LOCK (agent dailyA, 17 Dec; 33 h awake with a Polar H10, both halves: the strap's held number within 5 bpm 88 % in the first 10 s after losing lock, 71 % at 10-30 s, 55-62 % after): Data.nowSinceLock = seconds since the newest record with the pulse lock held (bytes 108 / 109 not 0x80; 0 = the newest record is locked; -1 = none in the last LOCK_SCAN_S), read with the newest record (substr of rec, read only); trustLevel / trustTag / liveTrustTag: lock held or lost <= 10 s normal, 10-30 s ' · estimate', over 30 s grey + ' · estimate, pulse lock lost N min' (N s under a minute). Text / colour only.
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) the latest night joins d.nights through TodayModel.latestStat (statOf plus the in-memory breathing share for Recovery v2's breathing quality rule), so the ring's last night and Today's recovery read alike. Nothing else changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): (DAYLIVE) Data.breath = today's still-stretch breathing (DayBreath) from the last 24 h of per-second records, worked out in load() by dayBreath():
@@ -64,6 +72,10 @@ final class HealthModel {
         long nowTs;
         int nowB108 = NO_B108;                       // 0.140.0 (LIVETRUST): byte 108 (int8, pulse SNR; -128 = lock lost) of that newest record; NO_B108 when unknown
         long nowSinceLock = -2;      // 0.145.0 DAILY: D1: seconds since the pulse lock was last held at the newest record (0 = locked now; -1 = not within LOCK_SCAN_S; -2 = unknown)
+        double nowDyn60 = Double.NaN;      // 0.147.0 FIXM2: mean dyn_g (f32 @41) of the records in the 60 s up to the newest (NaN = none)
+        int nowLockRun = -1;      // 0.147.0 FIXM2: C1: locked records in a row before the newest, 1 s apart (counted up to RELOCK_S; -1 = the newest is not locked or unknown)
+        long hr24LeftOutS;      // 0.147.0 FIXS4: heart-rate seconds of the last 24 h left out of low / average / high and zones (not trusted by the M2 rule)
+        long[] zoneEstSec = new long[5];      // 0.147.0 FINALZONE: those left-out seconds by zone at the walking-corrected heart rate (this strap's bias, lock-lost seconds): the zone card's grey 'estimate' band only (display)
         // sleep stages for the latest night (estimate)
         List<SleepStager.Segment> stages = new ArrayList<>();
         long[] stageSecs = new long[4];              // wake, light, deep, rem
@@ -356,9 +368,12 @@ final class HealthModel {
         for (int i = 0; i < n; i++) if (!lost[i]) return Math.max(0L, ts[0] - ts[i]);
         return -1L;
     }
-    /** D1: 0 normal (lock held, or lost 10 s or less), 1 estimate (10-30 s), 2 grey (over 30 s, or not held in the whole scan); -2 (no data) = 0. */
-    static int trustLevel(long sinceS) { if (sinceS == -2L) return 0; if (sinceS < 0) return 2; return sinceS <= 10L ? 0 : sinceS <= 30L ? 1 : 2; }
-    /** D1: the words after the heart rate: '  \u00b7  pulse locked' (held now), '' (lost 10 s or less), '  \u00b7  estimate' (10-30 s), '  \u00b7  estimate, pulse lock lost N s / N min' (over 30 s; over 2 h: '120+ min'). */
+    // was: /** D1: 0 normal (lock held, or lost 10 s or less), 1 estimate (10-30 s), 2 grey (over 30 s, or not held in the whole scan); -2 (no data) = 0. */      // 0.147.0 FIXM2 (was)
+    /** M2: the settled rule with no motion known (the wrist counts as moving, no re-lock guard): 0 lock held now, 1 estimate (lost 1-30 s), 2 grey (over 30 s, or not held in the whole scan); -2 (no data) = 0. */      // 0.147.0 FIXM2
+    // was: static int trustLevel(long sinceS) { if (sinceS == -2L) return 0; if (sinceS < 0) return 2; return sinceS <= 10L ? 0 : sinceS <= 30L ? 1 : 2; }      // 0.147.0 FIXM2 (was)
+    static int trustLevel(long sinceS) { return trustLevel(sinceS, Double.NaN, Integer.MAX_VALUE); }      // 0.147.0 FIXM2
+    // was: /** D1: the words after the heart rate: '  \u00b7  pulse locked' (held now), '' (lost 10 s or less), '  \u00b7  estimate' (10-30 s), '  \u00b7  estimate, pulse lock lost N s / N min' (over 30 s; over 2 h: '120+ min'). */      // 0.147.0 FIXM2 (was)
+    /** M2 with no motion known: '  \u00b7  pulse locked' (held now), '  \u00b7  estimate' (lost 1-30 s), '  \u00b7  estimate, pulse lock lost N s / N min' (over 30 s; over 2 h: '120+ min'); '' unknown. */      // 0.147.0 FIXM2
     static String trustTag(long sinceS) {
         if (sinceS == -2L) return "";
         if (sinceS == 0L) return "  \u00b7  pulse locked";
@@ -372,7 +387,182 @@ final class HealthModel {
     static String liveTrustTag(long sinceS, long liveMs, long recTs) { return recTs > 0L && Math.abs(liveMs / 1000L - recTs) <= 60L ? trustTag(sinceS) : ""; }
     /** D1: grey the shown number (live: only when the newest record is within 60 s of the live sample). */
     static boolean greyHr(long sinceS, boolean live, long liveMs, long recTs) { if (live && !(recTs > 0L && Math.abs(liveMs / 1000L - recTs) <= 60L)) return false; return trustLevel(sinceS) == 2; }
-    static final String LOCK_INFO = "When the strap loses the pulse lock (movement), the number is the strap's held estimate. Against a chest strap it was within 5 bpm 88 % of the time in the first 10 s after losing lock, 71 % at 10-30 s and 55-62 % after that (33 h awake with a Polar H10, both halves).";
+    // was: static final String LOCK_INFO = "When the strap loses the pulse lock (movement), the number is the strap's held estimate. Against a chest strap it was within 5 bpm 88 % of the time in the first 10 s after losing lock, 71 % at 10-30 s and 55-62 % after that (33 h awake with a Polar H10, both halves).";      // 0.147.0 FIXS5 (was)
+    static final String LOCK_INFO = lockInfo(CopyB.C ? 'C' : CopyB.B ? 'B' : 'A');      // 0.147.0 FIXS5: this copy's strap
+    // 0.147.0 FIXS5 begin
+    /** S5 (AUDIT-BODY S5, measured on the H10 chest-strap periods of HRCROSS, awake seconds with the lock lost, both halves (even / odd clock hour) within 2-6 points): the share within
+     *  5 bpm of the chest strap by the time since the lock was lost, 1-10 / 11-30 / over 30 s: A 95 / 76 / 61 % (15.8 h), B 72 / 47 / 17 % (8.8 h), C 78 / 54 / 48 % (6.8 h).
+     *  Strap B's tracker has no motion check (KALMAN 6, OBSERVED); that its firmware 50.35 is the cause is INFERRED ('probably'). Copy H (no strap) uses A's text. */
+    static String lockInfo(char strap) {
+        String p = strap == 'B' ? "72 % of the time in the first 10 s after losing lock, 47 % at 11-30 s and 17 % after that (9 h"
+                : strap == 'C' ? "78 % of the time in the first 10 s after losing lock, 54 % at 11-30 s and 48 % after that (7 h"
+                : "95 % of the time in the first 10 s after losing lock, 76 % at 11-30 s and 61 % after that (16 h";
+        String s = "When the strap loses the pulse lock (movement), the number is the strap's held estimate. Against a chest strap (Polar H10) strap " + (strap == 'B' || strap == 'C' ? strap : 'A')
+                + "'s number was within 5 bpm " + p + " awake with the lock lost, both halves).";
+        if (strap == 'B') s += " Its heart-rate tracker has no motion check, so it reads high after losing the lock while moving (probably its older firmware, 50.35).";
+        return s;
+    }
+    // 0.147.0 FIXS5 end
+    // 0.147.0 FIXM2 begin
+    /** M2: the settled rule's limits (VERIFY 7, HRCROSS R9 and AUDIT-BODY C1; H10 chest strap, both halves). */
+    static final long STILL_LOST_S = 60L, EST_LOST_S = 30L, RELOCK_S = 10L, DYN_WIN_S = 60L;
+    static final double STILL_G = 0.05, RELOCK_MOVE_G = 0.1;
+
+    /** M2: the mean of the finite dyn_g values (g) of the records in (ts[0] - 60, ts[0]], newest first, n of them; NaN when there is none. */
+    static double dyn60(long[] ts, float[] dyn, int n) {
+        double s = 0; int c = 0;
+        for (int i = 0; i < n && ts[i] > ts[0] - DYN_WIN_S; i++) { float v = dyn[i]; if (!Float.isNaN(v) && !Float.isInfinite(v)) { s += v; c++; } }
+        return c > 0 ? s / c : Double.NaN;
+    }
+
+    /** M2: dyn_g from the 4 bytes substr(rec, 42, 4) (R18 f32 @41, little-endian, as R18Codec.f32); NaN when missing, not 4 bytes, or not finite. */
+    static float dynOf(byte[] b) {
+        if (b == null || b.length != 4) return Float.NaN;
+        float v = Float.intBitsToFloat((b[0] & 0xff) | ((b[1] & 0xff) << 8) | ((b[2] & 0xff) << 16) | ((b[3] & 0xff) << 24));
+        return Float.isInfinite(v) ? Float.NaN : v;
+    }
+
+    /** C1: the locked records in a row just before the newest, each 1 s after the one before (0 = the newest is the first locked second); counted up to RELOCK_S; -1 when the newest is lost or n = 0. */
+    static int lockedRun(long[] ts, boolean[] lost, int n) {
+        if (n <= 0 || lost[0]) return -1;
+        int r = 0;
+        while (r < RELOCK_S && r + 1 < n && !lost[r + 1] && ts[r] - ts[r + 1] == 1L) r++;
+        return r;
+    }
+
+    /** M2: 0 normal (lock held; or lost STILL_LOST_S or less with dyn60 under STILL_G), 1 estimate (C1: locked with run under RELOCK_S and dyn60 at or over RELOCK_MOVE_G; or lost EST_LOST_S
+     *  or less), 2 grey (the rest: lost over 30 s while moving, over 60 s, or no lock in the scan). sinceS -2 (no data) = 0. dyn60 NaN = not known: never still, no C1. */
+    static int trustLevel(long sinceS, double dyn60, int run) {
+        if (sinceS == -2L) return 0;
+        if (sinceS < 0) return 2;
+        if (sinceS == 0L) return run >= 0 && run < RELOCK_S && dyn60 >= RELOCK_MOVE_G ? 1 : 0;
+        if (sinceS <= STILL_LOST_S && dyn60 < STILL_G) return 0;
+        return sinceS <= EST_LOST_S ? 1 : 2;
+    }
+
+    /** M2: the words after the heart rate: '  \u00b7  pulse locked'; '  \u00b7  pulse lock lost N s, wrist still' (level 0 while lost); '  \u00b7  estimate, pulse lock just regained' (C1);
+     *  '  \u00b7  estimate' (lost 30 s or less, moving); '  \u00b7  estimate, pulse lock lost N s / N min / 120+ min' (grey); '' unknown. */
+    static String trustTag(long sinceS, double dyn60, int run) {
+        if (sinceS == -2L) return "";
+        int lv = trustLevel(sinceS, dyn60, run);
+        if (sinceS == 0L) return lv == 0 ? "  \u00b7  pulse locked" : "  \u00b7  estimate, pulse lock just regained";
+        if (lv == 0) return "  \u00b7  pulse lock lost " + sinceS + " s, wrist still";
+        if (lv == 1) return "  \u00b7  estimate";
+        String n = sinceS < 0 ? (LOCK_SCAN_S / 60L) + "+ min" : sinceS < 60L ? sinceS + " s" : (sinceS / 60L) + " min";
+        return "  \u00b7  estimate, pulse lock lost " + n;
+    }
+
+    /** M2 on the newest record that load() read (d.nowSinceLock, d.nowDyn60, d.nowLockRun); 0 when d is null. */
+    static int trustLevel(Data d) { return d == null ? 0 : trustLevel(d.nowSinceLock, d.nowDyn60, d.nowLockRun); }
+    static String trustTag(Data d) { return d == null ? "" : trustTag(d.nowSinceLock, d.nowDyn60, d.nowLockRun); }
+    /** M2 beside a LIVE heart rate (liveMs): only when the newest record is within 60 s of it (review 140 M5), else ''. */
+    static String liveTrustTag(Data d, long liveMs) { return d != null && d.nowTs > 0L && Math.abs(liveMs / 1000L - d.nowTs) <= 60L ? trustTag(d) : ""; }
+    /** M2: grey the shown number at level 2 (live: only when the newest record is within 60 s of the live sample). */
+    static boolean greyHr(Data d, boolean live, long liveMs) { if (d == null) return false; if (live && !(d.nowTs > 0L && Math.abs(liveMs / 1000L - d.nowTs) <= 60L)) return false; return trustLevel(d) == 2; }
+
+    /** M2 / S4: the level of EVERY record (ts ascending, at most one a second; lost = pulse lock lost (byte 108 or 109 = 0x80); dyn = f32 @41, NaN = none), each worked out exactly as
+     *  load() works it out for its newest record: since = seconds since the newest locked record in (t - LOCK_SCAN_S, t] (-1 none), dyn60 over (t - 60, t], the locked run before it. Pure. */
+    static int[] trustLevels(long[] ts, boolean[] lost, float[] dyn, int n) {
+        int[] out = new int[Math.max(0, n)];
+        long lastLock = Long.MIN_VALUE; int run = -1; double s = 0; int c = 0, lo = 0;
+        for (int i = 0; i < n; i++) {
+            float v = dyn[i]; if (!Float.isNaN(v) && !Float.isInfinite(v)) { s += v; c++; }
+            while (ts[lo] <= ts[i] - DYN_WIN_S) { float w = dyn[lo]; if (!Float.isNaN(w) && !Float.isInfinite(w)) { s -= w; c--; } lo++; }
+            if (!lost[i]) { run = i > 0 && !lost[i - 1] && ts[i] - ts[i - 1] == 1L && run >= 0 ? Math.min(run + 1, (int) RELOCK_S) : 0; lastLock = ts[i]; }
+            else run = -1;
+            long since = lastLock != Long.MIN_VALUE && lastLock > ts[i] - LOCK_SCAN_S ? ts[i] - lastLock : -1L;
+            out[i] = trustLevel(since, c > 0 ? s / c : Double.NaN, run);
+        }
+        return out;
+    }
+
+    /** M2: the 60-s rule's text for the PULSE LOCK row (Explain), with this strap's measured share of seconds shown as measured that were more than 10 bpm off the chest strap
+     *  (fixC harness, app classes on the HRCROSS H10 periods, even / odd clock hour: A 0.22 / 0.24 %, B 0.68 / 0.90 %, C 0.25 / 0.42 %; D1 had 0.29 / 0.25, 2.28 / 3.15, 0.82 / 1.37 %). */
+    static final String TRUST_RULE = trustRule(CopyB.C ? 'C' : CopyB.B ? 'B' : 'A');
+    /** FINAL (REVIEW-CODE-2 NIT-7): where the PULSE LOCK row's numbers (LOCK_INFO and TRUST_RULE) come from: his own H10 periods, measured with the settled rule and the re-lock guard
+     *  (fixC / AUDIT-BODY harness, both halves); they differ from the older sheet (KNOWLEDGE 6), which had no re-lock guard. */
+    static final String LOCK_MEASURED = "These numbers were measured on your own H10 periods (Dec 2026), with this rule and its re-lock guard.";
+    static String trustRule(char strap) {
+        return "The number shows as measured while the lock is held, and for up to 60 s after losing it while the wrist is still (average movement under 0.05 g over the last minute). "
+                + "Moving, it is marked 'estimate' for the first 30 s and goes grey after that. For the first 10 s after the lock comes back while moving it is still marked 'estimate' "
+                + "(the strap's number lags about 8 s). Against a chest strap (Polar H10, both halves) the seconds strap " + (strap == 'B' || strap == 'C' ? strap : 'A') + " showed as measured were more than 10 bpm off in "
+                + (strap == 'B' ? "0.68-0.90 %" : strap == 'C' ? "0.25-0.42 %" : "0.22-0.24 %") + " of the time.";
+    }
+    // 0.147.0 FIXM2 end
+    // 0.147.0 FIXS4 begin
+    /** S4: the last 24 hours over trusted seconds only. n = trusted heart-rate seconds (hr over 30), leftOutS = heart-rate seconds the rule did not trust (estimate or grey). */
+    static final class Day24 { long min, max, n, leftOutS; double mean = Double.NaN; long[] zones = new long[5];
+        /** FINAL (main-session ZONE decision): the left-out seconds by zone, each at the minute's walking-corrected heart rate (MgCalibrations.walkHrLost: this strap's bias on lock-lost
+         *  seconds), for the zone card's grey band 'estimate (lock lost)'. They add up to leftOutS. Display only: low / average / high and zones stay over trusted seconds. */
+        long[] estZones = new long[5]; }
+
+    /** S4 (pure): per-second records in time order (ts ascending, hr 0 = none, steps = the strap's counter, lost / dyn as trustLevels); records with ts >= from and heart rate over 30
+     *  count: level 0 (trustLevels) -> low / average / high and its zone at the minute's walking-corrected value (zoneOfHr; S3: MgCalibrations.walkHrLost); any other level -> leftOutS.
+     *  Records before from only feed the rule (time since lock, 60-s motion) and the steps. */
+    static Day24 day24(long[] ts, int[] hr, int[] steps, boolean[] lost, float[] dyn, int n, long from, int maxHr) {
+        Day24 r = new Day24(); int[] lv = trustLevels(ts, lost, dyn, n);
+        MgCalibrations.MinuteSteps ms = new MgCalibrations.MinuteSteps(0L);
+        for (int i = 0; i < n; i++) ms.feed(ts[i], steps[i]);
+        long sum = 0, mn = Long.MAX_VALUE, mx = 0;
+        for (int i = 0; i < n; i++) {
+            int h = hr[i];
+            if (ts[i] < from || h <= 30) continue;
+            if (lv[i] != 0) { r.leftOutS++; r.estZones[zoneOfHr((int) Math.round(MgCalibrations.walkHrLost(h, ms.steps(ms.bucket(ts[i])), lost[i])), maxHr)]++; continue; }      // FINAL ZONE: the estimate band by zone (walking-corrected)
+            sum += h; r.n++; if (h < mn) mn = h; if (h > mx) mx = h;
+            r.zones[zoneOfHr((int) Math.round(MgCalibrations.walkHrLost(h, ms.steps(ms.bucket(ts[i])), lost[i])), maxHr)]++;      // 0.147.0 FIXS3: this strap's walking bias, lock-lost seconds only
+        }
+        if (r.n > 0) { r.mean = sum / (double) r.n; r.min = mn; r.max = mx; }
+        return r;
+    }
+
+    /** FINAL (main-session ZONE decision): the zone card's grey band for the left-out seconds (name, then why). */
+    static final String EST_BAND_NAME = "Estimate", EST_BAND_WHY = "(lock lost)", EST_BAND = "estimate (lock lost)";      // FINAL N2 (REVIEW-FINAL): not 'moving': the band also holds still seconds with the lock lost over 60 s (held A: 1.5 h of them 'resting'; was 'estimate (moving, lock lost)')
+    /** FINAL ZONE: the line under the grey band: the left-out time by zone at the walking-corrected heart rate, and that it is not counted in the zones or low / average / high; '' when
+     *  there is none. strap = this copy's strap letter (its walking correction is named). Pure. */
+    static String estZoneLine(long[] est, char strap) {
+        if (est == null) return "";
+        long tot = 0; for (long v : est) tot += v; if (tot <= 0L) return "";
+        String[] nm = { "resting", "easy", "steady", "hard", "all out" }; StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 5 && i < est.length; i++) if (est[i] > 0L) b.append(b.length() == 0 ? "" : ", ").append(nm[i]).append(' ').append(hm(est[i] / 3600.0));
+        return "Grey: " + hm(tot / 3600.0) + " " + EST_BAND + ", left out of the zones above and of low / average / high. At its heart rate with this strap's walking correction (minus about "
+                + Math.round(MgCalibrations.walkBias(strap)) + " bpm in walking minutes with the lock lost) it was " + b + ".";
+    }
+
+    /** S4: the footnote under the 24-hour numbers: 'N min of estimates left out' (under an hour) / 'N.N h of estimates left out'; '' when none. */
+    static String leftOutNote(long s) {
+        if (s <= 0L) return "";
+        return s < 3600L ? Math.max(1L, Math.round(s / 60.0)) + " min of estimates left out" : String.format(Locale.UK, "%.1f h of estimates left out", s / 3600.0);
+    }
+
+    /** FINAL (REVIEW-CODE-2 NIT-8): the 24-h row / Today strip when every heart-rate second of the 24 h was left out (no trusted low / average / high): a dash with the note. Pure. */
+    static String allLeftOut(long s) { return "\u2014 (" + leftOutNote(s) + ")"; }
+
+    private static final Object D24_LOCK = new Object();
+    private static String d24Key;
+    private static Day24 d24;
+
+    /** S4 (database, worker thread): the records of [newest - 24 h - LOCK_SCAN_S, newest] (the earlier 2 h only feed the rule) with the lock bytes and dyn_g (substr of rec, read only);
+     *  the result is kept while newest, the maximum heart rate and the record count stay the same (load() runs every minute, records arrive about every 30 min). */
+    static Day24 day24(SQLiteDatabase db, long newest, int maxHr) {
+        long from = newest - 86400L, scan = from - LOCK_SCAN_S; long cnt = 0;
+        Cursor q = db.rawQuery("SELECT COUNT(*) FROM r18 WHERE ts >= ? AND ts <= ?", new String[] {String.valueOf(scan), String.valueOf(newest)});
+        try { if (q.moveToFirst()) cnt = q.getLong(0); } finally { q.close(); }
+        String key = newest + "|" + maxHr + "|" + cnt;
+        synchronized (D24_LOCK) { if (key.equals(d24Key) && d24 != null) return d24; }
+        q = db.rawQuery("SELECT ts, hr, steps, substr(rec, 109, 2), substr(rec, 42, 4) FROM r18 WHERE ts >= ? AND ts <= ? ORDER BY ts", new String[] {String.valueOf(scan), String.valueOf(newest)});
+        int m = Math.max(0, q.getCount()); long[] zt = new long[m]; int[] zh = new int[m], zs = new int[m]; boolean[] zl = new boolean[m]; float[] zd = new float[m]; int k = 0;
+        try {
+            while (k < m && q.moveToNext()) {
+                zt[k] = q.getLong(0); zh[k] = q.getInt(1); zs[k] = q.getInt(2);
+                byte[] b = q.isNull(3) ? null : q.getBlob(3); zl[k] = b != null && b.length == 2 && ((b[0] & 0xff) == 0x80 || (b[1] & 0xff) == 0x80);
+                zd[k] = dynOf(q.isNull(4) ? null : q.getBlob(4)); k++;
+            }
+        } finally { q.close(); }
+        Day24 r = day24(zt, zh, zs, zl, zd, k, from, maxHr);
+        synchronized (D24_LOCK) { d24Key = key; d24 = r; }
+        return r;
+    }
+    // 0.147.0 FIXS4 end
 
     // 0.145.0 DAILY end
     // ------------------------------------------------------------------ database wrapper (call off the main thread)
@@ -392,24 +582,30 @@ final class HealthModel {
                 q = db.rawQuery("SELECT hr, rec FROM r18 WHERE ts = ?", new String[] {String.valueOf(newest)});
                 if (q.moveToFirst()) { d.nowHr = q.getInt(0); d.nowB108 = b108Of(q.getBlob(1)); }      // 0.140.0 (LIVETRUST): and its pulse lock byte
                 q.close();      // 0.145.0 DAILY: D1: the last LOCK_SCAN_S seconds, newest first (bytes 108-109; read only)
-                q = db.rawQuery("SELECT ts, substr(rec, 109, 2) FROM r18 WHERE ts > ? ORDER BY ts DESC", new String[] {String.valueOf(newest - LOCK_SCAN_S)});      // 0.145.0 DAILY
-                { long[] lt = new long[q.getCount()]; boolean[] ll = new boolean[lt.length]; int kk = 0; while (kk < lt.length && q.moveToNext()) { byte[] b = q.isNull(1) ? null : q.getBlob(1); lt[kk] = q.getLong(0); ll[kk] = b != null && b.length == 2 && ((b[0] & 0xff) == 0x80 || (b[1] & 0xff) == 0x80); kk++; } d.nowSinceLock = sinceLock(lt, ll, kk); }      // 0.145.0 DAILY
+                // was: q = db.rawQuery("SELECT ts, substr(rec, 109, 2) FROM r18 WHERE ts > ? ORDER BY ts DESC", new String[] {String.valueOf(newest - LOCK_SCAN_S)});      // 0.145.0 DAILY      // 0.147.0 FIXM2 (was)
+                q = db.rawQuery("SELECT ts, substr(rec, 109, 2), substr(rec, 42, 4) FROM r18 WHERE ts > ? ORDER BY ts DESC", new String[] {String.valueOf(newest - LOCK_SCAN_S)});      // 0.147.0 FIXM2: + dyn_g (f32 @41), read only
+                // was: { long[] lt = new long[q.getCount()]; boolean[] ll = new boolean[lt.length]; int kk = 0; while (kk < lt.length && q.moveToNext()) { byte[] b = q.isNull(1) ? null : q.getBlob(1); lt[kk] = q.getLong(0); ll[kk] = b != null && b.length == 2 && ((b[0] & 0xff) == 0x80 || (b[1] & 0xff) == 0x80); kk++; } d.nowSinceLock = sinceLock(lt, ll, kk); }      // 0.145.0 DAILY      // 0.147.0 FIXM2 (was)
+                { long[] lt = new long[q.getCount()]; boolean[] ll = new boolean[lt.length]; float[] ld = new float[lt.length]; int kk = 0; while (kk < lt.length && q.moveToNext()) { byte[] b = q.isNull(1) ? null : q.getBlob(1); lt[kk] = q.getLong(0); ll[kk] = b != null && b.length == 2 && ((b[0] & 0xff) == 0x80 || (b[1] & 0xff) == 0x80); ld[kk] = dynOf(q.isNull(2) ? null : q.getBlob(2)); kk++; } d.nowSinceLock = sinceLock(lt, ll, kk); d.nowDyn60 = kk > 0 ? dyn60(lt, ld, kk) : Double.NaN; d.nowLockRun = lockedRun(lt, ll, kk); }      // 0.147.0 FIXM2
                 q.close();
-                // zones, min, mean and max over the last 24 h (0.122.0: every record, for the steps of each minute; zones walking-corrected by zonesFor)
-                q = db.rawQuery("SELECT ts, hr, steps FROM r18 WHERE ts >= ? ORDER BY ts", new String[] {String.valueOf(newest - 86400L)});
-                int nr = q.getCount(); long[] zt = new long[Math.max(0, nr)]; int[] zh = new int[zt.length], zs = new int[zt.length]; int k = 0;
-                long sum = 0, cnt = 0, mn = Long.MAX_VALUE, mx = 0;
-                while (q.moveToNext() && k < zt.length) {
-                    zt[k] = q.getLong(0); int h = q.getInt(1); zh[k] = h; zs[k] = q.getInt(2); k++;
-                    if (h <= 30) continue;
-                    sum += h; cnt++;
-                    if (h < mn) mn = h;
-                    if (h > mx) mx = h;
-                }
-                q.close();
-                if (k < zt.length) { zt = java.util.Arrays.copyOf(zt, k); zh = java.util.Arrays.copyOf(zh, k); zs = java.util.Arrays.copyOf(zs, k); }
-                d.zoneSec = zonesFor(zt, zh, zs, maxHr);
-                if (cnt > 0) { d.hr24Mean = sum / (double) cnt; d.hr24Min = mn; d.hr24Max = mx; }
+                // was: // zones, min, mean and max over the last 24 h (0.122.0: every record, for the steps of each minute; zones walking-corrected by zonesFor)      // 0.147.0 FIXS4 (was)
+                // was: q = db.rawQuery("SELECT ts, hr, steps FROM r18 WHERE ts >= ? ORDER BY ts", new String[] {String.valueOf(newest - 86400L)});      // 0.147.0 FIXS4 (was)
+                // was: int nr = q.getCount(); long[] zt = new long[Math.max(0, nr)]; int[] zh = new int[zt.length], zs = new int[zt.length]; int k = 0;      // 0.147.0 FIXS4 (was)
+                // was: long sum = 0, cnt = 0, mn = Long.MAX_VALUE, mx = 0;      // 0.147.0 FIXS4 (was)
+                // was: while (q.moveToNext() && k < zt.length) {      // 0.147.0 FIXS4 (was)
+                    // was: zt[k] = q.getLong(0); int h = q.getInt(1); zh[k] = h; zs[k] = q.getInt(2); k++;      // 0.147.0 FIXS4 (was)
+                    // was: if (h <= 30) continue;      // 0.147.0 FIXS4 (was)
+                    // was: sum += h; cnt++;      // 0.147.0 FIXS4 (was)
+                    // was: if (h < mn) mn = h;      // 0.147.0 FIXS4 (was)
+                    // was: if (h > mx) mx = h;      // 0.147.0 FIXS4 (was)
+                // was: }      // 0.147.0 FIXS4 (was)
+                // was: q.close();      // 0.147.0 FIXS4 (was)
+                // was: if (k < zt.length) { zt = java.util.Arrays.copyOf(zt, k); zh = java.util.Arrays.copyOf(zh, k); zs = java.util.Arrays.copyOf(zs, k); }      // 0.147.0 FIXS4 (was)
+                // was: d.zoneSec = zonesFor(zt, zh, zs, maxHr);      // 0.147.0 FIXS4 (was)
+                // was: if (cnt > 0) { d.hr24Mean = sum / (double) cnt; d.hr24Min = mn; d.hr24Max = mx; }      // 0.147.0 FIXS4 (was)
+                // 0.147.0 FIXS4 begin
+                // S4: low / average / high and zones over the trusted seconds of the last 24 h (the M2 rule, level 0), read with the lock bytes and dyn_g (read only; kept while newest and the count stay)
+                try { Day24 z = day24(db, newest, maxHr); d.zoneSec = z.zones; d.hr24LeftOutS = z.leftOutS; d.zoneEstSec = z.estZones; if (z.n > 0) { d.hr24Mean = z.mean; d.hr24Min = z.min; d.hr24Max = z.max; } } catch (Throwable ignored) { }
+                // 0.147.0 FIXS4 end
             }
             // stages for the latest night
             if (d.day != null && d.day.night != null) {
@@ -517,6 +713,9 @@ final class HealthModel {
             SleepNight.Night n = SleepNight.analyse(recs); if (n == null) return null;
             Data d = new Data(); d.nowHr = base.nowHr; d.nowTs = base.nowTs; d.nowB108 = base.nowB108; d.zoneSec = base.zoneSec; d.hr24Min = base.hr24Min; d.hr24Max = base.hr24Max; d.hr24Mean = base.hr24Mean;
             d.nowSinceLock = base.nowSinceLock;      // 0.145.0 DAILY: D1: carried with the newest record
+            d.nowDyn60 = base.nowDyn60; d.nowLockRun = base.nowLockRun;      // 0.147.0 FIXM2: carried with the newest record
+            d.hr24LeftOutS = base.hr24LeftOutS;      // 0.147.0 FIXS4: with the 24-h stats
+            d.zoneEstSec = base.zoneEstSec;      // 0.147.0 FINALZONE: the zone card's estimate band, with the 24-h stats
             d.lastSeven = base.lastSeven; d.lastSevenBed = base.lastSevenBed; d.nights = base.nights; d.stress = base.stress; d.readings = base.readings;
             d.stressV2 = base.stressV2; d.stress3 = base.stress3; d.stressSrc = base.stressSrc; d.dayLoads = base.dayLoads; d.recNights = base.recNights; d.fat = base.fat;      // 0.123.0
             System.arraycopy(base.rings, 0, d.rings, 0, d.rings.length);

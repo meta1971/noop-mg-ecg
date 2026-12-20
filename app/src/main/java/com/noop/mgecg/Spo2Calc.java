@@ -8,6 +8,7 @@ package com.noop.mgecg;
 //   f32 42dd4a09 / 4197322d). Frames with any block count over 50 (FIFO glitch) are dropped. On that window: median error 0, within 1 point 84 %, exact 41 % (n 37) - no better
 //   than a constant 100 there (SPO2V 6), so it is NOT validated. Pure Java. Research only.
 //   FIX146 (review NIT 1): card() shows the phone value only beside the strap's on the same seconds (Agree), never alone.
+// FILE VERSION 0.147.0 (19 Dec 2026): (SPO2RATE) the sample rate per run from the block count (25 or 50 a second; a change splits the run), the 2-s window and the 0.5-4 Hz filter at that rate (AUDIT-BODY S1: the 19 Dec catch frames are 25 a second, the code assumed 50). Display only; the label stays 'formula not yet checked'.
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -97,7 +98,8 @@ final class Spo2Calc {
         int i = 0;
         while (i < fs.size()) {
             int j = i + 1;
-            while (j < fs.size() && idx(fs.get(j)) == idx(fs.get(j - 1)) + 1) j++;
+            // was: while (j < fs.size() && idx(fs.get(j)) == idx(fs.get(j - 1)) + 1) j++;      // 0.147.0 SPO2RATE (was)
+            while (j < fs.size() && idx(fs.get(j)) == idx(fs.get(j - 1)) + 1 && count(fs.get(j), RED_BLOCK) == count(fs.get(j - 1), RED_BLOCK)) j++;      // 0.147.0 SPO2RATE: SPO2RATE (AUDIT-BODY S1): a change of the samples per block (25 <-> 50 a second) starts a new run too
             run(fs.subList(i, j), res);
             res.runs++;
             i = j;
@@ -118,9 +120,11 @@ final class Spo2Calc {
             System.arraycopy(r, 0, red, at, r.length); System.arraycopy(q, 0, ir, at, q.length);
             at += r.length; end[k] = at;
         }
-        double[][] ba = bandpass();
+        // was: double[][] ba = bandpass();      // 0.147.0 SPO2RATE (was)
+        int rate = count(fs.get(0), RED_BLOCK); if (rate < MIN_RATE) { for (byte[] f : fs) { Sec s = new Sec(); s.ts = ts(f); s.idx = idx(f); res.secs.add(s); } return; } double[][] ba = bandpass(rate);      // 0.147.0 SPO2RATE: SPO2RATE: the run's own rate (one R20 frame a second, so samples per block = samples a second: 25 on the 19 Dec catch frames, 50 in an ECG); the filter designed for it
         double[] fr = filtfilt(ba[0], ba[1], red), fi = filtfilt(ba[0], ba[1], ir);
-        int w = WIN_S * FS;
+        // was: int w = WIN_S * FS;      // 0.147.0 SPO2RATE (was)
+        int w = WIN_S * rate;      // 0.147.0 SPO2RATE: SPO2RATE: 2 s at the run's rate (it was 100 samples = 4 s on 25-a-second frames)
         List<Sec> mine = new ArrayList<>();
         for (int k = 0; k < fs.size(); k++) {
             Sec s = new Sec(); s.ts = ts(fs.get(k)); s.idx = idx(fs.get(k));
@@ -148,6 +152,13 @@ final class Spo2Calc {
     private static double[][] BA;
     /** {b, a} of the 2nd-order Butterworth band-pass 0.5-4 Hz at 50 Hz (5 coefficients each). */
     static synchronized double[][] bandpass() { if (BA == null) BA = butterBand(2, BAND_LO_HZ / (FS / 2.0), BAND_HI_HZ / (FS / 2.0)); return BA; }
+    // 0.147.0 SPO2RATE begin
+    /** 0.147.0 (AUDIT-BODY S1; OPTICAL 9 OBSERVED: whole R20 sessions at 25 samples a second, e.g. 19 Dec 1,271 / 1,271 catch frames): the slowest run rate used (0.5-4 Hz needs over 8). */
+    static final int MIN_RATE = 10;
+    private static final Map<Integer, double[][]> BAS = new HashMap<>();
+    /** {b, a} of the 0.5-4 Hz band-pass at fs samples a second (cached per rate; 50 = bandpass()). */
+    static synchronized double[][] bandpass(int fs) { if (fs == FS) return bandpass(); double[][] ba = BAS.get(fs); if (ba == null) { ba = butterBand(2, BAND_LO_HZ / (fs / 2.0), BAND_HI_HZ / (fs / 2.0)); BAS.put(fs, ba); } return ba; }
+    // 0.147.0 SPO2RATE end
 
     /** Digital Butterworth band-pass of order n (scipy's design: prewarp, analog prototype, lowpass-to-bandpass, bilinear at fs = 2). wlo / whi as fractions of Nyquist. */
     static double[][] butterBand(int n, double wlo, double whi) {

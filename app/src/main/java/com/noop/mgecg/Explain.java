@@ -23,6 +23,9 @@ package com.noop.mgecg;
 // FILE VERSION 0.54.4 (14 Nov 2026): + fatigue(). 0.21.0 (27 Oct 2026): the plain-language explanations behind every card, ring and graph. Pure Java (no Android), so the wording is reviewable and tested.
 
 import java.util.Locale;
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-9, REVIEW-CODE-2, 20 Dec) heartNow WATCH 'a loose strap' (was 'a loose band': the device is the strap); effortScale WATCH 'moved towards' (British spelling; Build145Test R1 renewed on purpose).
+// FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-7, REVIEW-CODE-2, 20 Dec) heartNow PULSE LOCK row ends with HealthModel.LOCK_MEASURED ('These numbers were measured on your own H10 periods (Dec 2026), with this rule and its re-lock guard.').
+// FILE VERSION 0.147.0 (19 Dec 2026): (S6) R height: hours awake, contact flat, cause not settled (not 'mostly about contact'). (T7) noise: low SNR gives unreadable (40 of 40 below 12), not inconclusive; mains harmless. (T6) the verdict time in one figure (StrapVerdict.VERDICT_TIME). Line ~41 (FIX-C) untouched.
 
 /**
  * One method per card or graph. Each returns rows of {heading, text}: what it shows, how to read it, how it is worked out, and what to watch for. The screens add the person's own
@@ -38,8 +41,10 @@ final class Explain {
             {WHAT, "The heart rate the strap's optical sensor reads at your wrist, about once a second. Green light shines into the skin and the light that comes back pulses with every beat."},
             {READ, "At rest 60 to 100 beats a minute is the usual adult range; your own resting rate is often lower. The zone tells you how hard the heart is working against a maximum of " + maxHr + " bpm."},
             {HOW, "Live from the strap's real-time stream while the link is up, otherwise the newest stored second. Against a chest strap at rest the median difference was 0 bpm."},
-            {"PULSE LOCK", HealthModel.LOCK_INFO + " The number goes grey, with how long the lock has been lost, after 30 s."},      // 0.145.0 DAILY
-            {WATCH, "The optical signal drops out with cold skin, a loose band or hard arm movement. The Strap data row \"Pulse lock lost\" shows how often; when it is high (above 80 % of seconds on a cold working day) the rate is a weaker estimate."}
+            // was: {"PULSE LOCK", HealthModel.LOCK_INFO + " The number goes grey, with how long the lock has been lost, after 30 s."},      // 0.145.0 DAILY      // 0.147.0 FIXM2 (was)
+            {"PULSE LOCK", HealthModel.LOCK_INFO + " " + HealthModel.TRUST_RULE + " " + HealthModel.LOCK_MEASURED},      // 0.147.0 FIXM2: the settled 60-s rule (HealthModel.trustLevel) and this strap's numbers (FINAL NIT-7: labelled as measured on his own H10 periods, Dec 2026)
+            // was: {WATCH, "The optical signal drops out with cold skin, a loose band or hard arm movement. The Strap data row \"Pulse lock lost\" shows how often; when it is high (above 80 % of seconds on a cold working day) the rate is a weaker estimate."}      // 0.147.0 FINALNIT9 (was)
+            {WATCH, "The optical signal drops out with cold skin, a loose strap or hard arm movement. The Strap data row \"Pulse lock lost\" shows how often; when it is high (above 80 % of seconds on a cold working day) the rate is a weaker estimate."}      // 0.147.0 FINALNIT9 (REVIEW-CODE-2 NIT-9): the device is the strap
         };
     }
 
@@ -54,7 +59,8 @@ final class Explain {
         return new String[][] {
             {READ, "0 is a day at rest, around 8 to 10 is a moderately busy day, 14 and above is a hard day, 21 is the ceiling. The scale flattens near the top, so doubling the work does not double the number."},
             // was: {WATCH, "Effort counts heart-rate time in zones, so it misses work the heart rate does not show (carrying, gripping) and it loses minutes when the optical heart rate drops out. Steps and the Activity card fill part of that gap."}      // 0.145.0 EFFORT (was)
-            {WATCH, "Effort counts heart-rate time in zones, so it misses work the heart rate does not show (carrying, gripping). Where the strap loses its pulse lock it holds its heart-rate number, so those minutes are counted from movement instead (still, light, arm work, walking, running, at what your chest strap measured on a work day, moved toward the average zone of your own heart-rate minutes of that kind today the more of them there are) and the page gives the split. On that day your heart rate at work stayed mostly under half your maximum, so arm work and walking add little. Steps and the Activity card fill part of the rest."}      // 0.145.0 EFFORT
+            // was: {WATCH, "Effort counts heart-rate time in zones, so it misses work the heart rate does not show (carrying, gripping). Where the strap loses its pulse lock it holds its heart-rate number, so those minutes are counted from movement instead (still, light, arm work, walking, running, at what your chest strap measured on a work day, moved toward the average zone of your own heart-rate minutes of that kind today the more of them there are) and the page gives the split. On that day your heart rate at work stayed mostly under half your maximum, so arm work and walking add little. Steps and the Activity card fill part of the rest."}      // 0.145.0 EFFORT      // 0.147.0 FINALNIT9 (was)
+            {WATCH, "Effort counts heart-rate time in zones, so it misses work the heart rate does not show (carrying, gripping). Where the strap loses its pulse lock it holds its heart-rate number, so those minutes are counted from movement instead (still, light, arm work, walking, running, at what your chest strap measured on a work day, moved towards the average zone of your own heart-rate minutes of that kind today the more of them there are) and the page gives the split. On that day your heart rate at work stayed mostly under half your maximum, so arm work and walking add little. Steps and the Activity card fill part of the rest."}      // 0.147.0 FINALNIT9 (REVIEW-CODE-2 NIT-9): British spelling (the 0.145.0 EFFORT words otherwise unchanged)
         };
     }
 
@@ -221,7 +227,8 @@ final class Explain {
         if ("ECG heart rate".equals(name)) return "The heart rate of each seated reading. It is a resting snapshot, so it moves with caffeine, a meal, a hot day and how rested you are. A line drifting down over weeks usually goes with better fitness or recovery; a run of higher readings can go with poor sleep, stress, illness or alcohol.";
         if ("QRS".equals(name)) return "The width of the QRS complex on your average beat. The slope rule used here reads about the same as cardiologists' marks on public databases (about 1 ms apart on average), but it depends on the method, so only your own change means anything. A steady line is normal; a sudden shift is more likely finger placement or noise than the heart.";
         if ("QTc".equals(name)) return "The QT interval corrected for heart rate (Fridericia) from your average beat, the figure on the QT card of each report. It moves with heart rate, time of day, meals and some medicines. " + MetricMeaning.QTC_REF;
-        if ("R height".equals(name)) return "The height of your R wave in microvolts. It depends on where the fingers sit, skin and contact, and the time of day (your readings run about twice as tall in the evening as in the morning), so the card compares you with your usual for the same time of day. A change here is mostly about contact, not the heart.";
+        // was: if ("R height".equals(name)) return "The height of your R wave in microvolts. It depends on where the fingers sit, skin and contact, and the time of day (your readings run about twice as tall in the evening as in the morning), so the card compares you with your usual for the same time of day. A change here is mostly about contact, not the heart.";      // 0.147.0 S6 (was)
+        if ("R height".equals(name)) return "The height of your R wave in microvolts. It depends on where the fingers sit, skin, posture and hours awake (your readings run about twice as tall in the evening as in the morning while the contact reading stays the same; the cause is not settled), so the card compares you with your usual for the same time of day. On its own a change is not a sign about the heart.";      // 0.147.0 S6: not 'mostly about contact'
         if ("P wave".equals(name)) return "The height of the P wave (the atrial beat) on your average beat, in microvolts. It is small (about 50 to 70 on your recordings), so one value moves by several microvolts from noise alone; look for a steady rise or fall over weeks, or a P wave that stops being found. It depends on contact and posture like every amplitude, so only your own line matters.";
         if ("PR interval".equals(name)) return "The time from the start of the P wave to the start of the QRS. The report withholds it when the P wave is too small to place, so this card has fewer points than the others. Typical error against annotated ECGs is about 10 ms and about one value in four is off by more than 20 ms: read a run of days, not one point.";
         if ("T wave".equals(name)) return "The height of the T wave (the recovery after each beat) on your average beat, in microvolts, with its sign. It follows posture, breathing, food and the time of day, and it is much smaller than R, so judge your own line over days. A T wave that turns upside down and stays so over several days is worth a repeat reading at the same time of day.";
@@ -260,14 +267,16 @@ final class Explain {
             {WHAT, "How much signal is left between the beats (each beat masked from 100 ms before to 400 ms after), in the strap's QRS band (8 to 25 Hz) and in neighbouring bands. It is noise, not heartbeat."},
             {READ, "In 41 earlier readings the QRS-band noise had a median of 18 uV and a middle half of 15 to 27 uV; only 2 of 41 were above 40. 50 Hz above about 10 uV is mains hum. Drift above about 70 uV is slow movement."},
             {HOW, "Causal band-pass filters on the live samples, the median over the last 24 gaps between beats. The report uses a zero-phase version of the same idea, so its number is a little different, and it is compared with your own usual (Trends > Signal noise)."},
-            {WATCH, "Muscle tension in the hand or forearm, vibration and a charger close by all raise it. The noisiest readings so far were graded inconclusive by the strap (decode log 115)."}
+            // was: {WATCH, "Muscle tension in the hand or forearm, vibration and a charger close by all raise it. The noisiest readings so far were graded inconclusive by the strap (decode log 115)."}      // 0.147.0 T7 (was)
+            {WATCH, "Muscle tension in the hand or forearm and movement raise it. When the beats are small against this noise the strap says unreadable: every reading below a signal-to-noise of 12 did (40 of 40). Mains hum at everyday levels does not change the result."},      // 0.147.0 T7: unreadable (result 2), not inconclusive
         };
     }
 
     static String[][] resultCard() {
         return new String[][] {
             {WHAT, "What the strap decided at the end of its own 30 s analysis, beside what the app measured while you were on the clasp."},
-            {READ, "Sinus rhythm, inconclusive and unreadable are the strap's classes. \"No verdict\" means the reading stopped before about 37 s of unbroken contact (a lift of 0.3 s or more starts its count again)."},
+            // was: {READ, "Sinus rhythm, inconclusive and unreadable are the strap's classes. \"No verdict\" means the reading stopped before about 37 s of unbroken contact (a lift of 0.3 s or more starts its count again)."},      // 0.147.0 T6 (was)
+            {READ, "Sinus rhythm, low heart rate, possible AF, high heart rate, inconclusive and unreadable are the strap's classes. \"No verdict\" means its check did not finish: it needs " + StrapVerdict.VERDICT_TIME + "."},      // 0.147.0 T6: one verdict-time figure
             {HOW, "The heart rate here comes from the beats the app found. The strap's own average counts every detection it made, so it reads a few beats a minute high when it saw extra ones."},
             {WATCH, "Research only, not a diagnosis. Inconclusive is not the same as abnormal: noise and extra detections can cause it."}
         };
