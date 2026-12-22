@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (Q) wave boundaries (agent ECGDELIN options 1 + 2), report path only (s1; LiveMeasure keeps its 0.108.2 notes): P onset by SixWave.pBounds' slope walk from the table's own P peak (the 12 % walk from a line through the window ends ran into the T-P baseline; PR mean abs error LUDB lead I 21.1 -> 11.7 ms, QTDB lead 1 32.9 -> 11.6); the 12 % walk still gives pEdge (so pPresent is unchanged) and the P offset. T end: the tangent search stops 200 ms after the T peak and a tangent over 120 ms is refused (W1Port.TEND_SEARCH_N / TEND_MAX_EXTRAP_MS, SixWave.tEnd's limits).
 // FILE VERSION 0.109.0 (3 Dec 2026, X7): fid() finds T before P; the T-end search stops at the next QRS onset - 20 ms and the P search starts after the previous T end (X9 step 1, STEP1_WINDOWS).
 
 // FILE VERSION 0.7.2 (20 Oct): P wave in 10-beat blocks and PR drift (the PP question); 0.7.1 (20 Oct): every wave and segment of the averaged beat, with 95% ranges and accuracy gates; U wave (0.7.0); TP segment, ST vs TP, ST shape and area, Tp-Te, QTp and more QTc formulas (0.7.1)
@@ -180,7 +181,8 @@ public final class EcgSegments {
             double[] dy = gradient(yy, DT);
             int zEnd = tEndSearchEnd(ta, n, i0, rrMs, f.qrsOn, s1), dd = ta;      // 0.109.0 (X7-15, X9 step 1): not past the next QRS onset - 20 ms
             for (int i = ta; i < zEnd; i++) if (dy[i] < dy[dd]) dd = i;
-            double tend = dy[dd] < 0 ? (dd - i0) * DT + yy[dd] / (-dy[dd]) + TEND_OFF_MS : Double.NaN;
+            // was: double tend = dy[dd] < 0 ? (dd - i0) * DT + yy[dd] / (-dy[dd]) + TEND_OFF_MS : Double.NaN;      // 0.149.0 Q (was)
+            double tend = dy[dd] < 0 && !(s1 && yy[dd] / (-dy[dd]) > W1Port.TEND_MAX_EXTRAP_MS) ? (dd - i0) * DT + yy[dd] / (-dy[dd]) + TEND_OFF_MS : Double.NaN;      // 0.149.0 Q: a tangent over 120 ms is refused (report path)
             f.hasT = true;
             f.tAmp = y[ta]; f.tPeak = (ta - i0) * DT; f.tEnd = tend;
             f.qt = tend - f.qrsOn;
@@ -202,9 +204,11 @@ public final class EcgSegments {
             while (l > 0 && Math.abs(p[l]) > thr) l--;
             int rr = pk;
             while (rr < len - 1 && Math.abs(p[rr]) > thr) rr++;
+            int on149 = s1 ? SixWave.pBounds(SixWave.smooth(b, 4), a + pk, onset)[0] : -1;      // 0.149.0 Q: P onset by SixWave's slope walk on the same beat, from this P peak and QRS onset (ECGDELIN option 1); -1 = not found: the 12 % walk as before
             f.hasP = true;
             f.pAmp = pol * pa;
-            f.pOn = (a + l - i0) * DT; f.pPeak = (a + pk - i0) * DT; f.pOff = (a + rr - i0) * DT;
+            // was: f.pOn = (a + l - i0) * DT; f.pPeak = (a + pk - i0) * DT; f.pOff = (a + rr - i0) * DT;      // 0.149.0 Q (was)
+            f.pOn = ((on149 >= 0 ? on149 : a + l) - i0) * DT; f.pPeak = (a + pk - i0) * DT; f.pOff = (a + rr - i0) * DT;      // 0.149.0 Q: the slope walk's onset; P peak and P offset (12 % walk) unchanged
             f.pr = f.qrsOn - f.pOn; f.prSeg = f.qrsOn - f.pOff;
             f.pEdge = (l == 0 || rr == len - 1);
         }
@@ -219,6 +223,7 @@ public final class EcgSegments {
     static int tEndSearchEnd(int ta, int n, int i0, double rrMs, double qrsOnMs, boolean s1) {
         int z = Math.min(ta + 150, n - 2);
         if (s1 && rrMs > 0 && !Double.isNaN(qrsOnMs)) z = Math.min(z, i0 + (int) Math.rint((rrMs + qrsOnMs - 20) / DT));
+        if (s1) z = Math.min(z, ta + W1Port.TEND_SEARCH_N);      // 0.149.0 Q: and not past 200 ms after the T peak (ECGDELIN option 2, as W1Port.delin)
         return Math.max(z, ta + 1);
     }
 

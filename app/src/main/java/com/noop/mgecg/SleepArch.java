@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.146.0 (18 Dec 2026): (E1REM, E2DEEP) display only (SLEEPV / remeval / deepeval): REM and deep are shown as estimates, REM against your usual (middle half of the last 30 stored nights' REM %, from 7 nights) with its 7-night median (night_stats rem_min), deep with its 7-night mean (deep_min) and how much of it falls in the first third of the night; the age check reads the 7-night mean only, never one night; the REM latency row is the median of the app's own rule over the last 14 nights (cache prefs rem_lat, bed -> min; no schema change); 'REM episodes of 3 min or more' reads 'REM periods' (FIX146: the 15-min-merged count of SPEC E1 / the stager); the confident REM minutes say 'about 3 in 4 confirmed in lab tests'. NIGHT_RULE stays 16.
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) (N10, agent NORMSBODY) a comment on the source of SL8's expected_n3 band (not traced to one paper; agrees with SHHS and older men's percentiles). Comment only.
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) the screen's 'settle min' column and the alcohol check's 'settle' read 'still before sleep' (the strap's own wait of about 10 minutes of stillness before it calls sleep, not how fast you fell asleep; the check's note says it cannot show alcohol's shorter time to fall asleep). The HRV first / last 3 h figures follow SleepNight's 0.141.0 rule (the night value's). Numbers otherwise unchanged.
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the p60 rule: analyse() applies it to each night (SleepNight.applyStagerWake on the Rest page's V3 result) and stages the night by its
 //   mask (SleepNight.staged), so 'asleep h' and the stages read as on the Rest page; awake after sleep onset (total / second half, the alcohol medians) = the night's own
@@ -158,6 +159,7 @@ final class SleepArch {
     /** 0.119.0 review: ok = per five-minute bin whether the shown stage is backed (HealthActivity.sureBins: the second estimate V3 where it ran, else today's two-run
      *  agreement), so this card counts with the same rule as the ring, the hypnogram and the 'agree' rows; the words say 'agreed', never 'sure'. */
     static List<String[]> confidenceRows(HealthModel.Data d, double age, boolean[] ok) { return confidenceRows(d, age, ok, null); }
+    // Source of SL8 expected_n3 (NORMSBODY N10, 22 Dec 2026): SL8 is this project's audit item, not a paper, and the band is not traced to one published table. It agrees with the Sleep Heart Health Study (Redline 2004: women had about twice men's slow-wave sleep; Walsleben 2004: men lose about 1.9 points a decade) and with older men's percentiles (Smagula 2016).      // 0.150.0 T: N10
 
     /** 0.120.0 (SL11c): SL8 expected_n3 (AASM-scored deep % of sleep, flags only): {low, typical, high}; male null = the Healthspan default (male), as Healthspan reads it. */
     static double[] expectedN3(double age, Boolean male) {

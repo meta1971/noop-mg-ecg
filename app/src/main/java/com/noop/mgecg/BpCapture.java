@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (P) P5 (BPPAT item 6): the export's pulse arrival is the FOOT of the pulse rise (ProDetect.Pat.footMedianMs / footSdMs, the Pro PDF's first figure, after its polarity fix) in new columns pat_foot_ms / pat_foot_sd_ms, so old peak values (pulse_arrival_median_ms, from the inverted light) are never mixed with them. Research only, not a blood-pressure value.
 // FILE VERSION 0.104.0 (1 Dec 2026, review fixes): after() does not ask, and the sheet does not tag a reading "after", later than 20 minutes after the ECG's start (BpLog.afterDue); the report's cuff line is refreshed off the main thread.
 // FILE VERSION 0.104.0 (1 Dec 2026): a cuff reading is offered before and after every ECG (before(), after(); switch cuff_offer in labrador_ecg_control, default on). A reading typed through these two questions carries two more columns at the END of its row in bp_captures.csv: ecg_start_unix (the phone-clock start second of the ECG; 0 = the ECG never started) and phase (before / after).
 // Rows without the two columns are read and written as before (parse(), line()); the export gains the same two columns at its end.
@@ -95,7 +96,8 @@ final class BpCapture {
 
     /** One CSV row per capture with what the strap recorded 2 minutes either side, and the ECG reading that covers it if there is one. Pure Java. */
     static String buildCsv(File dir, List<Cap> caps) throws Exception {
-        StringBuilder sb = new StringBuilder("capture_time_utc,unix_s,cuff_systolic,cuff_diastolic,cuff_pulse,note,strap_seconds,strap_hr_median,optical_interval_n,optical_rmssd_ms,skin_c_median,accel_step_median_g,activity_seconds,ecg_reading,ecg_seconds_in_window,ecg_hr,ecg_rmssd_ms,pulse_arrival_median_ms,pulse_arrival_sd_ms,green_perfusion_pct,ir_near_far_ratio,ecg_start_unix,phase\n");
+        // was: StringBuilder sb = new StringBuilder("capture_time_utc,unix_s,cuff_systolic,cuff_diastolic,cuff_pulse,note,strap_seconds,strap_hr_median,optical_interval_n,optical_rmssd_ms,skin_c_median,accel_step_median_g,activity_seconds,ecg_reading,ecg_seconds_in_window,ecg_hr,ecg_rmssd_ms,pulse_arrival_median_ms,pulse_arrival_sd_ms,green_perfusion_pct,ir_near_far_ratio,ecg_start_unix,phase\n");      // 0.149.0 P (was)
+        StringBuilder sb = new StringBuilder("capture_time_utc,unix_s,cuff_systolic,cuff_diastolic,cuff_pulse,note,strap_seconds,strap_hr_median,optical_interval_n,optical_rmssd_ms,skin_c_median,accel_step_median_g,activity_seconds,ecg_reading,ecg_seconds_in_window,ecg_hr,ecg_rmssd_ms,pat_foot_ms,pat_foot_sd_ms,green_perfusion_pct,ir_near_far_ratio,ecg_start_unix,phase\n");      // 0.149.0 P: P5: the foot of the pulse rise, new column names
         SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.UK); iso.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
         for (Cap k : caps) {
             double t = k.ms / 1000.0; ReadingFrames.Sets S = ReadingFrames.collect(dir, t - 120, t + 120);
@@ -109,7 +111,8 @@ final class BpCapture {
                 if (st > t + 60 || st < t - 900) continue;
                 ProAnalysis.Result r = ProAnalysis.analyse(Files.readAllBytes(b.toPath())); if (r == null || r.t0 + r.seconds < t - 60) continue;
                 ecgName = nm; ecgSec = (int) Math.max(0, Math.min(r.t0 + r.seconds, t + 120) - Math.max(r.t0, t - 120)); eHr = r.hrv.hr; eRm = r.hrv.rmssd;
-                ReadingFrames.Sets E = ReadingFrames.collect(dir, r.t0, r.t0 + r.seconds); ProDetect.Pat P = ProDetect.pat(r, E.r20); pat = P.medianMs; patSd = P.sdMs; ProDetect.Opt O = ProDetect.optics(E.r20, r.t0, r.t0 + r.seconds); pi = O.greenPi; irr = O.irRatio; break;
+                // was: ReadingFrames.Sets E = ReadingFrames.collect(dir, r.t0, r.t0 + r.seconds); ProDetect.Pat P = ProDetect.pat(r, E.r20); pat = P.medianMs; patSd = P.sdMs; ProDetect.Opt O = ProDetect.optics(E.r20, r.t0, r.t0 + r.seconds); pi = O.greenPi; irr = O.irRatio; break;      // 0.149.0 P (was)
+                ReadingFrames.Sets E = ReadingFrames.collect(dir, r.t0, r.t0 + r.seconds); ProDetect.Pat P = ProDetect.pat(r, E.r20); pat = P.footMedianMs; patSd = P.footSdMs; ProDetect.Opt O = ProDetect.optics(E.r20, r.t0, r.t0 + r.seconds); pi = O.greenPi; irr = O.irRatio; break;      // 0.149.0 P: P5: one foot definition with the Pro PDF
             }
             sb.append(iso.format(new Date(k.ms))).append(',').append(k.ms / 1000L).append(',').append(k.sys).append(',').append(k.dia).append(',').append(k.pulse).append(',').append(k.note.replace(',', ';')).append(',').append(n).append(',').append(f(med(hr), 0)).append(',').append(iv.size()).append(',').append(f(rm, 1)).append(',').append(f(med(sk), 2)).append(',').append(f(med(ac), 3)).append(',').append(act).append(',').append(ecgName).append(',').append(ecgSec).append(',').append(f(eHr, 1)).append(',').append(f(eRm, 1)).append(',').append(f(pat, 0)).append(',').append(f(patSd, 1)).append(',').append(f(pi, 2)).append(',').append(f(irr, 2)).append(',').append(BpLog.isPhase(k.phase) ? String.valueOf(k.ecgSec) : "").append(',').append(BpLog.isPhase(k.phase) ? k.phase : "").append('\n');
         }

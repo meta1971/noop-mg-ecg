@@ -17,6 +17,10 @@ import java.util.List;
  * and holds at least 13.5 min before sleep resumes (10.5 before awake; heart rate mostly as in sleep), and no staging method has been validated      // 0.144.0 TEXTS
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.150.0 (22 Dec 2026): (M1) REVIEW149 MUST-1, night rule 18: staged() shows every second the sleep-start credit added (M_ONSET / M_ONSET_GAP) as light sleep, on every night, hatched unless the stager's own label is light; on his 7 V3 + H10 nights the stager's label had put 79 % of those minutes in deep (61.9 of 78.5 min; wav2sleep scored 13 % of those epochs deep). Sleep time, WASO, woke, the vitals and the mask are unchanged; only the stage split of the credited minutes moves.
+// FILE VERSION 0.149.0 (21 Dec 2026): (S) H (coordinator, 22 Dec): on a STAGER2 night applyStagerWake takes the p60 wake mask from its V3 run (Stager2Night.wakeOf), exactly rule 16's mask; staged() keeps STAGER2's labels inside sleep. Placement guard: onsetCredit credits nothing on a night Stager2Night marked (strap not on the wrist).
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) (N3, agent NORMSBODY) EFF_NOTE / EFF_SHORT: what the efficiency figure counts from (stillness, not lights out) and the sleep-lab figures (Mitterling 2015). Text only: no night value or rule changes.
+// FILE VERSION 0.149.0 (21 Dec 2026): (O) night rule 17, the SLEEP-ONSET FRAME (agent W2S option 1; ledger: the strap calls SLEEP only after >= 630 s in state 1 with <= 9 s of dyn_g > 0.05 g in the previous 600 s, A855.2 / A921): applyStagerWake also credits as asleep the quiet seconds before the frame's first SLEEP second when the night's stager gives P(asleep) = 1 - P(wake) >= 0.60, walking back epoch by epoch from the first SLEEP and stopping at the first epoch that fails, never before bed (onsetCredit; mask codes M_ONSET / M_ONSET_GAP, undone on every call). They count in tstH / effPct, the stages (staged) and firstSleepTs (sleep start, now the run's first second; firstSleepFrameTs keeps the frame's); WASO, its second half and woke still run from the frame's first sleep and the vitals stay over the frame + p60 seconds, so nothing else in the night changes. W2S, 8 H10 nights: the app's onset ran 10.8 min (median) after wav2sleep's, raw V3 within 0.5 min.
 // FILE VERSION 0.146.0 (18 Dec 2026): (SPO2NIGHT) item A8, display only: vitals() also keeps Spo2Night.lines over the same asleep window seconds as Spo2.windows (Night.spo2Night: per-window levels, codes, flags, the night median and spread, one plain line for the Rest SpO2 card). Spo2.windows / summarize, every stored, exported or golden number unchanged; nothing stored.
 // FILE VERSION 0.144.0 (17 Dec 2026): (REVIEWFIX) words only (review 144): describe() says the strap waits at least 10.5 min of stillness (as SETTLE_NOTE).
 // FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) words only: state UP starts after a whole-body movement and holds at least 13.5 min before sleep resumes (10.5 before awake) (class comment, describe() 'up N min', the Series comment); SETTLE_NOTE 'at least 10.5 minutes' (the strap's state-1-to-2 wait: 21 ticks of 30 s). No value changes.
@@ -104,6 +108,12 @@ final class SleepNight {
         List<Spo2.Window> spo2Windows = new ArrayList<>();
         Spo2Night.Night spo2Night;      // 0.146.0 SPO2NIGHT: A8, the strap's SpO2 windows of the asleep seconds as one night line (Spo2Night.lines); display only, never stored or exported; null when not worked out
         Vit vit;                                              // the inputs of vitals(), kept so applyStagerWake can work them out again
+        // 0.149.0 O begin
+        /** Night rule 17: the frame's first sleep (firstSleepTs as analyse found it; 0 until applyStagerWake first runs, which keeps it) and the seconds the onset rule credited asleep before it
+         *  (M_ONSET / M_ONSET_GAP; firstSleepTs is then the run's first second, the sleep start). Both back to the frame at the start of every applyStagerWake. */
+        long firstSleepFrameTs;
+        int onsetCreditS;
+        // 0.149.0 O end
     }
 
     /** 0.122.0: hrLow5Src codes. */
@@ -130,6 +140,14 @@ final class SleepNight {
 
     /** 0.121.0: mark codes (Night.mark). */
     static final byte M_NONE = 0, M_AWAKE = 1, M_ASLEEP = 2, M_SURE_WAKE = 3;
+    // 0.149.0 O begin
+    /** Night rule 17 (onsetCredit): seconds before the frame's first sleep credited asleep, M_ONSET with a record (awake by the frame), M_ONSET_GAP a hole without one (the bed walk-back allows 1-s holes). */
+    static final byte M_ONSET = 4, M_ONSET_GAP = 5;
+    /** Night rule 17: an epoch before the first strap SLEEP counts as asleep when the night's stager gives P(asleep) = 1 - P(wake) at or over this (W2S option 1 / SPEC 0.149.0 O). */
+    static final double ONSET_P = 0.60;
+    /** True for the mask codes that count as asleep in tstH and the stages: the frame's (M_ASLEEP) and the onset credit's. */
+    static boolean asleepMark(byte b) { return b == M_ASLEEP || b == M_ONSET || b == M_ONSET_GAP; }
+    // 0.149.0 O end
     /** 0.121.0: seconds kept after endTs in Night.mark (records there fill the last epoch's count, as MG_sleep124 frame_secs keeps final + 30 s). */
     static final int TAIL_S = 30;
     /** 0.121.0: 'woke' needs a run of this many 30-s epochs not asleep (5 minutes). */
@@ -805,9 +823,12 @@ final class SleepNight {
 
     /** WASO (wall clock), its second half, and woke >= 5 min (30-s epochs from bedTs) from the night's mask, as MG_sleep124 frame_numbers counts them. */
     static void wake(Night n) {
-        if (n == null || n.mark.length == 0 || n.firstSleepTs < n.bedTs || n.endTs < n.firstSleepTs) return;
+        // was: if (n == null || n.mark.length == 0 || n.firstSleepTs < n.bedTs || n.endTs < n.firstSleepTs) return;      // 0.149.0 O (was)
+        long fs = n == null ? 0L : n.firstSleepFrameTs > 0 ? n.firstSleepFrameTs : n.firstSleepTs;      // 0.149.0 O: from the frame's first sleep (the onset credit before it leaves WASO, its second half and woke as they were)
+        if (n == null || n.mark.length == 0 || fs < n.bedTs || n.endTs < fs) return;      // 0.149.0 O
         byte[] m = n.mark;
-        int o0 = (int) (n.firstSleepTs - n.bedTs), o1 = (int) (n.endTs - n.bedTs), om = (int) ((n.firstSleepTs + n.endTs) / 2 - n.bedTs);
+        // was: int o0 = (int) (n.firstSleepTs - n.bedTs), o1 = (int) (n.endTs - n.bedTs), om = (int) ((n.firstSleepTs + n.endTs) / 2 - n.bedTs);      // 0.149.0 O (was)
+        int o0 = (int) (fs - n.bedTs), o1 = (int) (n.endTs - n.bedTs), om = (int) ((fs + n.endTs) / 2 - n.bedTs);      // 0.149.0 O
         int asl = 0, asl2 = 0;
         for (int o = o0; o <= o1; o++) if (m[o] == M_ASLEEP) { asl++; if (o >= om) asl2++; }
         n.wasoMin = ((o1 - o0 + 1) - asl) / 60.0;
@@ -815,7 +836,8 @@ final class SleepNight {
         int run = 0, woke = 0;
         for (int e = o0 / 30; e <= o1 / 30; e++) {
             int c = 0, s = 0;
-            for (int o = 30 * e; o < 30 * e + 30 && o < m.length; o++) { if (m[o] == M_NONE) continue; c++; if (m[o] == M_ASLEEP && o >= o0 && o <= o1) s++; }
+            // was: for (int o = 30 * e; o < 30 * e + 30 && o < m.length; o++) { if (m[o] == M_NONE) continue; c++; if (m[o] == M_ASLEEP && o >= o0 && o <= o1) s++; }      // 0.149.0 O (was)
+            for (int o = 30 * e; o < 30 * e + 30 && o < m.length; o++) { if (m[o] == M_NONE || m[o] == M_ONSET_GAP) continue; c++; if (m[o] == M_ASLEEP && o >= o0 && o <= o1) s++; }      // 0.149.0 O: a credited hole is still no record
             if (c > 0 && 2 * s >= c) { if (run >= WOKE_EPOCHS) woke++; run = 0; } else run++;
         }
         if (run >= WOKE_EPOCHS) woke++;
@@ -843,22 +865,66 @@ final class SleepNight {
         if (n == null || n.mark.length == 0) return 0;
         byte[] m = n.mark;
         for (int i = 0; i < m.length; i++) if (m[i] == M_SURE_WAKE) m[i] = M_ASLEEP;
+        onsetUndo(n);      // 0.149.0 O: the onset credit back to the frame too (first sleep included)
         n.tstH = n.tstFrameH; n.effPct = n.effFramePct; n.stagerWakeMin = 0; n.stagerApplied = false;
         int moved = 0;
         if (stagerUsable(n, r)) {
             int o0 = (int) (n.firstSleepTs - n.bedTs), o1 = (int) (n.endTs - 1 - n.bedTs);
+            SleepStagerV3.Result w = Stager2Night.wakeOf(r); if (w == null || !stagerUsable(n, w)) w = r;      // 0.149.0 S: H: on a STAGER2 night the p60 wake mask is its V3 run's, exactly rule 16's mask (STAGER2 stages the sleep and gives the onset credit)
             for (int o = Math.max(0, o0); o <= o1; o++) {
                 if (m[o] != M_ASLEEP) continue;
-                int k = stagerEpoch(r, n.bedTs + o);
-                if (r.label[k] == SleepStagerV3.WAKE && r.conf[k] >= SleepStagerV3.SURE) { m[o] = M_SURE_WAKE; moved++; }
+                // was: int k = stagerEpoch(r, n.bedTs + o);      // 0.149.0 S (was)
+                int k = stagerEpoch(w, n.bedTs + o);      // 0.149.0 S
+                // was: if (r.label[k] == SleepStagerV3.WAKE && r.conf[k] >= SleepStagerV3.SURE) { m[o] = M_SURE_WAKE; moved++; }      // 0.149.0 S (was)
+                if (w.label[k] == SleepStagerV3.WAKE && w.conf[k] >= SleepStagerV3.SURE) { m[o] = M_SURE_WAKE; moved++; }      // 0.149.0 S
             }
             n.tstH = (n.asleepFrameS - moved) / 3600.0; n.effPct = 100.0 * n.tstH / n.tibH; n.stagerWakeMin = moved / 60.0; n.stagerApplied = true;
+            onsetCredit(n, r, moved);      // 0.149.0 O: night rule 17, the quiet seconds before the first strap SLEEP that the stager calls asleep (tstH, effPct, firstSleepTs follow)
         }
         wake(n);
         vitals(n);                                                           // 0.122.0: the vitals follow the asleep mask (the p60 one when the stager ran, else the frame's)
         return moved;
     }
 
+    // 0.149.0 O begin
+    /** Night rule 17: puts the onset credit back to the frame (M_ONSET -> M_AWAKE, M_ONSET_GAP -> M_NONE, firstSleepTs = the frame's); keeps the frame's first sleep on the first call. */
+    static void onsetUndo(Night n) {
+        if (n.firstSleepFrameTs <= 0) n.firstSleepFrameTs = n.firstSleepTs;
+        if (n.onsetCreditS > 0) { byte[] m = n.mark; for (int i = 0; i < m.length; i++) { if (m[i] == M_ONSET) m[i] = M_AWAKE; else if (m[i] == M_ONSET_GAP) m[i] = M_NONE; } }
+        n.onsetCreditS = 0; n.firstSleepTs = n.firstSleepFrameTs;
+    }
+
+    /** Night rule 17, the sleep-onset frame (W2S option 1). The strap calls SLEEP only after >= 630 s still (state 1), so the frame starts sleep late. Walking back from the stager epoch
+     *  that holds the frame's first SLEEP second (its seconds before that second), then epoch by epoch, an epoch's seconds in [bedTs, first sleep) are credited asleep while the stager gives
+     *  that epoch P(asleep) = 1 - post[WAKE] >= ONSET_P and the span holds a record and nothing but frame-awake seconds, short SLEEP runs and holes (analyse's bed walk-back keeps only
+     *  state 1 / 2 records 1-2 s apart there: the strap's still state); the first epoch that fails ends the run, and nothing before bedTs is looked at. No change without the stager's
+     *  posteriors, when the night starts in SLEEP, or when the first epoch fails. Credited seconds become M_ONSET (record) / M_ONSET_GAP (hole): tstH = (frame asleep - p60 moved +
+     *  credited) / 3600, effPct, and firstSleepTs = the run's first second. Returns the seconds credited. Call after the p60 rule (applyStagerWake). */
+    static int onsetCredit(Night n, SleepStagerV3.Result r, int moved) {
+        if (n == null || r == null || r.post == null || r.post.length != r.label.length || r.label.length == 0) return 0;
+        if (Stager2Night.isOnsetOff(r)) return 0;      // 0.149.0 S: placement guard (strap not on the wrist): night rule 16's night, no credit
+        long fs = n.firstSleepFrameTs > 0 ? n.firstSleepFrameTs : n.firstSleepTs;
+        if (fs <= n.bedTs || fs - n.bedTs >= n.mark.length) return 0;
+        byte[] m = n.mark; long from = fs;
+        for (int k = stagerEpoch(r, fs); k >= 0; k--) {
+            long e0 = k == 0 ? n.bedTs : Math.max(n.bedTs, r.firstEpoch + (long) SleepStagerV3.EPOCH * k), e1 = Math.min(fs, r.firstEpoch + (long) SleepStagerV3.EPOCH * (k + 1));
+            if (e1 <= e0) continue;                                              // the first SLEEP second starts this epoch: nothing of it before
+            double[] p = r.post[k];
+            if (p == null || p.length < 4 || !(1.0 - p[SleepStagerV3.WAKE] >= ONSET_P)) break;
+            boolean rec = false, other = false;
+            for (long t = e0; t < e1; t++) { byte b = m[(int) (t - n.bedTs)]; if (b == M_AWAKE || b == M_ASLEEP) rec = true; else if (b != M_NONE) other = true; }
+            if (!rec || other) break;
+            from = e0;
+        }
+        if (from >= fs) return 0;
+        int c = 0;
+        for (long t = from; t < fs; t++) { int o = (int) (t - n.bedTs); if (m[o] == M_AWAKE) { m[o] = M_ONSET; c++; } else if (m[o] == M_NONE) { m[o] = M_ONSET_GAP; c++; } }
+        n.onsetCreditS = c; n.firstSleepTs = from;
+        if (c > 0) { n.tstH = (n.asleepFrameS - moved + c) / 3600.0; n.effPct = 100.0 * n.tstH / n.tibH; }
+        return c;
+    }
+
+    // 0.149.0 O end
     /** 0.121.0: the night's stages under the p60 rule. r = a NEW SleepStagerV3.Result (the cached one is never changed) whose segs / blocks / stageSecs tile [bedTs, endTs]:
      *  an asleep second takes its stager epoch's stage (WAKE there, i.e. hatched wake, counts as LIGHT), every other second is WAKE; so light + deep + REM = the asleep
      *  seconds exactly and awake = in bed - asleep. A second is drawn plain only where its shown stage is the stager's own label at 60 % or more (conf = that label's
@@ -876,7 +942,9 @@ final class SleepNight {
         byte[] stg = new byte[span]; float[] cf = new float[span];
         for (int o = 0; o < span; o++) {
             int k = stagerEpoch(v, n.bedTs + o), lab = v.label[k];
-            int s = n.mark[o] == M_ASLEEP ? (lab == SleepStagerV3.WAKE ? SleepStagerV3.LIGHT : lab) : SleepStagerV3.WAKE;
+            // was: int s = n.mark[o] == M_ASLEEP ? (lab == SleepStagerV3.WAKE ? SleepStagerV3.LIGHT : lab) : SleepStagerV3.WAKE;      // 0.149.0 O (was)
+            int s = n.mark[o] == M_ONSET || n.mark[o] == M_ONSET_GAP ? SleepStagerV3.LIGHT : asleepMark(n.mark[o]) ? (lab == SleepStagerV3.WAKE ? SleepStagerV3.LIGHT : lab) : SleepStagerV3.WAKE;      // 0.150.0 M1 (REVIEW149 MUST-1): a second the sleep-start credit added is sleep onset, shown as light sleep on every night (hatched unless the stager's own label is light); on V3 + H10 nights the stager's label had shown 79 % of it as deep (wav2sleep: 13 %)
+            // was: int s = asleepMark(n.mark[o]) ? (lab == SleepStagerV3.WAKE ? SleepStagerV3.LIGHT : lab) : SleepStagerV3.WAKE;      // 0.149.0 O: the onset credit counts as asleep      // 0.150.0 M1 (was)
             stg[o] = (byte) s; cf[o] = s == lab ? (float) v.conf[k] : 0f;
         }
         Staged S = new Staged();
@@ -1113,6 +1181,8 @@ final class SleepNight {
     static final String SETTLE_SHORT = "Still before sleep";
     // was: static final String SETTLE_NOTE = "The strap waits about 10 minutes of stillness before it calls sleep, so this is not how fast you fell asleep.";      // 0.144.0 TEXTS (was)
     static final String SETTLE_NOTE = "The strap waits at least 10.5 minutes of stillness before it calls sleep, so this is not how fast you fell asleep.";      // 0.144.0 TEXTS
+    static final String EFF_NOTE = "Efficiency here is time asleep as a share of the time from when you lay still: the strap cannot see time in bed before that, and since 0.149.0 the still minutes before the strap called sleep count as asleep when the stager says so. A sleep lab counts from lights out; there healthy adults read about 87 % under 30 and about 80 % over 60 (Mitterling 2015), so this figure reads higher. Compare it with your own nights.";      // 0.150.0 T: N3: Mitterling 2015 (Sleep 38:867), median 87.0 % at 30 or under, 79.7 % over 60
+    static final String EFF_SHORT = "Efficiency counts from when you lay still, not from lights out, so it reads higher than a sleep lab's.";      // 0.150.0 T: N3: Mitterling 2015 (Sleep 38:867), median 87.0 % at 30 or under, 79.7 % over 60
 
     /** (A) '12 min' (settleMin rounded); a dash without a night or a value. */
     static String settleText(Night n) { return n == null || Double.isNaN(n.settleMin) ? "—" : Math.round(n.settleMin) + " min"; }

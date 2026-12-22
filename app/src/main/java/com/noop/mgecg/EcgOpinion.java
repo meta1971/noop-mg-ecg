@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (Q) QTC_CHEST147 reworded: the strap / chest-strap QT gap depends on how the T-wave end is measured (agent ECGDELIN G: about 35 ms with the app's tangent, 2-10 ms with NeuroKit2 prominence) and which device is closer to a 12-lead is not known (was: the strap reads 15 to 26 ms longer).
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) heart-rate words 'usual 50 to 100' (2018 ACC/AHA/HRS bradycardia guideline, added to the sources with Rijnbeek 2014, which QTC_REF now cites); the QTc item's short side says 390 ms and how common it is in healthy men (agent NORMSECG P1-2, P1-4); HRV_REF and the source note: 19 to 75 ms are study averages (Nunan 2010) and the age fall is Voss 2015's (NORMSBODY N5 applied to the same claim; Voss added to the sources). Text only: levels, limits and branches unchanged.
+// FILE VERSION 0.148.0 (21 Dec 2026): (F) the QTc item adds a QT-lag note when the strap's heart rate moved more than 10 bpm in the 2 minutes before the reading (hrMove148, Malik 2008); the single-lead band text (MetricMeaning.QTC_BAND_TEXT) stays on the QTc range only, once per report (FIX ROUND F4); the words at or above the limit follow the 25 ms band (FIX ROUND S4).
 // FILE VERSION 0.147.0 (19 Dec 2026): (QTC) the QTc item adds the chest-strap comparison sentence of MetricMeaning's QTc range (QTC_CHEST147): the strap's QT reads 15 to 26 ms longer than a chest strap on the same beats, a chest strap reads shorter than the 12-lead, so a value just over the limit after the offset may be the method.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the QTc 'compared as' sentence states the 8.3 ms offset, not a rounded sum ('this reading's 441 ms plus 8 ms' could say 'compared as 450').
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 2 / 3 / 4): the HRV item only through EcgReport.hrvShown (regular rhythm, not the AF regime, 30 NN pairs over 30 s), SDNN only
@@ -22,8 +25,10 @@ import java.util.Locale;
  * says so, says what commonly causes that, and says what would settle the question. Pure Java, no Android.
  *
  * Reference values used (all quoted in the report's source list):
- *  - resting heart rate 60 to 100 bpm (standard adult resting range)
- *  - short-term RMSSD in healthy adults: mean 42 ms, range 19 to 75 ms; SDNN mean 50 ms, range 32 to 93 ms
+ // was: *  - resting heart rate 60 to 100 bpm (standard adult resting range)      // 0.150.0 T (was)
+ *  - resting heart rate 50 to 100 bpm (2018 ACC/AHA/HRS bradycardia guideline, Kusumoto 2019: under 50 is slow; older texts 60 to 100)      // 0.150.0 T: P1-2
+ // was: *  - short-term RMSSD in healthy adults: mean 42 ms, range 19 to 75 ms; SDNN mean 50 ms, range 32 to 93 ms      // 0.150.0 T (was)
+ *  - short-term RMSSD in healthy adults: mean 42 ms, study averages 19 to 75 ms; SDNN mean 50 ms, study averages 32 to 93 ms; men aged 45 to 54, 5 minutes lying down: RMSSD mean 23 ms (Voss 2015, KORA)      // 0.150.0 T: NORMSBODY N5 applied to the source note (the same claim as MetricMeaning's RMSSD range)
  *    (Nunan, Sandercock, Brodie 2010, via Shaffer and Ginsberg 2017, Table 6)
  *  - QTc limits, 12-lead (AHA/ACCF/HRS 2009, Part IV): normal below 450 ms (men) and 460 ms (women); prolonged at or
  *    above those; markedly prolonged at or above 500 ms; short at or below 390 ms
@@ -55,13 +60,42 @@ public final class EcgOpinion {
     }
 
     /** 0.117.0 (B1): the HRV item's text. There is no fair population range for a short seated reading in the 50s, so the reading is compared with his own usual only. */
-    static final String HRV_REF = "Published 5-minute values in healthy adults average 42 ms (19 to 75 ms), mostly from younger people. RMSSD falls with age, to about half its 20s value by the 50s, "
+    // was: static final String HRV_REF = "Published 5-minute values in healthy adults average 42 ms (19 to 75 ms), mostly from younger people. RMSSD falls with age, to about half its 20s value by the 50s, "      // 0.150.0 T (was)
+    static final String HRV_REF = "Published 5-minute values in healthy adults: study averages of 19 to 75 ms (overall 42 ms; Nunan 2010), mostly from younger people. RMSSD falls with age (men aged 45 to 54 lying down averaged about 23 ms; Voss 2015), "      // 0.150.0 T: NORMSBODY N5 applied to the same claim (19-75 are study averages; the age fall from Voss 2015 Table 7, not 'half its 20s value', whose source baseline is age 10-19)
             + "and a short seated reading reads lower again, so there is no fair population range for this reading: compare it with your own usual (Trends > ECG HRV).";
 
+    // 0.148.0 F begin
+    /** 0.148.0 (F, LITECG option 1d): the QT takes about 2 minutes to settle after a change of heart rate (QT / RR hysteresis: Malik, Hnatkova, Novotny, Schmidt, Am J Physiol Heart Circ Physiol
+     *  2008;295:H2356), so a reading taken soon after the rate moved can carry a QTc that is off. Note when the strap's heart rate moved more than this in the 2 minutes before. */
+    static final double QT_LAG_BPM = 10;
+    /** How far the strap's per-second heart rate moved in the 2 minutes before the reading: the largest minus the smallest mean of 30-s blocks of [start - 120, start) (blocks with at
+     *  least 5 seconds of a rate), NaN with fewer than 2 such blocks. ts = unix seconds, hr = bpm (0 = none). Pure. */
+    static double hrMove148(long[] ts, int[] hr, long start) {
+        if (ts == null || hr == null) return Double.NaN;
+        double[] s = new double[4]; int[] n = new int[4];
+        for (int i = 0; i < Math.min(ts.length, hr.length); i++) { long d = start - ts[i]; if (d <= 0 || d > 120 || hr[i] <= 0) continue; int b = (int) Math.min(3, (d - 1) / 30); s[b] += hr[i]; n[b]++; }
+        double lo = Double.NaN, hi = Double.NaN; int k = 0;
+        for (int b = 0; b < 4; b++) if (n[b] >= 5) { double m = s[b] / n[b]; lo = k == 0 ? m : Math.min(lo, m); hi = k == 0 ? m : Math.max(hi, m); k++; }
+        return k >= 2 ? hi - lo : Double.NaN;
+    }
+    /** The QT-lag sentence, or "" (move unknown or within QT_LAG_BPM). */
+    static String qtLagNote148(double move) {
+        if (Double.isNaN(move) || move <= QT_LAG_BPM) return "";
+        return String.format(Locale.UK, "Your heart rate moved by about %.0f bpm in the 2 minutes before this reading, and the QT takes about 2 minutes to catch up with a change of rate, so this corrected QT may be off: for QT, read again after 2 to 3 minutes sitting still.", move);
+    }
+    /** FIX ROUND S4 (REVIEW148C SHOULD-4): the QTc words at or above the usual limit (compared value, lead offset in), consistent with the 25 ms single-lead band
+     *  (MetricMeaning.QTC_BAND, the red edge): within it 'at or above the limit, not marked over it'; past it 'more than 25 ms over'. Below 500 ms only (500 has its own words). */
+    static String qtcAtLimit148(double qtc, double lim, boolean female) {
+        String who = female ? "women" : "men";
+        if (qtc > lim + MetricMeaning.QTC_BAND) return "That is more than 25 ms over the usual upper limit for " + who + ", beyond how far a single wrist lead usually differs from a 12-lead. Take the reading again; if a repeat shows the same, a 12-lead ECG with a measured QT would settle it.";
+        return "That is at or above the usual upper limit for " + who + ", but within the 25 ms a single wrist lead can differ from a 12-lead, so the app does not call it over the limit. A repeat on another day, and a 12-lead ECG, would settle it.";
+    }
+    // 0.148.0 F end
     public static Result build(EcgR16Analyzer.Result r, EcgReport.Grade g) { return build(r, g, false); }
 
     /** 0.147.0 QTC: the QTc offset checked against the chest-strap comparison (ECGH10 3, ECGH10B 4), the words of MetricMeaning's QTc range. */      // 0.147.0 QTC
-    static final String QTC_CHEST147 = "On your own readings the strap's QT reads 15 to 26 ms longer than a chest strap (Polar H10) on the same beats; a chest strap's single lead reads shorter than the 12-lead QT the limits use, so the two do not contradict each other, but a value just over the limit after the offset may be the method. ";      // 0.147.0 QTC
+    // was: static final String QTC_CHEST147 = "On your own readings the strap's QT reads 15 to 26 ms longer than a chest strap (Polar H10) on the same beats; a chest strap's single lead reads shorter than the 12-lead QT the limits use, so the two do not contradict each other, but a value just over the limit after the offset may be the method. ";      // 0.147.0 QTC      // 0.149.0 Q (was)
+    static final String QTC_CHEST147 = "On your own readings the strap's QT and a chest strap's (Polar H10) on the same beats differ by an amount that depends on how the end of the T wave is measured: the strap read about 35 ms longer with this app's method and 2 to 10 ms longer with another published method. Which of the two is closer to a hospital 12-lead ECG is not known, so a value just over the limit after the offset may be the method. ";      // 0.149.0 Q: the gap depends on the delineator (ECGDELIN G: H10 minus strap QT -34 ms with the app, -10 / -2 with NeuroKit2 prominence, n 33-34, both halves); which device is right is OPEN
     /** 0.122.0: female = the sex set in the app (Healthspan "male" false): the QTc limit 460 ms, else 450 ms. */
     public static Result build(EcgR16Analyzer.Result r, EcgReport.Grade g, boolean female) {
         Result o = new Result();
@@ -94,10 +128,12 @@ public final class EcgOpinion {
                 o.items.add(new Item("Heart rate", v, NOTE, "Below 50 beats a minute. This is common in people who train a lot and during rest, and it is not a problem in itself. If you feel faint, dizzy or very tired with a rate this low, mention it to a doctor."));
                 sum.append("a slow resting rate of about ").append(Math.round(hr)).append(" bpm");
             } else if (hr < 60) {
-                o.items.add(new Item("Heart rate", v, OK, "Just under the usual 60 to 100 resting range. Common in fit people and when completely relaxed."));
+                // was: o.items.add(new Item("Heart rate", v, OK, "Just under the usual 60 to 100 resting range. Common in fit people and when completely relaxed."));      // 0.150.0 T (was)
+                o.items.add(new Item("Heart rate", v, OK, "Inside the usual adult resting range of 50 to 100 beats a minute, at its slow end. Common in fit people and when completely relaxed."));      // 0.150.0 T: P1-2: 50-59 bpm, level stays OK
                 sum.append("a resting rate of about ").append(Math.round(hr)).append(" bpm");
             } else if (hr <= 100) {
-                o.items.add(new Item("Heart rate", v, OK, "Inside the usual adult resting range of 60 to 100 beats a minute."));
+                // was: o.items.add(new Item("Heart rate", v, OK, "Inside the usual adult resting range of 60 to 100 beats a minute."));      // 0.150.0 T (was)
+                o.items.add(new Item("Heart rate", v, OK, "Inside the usual adult resting range of 50 to 100 beats a minute."));      // 0.150.0 T: P1-2
                 sum.append("a resting rate of about ").append(Math.round(hr)).append(" bpm");
             } else {
                 o.items.add(new Item("Heart rate", v, NOTE, "Above 100 beats a minute. After activity, caffeine, stress, fever or dehydration this is expected. If it stays above 100 at complete rest on several days, mention it to a doctor."));
@@ -184,20 +220,24 @@ public final class EcgOpinion {
             String base = MetricMeaning.QTC_REF + " " + String.format(Locale.UK, "Compared as %d ms (this reading plus %.1f ms: lead I through this strap reads QTc about that much shorter than a 12-lead, public PTB-XL records) against the %s limit of %.0f ms. ",
                     Math.round(qtc), mq.leadOffset, female ? "women's" : "men's", lim);      // REV122: no rounded sum in words (a 441.3 ms reading printed '441 ms plus 8 ms' compared as 450: a wrong sum on about 3 readings in 10)      // 0.117.0 (B1): one QTc range text; 0.122.0: + the offset sentence
             base += QTC_CHEST147;      // 0.147.0 QTC: the chest-strap comparison, as MetricMeaning's QTc range (FIX-B NEEDS, optional)
+            { String lag = qtLagNote148(r.hrMove2m148); if (!lag.isEmpty()) base += lag + " "; }      // 0.148.0 F: QT lags a change of heart rate (Malik 2008)
             if (qtc >= 500) {
                 o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "Yours is well above the usual limit. Take the reading again; if a repeat shows the same, show the reports to a doctor and ask for a 12-lead ECG with a measured QT: this device is not accurate enough to tell."));
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT well above the usual limit on this single-lead method");
                 o.ask.add("If a repeat reading shows the same, ask for a 12-lead ECG with a measured QT, and mention any medicines or supplements you take.");
             } else if (qtc >= lim) {
-                o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "That is at or above the usual upper limit for " + (female ? "women" : "men") + ", within this method's error of normal. A repeat on another day, and a 12-lead ECG, would settle it."));
-                sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT near the upper limit on this single-lead method");
+                // was: o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + "That is at or above the usual upper limit for " + (female ? "women" : "men") + ", within this method's error of normal. A repeat on another day, and a 12-lead ECG, would settle it."));      // 0.148.0 F (was)
+                o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + qtcAtLimit148(qtc, lim, female)));      // 0.148.0 F: FIX ROUND S4 (REVIEW148C SHOULD-4): the words follow the 25 ms single-lead band (over the limit only when more than 25 ms over)
+                // was: sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT near the upper limit on this single-lead method");      // 0.148.0 F (was)
+                sum.append(sum.length() > 0 ? "; " : "").append(qtc > lim + MetricMeaning.QTC_BAND ? "a corrected QT more than 25 ms over the upper limit on this single-lead method" : "a corrected QT near the upper limit on this single-lead method");      // 0.148.0 F: FIX ROUND S4 (REVIEW148C SHOULD-4)
                 o.ask.add(String.format(Locale.UK, "If this stays at or above %.0f ms on repeat readings (after the app's %.1f ms lead offset), ask for a 12-lead ECG with a measured QT.", lim, mq.leadOffset));
             } else if (qtc > 390) {
                 o.items.add(new Item("Corrected QT (Fridericia)", v, OK, base + "That is inside the usual range."));
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT of ").append(Math.round(qtcHead)).append(" ms, inside the usual range");
             } else {
                 o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base
-                        + "Yours is at or below the short limit. That cannot be called a short QT from this device: single-lead tangent readings can sit a few tens of milliseconds away from a 12-lead measurement, and the direction of that error varies between studies. True short QT is rare. Only a 12-lead ECG can say whether it is real."
+                        // was: + "Yours is at or below the short limit. That cannot be called a short QT from this device: single-lead tangent readings can sit a few tens of milliseconds away from a 12-lead measurement, and the direction of that error varies between studies. True short QT is rare. Only a 12-lead ECG can say whether it is real."      // 0.150.0 T (was)
+                        + "Yours is at or below 390 ms, which the 2009 statement calls short; about 1 in 8 healthy men in their 50s read this low on a 12-lead ECG. That cannot be called a short QT from this device: single-lead tangent readings can sit a few tens of milliseconds away from a 12-lead measurement, and the direction of that error varies between studies. True short QT is rare. Only a 12-lead ECG can say whether it is real."      // 0.150.0 T: P1-4: level stays NOTE (PTB-XL strictly normal men 50-59: 12.9 % at 390 or less)
                         + (useBands ? " The corrected value stayed within " + Math.round(spread) + " ms across heart rates, which suggests a steady measurement offset rather than noise." : "")));
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT of ").append(Math.round(qtcHead)).append(" ms, at the low end, which this single-lead method cannot call short or normal");
                 o.ask.add("If you want the QT question settled, ask for a 12-lead ECG with a measured QT.");
@@ -286,7 +326,10 @@ public final class EcgOpinion {
             "Task Force of the ESC and NASPE (1996). Heart rate variability: standards of measurement, physiological interpretation and clinical use. Circulation 93:1043-1065.",
             "Nunan D, Sandercock GR, Brodie DA (2010). A quantitative systematic review of normal values for short-term heart rate variability in healthy adults. Pacing Clin Electrophysiol 33:1407-1417.",
             "Shaffer F, Ginsberg JP (2017). An overview of heart rate variability metrics and norms. Front Public Health 5:258 (Table 6).",
+            "Voss A, Schroeder R, Heitmann A, Peters A, Perz S (2015). Short-term heart rate variability: influence of gender and age in healthy subjects. PLoS ONE 10:e0118308.",      // 0.150.0 T: N5: the source HRV_REF now cites
             "Rautaharju PM, Surawicz B, Gettes LS (2009). AHA/ACCF/HRS recommendations for the standardization and interpretation of the electrocardiogram, Part IV: the ST segment, T and U waves, and the QT interval. Circulation 119:e241-e250.",
+            "Kusumoto FM, Schoenfeld MH, Barrett C, et al. (2019). 2018 ACC/AHA/HRS guideline on the evaluation and management of patients with bradycardia and cardiac conduction delay. J Am Coll Cardiol 74:e51-e156.",      // 0.150.0 T: P1-2 / P2-5: the sources the heart-rate and QTc words now cite
+            "Rijnbeek PR, van Herpen G, Bots ML, et al. (2014). Normal values of the electrocardiogram for ages 16-90 years. J Electrocardiol 47:914-921.",      // 0.150.0 T: P1-2 / P2-5: the sources the heart-rate and QTc words now cite
             "Fridericia LS (1920). Die Systolendauer im Elektrokardiogramm bei normalen Menschen und bei Herzkranken. Acta Med Scand 53:469-486.",
             "Laguna P, Mark RG, Goldberger AL, Moody GB (1997). A database for evaluation of algorithms for measurement of QT and other waveform intervals in the ECG. Computers in Cardiology 24:673-676 (PhysioNet QT Database).",
             "Dash S, Chon KH, Lu S, Raeder EA (2009). Automatic real time detection of atrial fibrillation. Ann Biomed Eng 37:1701-1709.",

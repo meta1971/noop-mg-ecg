@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) strapCheck in the IFU-aligned words (StrapWords): result 6's note and retake rule, result 2 with only the noise bit, the doctor line only when the strap says possible AFib.
 // FILE VERSION 0.147.0 (19 Dec 2026): (TN) MERGE of FIX-B's NEEDS: the result-code list says '5 high heart rate (readable)'; strapCheck shows StrapVerdict.label147 (the one result-5 label); code 0 uses StrapVerdict.VERDICT_TIME (one verdict-time figure everywhere).
 // FILE VERSION 0.147.0 (19 Dec 2026): (TEXTS) res.opcodes / res.opcodes_reading: opcode 62 is no longer sent / the in-reading probe is off since 0.146.1 (AUDIT-TEXT M3); strapCheck code 0: about 40 seconds, the last 30 with the finger never lifting (M6, the figure FIX-B uses in Explain / EcgPage).
 // FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) strapCheck(code, hr, mask, ourHr) and strapHrNote / strapHrOff / ecgHr: when the strap's heart-rate byte differs from the ECG's own heart rate by more than 5 bpm, one plain sentence says so (deepecg 17 Dec: 39 of 369 verdict readings, the byte higher in 37). Text only: the category, the result code and the stored strap_hr do not change.
@@ -154,13 +155,16 @@ final class Labels {
     static String strapCheck(int code, int hr, int mask) {
         // was: if (code == 0) return "The strap's rhythm check did not finish: it needs about 40 seconds of steady contact.";      // 0.147.0 TEXTS (was)
         if (code == 0) return "The strap's rhythm check did not finish: it needs " + StrapVerdict.VERDICT_TIME + ".";      // 0.147.0 TEXTS: the ONE verdict-time figure (StrapVerdict.VERDICT_TIME, as Explain's result card and EcgPage's no-verdict line; FIX-A M6 40 s / last 30 s, FIX-B T6 wording; merge)
-        if (code == 6) return "Inconclusive: the strap's check could not decide from this reading. Take another reading, sitting still with the forearm on a table.";
+        // was: if (code == 6) return "Inconclusive: the strap's check could not decide from this reading. Take another reading, sitting still with the forearm on a table.";      // 0.148.0 C (was)
+        if (code == 6) return StrapWords.R6_LABEL + ". " + StrapWords.R6_NOTE + ". Take another reading, sitting still with the forearm on a table; after three failed tries, wait 15 minutes.";      // 0.148.0 C: W6 / W7
+        if (StrapWords.noiseOnly(code, mask)) return "Unreadable: " + StrapWords.NOISE_ONLY + ". If the app's analysis is not readable either, take another reading.";      // 0.148.0 C: HYPNOS 1 (result 2, noise bit only)
         if (code == 2) {
             String why = unreadableWhy(mask);
             return "Unreadable: the strap could not read this one" + (why.isEmpty() ? "." : ": " + why + ".") + " Take another reading.";
         }
         // was: return StrapVerdict.category(code, hr) + " (the strap's own check, heart rate " + hr + " bpm). Research only, not a diagnosis.";      // 0.147.0 TN (was)
-        return StrapVerdict.label147(code, hr) + " (the strap's own check, heart rate " + hr + " bpm). Research only, not a diagnosis.";      // 0.147.0 TN: display label (result 5 at 100-200 bpm = High heart rate (readable)); category() strings stay keys
+        // was: return StrapVerdict.label147(code, hr) + " (the strap's own check, heart rate " + hr + " bpm). Research only, not a diagnosis.";      // 0.147.0 TN: display label (result 5 at 100-200 bpm = High heart rate (readable)); category() strings stay keys      // 0.148.0 C (was)
+        return StrapWords.label(code, hr) + " (the strap's own check, heart rate " + hr + " bpm). Research only, not a diagnosis." + (StrapWords.saysPossibleAf(code, hr) ? " " + StrapWords.DOCTOR_AF : "");      // 0.148.0 C: IFU-aligned label; W10 doctor line only on the strap's possible AFib
     }
 
     // 0.144.0 HRTEXT begin

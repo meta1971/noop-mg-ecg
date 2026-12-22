@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (L) the Readings library (his word, 21 Dec 19:44): the compact row (time, duration, type and TEST badges, tag; rhythm, the strap's verdict, early beats; QTcF, R, cuff, position; the app's test suggestion in gold), status chips Real readings / Tests & lab / Suggested tests and, when they differ, position / strap verdict / strap chips (ReadingsLib.More, the grid and the list follow them); the lead-run readings of one sitting on ONE session card with every strap's packet and the H10 under each run; press and hold: Mark as test or lab run / Take the mark off (note user_test: out of every usual and the Trends series, LabMark.whyNotes) and, in Research mode, Share this reading (page + data zip); 'Send day' and 'Send these' (Research) = one zip of the readings with a manifest (RunsZip). The ECG bar's NEW badge and gold outline (0.131.0) work on session rows too. Nothing measured or judged here.
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) Delete on a reading is now "Take off the list": the report moves into files/removed (SafeKeep.setAside), kept and backed up; nothing is deleted.
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): NEW. The Readings page (his pick of mock-ups B1 + B2, 7 Dec 20:38), opened from the ECG tab's 'All readings' card (and the older
 //   screens' 'All readings' button). TOP: three shelves Ordinary / Lead runs / Lab, each with its count and a grade bar (share A-B); the grid of time of day (Morning 04-11, Day 11-17,
@@ -68,6 +69,8 @@ public class ReadingsActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ReadingsIndex.Filter f = new ReadingsIndex.Filter();
+    private final ReadingsLib.More more = new ReadingsLib.More();      // 0.148.0 L: the library's filters (real / tests / suggested, position, strap verdict, strap), applied before the page's own
+    private TextView sendShown148; private List<ReadingsIndex.Item> shown148 = new ArrayList<ReadingsIndex.Item>();      // 0.148.0 L: 'Send these' and what the filters show
     private List<ReadingsIndex.Item> items = new ArrayList<ReadingsIndex.Item>();
     private List<String> rows = new ArrayList<String>();
     private int limit = PAGE;
@@ -223,14 +226,17 @@ public class ReadingsActivity extends Activity {
         LinearLayout cl = hrow();
         countView = tv("", 13.5f, MUT, 400); cl.addView(countView);
         clearView = tv("  ·  Clear filters", 13.5f, BLUE, 600); clearView.setPadding(0, dpi(6), dpi(12), dpi(6));
-        clearView.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { f.clear(); search.setText(""); limit = PAGE; apply(); } });
+        // was: clearView.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { f.clear(); search.setText(""); limit = PAGE; apply(); } });      // 0.148.0 L (was)
+        clearView.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { f.clear(); more.clear(); search.setText(""); limit = PAGE; apply(); } });      // 0.148.0 L: the library's filters too
         cl.addView(clearView);
+        sendShown148 = sendShownView148(); cl.addView(sendShown148);      // 0.148.0 L: 'Send these' (Research): what the filters show, as one zip
         col.addView(cl, lp(-1, -2, 8));
 
         listBox = new LinearLayout(this); listBox.setOrientation(LinearLayout.VERTICAL);
         col.addView(listBox, lp(-1, -2, 4));
         TextView foot = tv("", 11.5f, MUT, 400); foot.setLineSpacing(0, 1.2f);
-        foot.setText("Tap a reading to open its report. Press and hold it for Share PDF, the full PDF report" + (UxKit.research(this) ? ", Send" : "") + " and Delete. Research only: not a diagnosis.");
+        // was: foot.setText("Tap a reading to open its report. Press and hold it for Share PDF, the full PDF report" + (UxKit.research(this) ? ", Send" : "") + " and Delete. Research only: not a diagnosis.");      // 0.148.0 L (was)
+        foot.setText("Tap a reading to open its report. Press and hold it for Share PDF, the full PDF report" + (UxKit.research(this) ? ", Share this reading (page and data), Send" : "") + ", Mark as test or lab run and Delete." + (UxKit.research(this) ? " Send day / Send these put a day's readings (or what the filters show) in one zip with a list of them." : "") + " Tests and lab runs never count toward your usual ranges or Trends. Lead-run readings of one sitting share one card. Research only: not a diagnosis.");      // 0.148.0 L
         col.addView(foot, lp(-1, -2, 18));
     }
 
@@ -245,6 +251,7 @@ public class ReadingsActivity extends Activity {
         savedView.setText(ReadingsIndex.savedLine(items, TimeZone.getDefault()));
         rows = ReadingsIndex.gridRows(items);
         for (String t : new ArrayList<String>(f.tags)) if (!rows.contains(t)) f.tags.remove(t);
+        retain148();      // 0.148.0 L: a library filter value no reading holds any more is dropped
         buildGrid(); buildChips();
         apply();
     }
@@ -328,10 +335,12 @@ public class ReadingsActivity extends Activity {
 
     private void buildChips() {
         chipsRow.removeAllViews(); chipV.clear(); chipOn.clear(); chipKey.clear();
+        chipsStatus148();      // 0.148.0 L: Real readings / Tests & lab / Suggested tests first
         chip("Grade A–B", "ab", new Runnable() { @Override public void run() { f.ab = !f.ab; } });
         chip("Has cuff", "cuff", new Runnable() { @Override public void run() { f.cuff = !f.cuff; } });
         for (int s = 0; s < 4; s++) { final int sl = s; chip(ReadingsIndex.SLOT[s], sl, new Runnable() { @Override public void run() { f.toggleSlot(sl); } }); }
         for (final String t : rows) chip(t, "t:" + t, new Runnable() { @Override public void run() { f.toggleTag(t); } });
+        chipsGroups148();      // 0.148.0 L: position, strap verdict and strap chips (a group only when its readings differ)
     }
 
     private void chip(String label, Object key, final Runnable act) {
@@ -342,6 +351,7 @@ public class ReadingsActivity extends Activity {
     }
 
     private boolean chipSet(Object key) {
+        if (key instanceof String && ((String) key).startsWith("L:")) return chipSet148((String) key);      // 0.148.0 L
         if ("ab".equals(key)) return f.ab;
         if ("cuff".equals(key)) return f.cuff;
         if (key instanceof Integer) return f.slots.contains(key);
@@ -368,7 +378,8 @@ public class ReadingsActivity extends Activity {
             tabV[i].setBackground(on ? round(INK, 24, 0) : null);
         }
         gridTitleView.setText(ReadingsIndex.gridTitle(f.kind).toUpperCase(Locale.UK));
-        int[][] g = ReadingsIndex.grid(items, f, rows); int mx = ReadingsIndex.max(g);
+        // was: int[][] g = ReadingsIndex.grid(items, f, rows); int mx = ReadingsIndex.max(g);      // 0.148.0 L (was)
+        int[][] g = ReadingsIndex.grid(ReadingsLib.keep(items, more), f, rows); int mx = ReadingsIndex.max(g);      // 0.148.0 L: the grid counts what the library's filters leave too
         int gc = f.kind == ReadingsIndex.ALL ? ALL_COL : KIND_COL[f.kind];
         for (int r = 0; r < cells.length; r++) for (int s = 0; s < 4; s++) {
             TextView c = cells[r][s]; int n = g[r][s]; boolean sel = f.isCell(s, rows.get(r));
@@ -383,9 +394,12 @@ public class ReadingsActivity extends Activity {
             c.setText(on ? "✓ " + base : base); c.setTextColor(on ? TEAL : INK);
             c.setBackground(on ? round(0x144EE3CB, 20, TEAL, 1.5f) : round(0x0DFFFFFF, 20, 0x14FFFFFF, 1f));
         }
-        List<ReadingsIndex.Item> shown = ReadingsIndex.apply(items, f);
+        // was: List<ReadingsIndex.Item> shown = ReadingsIndex.apply(items, f);      // 0.148.0 L (was)
+        List<ReadingsIndex.Item> shown = ReadingsIndex.apply(ReadingsLib.keep(items, more), f); shown148 = shown;      // 0.148.0 L
         countView.setText(ReadingsIndex.shownLine(shown.size(), items.size()));
-        clearView.setVisibility(f.any() ? View.VISIBLE : View.GONE);
+        // was: clearView.setVisibility(f.any() ? View.VISIBLE : View.GONE);      // 0.148.0 L (was)
+        clearView.setVisibility(f.any() || more.any() ? View.VISIBLE : View.GONE);      // 0.148.0 L
+        sendShown148.setVisibility(UxKit.research(this) && (f.any() || more.any()) && !shown.isEmpty() ? View.VISIBLE : View.GONE); sendShown148.setText("  \u00b7  Send these " + Math.min(shown.size(), ReadingsLib.SEND_MAX) + " \u203a");      // 0.148.0 L
         fillList(shown);
     }
 
@@ -403,13 +417,15 @@ public class ReadingsActivity extends Activity {
             LinearLayout dh = hrow();
             dh.addView(caps(d.label.toUpperCase(Locale.UK)), new LinearLayout.LayoutParams(0, -2, 1f));
             dh.addView(tv(String.valueOf(d.items.size()), 13, MUT, 400));
+            sendDay148(dh, d);      // 0.148.0 L: 'Send day' (Research)
             listBox.addView(dh, lp(-1, -2, 20));
-            LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setBackground(glass(this, 22)); card.setPadding(dpi(14), dpi(2), dpi(14), dpi(2));
-            for (int i = 0; i < d.items.size(); i++) {
-                if (i > 0) { View dv = new View(this); dv.setBackgroundColor(0x0FFFFFFF); card.addView(dv, new LinearLayout.LayoutParams(-1, Math.max(1, dpi(1)))); }
-                card.addView(row(d.items.get(i)), new LinearLayout.LayoutParams(-1, -2));
-            }
-            listBox.addView(card, lp(-1, -2, 8));
+            // was: LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setBackground(glass(this, 22)); card.setPadding(dpi(14), dpi(2), dpi(14), dpi(2));      // 0.148.0 L (was)
+            // was: for (int i = 0; i < d.items.size(); i++) {      // 0.148.0 L (was)
+                // was: if (i > 0) { View dv = new View(this); dv.setBackgroundColor(0x0FFFFFFF); card.addView(dv, new LinearLayout.LayoutParams(-1, Math.max(1, dpi(1)))); }      // 0.148.0 L (was)
+                // was: card.addView(row(d.items.get(i)), new LinearLayout.LayoutParams(-1, -2));      // 0.148.0 L (was)
+            // was: }      // 0.148.0 L (was)
+            // was: listBox.addView(card, lp(-1, -2, 8));      // 0.148.0 L (was)
+            dayRows148(d.items);      // 0.148.0 L: the day's readings, the lead-run readings of one sitting on one session card
         }
         if (shown.size() > limit) {
             TextView more = tv("Show " + Math.min(PAGE, shown.size() - limit) + " more (" + (shown.size() - limit) + " not shown)", 14, BLUE, 600);
@@ -428,16 +444,21 @@ public class ReadingsActivity extends Activity {
         LinearLayout mid = new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL); mid.setPadding(dpi(12), 0, dpi(8), 0);
         LinearLayout l1 = hrow();
         l1.addView(tv(it.hhmm, 16.5f, INK, 600));
+        if (!ReadingsLib.dur(it.lx.durS).isEmpty()) { TextView du = tv(ReadingsLib.dur(it.lx.durS), 12.5f, MUT, 400); LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-2, -2); dp.leftMargin = dpi(7); l1.addView(du, dp); }      // 0.148.0 L: how long it ran (m:ss)
         int bc = KIND_COL[it.kind];
         TextView badge = tv(it.code, 11.5f, bc, 600); badge.setPadding(dpi(8), dpi(3), dpi(8), dpi(3)); badge.setBackground(round(alpha(bc, 0.10f), 9, alpha(bc, 0.55f), 1f));
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.leftMargin = dpi(9); l1.addView(badge, bp);
+        badges148(l1, it);      // 0.148.0 L: TEST (his mark or LabMark on a lead run) / test? (the suggestion)
         TextView tg = tv(ReadingsIndex.NO_TAG.equals(it.tag) ? "" : it.tag, 15, INK, 400); tg.setSingleLine(true); tg.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1f); tp.leftMargin = dpi(9); l1.addView(tg, tp);
         if (isNew) l1.addView(newBadge(), newBadgeLp());
         mid.addView(l1);
         String nums = ReadingsIndex.numbersLine(it);
-        TextView l2 = tv(nums.isEmpty() ? (it.hollow() ? "Older report: open it for its numbers" : "No QTc, R or cuff stored") : keepParts(nums), 12.5f, MUT, 400); l2.setLineSpacing(0, 1.15f);
+        // was: TextView l2 = tv(nums.isEmpty() ? (it.hollow() ? "Older report: open it for its numbers" : "No QTc, R or cuff stored") : keepParts(nums), 12.5f, MUT, 400); l2.setLineSpacing(0, 1.15f);      // 0.148.0 L (was)
+        TextView l15 = tv(ReadingsLib.line2(it), 12.5f, INK, 400); l15.setLineSpacing(0, 1.15f); mid.addView(l15, lp(-1, -2, 5));      // 0.148.0 L: rhythm \u00b7 the strap's verdict \u00b7 early beats
+        String n148 = ReadingsLib.line3(it); TextView l2 = tv(n148.isEmpty() ? (it.hollow() ? "Older report: open it for its numbers" : "No QTc, R or cuff stored") : keepParts(n148), 12.5f, MUT, 400); l2.setLineSpacing(0, 1.15f);      // 0.148.0 L: + the position
         mid.addView(l2, lp(-1, -2, 5));
+        if (ReadingsLib.status(it) == ReadingsLib.SUGGESTED) { TextView sg = tv("Looks like a test run: " + it.lx.suggest + ". Press and hold to mark it.", 12, GOLD, 400); sg.setLineSpacing(0, 1.15f); mid.addView(sg, lp(-1, -2, 5)); }      // 0.148.0 L
         if (!it.leadKey.isEmpty()) {
             TextView lr = tv("Lead run " + it.code + "  ·  " + LeadText.leadName(it.leadRole) + "  ·  result  ›", 13, BLUE, 500); lr.setPadding(0, dpi(7), dpi(8), dpi(2));
             lr.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LeadSheet.openResult(ReadingsActivity.this, it.leadKey); } });
@@ -454,6 +475,7 @@ public class ReadingsActivity extends Activity {
         r.setContentDescription(ReadingsIndex.fmt("EEE d MMM", it.ts * 1000L, TimeZone.getDefault()) + " " + it.hhmm + ", " + it.code + ", " + it.tag
                 + (Double.isNaN(it.bpm) ? "" : ", " + Math.round(it.bpm) + " beats a minute") + (g == '-' ? "" : ", grade " + g) + (nums.isEmpty() ? "" : ", " + nums.replace("→", "to"))
                 + ". Tap to open the report, press and hold for more.");
+        r.setContentDescription(r.getContentDescription() + " " + ReadingsLib.line2(it) + (ReadingsLib.isTest(it) ? ". A test or lab run: not in your usual." : ""));      // 0.148.0 L
         r.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { open(it.file); } });
         r.setOnLongClickListener(new View.OnLongClickListener() { @Override public boolean onLongClick(View v) { actions(it); return true; } });
         return r;
@@ -482,6 +504,7 @@ public class ReadingsActivity extends Activity {
                 box.addView(send, lp(-1, Math.max(dpi(48), tapMin()), 8));
             }
             if (!it.leadKey.isEmpty()) box.addView(sheetBtn("Lead run " + it.code + ": result", VIOLET, new Runnable() { @Override public void run() { d.dismiss(); LeadSheet.openResult(ReadingsActivity.this, it.leadKey); } }), lp(-1, Math.max(dpi(48), tapMin()), 8));
+            actions148(box, it, d);      // 0.148.0 L: Share this reading (Research), the test mark and why
             box.addView(sheetBtn("Delete this report", ROSE, new Runnable() { @Override public void run() { d.dismiss(); askDelete(it); } }), lp(-1, Math.max(dpi(48), tapMin()), 8));
             TextView done = tv("Close", 15, MUT, 600); done.setGravity(Gravity.CENTER); done.setPadding(0, dpi(12), 0, dpi(4));
             done.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
@@ -518,7 +541,8 @@ public class ReadingsActivity extends Activity {
     static String entryLine(List<HealthModel.Reading> rs) {
         int n = rs == null ? 0 : rs.size(); long[] t = new long[n];
         for (int i = 0; i < n; i++) t[i] = rs.get(i).timeMs / 1000L;
-        return ReadingsIndex.savedLine(t, TimeZone.getDefault()) + ". Shelves by type, a time-of-day and tag grid, search; open, share or delete any reading.";
+        // was: return ReadingsIndex.savedLine(t, TimeZone.getDefault()) + ". Shelves by type, a time-of-day and tag grid, search; open, share or delete any reading.";      // 0.148.0 L (was)
+        return ReadingsIndex.savedLine(t, TimeZone.getDefault()) + ". Shelves by type, a time-of-day and tag grid, search, real or test; lead runs by session; open, share or delete any reading.";      // 0.148.0 L
     }
 
     // ------------------------------------------------------------------ small views
@@ -558,6 +582,131 @@ public class ReadingsActivity extends Activity {
         }
     }
 
+    // 0.148.0 L begin
+    // ------------------------------------------------------------------ the Readings library (0.148.0 L)
+    /** Real readings / Tests & lab / Suggested tests, with their counts (a status chip again shows every reading). Suggested only when the app suggests one. */
+    private void chipsStatus148() {
+        int[] sc = ReadingsLib.statusCounts(items);
+        for (int r = 0; r < 3; r++) {
+            final int rr = r; if (r == ReadingsLib.SUGGESTED && sc[r] == 0) continue;
+            chip(ReadingsLib.STATUS[r] + " " + sc[r], "L:st:" + r, new Runnable() { @Override public void run() { more.real(rr); } });
+        }
+    }
+
+    private void chipsGroups148() {
+        group148(ReadingsLib.values(items, ReadingsLib.POS), "L:pos:", more.pos);
+        group148(ReadingsLib.values(items, ReadingsLib.VERDICT), "L:ver:", more.verdict);
+        group148(ReadingsLib.values(items, ReadingsLib.STRAP), "L:strap:", more.strap);
+    }
+
+    private void group148(List<String> vals, String pre, final java.util.Set<String> set) {
+        if (vals.size() < 2) return;
+        for (final String v : vals) chip(pre.equals("L:strap:") ? "Strap " + v : pre.equals("L:ver:") ? "Strap: " + v : v, pre + v, new Runnable() { @Override public void run() { if (!set.remove(v)) set.add(v); } });
+    }
+
+    private boolean chipSet148(String k) {
+        if (k.startsWith("L:st:")) return more.real == Integer.parseInt(k.substring(5));
+        if (k.startsWith("L:pos:")) return more.pos.contains(k.substring(6));
+        if (k.startsWith("L:ver:")) return more.verdict.contains(k.substring(6));
+        if (k.startsWith("L:strap:")) return more.strap.contains(k.substring(8));
+        return false;
+    }
+
+    private void retain148() {
+        more.pos.retainAll(ReadingsLib.values(items, ReadingsLib.POS)); more.verdict.retainAll(ReadingsLib.values(items, ReadingsLib.VERDICT)); more.strap.retainAll(ReadingsLib.values(items, ReadingsLib.STRAP));
+    }
+
+    /** 'Send these' beside 'n of N shown': the readings the filters show, as one zip (Research). */
+    private TextView sendShownView148() {
+        TextView v = tv("", 13.5f, TEAL, 600); v.setPadding(0, dpi(6), dpi(12), dpi(6)); v.setVisibility(View.GONE);
+        v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { askSend148(new ArrayList<ReadingsIndex.Item>(shown148), "the " + shown148.size() + " reading" + (shown148.size() == 1 ? "" : "s") + " these filters show"); } });
+        return v;
+    }
+
+    /** 'Send day' at the end of a day's header (Research): that day's readings as the filters show them. */
+    private void sendDay148(LinearLayout dh, final ReadingsIndex.Day d) {
+        if (!UxKit.research(this)) return;
+        TextView s = tv("Send day \u203a", 12.5f, TEAL, 600); s.setPadding(dpi(12), dpi(6), 0, dpi(6)); s.setMinHeight(tapMin());
+        s.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { askSend148(new ArrayList<ReadingsIndex.Item>(d.items), d.label.replace("Today \u00b7 ", "today, ").replace("Yesterday \u00b7 ", "yesterday, ")); } });
+        dh.addView(s);
+    }
+
+    private void askSend148(final List<ReadingsIndex.Item> chosen, String what) {
+        if (chosen.isEmpty()) return;
+        List<ReadingsIndex.Item> c = ReadingsLib.capped(chosen); int cut = chosen.size() - c.size();
+        new AlertDialog.Builder(this).setTitle("Send " + c.size() + " reading" + (c.size() == 1 ? "" : "s") + " as one zip?")
+                .setMessage("From " + what + ". One folder per reading (each the reading's Full pull, a lead session's readings together with every strap's packets), a list of them all (00_MANIFEST.csv) and a README. "
+                        + "The raw device-info frames that can hold the strap serial are left out. About 5 MB and 20 seconds a reading." + (cut > 0 ? "\n\nThe " + cut + " oldest wait for another zip (" + ReadingsLib.SEND_MAX + " at most)." : ""))
+                .setPositiveButton("Send", (dd, w) -> RunsZip.send(this, chosen)).setNegativeButton("Cancel", null).show();
+    }
+
+    /** A day's rows: ordinary and lab readings in one glass card (runs of them), each lead session on its own card. */
+    private void dayRows148(List<ReadingsIndex.Item> day) {
+        LinearLayout card = null; int inCard = 0;
+        for (Object o : ReadingsLib.rows(day)) {
+            if (o instanceof ReadingsLib.Session) { card = null; listBox.addView(sessionCard148((ReadingsLib.Session) o), lp(-1, -2, 8)); continue; }
+            if (card == null) { card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setBackground(glass(this, 22)); card.setPadding(dpi(14), dpi(2), dpi(14), dpi(2)); listBox.addView(card, lp(-1, -2, 8)); inCard = 0; }
+            if (inCard++ > 0) { View dv = new View(this); dv.setBackgroundColor(0x0FFFFFFF); card.addView(dv, new LinearLayout.LayoutParams(-1, Math.max(1, dpi(1)))); }
+            card.addView(row((ReadingsIndex.Item) o), new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    /** ONE card for the lead-run readings of one sitting: the header (runs, time span, devices), then per run (in the order of the sitting) its row and every strap's numbers and the H10. */
+    private View sessionCard148(ReadingsLib.Session s) {
+        LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setBackground(round(alpha(VIOLET, 0.06f), 22, alpha(VIOLET, 0.45f), 1f)); card.setPadding(dpi(14), dpi(12), dpi(14), dpi(4));
+        LinearLayout hd = hrow();
+        String span = ReadingsIndex.fmt("HH:mm", s.from() * 1000L, TimeZone.getDefault()) + (s.runs.size() > 1 ? "\u2013" + ReadingsIndex.fmt("HH:mm", s.to() * 1000L, TimeZone.getDefault()) : "");
+        hd.addView(caps("Lead session \u00b7 " + s.runs.size() + (s.runs.size() == 1 ? " run" : " runs") + " \u00b7 " + span), new LinearLayout.LayoutParams(0, -2, 1f));
+        hd.addView(tv(s.devices(), 12.5f, VIOLET, 600));
+        card.addView(hd);
+        card.addView(tv(s.codes(), 12.5f, MUT, 400), lp(-1, -2, 4));
+        for (ReadingsIndex.Item it : s.runs) {
+            View dv = new View(this); dv.setBackgroundColor(0x14FFFFFF); card.addView(dv, lp(-1, Math.max(1, dpi(1)), 8));
+            card.addView(row(it), new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dpi(22), 0, 0, dpi(10));
+            if (it.lx.pkts.isEmpty()) box.addView(tv("No strap packets of this run on this phone (they are kept for the newest " + LeadStore.KEEP + ").", 12, MUT, 400));
+            for (ReadingsLib.Pkt p : it.lx.pkts) { TextView pl = tv(ReadingsLib.pktLine(p), 12, INK, 400); pl.setLineSpacing(0, 1.15f); box.addView(pl, lp(-1, -2, 3)); }
+            if (it.lx.h10) box.addView(tv("H10: recorded beside this run (its file goes with the run's pull)", 12, INK, 400), lp(-1, -2, 3));
+            card.addView(box);
+        }
+        card.setContentDescription("Lead session, " + s.runs.size() + " runs, " + s.codes() + ", devices " + s.devices());
+        return card;
+    }
+
+    /** TEST: a lead or ordinary reading that is a test (his mark, or LabMark on a reading the Lab shelf does not hold); test?: the app's suggestion. */
+    private void badges148(LinearLayout l1, ReadingsIndex.Item it) {
+        int st = ReadingsLib.status(it);
+        boolean shelfSays = it.kind == ReadingsIndex.LAB && !ReadingsLib.TEST_ON.equals(it.lx.userTest);      // the LAB badge already says it
+        if (st == ReadingsLib.REAL || shelfSays) return;
+        boolean sug = st == ReadingsLib.SUGGESTED; int c = sug ? GOLD : BLUE;
+        TextView b = tv(sug ? "test?" : "TEST", 11, c, 600); b.setPadding(dpi(7), dpi(3), dpi(7), dpi(3)); b.setBackground(round(sug ? 0 : alpha(c, 0.10f), 9, alpha(c, 0.6f), 1f));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.leftMargin = dpi(6); l1.addView(b, p);
+    }
+
+    /** The press-and-hold sheet's library part: Share this reading (Research), why it is (not) a test, and the mark. */
+    private void actions148(LinearLayout box, final ReadingsIndex.Item it, final Dialog d) {
+        int h = Math.max(dpi(48), tapMin());
+        if (UxKit.research(this)) box.addView(sheetBtn("Share this reading (page + data zip)", TEAL, new Runnable() { @Override public void run() { d.dismiss(); RunsZip.shareOne(ReadingsActivity.this, it); } }), lp(-1, h, 8));
+        boolean mine = ReadingsLib.TEST_ON.equals(it.lx.userTest);
+        String why = ReadingsLib.testWhy(it);
+        if (!why.isEmpty() && !mine) { TextView w = tv(why + ". It never counts toward your usual ranges or Trends.", 12.5f, MUT, 400); w.setLineSpacing(0, 1.15f); box.addView(w, lp(-1, -2, 10)); return; }
+        if (!mine && !it.lx.suggest.isEmpty()) { TextView w = tv("The app suggests a test run: " + it.lx.suggest + ".", 12.5f, GOLD, 400); w.setLineSpacing(0, 1.15f); box.addView(w, lp(-1, -2, 10)); }
+        box.addView(sheetBtn(mine ? "Take the test mark off (a real reading)" : "Mark as test or lab run", mine ? GREEN : GOLD, new Runnable() { @Override public void run() { d.dismiss(); mark148(it, !ReadingsLib.TEST_ON.equals(it.lx.userTest)); } }), lp(-1, h, 8));
+    }
+
+    /** Writes the mark on a worker thread (one appended reading note), then reads the list again. */
+    private void mark148(final ReadingsIndex.Item it, final boolean on) {
+        final File dir = getExternalFilesDir(null); if (dir == null) return;
+        new Thread(new Runnable() { @Override public void run() {
+            try { ReadingsLib.markTest(dir, it.ts, on); } catch (Throwable ignored) { }
+            ui.post(new Runnable() { @Override public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(ReadingsActivity.this, on ? "Marked as a test or lab run: it no longer counts toward your usual ranges or Trends." : "Test mark taken off: it counts as a real reading again.", Toast.LENGTH_LONG).show();
+                reload();
+            } });
+        } }, "readings-mark").start();
+    }
+    // 0.148.0 L end
     private int dpi(float v) { return Math.round(dp(this, v)); }
     private int tapMin() { return UxKit.bigTaps(this) ? dpi(54) : 0; }
     private TextView tv(String s, float sp, int color, int weight) {

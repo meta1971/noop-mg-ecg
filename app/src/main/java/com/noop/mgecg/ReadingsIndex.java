@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (L) Item.lx: the Readings library's fields of a row (ReadingsLib.Ex: duration, the strap's verdict, early beats, his test mark, LabMark's reason, the app's suggestion, the lead run's packets, H10); stamp() adds their words to the search text. Every other rule unchanged.
 // FILE VERSION 0.147.0 (19 Dec 2026): (M1) an ordinary reading that LabMark keeps out of his usual (lab / rig blocks, subject D on strap B, straps B / C before 21 Nov; stamp() on this app's copy, markLab147() with the reading's Baseline numbers for the test-signal rule too) goes to the Lab shelf with the badge LAB; the reason joins the search text.
 // FILE VERSION 0.147.0 (19 Dec 2026): (B1, X1) kindOf: run notes H / I / X are Lab runs (badge LAB H / I / X).
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): NEW. The pure logic of the Readings page (ReadingsActivity): one row per saved reading (Item), the three shelves (Ordinary / Lead runs /
@@ -71,6 +72,7 @@ final class ReadingsIndex {
         String cuffBefore = "", cuffAfter = "";                              // "124/78" from the notes bp_before / bp_after
         String leadKey = "", leadRole = "";                                  // this copy's packet of the run (opens its result card), "" when none
         String labWhy = "";      // 0.147.0 M1: why LabMark put this reading on the Lab shelf ("" = it did not)
+        final ReadingsLib.Ex lx = new ReadingsLib.Ex();      // 0.148.0 L: the library's fields (ReadingsLib.fill, before stamp())
         // set by stamp()
         int slot = NIGHT; long localDay; String hhmm = "", hay = "";
 
@@ -107,6 +109,7 @@ final class ReadingsIndex {
         add(b, it.code); add(b, it.kind == LEAD ? "lead run" : it.kind == LAB ? "lab" : "ordinary"); add(b, it.run); add(b, it.tag); add(b, it.where); add(b, it.pos);
         add(b, it.rhythm); add(b, it.sum1); add(b, it.gradeLetter() == '-' ? "" : "grade " + it.gradeLetter());
         add(b, it.labWhy);      // 0.147.0 M1
+        add(b, ReadingsLib.hay(it));      // 0.148.0 L: real / test / suggested, the strap's verdict, strap, early beats, session, H10, the suggestion
         if (it.cuff()) add(b, "cuff " + it.cuffBefore + " " + it.cuffAfter);
         add(b, SLOT[it.slot]); add(b, it.hhmm);
         add(b, fmt("EEE d MMM yyyy", ms, tz)); add(b, fmt("EEEE d MMMM yyyy", ms, tz)); add(b, fmt("dd/MM/yyyy", ms, tz)); add(b, fmt("yyyy-MM-dd", ms, tz));

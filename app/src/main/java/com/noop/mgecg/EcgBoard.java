@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (B) the strap's category from a history row is shown re-derived from code + byte 27 (MainActivity.historyCategory148).
 // FILE VERSION 0.97.0 (28 Nov 2026): NEW. The ECG pieces of mockup boards 16 to 19, built on the data the app already keeps for a saved reading: a light copy of one reading (Lite: a 10 s stretch of the strip,
 // the beat gaps, the average beat, the report's own words from its meta tags, the strap's own verdict from the ECG history), the strip view with R-R labels and the quality ribbon, the beat disc (one dot per beat),
 // the average-beat view and the 24 hour heart-rate line with the ECG readings pinned on it. Display only: nothing here writes a report, a file or a setting, and nothing touches the live capture.
@@ -96,7 +97,8 @@ final class EcgBoard {
             for (int i = arr.length() - 1; i >= 0; i--) {
                 org.json.JSONObject o = arr.optJSONObject(i);
                 if (o == null || l.unix <= 0 || Math.abs(o.optLong("start") - l.unix) > 20L) continue;
-                if (o.has("code")) { l.strapCode = o.optInt("code", -1); l.strapCat = o.optString("category", null); }
+                // was: if (o.has("code")) { l.strapCode = o.optInt("code", -1); l.strapCat = o.optString("category", null); }      // 0.148.0 B (was)
+                if (o.has("code")) { l.strapCode = o.optInt("code", -1); l.strapCat = MainActivity.historyCategory148(o.optString("category", null), o.has("avgHr") && o.has("liveHr"), l.strapCode, o.optInt("avgHr")); }      // 0.148.0 B: shown from code + byte 27 when both bytes are stored (row not rewritten)
                 org.json.JSONObject sd = o.optJSONObject("stored");
                 if (sd != null && sd.optDouble("qtMs", 0.0) > 0.0) l.qtMs = sd.optDouble("qtMs");
                 break;

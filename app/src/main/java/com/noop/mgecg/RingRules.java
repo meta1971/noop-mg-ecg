@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (D) recoveryRule() reads 'v2.1' (the HRV part's new number): the export's recovery cache misses an older entry and its label says which rule.
 // FILE VERSION 0.126.0 (9 Dec 2026): NEW shown(): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): NEW. The ring rules in ONE place: the level cut-offs of Recovery (67 / 34) and Fatigue (30 / 60), the Research switch that puts
 //   Recovery back on its version 1 rule for a while, and the one flag that makes stress version 3 (StressV3, per minute) drive the Stress ring, its page and Fatigue's day stress.
@@ -31,5 +32,6 @@ final class RingRules {
         try { recoveryV1 = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(K_REC_V1, false); } catch (Throwable ignored) { }
     }
 
-    static String recoveryRule() { return recoveryV1 ? "v1" : "v2"; }
+    // was: static String recoveryRule() { return recoveryV1 ? "v1" : "v2"; }      // 0.148.0 D (was)
+    static String recoveryRule() { return recoveryV1 ? "v1" : "v2.1"; }      // 0.148.0 D: Recovery v2 with the HRV part 0.6 last night + 0.4 the 7-night balance (the export cache SummaryExport export_night.rec misses a pre-update entry; mg_nights.csv recovery_rule reads v2.1)
 }

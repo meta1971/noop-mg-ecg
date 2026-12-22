@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (U2) REVIEW149 SHOULD-1: twoChecks149 prints 'MG Heart's own beat-timing check: not judged on this reading.' for the word 'Not judged' (no 'N beat gaps judged' count). (U4) REVIEW149 NIT-3: the neutral AF line says '51 to 150 bpm', as its rule; NIT-9: oneLine's javadoc back above oneLine. Text only.
+// FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D7 / D1: when MG Heart's own AF-like check disagrees with the strap's classified result, or comes at a heart rate outside 50-150 bpm, the headline is neutral and amber, not red (neutral149; the kind, and so every count, unchanged); the strap's own possible AFib keeps its words and red; twoChecks149: the two labelled rhythm lines for the clinician pages.
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) the AF-like / mixed detail adds WHOOP's 'talk to your doctor' line only when the strap itself says possible AFib (S_AF); when the strap's HR byte reads more than 10 bpm above our ECG's (result 4 / 5) one sentence says it probably over-counted and what our analysis reads (FIX ROUND F5).
 // FILE VERSION 0.147.0 (19 Dec 2026): (TN) 'strap' for the device in every shown sentence ('band' kept only for a usual range); result 1 to 6 at a heart rate WHOOP shows as unreadable says so (audit text S14). (S9) low-amplitude tip: pressing harder does not help, small beats are common before evening. (C10) no mains-cable tip.
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 5): the band classifies AF only at 50 to 150 bpm (WHOOP's FDA clearance K243236; StrapVerdict: code 4 or 5 at 151-200 bpm =
 //   "High heart rate"): such a result reads "fast heart rate, AF not assessed at this rate" (was "fast heart rate, no AF pattern"), does not count as agreeing with the app's Regular,
@@ -65,6 +68,7 @@ final class RhythmStatement {
         int usableS = -1, totalS = -1;   // clean and recorded seconds
         int intervals = -1;              // clean beat gaps the timing judged (Result.intervals)
         double appHr = Double.NaN;       // EcgReport.reportHr(r)
+        double ecgHr148 = Double.NaN;    // 0.148.0 C: FIX ROUND F5: r.hr, the heart rate ECG_STRAP_OVERCOUNT compares with byte 27 (NaN = not known: no over-count sentence)
     }
 
     static final class Statement {
@@ -76,10 +80,13 @@ final class RhythmStatement {
         List<String> tips = new ArrayList<String>();     // what fixes it next time
         String safety = SAFETY;
         boolean strapAfNotAssessed;      // 0.122.0: band code 4 or 5 above 150 bpm: a fast rate, AF not assessed (WHOOP classifies AF at 50-150 bpm)
+        boolean neutral149;              // 0.149.0 P: MG Heart's AF-like word that the strap's result contradicts, or at a rate outside 50-150 bpm: neutral words, amber (the kind stays AF_LIKE)
+        Input in149;                     // 0.149.0 P: the input it was made from (the two labelled lines of the clinician pages)
         boolean judged() { return kind != NOT_JUDGED; }
         boolean afLike() { return kind == AF_LIKE; }
         boolean irregular() { return kind == AF_LIKE || kind == EARLY_BEATS || kind == UNEVEN || kind == MIXED; }
-        String colour() { return kind == AF_LIKE ? "red" : kind == REGULAR ? "green" : kind == NOT_JUDGED ? "grey" : "amber"; }
+        // was: String colour() { return kind == AF_LIKE ? "red" : kind == REGULAR ? "green" : kind == NOT_JUDGED ? "grey" : "amber"; }      // 0.149.0 P (was)
+        String colour() { return kind == AF_LIKE && !neutral149 ? "red" : kind == REGULAR ? "green" : kind == NOT_JUDGED ? "grey" : "amber"; }      // 0.149.0 P: a neutral AF-like statement is amber
     }
 
     // ------------------------------------------------------------------ classes
@@ -202,6 +209,24 @@ final class RhythmStatement {
                 s.headline = "Rhythm not judged" + rt;
                 s.detail = s.why.isEmpty() ? "Neither check could judge the rhythm on this reading." : "Neither check could judge the rhythm: " + join(s.why) + ".";
         }
+        // 0.149.0 P begin
+        s.in149 = in;
+        if (s.kind == AF_LIKE && ac == A_AF && sc != S_AF) {      // DOCREPORT D7: MG Heart's research word, not the strap's
+            boolean outBand = !Double.isNaN(in.appHr) && in.appHr > 0 && (in.appHr >= 151 || in.appHr <= 50);
+            boolean disagree = sc == S_REGULAR || sc == S_FAST || sc == S_SLOW;
+            String strapSaid = sc == S_REGULAR ? "sinus rhythm" : strapWords(sc, s.strapAfNotAssessed);
+            if (outBand) {
+                s.neutral149 = true; s.headline = "Uneven beat gaps; AF not judged at this heart rate" + rt;
+                // was: s.detail = "MG Heart's own check: uneven beat gaps; AF not judged at this heart rate (cleared ECG apps judge AF only at 50 to 150 bpm)." + (disagree ? " The strap's own check called it " + strapSaid + "." : "");      // 0.150.0 U4 (was)
+                s.detail = "MG Heart's own check: uneven beat gaps; AF not judged at this heart rate (cleared ECG apps judge AF only at 51 to 150 bpm)." + (disagree ? " The strap's own check called it " + strapSaid + "." : "");      // 0.150.0 U4 (REVIEW149 NIT-3): 51 to 150 bpm, as the rule above (50 bpm or less is out of band, as WHOOP's low heart rate)
+            } else if (disagree) {
+                s.neutral149 = true; s.headline = "The two checks disagree" + rt;
+                s.detail = "MG Heart's research check saw uneven beat gaps of the kind seen with AF; the strap's own check called it " + strapSaid + ". Please judge from the strip.";
+            }
+        }
+        // 0.149.0 P end
+        if (sc == S_AF) s.detail += " " + StrapWords.DOCTOR_AF;      // 0.148.0 C: W10, the IFU's line only when the strap itself says possible AFib (result 4 in its AF band)
+        { String oc = StrapWords.overCountSay(in.strapCode, in.strapHr, in.ecgHr148, in.appWord); if (oc != null) s.detail += " " + oc; }      // 0.148.0 C: FIX ROUND F5 (coordinator): when ECG_STRAP_OVERCOUNT fires (same HR as the log line, r.hr), what our ECG read (the doctor line stays)
         confidence(s, in, sc, ac);
         return s;
     }
@@ -270,7 +295,31 @@ final class RhythmStatement {
         return b.toString();
     }
 
-    /** One line for a list row: "Regular rhythm. Confidence high (clean signal and both checks agree)." */
+    // was: /** One line for a list row: "Regular rhythm. Confidence high (clean signal and both checks agree)." */      // 0.150.0 U4 (was)
+    // 0.149.0 P begin
+    /** 0.149.0 (P1, DOCREPORT D1): the two separately labelled rhythm lines of the clinician pages, {strap's own result, MG Heart's own beat-timing check, summary}. The strap's words are
+     *  StrapWords.label (the IFU wording), with its heart rate byte and its code. Pure; null input -> 'none saved' / 'not judged'. */
+    static String[] twoChecks149(Statement s) {
+        Input in = s == null ? null : s.in149;
+        int code = in == null ? -1 : in.strapCode, hr = in == null ? -1 : in.strapHr;
+        String strap = code <= 0 ? "Strap's own result: none saved for this reading." : "Strap's own result: " + StrapWords.label(code, Math.max(0, hr)) + (hr > 0 ? ", " + hr + " bpm" : "") + " (result code " + code + ").";
+        String w = in == null || in.appWord == null ? "" : in.appWord.trim();
+        int n = in == null ? -1 : in.intervals;
+        // was: String app = w.isEmpty() || w.equals("-") ? "MG Heart's own beat-timing check: not judged on this reading." : "MG Heart's own beat-timing check: " + w + (n > 0 ? " (" + n + (appClass(w) == A_REGULAR ? " even beat gaps)" : " beat gaps judged)") : "") + ".";      // 0.150.0 U2 (was)
+        String app = w.isEmpty() || w.equals("-") || w.toLowerCase(Locale.UK).startsWith("not judged") ? "MG Heart's own beat-timing check: not judged on this reading." : "MG Heart's own beat-timing check: " + w + (n > 0 ? " (" + n + (appClass(w) == A_REGULAR ? " even beat gaps)" : " beat gaps judged)") : "") + ".";      // 0.150.0 U2 (REVIEW149 SHOULD-1): the word 'Not judged' carries no 'N beat gaps judged' count (128 of 600 stored readings read 'Not judged (664 beat gaps judged).')
+        String sum;
+        if (s == null) sum = "";
+        else if (s.kind == REGULAR && s.strapClass == S_REGULAR && s.appClass == A_REGULAR) sum = "Summary: regular rhythm; the two checks agree.";
+        else if (s.neutral149 && s.headline.startsWith("The two checks disagree")) sum = "Summary: the two checks disagree. " + s.detail;
+        else sum = "Summary: " + s.headline.substring(0, 1).toLowerCase(Locale.UK) + s.headline.substring(1) + ".";
+        return new String[] { strap, app, sum };
+    }
+    /** DOCREPORT D1: what each line rests on (doctor page and Pro PDF), and its footnote (after 21 CFR 870.2345(b)(5)(ii)). */
+    static final String STRAP_NOTE149 = "This is the strap's built-in classification, read with its heart rate the way WHOOP's app reads it. WHOOP's ECG feature is FDA-cleared (K243236); MG Heart is not WHOOP's app and is not cleared.";
+    static final String APP_NOTE149 = "This is research software. Its rhythm model was tested on a public database (PhysioNet/CinC 2017: sensitivity 95 %, specificity 99.5 % on the recordings it judged) and has never been tested on AF recorded by a WHOOP strap.";
+    static final String NOT_TESTED149 = "Not tested: pacemakers, other known arrhythmias, people under 22 (WHOOP's limits for its own feature), readings taken while moving.";
+    // 0.149.0 P end
+    /** One line for a list row: "Regular rhythm. Confidence high (clean signal and both checks agree)." */      // 0.150.0 U4 (REVIEW149 NIT-9): the javadoc back above its method
     static String oneLine(Statement s) {
         return s.headline + ". Confidence " + s.confidence + (s.confidenceWhy.isEmpty() ? "" : " (" + s.confidenceWhy + ")") + ".";
     }

@@ -8,6 +8,7 @@ package com.noop.mgecg;
 // A beat that could not be evaluated (NaN) ends a run. MIN_EVAL = 20 and the use of the beats that feed the estimate for the live breathing guard are GUESSES, not measured.
 // NOT measured on a real recording with this code: the 327 numbers came from the H10 finder (ecg46), which disagrees with the finder used here (330.4, Spearman 0.393).
 // Pure Java (no Android), tested off the phone.
+// FILE VERSION 0.150.0 (22 Dec 2026): (R1) the stored-reading gate (checkBeats, both detector passes) scaled with the reading's length: the 5 % share rule blocks only when at least SHARE_MIN_ODD = 3 beats are odd (ALGOAF option 1), so a reading of 20-40 judged beats is no longer blocked by 1 or 2 isolated odd beats (from 41 beats on the 5 % rule already needs 3); the 3-in-a-row rule and the live breathing guard (checkLast) are unchanged.
 
 import java.util.List;
 
@@ -16,6 +17,14 @@ final class ShapeGate {
 
     static final int WINDOW = 129, RUN = 3, MIN_EVAL = 20;
     static final double ODD_CORR = 0.85;
+    // 0.150.0 R1 begin
+    /** 0.150.0 R1 (ALGOAF option 1, set a priori, not tuned): the share rule of the stored-reading gate needs at least this many odd beats. 5 % of a 30-beat reading is 2 beats, so two
+     *  isolated odd beats blocked the rhythm word of a short reading (ALGOAF: the shape gate left 7.0 % of CinC AF and 9.3 % of normal records unclassified; with the gate set aside on blocked
+     *  records AF found +3.0 points on CinC, +3.1 on afdb, 0 new AF-like among 127 blocked normals). From 41 judged beats on, 5 % already means 3 odd beats or more: no change there. */
+    static final int SHARE_MIN_ODD = 3;
+    /** 0.150.0 R1: true = checkBeats (the stored-reading rhythm gate) uses the scaled share rule; the live breathing guard (checkLast) never does. */
+    static final boolean SCALED_150 = true;
+    // 0.150.0 R1 end
 
     static final class Result {
         int evaluated, odd, longestRun;
@@ -24,7 +33,10 @@ final class ShapeGate {
     }
 
     /** corr[0..n): correlation of each beat with the median beat, NaN = not evaluated; only the last WINDOW entries count. */
-    static Result checkCorr(double[] corr, int n) {
+    // was: static Result checkCorr(double[] corr, int n) {      // 0.150.0 R1 (was)
+    static Result checkCorr(double[] corr, int n) { return checkCorr(corr, n, false); }      // 0.150.0 R1: the unscaled rule (live breathing guard, checkLast)
+    /** 0.150.0 R1: scaled = the share rule needs at least SHARE_MIN_ODD odd beats (checkBeats); false = the rule as before. */      // 0.150.0 R1
+    static Result checkCorr(double[] corr, int n, boolean scaled) {      // 0.150.0 R1
         Result r = new Result();
         int from = Math.max(0, n - WINDOW), run = 0;
         for (int i = from; i < n; i++) {
@@ -35,7 +47,8 @@ final class ShapeGate {
         }
         r.evaluable = r.evaluated >= MIN_EVAL;
         if (!r.evaluable) return r;
-        boolean byRun = r.longestRun >= RUN, byShare = r.odd * 20 >= r.evaluated;       // 5 % or more, in integers
+        // was: boolean byRun = r.longestRun >= RUN, byShare = r.odd * 20 >= r.evaluated;       // 5 % or more, in integers      // 0.150.0 R1 (was)
+        boolean byRun = r.longestRun >= RUN, byShare = r.odd * 20 >= r.evaluated && (!scaled || r.odd >= SHARE_MIN_ODD);       // 5 % or more, in integers; 0.150.0 R1: scaled = at least 3 odd beats      // 0.150.0 R1
         r.blocked = byRun || byShare;
         if (r.blocked) r.why = r.odd + " of the last " + r.evaluated + " beats had an odd shape"
                 + (r.longestRun >= 2 ? " (longest run " + r.longestRun + ")" : "");
@@ -67,6 +80,7 @@ final class ShapeGate {
             double[] w = beats.get(from + g);
             c[g] = w.length == len ? EcgR16Analyzer.pearson(w, 0, tpl) : Double.NaN;
         }
-        return checkCorr(c, m);
+        // was: return checkCorr(c, m);      // 0.150.0 R1 (was)
+        return checkCorr(c, m, SCALED_150);      // 0.150.0 R1: the stored-reading gate, scaled with the reading's length
     }
 }

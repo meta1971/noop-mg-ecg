@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (L) save148: a package entry to the page's own save (Download/MGreports, pending until complete) for the Readings page's Share this reading (RunsZip). The page itself is unchanged.
 // FILE VERSION 0.117.0 (6 Dec 2026): B3 (plan117 F5 PDF part): make(a, report, share): share = after saving, the share sheet ("Share the ECG page": ACTION_SEND, application/pdf, the content Uri with a
 // read grant and ClipData; ProReportMaker.handOver) instead of opening it; make(a, report) = share false. In Simple mode (UxKit.research false) a failure says only "The PDF could not be made; the report
 // itself is safe."; Research mode keeps the reason. The page itself (OnePage) now reads the wear position from the reading's notes.
@@ -62,6 +63,7 @@ final class ReadingPdf {
         } }, "reading-pdf").start();
     }
 
+    static Uri save148(Activity a, String name, ProPdfAndroid pen) throws Exception { return save(a, name, pen); }      // 0.148.0 L: the Readings page's Share this reading saves its page the same way (Download/MGreports)
     private static Uri save(Activity a, String name, ProPdfAndroid pen) throws Exception {
         ContentResolver cr = a.getContentResolver(); ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name); v.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf"); v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/" + ProReportMaker.FOLDER + "/"); v.put(MediaStore.MediaColumns.IS_PENDING, 1);

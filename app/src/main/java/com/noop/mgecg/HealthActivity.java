@@ -1,5 +1,12 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (U4) REVIEW149 NIT-1: two comments no longer say the opening screen shows once per process (since f2c8345 it shows on every launcher cold start). Comments only.
+// FILE VERSION 0.149.0 (21 Dec 2026): (U) on a night without the chest strap (STAGER2) the sleep detail says, under the stages, where the stages and the sleep start come from (Stager2Night.userLine), the stage card's note is STAGER2's (with the dataset credits) instead of V3's, and the Research rows add the minutes the onset frame credited. Display only.
+// FILE VERSION 0.148.0 (21 Dec 2026): (K) FIX ROUND ring text (coordinator's decision): under the Today rings, 'Trends ring: two or more at once is the stronger sign.' (TrendChange.RING_TWO); display only, the ring's rule unchanged.
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) (N3, agent NORMSBODY) the Rest page's Efficiency row gets SleepNight.EFF_NOTE under it. Text only.
+// FILE VERSION 0.148.0 (21 Dec 2026): (E) Today: an optional 'How do you feel? 1-5' card under the Morning brief, once a morning (04:00-12:00), 'Not now' hides it until tomorrow (MorningFeel; one events row per tap).
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) the ECG board's 'THE STRAP SAYS' shows the stored key in StrapWords.displayKey words (keys unchanged).
+// FILE VERSION 0.149.0 (21 Dec 2026): (W) the opening screen: on every cold start of Today from the launcher icon (MainActivity notes it; coordinator 22 Dec: no once-a-process gate), a full-screen overlay over the loading Today for about 2 s: the ECG ring's own glowing sphere (SphereRing, gold) pulsing once a beat at the latest night resting heart rate, the latest reading's average beat round its rim as EcgRing draws it, the app's label, a greeting by the hour and one line from stored data (last night's recovery words, else the last ECG reading's date); a tap skips it; static 0.8 s when animations are off; switch You > Settings > Display > 'Opening screen' (prefs ux, default on). Reads only (HealthActivity.Opening, OpeningTest).
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL N2, REVIEW-FINAL, 20 Dec) the grey band's row reads 'Estimate (lock lost)' (HealthModel.EST_BAND_*).
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-8, REVIEW-CODE-2, 20 Dec) when every heart-rate second of the 24 h was left out (no trusted low / average / high), the Heart page 'Last 24 hours' row and Today's 24-h strip show a dash with the left-out note (HealthModel.allLeftOut) instead of vanishing.
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL ZONE, main-session decision, 20 Dec) WHERE THE TIME WAS SPENT: the trusted zone bar is followed by the left-out time as its own grey band, with a row 'Estimate (lock lost)' and a line giving that time by zone at the walking-corrected heart rate (zoneBar147 / estBand147; HealthViews.ZoneBarView unchanged). Display only.
@@ -239,6 +246,8 @@ public class HealthActivity extends Activity {
             syncRange = hs.syncRange; syncBattery = hs.syncBattery; syncSub = hs.syncSub;
         }
         render();
+        openingMaybe149(root, b == null, askRing < 0 && !getIntent().hasExtra("tab"), hs);      // 0.149.0 W: the opening screen over the Today just drawn (every launcher cold start, switch on); never delays or blocks Today      // 0.150.0 U4 (REVIEW149 NIT-1): 'once per process' dropped (every launcher cold start since f2c8345); the was-line follows so the line after render() stays this call
+        // was: openingMaybe149(root, b == null, askRing < 0 && !getIntent().hasExtra("tab"), hs);      // 0.149.0 W: the opening screen over the Today just drawn (launcher cold start only, once per process, switch on); never delays or blocks Today      // 0.150.0 U4 (was)
         ui.post(new Runnable() { @Override public void run() { StartupClock.healthPaint(); } });      // after the first layout pass
     }
 
@@ -713,7 +722,8 @@ public class HealthActivity extends Activity {
     }
 
     private View displayCard() {
-        NavG dg = navGroup("settings", "display", "Display", "Text size, brighter text, bigger tap targets");      // 0.67.0: a drop-down group like the rest
+        // was: NavG dg = navGroup("settings", "display", "Display", "Text size, brighter text, bigger tap targets");      // 0.67.0: a drop-down group like the rest      // 0.149.0 W (was)
+        NavG dg = navGroup("settings", "display", "Display", "Text size, brighter text, bigger tap targets, opening screen");      // 0.67.0: a drop-down group like the rest      // 0.149.0 W: the group names the new switch
         LinearLayout c = dg.body;
         final SharedPreferences up = UxKit.sp(this);
         final TextView sv = tv(UxLogic.stepName(UxKit.textStep(this)), 14, BLUE, 600);
@@ -725,7 +735,9 @@ public class HealthActivity extends Activity {
         } }), lp(-1, dpi(52), 6));
         c.addView(uxToggle("Brighter secondary text", "contrast"), lp(-1, dpi(52), 0));
         c.addView(uxToggle("Bigger tap targets", "big_taps"), lp(-1, dpi(52), 0));
-        TextView n = tv("Text size applies to Today, Heart, ECG list, Rest, You and the wellbeing page. The live ECG reading screen keeps its own sizes.", 11, MUT, 400);
+        c.addView(toggleRow("Opening screen", up, Opening.KEY, true), lp(-1, dpi(52), 0));      // 0.149.0 W: on by default (prefs ux, key opening); off = Today opens straight away
+        // was: TextView n = tv("Text size applies to Today, Heart, ECG list, Rest, You and the wellbeing page. The live ECG reading screen keeps its own sizes.", 11, MUT, 400);      // 0.149.0 W (was)
+        TextView n = tv("Text size applies to Today, Heart, ECG list, Rest, You and the wellbeing page. The live ECG reading screen keeps its own sizes. " + Opening.NOTE, 11, MUT, 400);      // 0.149.0 W: one sentence on the opening screen
         n.setLineSpacing(0, 1.2f);
         c.addView(n, lp(-2, -2, 6));
         return dg.card;
@@ -957,6 +969,26 @@ public class HealthActivity extends Activity {
         return c;
     }
 
+    // 0.148.0 E begin
+    /** 0.148.0 (E): the morning feel card: five buttons 1-5 and 'Not now'. A tap saves one events row (MorningFeel.save) and the card says thanks; 'Not now' hides it until tomorrow. */
+    private View feelCard148() {
+        final LinearLayout c = card(16);
+        c.addView(caps("HOW DO YOU FEEL? \u00b7 OPTIONAL"));
+        final TextView q = tv(MorningFeel.QUESTION, 16, INK, 400); q.setPadding(0, dpi(8), 0, 0); c.addView(q);
+        final LinearLayout row = hrow(); row.setPadding(0, dpi(10), 0, 0);
+        final TextView later = tv("Not now", 12, BLUE, 400); later.setPadding(0, dpi(8), 0, 0);      // FIX ROUND NIT-7 (REVIEW148C): made before the chips, hidden after a rating
+        for (int i = MorningFeel.MIN; i <= MorningFeel.MAX; i++) {
+            final int v = i; TextView b = chip(String.valueOf(i), 0); b.setGravity(Gravity.CENTER);
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { MorningFeel.save(HealthActivity.this, v); row.setVisibility(View.GONE); later.setVisibility(View.GONE); q.setText("Saved: " + v + " of 5 (" + MorningFeel.WORDS[v] + "). Trends shows it beside your recovery."); } });
+            row.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        c.addView(row);
+        final TextView hint = tv(MorningFeel.HINT, 11.5f, MUT, 400); hint.setPadding(0, dpi(8), 0, 0); c.addView(hint);
+        later.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { MorningFeel.dismiss(HealthActivity.this); c.setVisibility(View.GONE); } });
+        c.addView(later);
+        return c;
+    }
+    // 0.148.0 E end
     /** 0.58.0: the Morning brief card at the top of Today: the page's main opinion (counted from the last 14 days of sleep) and the ring word; a tap opens the wellbeing page. */
     private View wellbeingCard(final int slot) {
         LinearLayout c = card(16);
@@ -2493,12 +2525,14 @@ public class HealthActivity extends Activity {
             note(c, "A nap is a stretch of the band's SLEEP state of at least 20 minutes (gaps up to 10 minutes merged) that starts more than 30 minutes after the night ended. Getting up during the night does not end it: while the strap still shows its sleep session (its 'up' state), a later sleep within 3 hours stays part of the same night (the up state, once on, lasts at least 10.5 minutes, 13.5 when sleep resumes after it). Efficiency, heart rate, HRV and recovery use the night only. The 20 minute limit is a first guess.");      // 0.144.0 TEXTS
         }
         kv(c, "Efficiency", Math.round(n.effPct) + " %");
+        note(c, SleepNight.EFF_NOTE);      // 0.150.0 T: N3
         if (!Double.isNaN(n.wasoMin) && n.woke5 >= 0) {                                       // 0.121.0 (SLP60): replace 'Awake in bed (not counted as sleep)'; restless spells go to Research
             kv(c, "Awake after you first fell asleep", HealthModel.hm(n.wasoMin / 60.0));
             kv(c, "Woke for 5 minutes or more", n.woke5 == 0 ? "no" : n.woke5 == 1 ? "once" : n.woke5 == 2 ? "twice" : n.woke5 + " times");
             note(c, SleepNight.wakeLine(n));
             if (n.partial) note(c, SleepNight.partialNote(n));                                // 0.122.0 (F5)
             if (UxKit.research(this) && n.stagerApplied) kv(c, "Taken off asleep: wake at 60 % confidence or more",Math.round(n.stagerWakeMin) + " min  (the frame alone: " + HealthModel.hm(n.tstFrameH) + ", awake after first sleep " + Math.round(n.wasoFrameMin) + " min, woke " + n.woke5Frame + ")");
+            if (UxKit.research(this) && n.onsetCreditS > 0) kv(c, "Added at sleep start: quiet minutes the stager calls asleep", Math.round(n.onsetCreditS / 60.0) + " min  (the strap called sleep at " + hhmm(n.firstSleepFrameTs) + ")");      // 0.149.0 U: night rule 17's onset frame (research only)
         // was: } else kv(c, "Awake in bed (not counted as sleep)", HealthModel.hm(Math.max(0.0, n.tibH - n.tstH)) + "  (settling " + Math.round(n.settleMin) + " min)");      // 0.141.0 SLEEPPOLISH (was)
         } else kv(c, "Awake in bed (not counted as sleep)", HealthModel.hm(Math.max(0.0, n.tibH - n.tstH)) + "  (" + SleepNight.settleText(n) + " of it still before sleep was called)");      // 0.141.0 SLEEPPOLISH (A)
         if (!Double.isNaN(n.hrFirst3) || !Double.isNaN(n.hrLast3)) kv(c, "Heart rate, first 3 h / last 3 h", (Double.isNaN(n.hrFirst3) ? "-" : String.valueOf(Math.round(n.hrFirst3))) + " / " + (Double.isNaN(n.hrLast3) ? "-" : String.valueOf(Math.round(n.hrLast3))) + " bpm");
@@ -2625,6 +2659,7 @@ public class HealthActivity extends Activity {
         TextView ringHint = tv("Tap a ring to open its page.", 11, MUT, 400);
         ringHint.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(ringHint, lp(-1, -2, 0));
+        TextView ringTwo148 = tv("Trends ring: " + TrendChange.RING_TWO.substring(0, 1).toLowerCase(Locale.UK) + TrendChange.RING_TWO.substring(1), 11, MUT, 400); ringTwo148.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(ringTwo148, lp(-1, -2, 0));      // 0.148.0 K: FIX ROUND ring text (coordinator): display only, the ring's rule unchanged
         col.addView(syncStrip(day), lp(-1, -2, 10));              // 0.20.0: when it last synced and a Sync now button; 0.99.0: directly under the rings, with Full pull beside it
         try { View sl = sleepCard(d, n, day); if (sl != null) col.addView(sl, lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.99.0: how long you slept, under the sync row
         try { col.addView(quickRow(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.117.0 (F5): Start ECG and the last reading, one tap each; 0.131.0: moved from under the greeting to directly under the 'You slept' card (his 11 Dec 18:25 word; under the sync row when there is no night yet)
@@ -2636,6 +2671,7 @@ public class HealthActivity extends Activity {
         try { col.addView(ecgHeroCard(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.97.0: the ECG (boards 16 and 19)
         try { col.addView(bpCard(), lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.98.0: blood pressure, a cuff log
         if (slot != 1) col.addView(wellbeingCard(slot), lp(-1, -2, 12));                // 0.58.0: the Morning brief card (0.61.0: "This evening" after 18:00, below the rings in the daytime), opens the wellbeing page
+        try { if (MorningFeel.due(System.currentTimeMillis(), MorningFeel.lastNotedMs(this), MorningFeel.dismissedMs(this), java.util.TimeZone.getDefault())) col.addView(feelCard148(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.148.0 E: 'How do you feel?' 1-5, optional, once a morning (prefs only on this thread)
         TextView ringHint2 = tv("Active is your moving time all day, not workouts. Fatigue is an estimate of what has built up over days. Heart Watch flags anything unusual for you.", 11, MUT, 400);      // 0.99.0: the longer explanation moved down from under the rings
         ringHint2.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(ringHint2, lp(-1, -2, 4));
@@ -3582,7 +3618,8 @@ public class HealthActivity extends Activity {
                 LinearLayout pr = new LinearLayout(HealthActivity.this); pr.setOrientation(LinearLayout.HORIZONTAL);
                 LinearLayout s1 = new LinearLayout(HealthActivity.this); s1.setOrientation(LinearLayout.VERTICAL);
                 s1.addView(tv("THE STRAP SAYS", 10.5f, MUT, 600));
-                s1.addView(tv(l.strapCode < 0 ? "No verdict stored" : (l.strapCat == null ? "No verdict" : l.strapCat), 16, INK, 600), lp(-2, -2, 6));
+                // was: s1.addView(tv(l.strapCode < 0 ? "No verdict stored" : (l.strapCat == null ? "No verdict" : l.strapCat), 16, INK, 600), lp(-2, -2, 6));      // 0.148.0 C (was)
+                s1.addView(tv(l.strapCode < 0 ? "No verdict stored" : (l.strapCat == null ? "No verdict" : StrapWords.displayKey(l.strapCat)), 16, INK, 600), lp(-2, -2, 6));      // 0.148.0 C: the stored key in the IFU-aligned words
                 LinearLayout s2 = new LinearLayout(HealthActivity.this); s2.setOrientation(LinearLayout.VERTICAL);
                 s2.addView(tv("THIS APP SAYS", 10.5f, MUT, 600));
                 s2.addView(tv(rhythmLine(l.rhythm), 16, INK, 600), lp(-2, -2, 6));
@@ -3986,6 +4023,7 @@ public class HealthActivity extends Activity {
         if (n.partial) { TextView pt = tv(SleepNight.partialNote(n), 12.5f, GOLD, 400); pt.setGravity(Gravity.CENTER); col.addView(pt, lp(-1, -2, 6)); }      // 0.122.0 (F5): the strap did not log part of the night
         if (!nightB.isEmpty()) { col.addView(stageChips(d.stageSecs, nightB, hatchMode(d)), lp(-1, -2, 12)); TextView slg = tv(StageRingLayout.ringLegend(UxKit.research(this), StageRingLayout.unsurePct(nightB), hatchMode(d)), 11.5f, MUT, 400); slg.setLineSpacing(0, 1.2f); slg.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(slg, lp(-1, -2, 8)); }
         if (!nightB.isEmpty() && d.stagesFromV3 && d.stagesV3 != null) { String bsl = StageRingLayout.beatSourceLine(d.stagesV3.sources); if (bsl != null) { TextView bst = tv(bsl, 11.5f, MUT, 400); bst.setLineSpacing(0, 1.2f); bst.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(bst, lp(-1, -2, 6)); } }      // 0.145.0 REM: which beats staged the night (agent remhrv: the beat source moves REM by up to 10 points)
+        if (!nightB.isEmpty() && d.stagesFromV3 && Stager2Night.isStager2(d.stagesV3)) { TextView s2t = tv(Stager2Night.userLine(), 11.5f, MUT, 400); s2t.setLineSpacing(0, 1.2f); s2t.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(s2t, lp(-1, -2, 6)); }      // 0.149.0 U: a night without the chest strap: where its stages and sleep start come from (plain words, no accuracy claim beyond them)
         if (d.day.napH > 0) { TextView napT = tv("Nap " + HealthModel.hmShort((long) (d.day.napH * 3600)), 13, BLUE, 600); napT.setGravity(Gravity.CENTER); col.addView(napT, lp(-1, -2, 12)); }
         if (rangeC != null) col.addView(rangeC, lp(-1, -2, 12));
         long tot = 0;
@@ -4127,7 +4165,8 @@ public class HealthActivity extends Activity {
             LinearLayout cf = card(16); cf.addView(caps("STAGE CONFIDENCE AND AGE CHECK"));
             final Boolean maleB = Boolean.valueOf(getSharedPreferences("healthspan", MODE_PRIVATE).getBoolean("male", true));      // 0.120.0: SL8's deep band by sex (Healthspan's setting and default)
             for (String[] row : SleepArch.confidenceRows(d, ageF, sureBins(d), maleB)) { if (row[0].equals("Reading")) note(cf, row[1]); else kv(cf, row[0], row[1]); }      // 0.119.0 review: the same agreement rule as the ring and the agree rows
-            if (d.stagesFromV3) note(cf, "Totals are the app's estimate (sleep stager V3: heart rate, the strap's beat intervals and movement, fitted on 195 lab sleep studies, no clock). Minutes at 60 % confidence or more are where the method rates its stage at 60 % or more; on lab nights such epochs were right 72 % of the time, the others 50 %. Usual ranges: lab sleep studies scored to today's rules - deep at 40-59 men 3 to 25 % of sleep (typical 13), women 5 to 28 % (typical 17); 10-30 % younger, 1-22 % from 60; REM 12 to 28 %; 146 lab nights at a mean age of 54 had deep at a median of 24 % and REM 19 %. Read changes between nights rather than totals.");
+            // was: if (d.stagesFromV3) note(cf, "Totals are the app's estimate (sleep stager V3: heart rate, the strap's beat intervals and movement, fitted on 195 lab sleep studies, no clock). Minutes at 60 % confidence or more are where the method rates its stage at 60 % or more; on lab nights such epochs were right 72 % of the time, the others 50 %. Usual ranges: lab sleep studies scored to today's rules - deep at 40-59 men 3 to 25 % of sleep (typical 13), women 5 to 28 % (typical 17); 10-30 % younger, 1-22 % from 60; REM 12 to 28 %; 146 lab nights at a mean age of 54 had deep at a median of 24 % and REM 19 %. Read changes between nights rather than totals.");      // 0.149.0 U (was)
+            if (d.stagesFromV3) note(cf, Stager2Night.isStager2(d.stagesV3) ? Stager2Night.STAGES_NOTE : "Totals are the app's estimate (sleep stager V3: heart rate, the strap's beat intervals and movement, fitted on 195 lab sleep studies, no clock). Minutes at 60 % confidence or more are where the method rates its stage at 60 % or more; on lab nights such epochs were right 72 % of the time, the others 50 %. Usual ranges: lab sleep studies scored to today's rules - deep at 40-59 men 3 to 25 % of sleep (typical 13), women 5 to 28 % (typical 17); 10-30 % younger, 1-22 % from 60; REM 12 to 28 %; 146 lab nights at a mean age of 54 had deep at a median of 24 % and REM 19 %. Read changes between nights rather than totals.");      // 0.149.0 U: a STAGER2 night gets its own note (with the dataset credits), not V3's
             else note(cf, "Totals are the app's estimate from heart rate and movement. Agreed minutes are where a second estimate gives the same stage (the all-sensor estimate when it ran, otherwise a second pass with the strap's beat intervals). Usual ranges (0.119.0): lab sleep studies scored to today's rules, men and women together - deep 3 to 28 % of sleep at 40-59 (10-30 % younger, 1-22 % from 60), REM 12 to 28 %; 146 lab nights at a mean age of 54 had deep at a median of 24 % and REM 19 %. On this strap the staging tends to over-call deep and REM, so read changes between nights rather than totals.");
             col.addView(cf, lp(-1, -2, 12));
             LinearLayout ar = card(16); ar.addView(caps(latest ? "ARCHITECTURE: LAST NIGHT" : "ARCHITECTURE: " + new SimpleDateFormat("EEE d MMM", Locale.UK).format(new Date(n.bedTs * 1000L)).toUpperCase(Locale.UK)));
@@ -4986,6 +5025,374 @@ public class HealthActivity extends Activity {
                 }).setNegativeButton("Cancel", null).show();
     }
 
+    // 0.149.0 W begin
+    /** 0.149.0 W: the opening screen, decided on Today's own onCreate. Shown only on a cold start from the launcher icon (MainActivity noted it, no saved state, a plain hand-off: no tab or ring
+     *  extra), on every such start (not once a process), with the switch on. Any error before it is attached: no overlay; after: each step removes it. */      // 0.150.0 U4 (REVIEW149 NIT-1): 'once in this process' dropped (f2c8345)
+     // was: *  extra), once in this process, with the switch on. Any error before it is attached: no overlay; after: each step removes it. */      // 0.150.0 U4 (was)
+    private void openingMaybe149(FrameLayout root, boolean fresh, boolean plain, HealthSnap hs) {
+        try {
+            boolean marked = Opening.takeLaunch(android.os.SystemClock.uptimeMillis());      // always taken, so a later screen never inherits this launch's note
+            // was: if (!Opening.shouldShow(fresh, marked, plain, Opening.ran, Opening.on(this))) return;      // 0.149.0 W (was)
+            // was: Opening.ran = true;      // 0.149.0 W (was)
+            if (!Opening.shouldShow(fresh, marked, plain, Opening.on(this))) return;      // 0.149.0 W: every launcher cold start of Today (coordinator: the logger keeps the process alive, so 'once a process' would almost never show it)
+            openingShow149(root, hs);
+        // was: } catch (Throwable t) { Opening.ran = true; }      // 0.149.0 W (was)
+        } catch (Throwable ignored) { }      // 0.149.0 W: an error = no overlay
+    }
+
+    /** Builds the overlay over the Today just drawn and runs its timing (Opening.plan). The data are read on a worker; whatever is not in after Opening.DATA_MS is left out. */
+    private void openingShow149(final FrameLayout root, HealthSnap hs) {
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        final boolean reduced = !android.animation.ValueAnimator.areAnimatorsEnabled();      // the system's 'remove animations' (animator scale 0)
+        final long[] plan = Opening.plan(reduced);
+        final Opening.Overlay ov = new Opening.Overlay(this, root);
+        ov.setBackgroundColor(BG);
+        ov.addView(new GlowBg(this), new FrameLayout.LayoutParams(-1, -1));
+        final int side = Opening.sphereSide(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(dpi(28), 0, dpi(28), dpi(48));
+        final Opening.Sphere sph = new Opening.Sphere(this);
+        sph.setAlpha(0f);
+        col.addView(sph, new LinearLayout.LayoutParams(side, side));
+        final String label = Opening.appLabel(this), greet = Opening.greetingLine(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY), name());
+        final TextView lab = caps(label.toUpperCase(Locale.UK));
+        lab.setGravity(Gravity.CENTER);
+        col.addView(lab, lp(-1, -2, 18));
+        final TextView gt = tv(greet, 28, INK, 400);
+        gt.setGravity(Gravity.CENTER);
+        col.addView(gt, lp(-1, -2, 10));
+        final TextView line = tv("", 14, MUT, 400);
+        line.setGravity(Gravity.CENTER);
+        line.setLineSpacing(0, 1.2f);
+        line.setAlpha(0f);
+        col.addView(line, lp(-1, -2, 12));
+        ov.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        ov.setContentDescription(label + ". " + greet + ".");
+        ov.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { ov.end(true); } });      // a tap anywhere skips it at once
+        lab.setAlpha(reduced ? 1f : 0f); gt.setAlpha(reduced ? 1f : 0f);
+        root.addView(ov, new FrameLayout.LayoutParams(-1, -1));
+        try { openingRun149(ov, sph, lab, gt, line, side, reduced, plan, t0, hs); } catch (Throwable t) { ov.end(true); }      // attached: any error takes it off
+    }
+
+    /** The attached overlay's timing: texts in, the worker (data, then the sphere bake), the data line, the end and the cap. */
+    private void openingRun149(final Opening.Overlay ov, final Opening.Sphere sph, TextView lab, TextView gt, final TextView line, int side, final boolean reduced, final long[] plan, final long t0, HealthSnap hs) {
+        final int ri = EcgRing.ringRadius(side / 2f * 0.82f);      // EcgRing.RingView's radius rule for a view of this side
+        if (!reduced) { lab.animate().alpha(1f).setDuration(plan[0]); gt.animate().alpha(1f).setDuration(plan[0]); }
+        final Opening.Snap sn = Opening.snap(hs);
+        final Context app = getApplicationContext();
+        Thread w = new Thread(new Runnable() { @Override public void run() {
+            Opening.Data d = null;
+            try { d = Opening.read(app, sn, System.currentTimeMillis()); } catch (Throwable ignored) { }
+            final Opening.Data dd = d; final long took = android.os.SystemClock.uptimeMillis() - t0;
+            ov.h.post(new Runnable() { @Override public void run() { openingData149(ov, sph, line, dd, took, reduced, t0, plan); } });
+            if (ov.ending) return;      // skipped or ended already: no bake
+            Bitmap[] l = null;
+            try { l = SphereRing.layers(ri, GOLD, Opening.SEED, false); } catch (Throwable ignored) { }      // baked here, never on the UI thread; not kept in the shared cache (shown once)
+            final Bitmap[] ll = l;
+            ov.h.post(new Runnable() { @Override public void run() { openingSphere149(ov, sph, ll, ri, reduced, t0, plan); } });
+        } }, "opening");
+        w.start();
+        ov.h.postDelayed(new Runnable() { @Override public void run() {
+            try { if (!ov.ending && line.getText().length() > 0) { if (reduced) line.setAlpha(1f); else line.animate().alpha(1f).setDuration(plan[2]); } } catch (Throwable t) { ov.end(true); }
+        } }, plan[1]);
+        ov.h.postDelayed(new Runnable() { @Override public void run() { ov.end(reduced); } }, plan[3]);      // normal: fade out over plan[4]; no animations: at once
+        ov.h.postDelayed(new Runnable() { @Override public void run() { ov.end(true); } }, Opening.CAP_MS);      // whatever happened, gone by then
+    }
+
+    /** The worker's data on the UI thread: used only when it came within Opening.DATA_MS (else the sphere stays without the data lines and pulses at 60 bpm, gently). */
+    private void openingData149(Opening.Overlay ov, Opening.Sphere sph, TextView line, Opening.Data d, long took, boolean reduced, long t0, long[] plan) {
+        try {
+            if (ov.ending || d == null || !Opening.useData(took)) return;
+            ov.hr = d.hr;
+            if (d.L != null) sph.beat(d.L, d.v, d.pre);
+            if (d.line != null && !d.line.isEmpty()) {
+                line.setText(d.line);
+                ov.setContentDescription(ov.getContentDescription() + " " + d.line);
+                if (reduced) line.setAlpha(1f);
+                else if (android.os.SystemClock.uptimeMillis() - t0 >= plan[1]) line.animate().alpha(1f).setDuration(plan[2]);
+            }
+        } catch (Throwable t) { ov.end(true); }
+    }
+
+    /** The baked sphere on the UI thread: fades in (static when animations are off), then pulses once a beat. Too late to be seen properly (after plan[3] - plan[0]): left out. */
+    private void openingSphere149(final Opening.Overlay ov, final Opening.Sphere sph, Bitmap[] l, int ri, boolean reduced, long t0, long[] plan) {
+        try {
+            if (ov.ending || l == null) return;
+            if (!reduced && android.os.SystemClock.uptimeMillis() - t0 > plan[3] - plan[0]) return;
+            sph.layers(l, ri);
+            if (reduced) { sph.setAlpha(1f); return; }      // no pulse without animations
+            sph.animate().alpha(1f).setDuration(plan[0]).withEndAction(new Runnable() { @Override public void run() { ov.pulse(sph); } });
+        } catch (Throwable t) { ov.end(true); }
+    }
+
+    /** 0.149.0 W: the opening screen's rules (pure: OpeningTest), its reads (memory, two preference files, the files folder; never the database; nothing written), its sphere view and its overlay. */
+    static final class Opening {
+        private Opening() {}
+
+        static final String KEY = "opening";                       // prefs "ux" (UxKit.sp): You > Settings > Display > Opening screen, default on
+        static final String NOTE = "The opening screen shows for about two seconds when the app starts fresh from its icon; a tap skips it.";
+        static final long MARK_MS = 15000L;                        // a launcher note older than this does not belong to this Today
+        static final long SPHERE_IN_MS = 400L, LINE_AT_MS = 800L, LINE_FADE_MS = 300L, OUT_AT_MS = 1650L, OUT_MS = 350L;      // about 2.0 s in all
+        static final long STATIC_MS = 800L, DATA_MS = 300L, CAP_MS = 4000L;      // no animations: shown still for 0.8 s; data later than 0.3 s left out; never longer than 4 s
+        static final int HR_MIN = 40, HR_MAX = 120, HR_NONE = 60;  // the pulse's heart rate is clamped to 40-120; none stored = 60, gently
+        static final float AMP = 0.035f, AMP_GENTLE = 0.015f;      // the sphere grows by this share at each beat
+        static final long SEED = 0x45C6L;                          // EcgRing.RingView's sphere seed: the same sphere as the ECG card's ring
+        static final int MAX_HEADS = 6;                            // report heads read at most to find the newest whole reading (fragments skipped)
+        // was: static volatile boolean ran;                               // shown (or tried) once in this process      // 0.149.0 W (was)
+        private static volatile long markedAt = -1L;               // uptime ms of the launcher launch MainActivity noted, -1 = none
+
+        // ---- the rules (pure)
+        /** A launcher cold start of MainActivity: no saved state, ACTION_MAIN with CATEGORY_LAUNCHER, not reopened from Recents, not the invisible link host, not a call for the old screens. */
+        static boolean launcher(String action, boolean launcherCategory, int flags, boolean fresh, boolean hostOnly, boolean wantsOld) {
+            return fresh && android.content.Intent.ACTION_MAIN.equals(action) && launcherCategory && (flags & android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 && !hostOnly && !wantsOld;
+        }
+        /** The note belongs to this Today when it is 0 to MARK_MS old. */
+        static boolean fresh(long markedAtMs, long nowMs) { return markedAtMs >= 0 && nowMs - markedAtMs >= 0 && nowMs - markedAtMs <= MARK_MS; }
+        // was: /** Show it: no saved state (not a rotation or a rebuild), this launch came from the launcher, a plain hand-off (no tab or ring extra: not a notification or another screen), not yet in this process, switch on. */      // 0.149.0 W (was)
+        // was: static boolean shouldShow(boolean noSavedState, boolean fromLauncher, boolean plainIntent, boolean ranAlready, boolean switchOn) {      // 0.149.0 W (was)
+            // was: return noSavedState && fromLauncher && plainIntent && !ranAlready && switchOn;      // 0.149.0 W (was)
+        /** Show it: no saved state (not a rotation or a rebuild), this launch came from the launcher, a plain hand-off (no tab or ring extra: not a notification or another screen), switch on; on every such cold start of Today (coordinator, 22 Dec: no once-a-process gate). */      // 0.149.0 W
+        static boolean shouldShow(boolean noSavedState, boolean fromLauncher, boolean plainIntent, boolean switchOn) {      // 0.149.0 W
+            return noSavedState && fromLauncher && plainIntent && switchOn;      // 0.149.0 W
+        }
+        // was: /** 'Good morning' 05:00-11:59, 'Good afternoon' 12:00-17:59, 'Good evening' otherwise. */      // 0.149.0 W (was)
+        // was: static String greeting(int hour) { int h = ((hour % 24) + 24) % 24; return h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 18 ? "Good afternoon" : "Good evening"; }      // 0.149.0 W (was)
+        /** Today's own hour bands (UxLogic.slot, the heading 'Good morning' / 'Today' / 'Good evening'), so the two never disagree: 'Good morning' 04:00-10:59, 'Hello' 11:00-17:59 (Today's heading says 'Today' then), 'Good evening' 18:00-03:59. */      // 0.149.0 W
+        static String greeting(int hour) { int slot = UxLogic.slot(hour); return slot == 0 ? "Good morning" : slot == 2 ? "Good evening" : "Hello"; }      // 0.149.0 W: coordinator, 22 Dec
+        /** The greeting with the name Today already uses ('Hi, <name>'), when there is one. */
+        static String greetingLine(int hour, String name) { String n = name == null ? "" : name.trim(); return greeting(hour) + (n.isEmpty() ? "" : ", " + n); }
+        /** The heart rate the sphere pulses at: clamped to HR_MIN..HR_MAX; HR_NONE when none (NaN or not above 0). */
+        static int pulseHr(double hr) { return !(hr > 0) || Double.isInfinite(hr) ? HR_NONE : (int) Math.round(Math.max(HR_MIN, Math.min(HR_MAX, hr))); }
+        /** One beat in ms at that heart rate. */
+        static long periodMs(double hr) { return Math.round(60000.0 / pulseHr(hr)); }
+        /** A gentle pulse when no heart rate is stored. */
+        static float amp(double hr) { return !(hr > 0) || Double.isInfinite(hr) ? AMP_GENTLE : AMP; }
+        /** The sphere's scale at phase 0..1 of a beat: up to 1 + amp over the first tenth, then easing back (the beat starts at phase 0). */
+        static float pulseScale(float phase, float amp) {
+            float p = phase - (float) Math.floor(phase), k = p < 0.10f ? (float) Math.sin(p / 0.10f * Math.PI / 2.0) : (float) Math.exp(-(p - 0.10f) / 0.18f);
+            return 1f + amp * k;
+        }
+        /** The timing: {sphere / text fade-in, data line at, its fade-in, end at, fade-out}; no animations = shown still for STATIC_MS and gone at once. */
+        static long[] plan(boolean reduced) { return reduced ? new long[] { 0L, 0L, 0L, STATIC_MS, 0L } : new long[] { SPHERE_IN_MS, LINE_AT_MS, LINE_FADE_MS, OUT_AT_MS, OUT_MS }; }
+        /** Data are shown only when they came within DATA_MS (a failed read gives none). */
+        static boolean useData(long tookMs) { return tookMs >= 0 && tookMs <= DATA_MS; }
+        /** The sphere view's side in px: 62 % of the width, at most 36 % of the height, at least 120 px. */
+        static int sphereSide(int widthPx, int heightPx) { return Math.max(120, Math.round(Math.min(0.62f * widthPx, 0.36f * heightPx))); }
+        /** The one line in words: last night's recovery in the Today ring's words (RecoveryV2's bands, as DailyViews.plan) when it is scored and the night ended within 24 h; else the last ECG
+         *  reading's day; else null (no line). No number, no colour. */
+        static String dataLine(double recovery, long nightEndSec, long nowSec, long lastEcgMs, long nowMs, java.util.TimeZone tz) {
+            if (!Double.isNaN(recovery) && nightEndSec > 0 && nowSec - nightEndSec >= 0 && nowSec - nightEndSec <= 86400L) return "Last night: " + RecoveryV2.bandName(RecoveryV2.bandOf(recovery));
+            if (lastEcgMs > 0) return "Last ECG reading: " + ecgWhen(lastEcgMs, nowMs, tz);
+            return null;
+        }
+        /** 'today, 08:28', 'yesterday, 21:15', else 'Sat 19 Dec' (UK words, the phone's zone). */
+        static String ecgWhen(long ms, long nowMs, java.util.TimeZone tz) {
+            java.util.Calendar c = java.util.Calendar.getInstance(tz, Locale.UK); c.setTimeInMillis(nowMs);
+            int y = c.get(java.util.Calendar.YEAR), d = c.get(java.util.Calendar.DAY_OF_YEAR);
+            c.add(java.util.Calendar.DAY_OF_YEAR, -1); int y1 = c.get(java.util.Calendar.YEAR), d1 = c.get(java.util.Calendar.DAY_OF_YEAR);
+            c.setTimeInMillis(ms); int ry = c.get(java.util.Calendar.YEAR), rd = c.get(java.util.Calendar.DAY_OF_YEAR);
+            SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.UK); hm.setTimeZone(tz);
+            if (ry == y && rd == d) return "today, " + hm.format(new Date(ms));
+            if (ry == y1 && rd == d1) return "yesterday, " + hm.format(new Date(ms));
+            SimpleDateFormat day = new SimpleDateFormat("EEE d MMM", Locale.UK); day.setTimeZone(tz);
+            return day.format(new Date(ms));
+        }
+        /** The newest night's resting heart rate (lowest five minutes) in Heart Watch's kept nights (prefs 'heartwatch' key 'nights': 'bed,tst,hrLow5,rmssd,skin,br,spo2' a line), NaN when none. */
+        static double nightsHr(String nights) {
+            double hr = Double.NaN; long best = Long.MIN_VALUE;
+            if (nights == null) return hr;
+            for (String ln : nights.split("\n")) {
+                String[] q = ln.split(",", -1); if (q.length != 7) continue;
+                try { long bed = Long.parseLong(q[0].trim()); double h = q[2].trim().isEmpty() ? Double.NaN : Double.parseDouble(q[2].trim()); if (h > 0 && bed > best) { best = bed; hr = h; } } catch (NumberFormatException ignored) { }
+            }
+            return hr;
+        }
+        /** The report's own average beat (meta 'ecg-beat', OwnBeat.tag: step and start in ms, microvolts) on EcgBoard's 500 Hz window: AVG_PRE samples before R (250 ms) to AVG_POST after,
+         *  linear between the stored points, 0 (its PR level) outside them. null when there is no beat or R is not inside it. */
+        static float[] beatFromTag(OwnBeat.Beat b) {
+            if (b == null || b.v == null || b.v.length < 2 || !(b.step > 0)) return null;
+            double end = b.start + (b.v.length - 1) * b.step; if (b.start > 0 || end < 0) return null;
+            int n = EcgBoard.AVG_PRE + EcgBoard.AVG_POST + 1; float[] out = new float[n];
+            for (int i = 0; i < n; i++) {
+                double t = (i - EcgBoard.AVG_PRE) * 1000.0 / EcgBoard.FS, x = (t - b.start) / b.step; int j = (int) Math.floor(x);
+                if (j < 0 || j >= b.v.length - 1) { out[i] = j == b.v.length - 1 && x == j ? (float) b.v[j] : 0f; continue; }
+                double f = x - j; out[i] = (float) (b.v[j] * (1 - f) + b.v[j + 1] * f);
+            }
+            return out;
+        }
+        /** EcgRing.MAX_PER_TURN equal gaps at the heart rate (30 to 200 bpm, else HR_NONE): every gap counts as measured, so the ring has no grey stretch. */
+        static double[] regularGaps(double hr) {
+            double h = hr >= 30 && hr <= 200 ? hr : HR_NONE; double[] g = new double[EcgRing.MAX_PER_TURN];
+            java.util.Arrays.fill(g, 60000.0 / h); return g;
+        }
+
+        // ---- launch note (MainActivity -> Today)
+        /** MainActivity.onCreate: notes a launcher cold start (read-only, nothing stored). */
+        static void noteLaunch(android.content.Intent i, boolean fresh, boolean hostOnly) {
+            try {
+                boolean old = i != null && (i.getBooleanExtra("stay", false) || i.getBooleanExtra("start_ecg", false) || i.getStringExtra("open_report") != null);      // MainActivity's own 'wants the old screens' test
+                if (i != null && launcher(i.getAction(), i.hasCategory(android.content.Intent.CATEGORY_LAUNCHER), i.getFlags(), fresh, hostOnly, old)) markedAt = android.os.SystemClock.uptimeMillis();
+            } catch (Throwable ignored) { }
+        }
+        /** Today.onCreate: whether this Today follows a noted launcher launch; the note is cleared either way. */
+        static boolean takeLaunch(long nowMs) { long m = markedAt; markedAt = -1L; return fresh(m, nowMs); }
+        static boolean on(Context c) { try { return UxKit.sp(c).getBoolean(KEY, true); } catch (Throwable t) { return false; } }
+        /** The app's own label (the manifest's ${appLabel}: MG Heart, MG Heart B, C or H10). */
+        static String appLabel(Context c) {
+            try { CharSequence s = c.getApplicationInfo().loadLabel(c.getPackageManager()); if (s != null && s.length() > 0) return s.toString(); } catch (Throwable ignored) { }
+            return "MG Heart";
+        }
+
+        // ---- reads
+        /** What Today already holds in memory (HealthSnap, the last load of this process, if fresh): taken on the UI thread, no disk. */
+        static final class Snap { double rec = Double.NaN, hr = Double.NaN; long nightEnd; java.io.File file; long fileMs; }
+        static Snap snap(HealthSnap hs) {
+            Snap s = new Snap();
+            try {
+                HealthModel.Data d = hs == null ? null : hs.data;
+                if (d != null && d.day != null) { s.rec = d.day.recovery; if (d.day.night != null) { s.nightEnd = d.day.night.endTs; s.hr = d.day.night.hrLow5; } }
+                if (d != null && d.readings != null && !d.readings.isEmpty() && d.readings.get(0).file != null) { s.file = d.readings.get(0).file; s.fileMs = d.readings.get(0).timeMs; }
+            } catch (Throwable ignored) { }
+            return s;
+        }
+        /** What the screen shows from stored data; each part may be missing. */
+        static final class Data { double hr = Double.NaN; String line; EcgRing.Layout L; float[] v; int pre; }
+        /** Worker thread only. Each part in its own try: a failed part is left out, the others stay. */
+        static Data read(Context c, Snap s, long nowMs) {
+            Data d = new Data();
+            try { d.hr = !Double.isNaN(s.hr) && s.hr > 0 ? s.hr : nightsHr(c.getSharedPreferences(AlertWatch.PREFS, Context.MODE_PRIVATE).getString("nights", "")); } catch (Throwable ignored) { }
+            java.io.File f = s.file; long fMs = s.fileMs; String head = null;
+            try { if (f == null) { Object[] nr = newestReading(c.getExternalFilesDir(null)); if (nr != null) { f = (java.io.File) nr[0]; fMs = (Long) nr[1]; head = (String) nr[2]; } } } catch (Throwable ignored) { }
+            try { d.line = dataLine(s.rec, s.nightEnd, nowMs / 1000L, f != null ? fMs : 0L, nowMs, java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }
+            try { if (f != null) beatOf(d, f, head, d.hr); } catch (Throwable ignored) { d.L = null; d.v = null; }
+            return d;
+        }
+        /** The newest whole ECG reading in the files folder as HealthModel.readings would list it first: {file, time ms, head}; fragments (under 20 s) skipped; at most MAX_HEADS heads read. */
+        static Object[] newestReading(java.io.File dir) {
+            java.io.File[] all = dir == null ? null : dir.listFiles();
+            if (all == null) return null;
+            List<java.io.File> rs = new ArrayList<>(); final java.util.HashMap<java.io.File, Long> at = new java.util.HashMap<>();
+            for (java.io.File f : all) {
+                String n = f.getName(); if (!(n.startsWith("ecg_report_") && n.endsWith(".html"))) continue;
+                long t = f.lastModified();
+                try { long unix = Long.parseLong(n.substring("ecg_report_".length(), n.length() - ".html".length())); if (unix >= 1672531200L && unix <= 1924992000L) t = unix * 1000L; } catch (Exception ignored) { }      // HealthModel.parseReading's rule
+                rs.add(f); at.put(f, t);
+            }
+            java.util.Collections.sort(rs, new java.util.Comparator<java.io.File>() { @Override public int compare(java.io.File a, java.io.File b) { return Long.compare(at.get(b), at.get(a)); } });
+            for (int k = 0; k < Math.min(MAX_HEADS, rs.size()); k++) {
+                String head = OwnBeat.readHead(rs.get(k), 16000); int tot = HealthModel.fragmentSeconds(head);
+                if (tot >= 0 && tot < 20) continue;
+                return new Object[] { rs.get(k), at.get(rs.get(k)), head };
+            }
+            return null;
+        }
+        /** The beat round the rim: Today's own ring when Today already read this reading (EcgBoard's cache: the reading's beats at their own gaps), else the report's average beat at equal gaps
+         *  at the reading's heart rate (meta 'ecg-hr'; else the pulse's). No usable beat: no trace. */
+        static void beatOf(Data d, java.io.File f, String head, double hrFallback) {
+            EcgBoard.Lite l = EcgBoard.cached(f);
+            if (l != null && l.ok() && l.avg != null && l.avg.length > 0) {
+                EcgRing.Layout L = EcgRing.layout(l.seqMs, l.seqEarly, EcgRing.MAX_PER_TURN); float[] v = EcgRing.shape(l.avg, EcgBoard.AVG_PRE);
+                if (L != null && v != null) { d.L = L; d.v = v; d.pre = EcgBoard.AVG_PRE; return; }
+            }
+            if (head == null) head = OwnBeat.readHead(f, 16000);
+            float[] v = EcgRing.shape(beatFromTag(OwnBeat.parse(OwnRange.meta(head, "ecg-beat"))), EcgBoard.AVG_PRE);
+            if (v == null) return;
+            double hr = OwnBeat.num(OwnRange.meta(head, "ecg-hr"));
+            EcgRing.Layout L = EcgRing.layout(regularGaps(hr >= 30 && hr <= 200 ? hr : pulseHr(hrFallback)), null, EcgRing.MAX_PER_TURN);
+            if (L != null) { d.L = L; d.v = v; d.pre = EcgBoard.AVG_PRE; }
+        }
+
+        // ---- the sphere view
+        /** EcgRing.RingView's sphere and trace, drawn from layers baked off the UI thread: the base and lit layers (fully lit, as the ECG card's ring), then the trace with RingView's paints
+         *  (gold core and glow, grey faint, white early). Paths are built when the size, the layers and the beat are all known; onDraw only draws. */
+        static final class Sphere extends View {
+            private Bitmap base, lit; private int ri; private EcgRing.Layout L; private float[] v; private int pre;
+            private final ArrayList<android.graphics.Path> paths = new ArrayList<>(); private final ArrayList<Paint> glows = new ArrayList<>(), cores = new ArrayList<>();
+            Sphere(Context c) { super(c); setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); }
+            void layers(Bitmap[] l, int ri) { base = l[0]; lit = l[1]; this.ri = ri; build(); invalidate(); }
+            void beat(EcgRing.Layout L, float[] v, int pre) { this.L = L; this.v = v; this.pre = pre; build(); invalidate(); }
+            @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); build(); }
+            private float left() { return base == null ? 0f : Math.round(getWidth() / 2f - base.getWidth() / 2f); }
+            private float top() { return base == null ? 0f : Math.round(getHeight() / 2f - base.getHeight() / 2f); }
+            private static Paint stroke() { Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setStyle(Paint.Style.STROKE); p.setStrokeJoin(Paint.Join.ROUND); p.setStrokeCap(Paint.Cap.BUTT); return p; }
+            private void build() {
+                try { buildPaths(); } catch (Throwable t) { paths.clear(); glows.clear(); cores.clear(); }      // called from layout too: a bad trace means no trace, never a crash
+            }
+            private void buildPaths() {
+                paths.clear(); glows.clear(); cores.clear();
+                if (base == null || L == null || v == null || ri <= 0 || getWidth() <= 0) return;
+                float density = getResources().getDisplayMetrics().density, cx = left() + base.getWidth() / 2f, cy = top() + base.getHeight() / 2f; int color = GOLD;
+                Object[] tr = EcgRing.traceXY(L, v, pre, cx, cy, ri, EcgRing.AMP_OUT); float[] xy = (float[]) tr[0]; int[] cc = (int[]) tr[1];
+                int i = 0, n = cc.length;
+                while (i < n - 1) {      // EcgRing.RingView.onSizeChanged's segments and paints
+                    int j = i + 1; while (j < n - 1 && cc[j] == cc[i]) j++;
+                    android.graphics.Path p = new android.graphics.Path(); p.moveTo(xy[2 * i], xy[2 * i + 1]); for (int q = i + 1; q <= j; q++) p.lineTo(xy[2 * q], xy[2 * q + 1]);
+                    Paint core = stroke(), glow = null; int k = cc[i];
+                    if (k == EcgRing.GREY) { core.setStrokeWidth(Math.max(1f, SphereRing.LINE_FAINT_DP * density)); core.setColor(SphereRing.withA(0xFFFFFFFF, 0.30f)); }
+                    else {
+                        int cl = k == EcgRing.WHITE ? 0xFFFFFFFF : color;
+                        core.setStrokeWidth(Math.max(1f, SphereRing.LINE_CORE_DP * density)); core.setColor(SphereRing.mix(cl, 0xFFFFFFFF, 0.35f));
+                        glow = stroke(); glow.setStrokeWidth(SphereRing.LINE_GLOW_DP * density); glow.setColor(SphereRing.withA(cl, 0.25f));
+                    }
+                    paths.add(p); glows.add(glow); cores.add(core);
+                    i = j;
+                }
+            }
+            @Override protected void onDraw(Canvas cv) {
+                try {
+                    if (base != null) cv.drawBitmap(base, left(), top(), null);
+                    if (lit != null) cv.drawBitmap(lit, left(), top(), null);
+                    for (int i = 0; i < paths.size(); i++) { Paint g = glows.get(i); if (g != null) cv.drawPath(paths.get(i), g); cv.drawPath(paths.get(i), cores.get(i)); }
+                } catch (Throwable ignored) { }
+            }
+        }
+
+        // ---- the overlay
+        /** The full-screen layer over Today: eats touches (a tap ends it), owns its timers and the pulse, takes itself off on any end; its timers stop when it leaves the window. */
+        static final class Overlay extends FrameLayout {
+            final Handler h = new Handler(Looper.getMainLooper());
+            private final FrameLayout root; private android.animation.ValueAnimator pulse;
+            volatile boolean ending, gone; double hr = Double.NaN;      // ending / gone are read by the worker too
+            Overlay(Context c, FrameLayout root) { super(c); this.root = root; setClickable(true); }
+            /** Once a beat at the heart rate the data gave (60 bpm, gently, without one); nothing when it is ending. */
+            void pulse(final View sph) {
+                try {
+                    if (ending || gone) return;
+                    final float a = amp(hr);
+                    android.animation.ValueAnimator p = android.animation.ValueAnimator.ofFloat(0f, 1f);
+                    p.setDuration(periodMs(hr)); p.setRepeatCount(android.animation.ValueAnimator.INFINITE); p.setInterpolator(new android.view.animation.LinearInterpolator());
+                    p.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() { @Override public void onAnimationUpdate(android.animation.ValueAnimator x) { try { float s = pulseScale(x.getAnimatedFraction(), a); sph.setScaleX(s); sph.setScaleY(s); } catch (Throwable t) { x.cancel(); } } });
+                    pulse = p; p.start();
+                } catch (Throwable t) { end(true); }
+            }
+            /** Ends it: at once, or with the fade-out; a second call while it fades takes it off at once. */
+            void end(boolean now) {
+                try {
+                    if (gone) return;
+                    if (pulse != null) { pulse.cancel(); pulse = null; }
+                    if (now || ending) { remove(); return; }
+                    ending = true;
+                    animate().alpha(0f).setDuration(OUT_MS).withEndAction(new Runnable() { @Override public void run() { remove(); } });
+                } catch (Throwable t) { remove(); }
+            }
+            private void remove() {
+                gone = true; ending = true;
+                try { h.removeCallbacksAndMessages(null); } catch (Throwable ignored) { }
+                try { if (pulse != null) pulse.cancel(); } catch (Throwable ignored) { }
+                try { animate().cancel(); } catch (Throwable ignored) { }
+                try { root.removeView(this); } catch (Throwable ignored) { }
+            }
+            @Override protected void onDetachedFromWindow() {
+                try { h.removeCallbacksAndMessages(null); if (pulse != null) pulse.cancel(); } catch (Throwable ignored) { }
+                gone = true; ending = true;
+                super.onDetachedFromWindow();
+            }
+        }
+    }
+
+    // 0.149.0 W end
     /** Soft colour behind everything: a faint teal wash at the top and a blue glow low down, as in the mock-ups. */
     static final class GlowBg extends View {
         GlowBg(Context c) { super(c); }

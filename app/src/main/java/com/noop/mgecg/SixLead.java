@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (X4) a P-wave placement check beside the R-sign rule (agent MULTILEAD option 3): after the join and its waves, a frontal P axis (good or fair confidence; SixWave hides it on an irregular rhythm) beyond +-90 degrees by more than its own SD (the P points down in lead I: swapped arm straps, a clasp touched by the wrong hand) adds a CHECK line (MULTILEAD's 'below +30' limit is not used: it would warn on 25 % of normal PTB-XL ECGs); the R-sign rule's lead III expectation is this user's own, so with the card's frontal axis above +30 degrees (where lead III's R points up in anyone) its line is reworded as a note, not a placement error. expectedSignForRole and the live check are unchanged.
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) text only (NORMSECG P2-8; integrator, the item B150TEXT left for B150SIX): the P-wave placement line gives the usual P axis of people in their 50s (men +3 to +81, women -1 to +80 degrees, Rijnbeek 2014). The check itself (beyond +-90 by more than its SD) is unchanged.
 // FILE VERSION 0.119.0 (6 Dec 2026): Result.waves (NEW, SixWave): P / QRS / T axes and the frontal QRS-T angle, global QRS / QT / QTc across the leads beside the single-lead values, P and PR from the
 // lead with the largest P, signal to noise per lead. Measured after the join is complete; nothing the join computed before changes (a failure there leaves waves null).
 // FILE VERSION 0.114.0 (5 Dec 2026): runs L7 (closure, no wires) and L8 (gain match, three straps on lead I). leadOf already reads the roles of both (I, II, III, minus I); L7 joins as L5 (join, unchanged).
@@ -90,6 +92,7 @@ public final class SixLead {
         public int rhythmIntervals, rhythmGaps; public double rhythmHr = Double.NaN, rhythmRmssdMs = Double.NaN, rhythmIrregPct = Double.NaN; // from consecutive beats seen by every strap (anchor clock)
         public double[] divided;                        // the divisors the packets' amplitudes were divided by (join(packets, divide)); null = as recorded
         public SixWave.Waves waves;                     // 0.119.0: the waves across the leads (SixWave); null when not a six-lead result or when it failed
+        public java.util.List<Integer> rSignIii150 = new ArrayList<Integer>();      // 0.150.0 X4: where in problems the R-sign lines of lead III / minus III stand (this user's own expectation; placement150 may reword them)
     }
 
     public static Result join(LeadPacket[] packets) { return join(packets, null); }
@@ -108,9 +111,40 @@ public final class SixLead {
         if (divide != null) { for (int k = 0; k < n && k < divide.length; k++) if (divide[k] > 0 && !Double.isInfinite(divide[k])) dv[k] = divide[k]; r.divided = dv.clone(); }
         try { joinInto(r, packets, n, dv); }
         catch (RuntimeException e) { r.ok = false; r.leads.clear(); r.kind.clear(); r.problems.add("The readings could not be joined (" + e.getClass().getSimpleName() + ")."); }
+        try { placement150(r); } catch (Throwable ignored) { }      // 0.150.0 X4: the P-wave placement check and the lead III R-sign note, after everything above
         return r;
     }
 
+    // 0.150.0 X4 begin
+    /** The R-sign rule's lead III expectation (expectedSignForRole: III -1) is this user's own: with a frontal axis above R_III_AXIS_DEG lead III's R points up in anyone.
+     *  The P-wave check (agent MULTILEAD option 3): a sinus P wave with the limb leads where the run says points down-left (frontal P axis about 0 to +80 degrees; PTB-XL men 50-59: +3 to +81). A P axis beyond
+     *  +-P_HI_DEG (the P points down in lead I) is the classic sign of swapped arm leads or a clasp touched by the wrong hand (Ho and Ho 2001; Batchvarov et al., Europace 2007). MULTILEAD's second limit (below +30
+     *  degrees, P larger in I than in II: an arm and leg swap) is NOT used: on 1,200 PTB-XL test records through the app's own two-strap chain it would warn on 25 % of the NORM ECGs (12SL itself puts 20 % of
+     *  these P axes below +30). Beyond +-90 by more than the axis' own SD: 0.7 % of NORM, 2.0 % of all PTB-XL records; his 24 held L1 runs (P axis +44 to +75): none. */
+    static final double R_III_AXIS_DEG = 30, P_HI_DEG = 90;
+
+    /** After the join and its waves: a lead III R-sign line becomes a note when the card's frontal axis (LeadText.axisCard) is above R_III_AXIS_DEG; then the P-wave check's line, if any. A join that
+     *  failed or is not six-lead keeps every line as it was. */
+    static void placement150(Result r) {
+        if (r == null || r.problems == null || !r.ok || r.leads == null || !r.leads.containsKey("II")) return;
+        double ax = LeadText.axisCard(r);
+        if (!Double.isNaN(ax) && ax > R_III_AXIS_DEG) for (int i : r.rSignIii150) {
+            if (i < 0 || i >= r.problems.size()) continue;
+            String s = r.problems.get(i); int k = s.indexOf(" shows its R ");
+            if (k > 0) r.problems.set(i, s.substring(0, k) + ": lead III's R points upward. The app expects it downward for you, but upward is normal with a frontal axis above +30° (this run: about " + Math.round(ax) + "°), so it is not taken as a placement error on its own.");
+        }
+        String p = pCheck(r.waves); if (!p.isEmpty()) r.problems.add(p);
+    }
+
+    /** The P-wave placement check: "" unless the frontal P axis is measured with a good or fair confidence (SixWave hides it on an irregular rhythm) and lies beyond +-P_HI_DEG by more than its own SD. */
+    static String pCheck(SixWave.Waves w) {
+        if (w == null || !w.ok || Double.isNaN(w.pAxisDeg) || !("good".equals(w.pAxisConf) || "fair".equals(w.pAxisConf))) return "";
+        double p = w.pAxisDeg, sd = Double.isNaN(w.pAxisSd) ? 0 : w.pAxisSd;
+        if (Math.abs(p) - sd <= P_HI_DEG) return "";
+        // was: return "The P wave's frontal axis is " + Math.round(p) + "°: the P points down in lead I, a sign of swapped arm straps or a clasp touched by the wrong hand (a sinus P wave with the straps where the run says lies between about 0° and +80°). Check which strap is where and which hand touches each clasp.";      // 0.150.0 T (was)
+        return "The P wave's frontal axis is " + Math.round(p) + "°: the P points down in lead I, a sign of swapped arm straps or a clasp touched by the wrong hand (a sinus P wave with the straps where the run says lies between about 0° and +80°: in healthy people in their 50s, +3° to +81° in men and -1° to +80° in women in 96 of 100, Rijnbeek 2014). Check which strap is where and which hand touches each clasp.";      // 0.150.0 T: NORMSECG P2-8 (text only): the P-axis numbers behind X4 (2nd-98th centiles, men / women 50-59)
+    }
+    // 0.150.0 X4 end
     // ---------------------------------------------------------------- the join
 
     private static void joinInto(Result r, LeadPacket[] packets, int n, double[] dv) {
@@ -141,6 +175,7 @@ public final class SixLead {
             int got = p.rSign != 0 ? p.rSign : (peak(t, p.pre) * sg >= 0 ? 1 : -1);
             if (exp != 0 && got != 0 && got != exp)
                 r.problems.add(who + " (" + lead + ") shows its R " + (got > 0 ? "upward" : "downward") + " where " + (exp > 0 ? "upward" : "downward") + " is expected for this lead: check which strap is where and which hand touches the clasp.");
+            if (exp != 0 && got != 0 && got != exp && (lead.equals("III") || lead.equals("-III"))) r.rSignIii150.add(r.problems.size() - 1);      // 0.150.0 X4: lead III's expectation is this user's own
             String tl = lead.equals("-III") ? "III" : lead.equals("-I") ? "I" : lead.equals("V-LA") ? "V" : lead;
             int slot = tl.equals("I") ? iI : tl.equals("II") ? iII : tl.equals("III") ? iIII : iV;
             if (slot >= 0) {

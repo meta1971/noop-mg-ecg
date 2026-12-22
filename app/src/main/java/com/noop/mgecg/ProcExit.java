@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (X) X2b (STABLE21 P2): every exit check() finds is also kept as not yet logged (prefs procexit, pending149, newest 24) and logged once as a PROCESS_EXIT line: at once when a log file is open in this process (MainActivity.logReady149), else by the next screen start (takePending149). The service start and the 15-min alarm read the history first, so before 0.149.0 the screen found nothing new (0 PROCESS_EXIT lines in the week of 14-21 Dec, 16 exits counted).
 // FILE VERSION 0.113.0 (5 Dec 2026): check() also saves the system's ANR / native-crash trace of each such exit (AnrTrace.saveExitTraces, before the seen_ts filter, off the main thread),
 //   is synchronized (two callers at one process start could store a line twice), and a USER_REQUESTED exit whose description says installPackageLI is labelled
 //   "app update installed" (WebView update when the description names WebView) instead of "swiped away or force stopped in settings".
@@ -94,10 +95,42 @@ final class ProcExit {
                 String[] o = old.isEmpty() ? new String[0] : old.split("\n");
                 for (int i = 0; i < o.length && i < 8 - fresh.size(); i++) s.append(o[i]).append('\n');
                 p.edit().putLong("seen_ts", maxTs).putString("lines", s.toString().trim()).apply();
+                p.edit().putString(PENDING149, addPending149(p.getString(PENDING149, ""), fresh, PENDING_MAX149)).apply();      // 0.149.0 X: X2b: kept until logged once
             }
         } catch (Throwable ignored) { }
+        try { if (MainActivity.logReady149()) for (String x : takePending149(c)) MainActivity.appLog("PROCESS_EXIT " + x); } catch (Throwable ignored) { }      // 0.149.0 X: X2b: logged now when a log file is open here (service / alarm with the headless link)
         return fresh;
     }
+    // 0.149.0 X begin
+    /** 0.149.0 (X2b): the preference that holds the exit lines not logged yet (newest first, one per line), and how many it keeps. */
+    static final String PENDING149 = "pending149";
+    static final int PENDING_MAX149 = 24;
+    /** Pure: the fresh lines (newest first) put before the old pending ones, a line already held not added twice, at most max lines (the oldest dropped). */
+    static String addPending149(String old, List<String> fresh, int max) {
+        java.util.LinkedHashSet<String> s = new java.util.LinkedHashSet<>();
+        if (fresh != null) for (String x : fresh) if (x != null && !x.isEmpty()) s.add(x.replace('\n', ' '));
+        if (old != null && !old.isEmpty()) for (String x : old.split("\n")) if (!x.isEmpty()) s.add(x);
+        StringBuilder b = new StringBuilder(); int k = 0;
+        for (String x : s) { if (k++ >= max) break; if (b.length() > 0) b.append('\n'); b.append(x); }
+        return b.toString();
+    }
+    /** Pure: the held lines oldest first (the order they are logged in). */
+    static List<String> pendingOldestFirst149(String held) {
+        List<String> o = new ArrayList<>();
+        if (held == null || held.isEmpty()) return o;
+        String[] a = held.split("\n"); for (int i = a.length - 1; i >= 0; i--) if (!a[i].isEmpty()) o.add(a[i]);
+        return o;
+    }
+    /** The exits not logged yet, oldest first, and forgets them (so each is logged once). Same lock as check(). Never throws. */
+    static synchronized List<String> takePending149(Context c) {
+        try {
+            SharedPreferences p = c.getSharedPreferences("procexit", Context.MODE_PRIVATE);
+            List<String> o = pendingOldestFirst149(p.getString(PENDING149, ""));
+            if (!o.isEmpty()) p.edit().remove(PENDING149).apply();
+            return o;
+        } catch (Throwable t) { return new ArrayList<>(); }
+    }
+    // 0.149.0 X end
 
     /** The stored lines, newest first. */
     static String stored(Context c) {

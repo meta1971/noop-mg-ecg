@@ -1,5 +1,11 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (W) onCreate notes a cold start from the launcher icon (ACTION_MAIN + CATEGORY_LAUNCHER, no saved state, not from Recents, not the link host, not a call for the old screens) for Today's opening screen (HealthActivity.Opening.noteLaunch: one line, in memory only; nothing stored, no strap, link or ECG change).
+// FILE VERSION 0.149.0 (21 Dec 2026): (X) X2a: GATT_DISCONNECTED carries the drop's status (disconnectLine149; a key line); X2b: PROCESS_EXIT lines for every exit not logged yet (ProcExit.takePending149), also those the service or the 15-min alarm read first.
+// FILE VERSION 0.148.0 (21 Dec 2026): (H) the stored analysis logs R6_EARLY (research only, never shown) when a MAX30001-style rebuild finds >= 2 extra beats in 6.1-30.3 s (R6Early).
+// FILE VERSION 0.148.0 (21 Dec 2026): (F) the stored analysis sets Result.hrMove2m148 from the day log's r18 heart rate in the 2 minutes before the reading (read only), for the report's QT-lag note.
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) the strap verdict's words per WHOOP's IFU rev 7 (StrapWords): IFU-aligned labels on the live screen and in the history list (keys unchanged), red only for possible AFib, the mapping line without 'line for line', result 6's note + the IFU retake rule, result 2 with only the noise bit, the cool-down hint after three failed tries in 15 min, the 'talk to your doctor' line only on the strap's possible AFib; the research log line ECG_STRAP_OVERCOUNT.
+// FILE VERSION 0.148.0 (21 Dec 2026): (B) the strap verdict's HR band from R17 byte 27 (the strap's 30-s average) on the live screen, the STRAP_VERDICT log line and new history rows; byte 28 shown as 'live'; saved history rows shown re-derived from code + byte 27 (historyCategory148), never rewritten.
 // FILE VERSION 0.147.0 (19 Dec 2026): (TN) MERGE of FIX-B's NEEDS: the live strap-verdict line shows result 5 at 100-200 bpm as 'High heart rate (readable)' (StrapVerdict.HIGH_READABLE; not red), strapCategory() strings unchanged (keys); 'Strap-reported' (was 'Band-reported').
 // FILE VERSION 0.147.0 (19 Dec 2026): (D1) decodeCheck146 keeps this copy's ev63_u9 K (DecodeCheck.K63) in prefs decode_check, key decode.ev63_k, and logs DECODE_EV63_K when it is learnt. (N6) afeWatch1461: when a flag starts, afeTag147 writes the afe_health note on the readings since its onset. (R4) pullWork146 keeps the plan's R18 records (lastPlanFrames147); afeWatch1461 runs AfeWatch.windowStep on them (winStep147, prefs afe_watch key 'win'): 2 predicted SpO2 windows missed in a row in SLEEP raise the flag too. (T2) the official-mode log line names the strap HRV field as the RMSSD of its last 31 kept beat intervals (was 'about the last 45 s'). (EVTXT) log names 115 / 116 DATA_SOURCE_ON_115? / DATA_SOURCE_OFF_116? (also raw and motion starts: EVENTS 9), 120 WEAR_DETECT_REPORT_120 (S22). (DC20) decodeCheck146 also fetches events 110 / 117 (7 days back) / 118 / 119 / 124 and checks dr34_free on DataRange.latest (read only; nothing sent). (CAP124) a timed capture ends on live event 124 act 2 stream 5 (raw stream off; on124_147, CATCH_EV124), no longer on event 108 (the ECG session marker, which came only with pulls) (S18). (AFEWIN) busy spans (prefs afe_watch 'busy') marked at every timed capture, raw-capture send and ECG reading; winStep147 runs the wrist path (events 9 / 10, 123 sub 4, 113-116) and the window path with the spans; jobStart146 skips a catch / report capture while AfeWatch is flagged (AUDIT-STABLE S5). (PULLDROP) a pull marked running ends with its link (GATT_DISCONNECTED: PULL_LINK_LOST, generation + 1, the usual pull end) and the day-log tick ends one while disconnected (pullStallCheck147): no ack loop runs into the next link (AUDIT-STABLE M4: 11 / 11 stalls had a disconnect inside, 557 blind 0x17 acks in a week); saved bins and the counter check unchanged. (RSSI) the 1-Hz RSSI read stays; its app-log line only on a move of more than 5 dB, once a minute or a failed read (AUDIT-STABLE S6; live HR frame lines unchanged). (TEXTS) the legacy verdict note says 'the strap's own analysis' (AUDIT-TEXT S7). (REVIEW-CODE BUG-2 / RISK-6 / RISK-9) winStep147 seeds a fresh window state from this pull's first record; a short or false flag gives its readings back (afeUntag147, 'afe_health OK source=afe_watch_cleared'); lastPlanFrames147 released after the watch. (RISK-7) the DECODE_EV63_K / DECODE_K_CHANGED line carries event 112's full capacity when one is held. (FINAL F1, REVIEW-FREEZE-2) on124_147 leaves a MOTION capture to its own closer, so its IMU mode still goes off (106 [01 00], then 82) as in 0.146.1; nothing new is sent. (FINAL BUG-1, REVIEW-CODE-2) the untag line says 'within' AfeWatch.SHORT_FLAG_S (2,700 s, at most). (FINAL NIT-6, REVIEW-CODE-2) decodeCheck146 checks dr34_free once per data-range answer (DecodeCheck.dataRangeOnce), not the same kept answer on every pull. (FINAL WRIST30, SMOKE-2) wrist147 passes this pull's R18 seconds, so a wrist event is judged only when the strap kept recording about 30 s after it.
 // FILE VERSION 0.146.1 (19 Dec 2026): (NO62, AFEWATCH) NO62: windowProbe146 starts no WIN / NIGHT17 / STATE plan (they read opcode 62; nothing sent, no line); SendGate refuses 62 everywhere. AFEWATCH: after every pull afeWatch1461 runs AfeWatch on the pull's records and the event-123 sub-4 rows of its span: AFE_WATCH lines and the Home banner (AfeHealthPrefs.saveWatch) when strap's sensor chip stops taking its settings (A970).
@@ -109,6 +115,25 @@ public class MainActivity extends NewLookActivity {
         try { MainActivity m = instance != null ? instance : headless; if (m != null) m.logRaw(s); } catch (Throwable ignored) { }
     }
     /** 0.108.0: read-only, for FollowerLink (a settings sync from copy A waits while a reading runs). */
+    // 0.149.0 X begin
+    /** 0.149.0 (X2a, STABLE21 P1): the disconnect line with the GATT status the drop came with, and its usual meaning (full logs 14 / 16 Dec: every non-133 drop was 8). Pure. */
+    static String disconnectLine149(int status) {
+        String w;
+        switch (status) {
+            case 0: w = "a requested disconnect"; break;
+            case 8: w = "supervision timeout: the link went quiet"; break;
+            case 19: w = "ended by the strap"; break;
+            case 22: w = "ended by this phone"; break;
+            case 34: w = "link-layer response timeout"; break;
+            case 62: w = "the connection could not be set up"; break;
+            case 133: w = "GATT_ERROR (Android's general failure)"; break;
+            default: w = null;
+        }
+        return "GATT_DISCONNECTED status=" + status + (w == null ? "" : " (" + w + ")");
+    }
+    /** 0.149.0 (X2b): a screen's or the headless link's log file is open in this process, so appLog lines are written to the app log. */
+    static boolean logReady149() { try { MainActivity m = instance != null ? instance : headless; return m != null && m.rawLogFile != null; } catch (Throwable e) { return false; } }
+    // 0.149.0 X end
     static boolean readingRunning() { try { MainActivity m = instance != null ? instance : headless; return m != null && m.ecgSessionRunning; } catch (Throwable e) { return false; } }
     private boolean imuGuardDone = false;                                           // 0.50.0: the stale-stream guard runs once per connection
     static volatile int imuPlannedSec = 0;                                      // 0.50.0: planned reading length (0 = free reading), set by the ECG page
@@ -624,7 +649,8 @@ public class MainActivity extends NewLookActivity {
                 rawLogFile.getAbsolutePath());
         new Thread(new Runnable() { @Override public void run() {      // 0.67.0: these lines need system calls and file reads; they do not have to hold up the first screen
             try {                                                      // 0.19.0: why did the previous process end, and is the logger set up to survive
-                for (String x : ProcExit.check(MainActivity.this)) logRaw("PROCESS_EXIT " + x);
+                // was: for (String x : ProcExit.check(MainActivity.this)) logRaw("PROCESS_EXIT " + x);      // 0.149.0 X (was)
+                ProcExit.check(MainActivity.this); for (String x : ProcExit.takePending149(MainActivity.this)) logRaw("PROCESS_EXIT " + x);      // 0.149.0 X: X2b (STABLE21 P2): every exit not logged yet, also those the service / alarm found first (check logs them itself when a log is open)
                 android.content.SharedPreferences ld = getSharedPreferences("linkdiag", MODE_PRIVATE);
                 logRaw("LOGGER_HEALTH batteryExempt=" + KeepAlive.batteryExempt(MainActivity.this) + " overlay=" + (Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(MainActivity.this))
                         + " taskRemoved=" + ld.getInt("n_task_removed", 0) + " svcRestart=" + ld.getInt("n_svc_restart", 0) + " alarmRuns=" + ld.getInt("n_alarm", 0) + " alarmRestarts=" + ld.getInt("n_alarm_restart", 0));
@@ -880,7 +906,8 @@ public class MainActivity extends NewLookActivity {
                     BluetoothProfile.STATE_DISCONNECTED) {
 
                 line("GATT DISCONNECTED");
-                logRaw("GATT_DISCONNECTED");
+                // was: logRaw("GATT_DISCONNECTED");      // 0.149.0 X (was)
+                logRaw(disconnectLine149(status));      // 0.149.0 X: X2a (STABLE21 P1): the drop's GATT status on the disconnect line (a key line since 0.149.0)
                 if (pullAckActive) { pullAckActive = false; pullGeneration++; logRaw("PULL_LINK_LOST the running pull ended with the link (" + historicalFragments.size() + " frames saved; chunks not acked stay on the strap for the next pull)"); mainH.post(() -> { try { recordPullOutcomeAndSummarize(); } catch (Throwable t) { logRaw("PULL_LINK_LOST summary failed " + t); } }); }      // 0.147.0 PULLDROP (AUDIT-STABLE M4): 11 / 11 PULL_WATCHDOG stalls had a disconnect inside; the old loop blind-acked 0x17 on the next link (557 writes in 4 pulls)
                 try {      // 0.115.0: the strap acting on a restart; with the day logger off nothing else reconnects, so one reconnect at +30 s
                     double ds = StrapRestart.dropped(System.currentTimeMillis());
@@ -4261,7 +4288,8 @@ public class MainActivity extends NewLookActivity {
             e.put("start", ecgSessionStartUnix);
             e.put("stop", ecgSessionStopUnix);
             if (ecgStrapResult != 0 || !e.has("code")) {
-                int hrShown = ecgStrapLiveHr > 0 ? ecgStrapLiveHr : ecgStrapHr;
+                // was: int hrShown = ecgStrapLiveHr > 0 ? ecgStrapLiveHr : ecgStrapHr;      // 0.148.0 B (was)
+                int hrShown = StrapVerdict.categoryHr148(ecgStrapHr, ecgStrapLiveHr);      // 0.148.0 B: the category from byte 27 (the strap's 30-s average), as WHOOP maps it; byte 28 only when 27 is 0 (ECGCHK W1: 4 of 275 saved rows mislabelled)
                 e.put("code", ecgStrapResult);
                 e.put("category", ecgStrapResult == 0 ? "No verdict" :
                         strapCategory(ecgStrapResult, hrShown));
@@ -4333,16 +4361,20 @@ public class MainActivity extends NewLookActivity {
             org.json.JSONObject e = arr.optJSONObject(i);
             if (e == null) continue;
             long st = e.optLong("start"), sp = e.optLong("stop");
-            String cat = e.optString("category", "No verdict");
-            String color = cat.contains("AFib") ? "#FF5555" : cat.equals("Sinus rhythm") ? "#39FF6A" :
+            // was: String cat = e.optString("category", "No verdict");      // 0.148.0 B (was)
+            String cat = historyCategory148(e.optString("category", "No verdict"), e.has("avgHr") && e.has("liveHr"), e.optInt("code"), e.optInt("avgHr"));      // 0.148.0 B: shown from the stored code + byte 27 when both bytes are stored; the stored row is not rewritten
+            // was: String color = cat.contains("AFib") ? "#FF5555" : cat.equals("Sinus rhythm") ? "#39FF6A" :      // 0.148.0 C (was)
+            String color = historyRed148(cat) ? "#FF5555" : cat.equals("Sinus rhythm") ? "#39FF6A" :      // 0.148.0 C: FIX ROUND F2 (SMOKE148, REVIEW148C S3): red only for the strap's possible-AFib keys, never for 'AFib not detected' (code 5)
                     cat.equals("Inconclusive") || cat.equals("Unreadable") || cat.equals("No verdict")
                             ? "#FFC947" : "#7FA7FF";
             b.append("<b>").append(df.format(new java.util.Date(st * 1000L))).append("</b>");
             if (sp > st) b.append(" &middot; ").append((sp - st) / 60).append(" min ")
                     .append(String.format(Locale.UK, "%02d", (sp - st) % 60)).append(" s");
-            b.append("<br>Strap: <font color='").append(color).append("'><b>").append(cat)
+            // was: b.append("<br>Strap: <font color='").append(color).append("'><b>").append(cat)      // 0.148.0 C (was)
+            b.append("<br>Strap: <font color='").append(color).append("'><b>").append(StrapWords.displayKey(cat))      // 0.148.0 C: the stored key in the display words
                     .append("</b></font>");
-            int hr = e.optInt("liveHr") > 0 ? e.optInt("liveHr") : e.optInt("avgHr");
+            // was: int hr = e.optInt("liveHr") > 0 ? e.optInt("liveHr") : e.optInt("avgHr");      // 0.148.0 B (was)
+            int hr = StrapVerdict.categoryHr148(e.optInt("avgHr"), e.optInt("liveHr"));      // 0.148.0 B: the 30-s average first
             if (hr > 0 && !cat.equals("Unreadable") && !cat.equals("Inconclusive"))
                 b.append(" &middot; ").append(hr).append(" bpm");
             int hv = e.optInt("strapHrv", -1);
@@ -10570,6 +10602,7 @@ public class MainActivity extends NewLookActivity {
 
         // 0.15.0: an invisible launch whose only job is to own the strap link (see LinkHostActivity)
         final boolean hostOnly = getIntent() != null && getIntent().getBooleanExtra("host_only", false);
+        HealthActivity.Opening.noteLaunch(getIntent(), b == null, hostOnly);      // 0.149.0 W: a launcher cold start, noted in memory for Today's opening screen (read-only; the hand-off below is unchanged)
         if (hostOnly && headless != null && headless != this) { passThrough = true; finish(); return; }     // a link is already held
         DayLogService.ensure(this);        // 0.15.1: the logger service must be running or Android ends the app on a swipe
 
@@ -13568,6 +13601,7 @@ public class MainActivity extends NewLookActivity {
 
     private int ecgStrapState = 0, ecgStrapResult = 0, ecgStrapMask = 0;
     private int ecgStrapHr = 0, ecgStrapHrv = -1, ecgStrapLiveHr = 0;
+    private long cool148Start = -1; private boolean cool148;      // 0.148.0 C: the cool-down check, once per reading
 
     /*
      * The strap's result -> category table: the official app's fixed
@@ -13581,6 +13615,19 @@ public class MainActivity extends NewLookActivity {
      * (used for the on-screen branch) - in our R17 data @28 matched the true
      * rate even in code-6 sessions.
      */
+    // 0.148.0 B begin
+    /** A saved history row's shown category: re-derived from its stored result code and byte 27 (avgHr) when both HR bytes are stored and byte 27 is above 0;
+     *  otherwise the stored text. The stored row itself is never rewritten. Rows saved before 0.148.0 took the band from byte 28 (live HR), so 4 of 275 copy-A rows
+     *  read Unreadable where WHOOP's mapping (code + byte 27) gives Sinus / High HR / Sinus / Low HR (ECGCHK W1: 26 Nov, 28 Nov x 2, 3 Dec). */
+    static String historyCategory148(String stored, boolean bothHr, int code, int avgHr) {
+        if (!bothHr || code <= 0 || avgHr <= 0) return stored;
+        return strapCategory(code, avgHr);
+    }
+    // 0.148.0 B end
+    // 0.148.0 C begin
+    /** FIX ROUND F2 (SMOKE148, REVIEW148C S3): the history list paints a stored key red only for the strap's possible-AFib keys (code 4 at 51-150 bpm), never 'AFib not detected' (code 5). */
+    static boolean historyRed148(String cat) { return "Possible AFib".equals(cat) || "AFib with high heart rate".equals(cat); }
+    // 0.148.0 C end
     static String strapCategory(int result, int hr) {
         switch (result) {
             case 0: case 2: return "Unreadable";
@@ -13616,7 +13663,8 @@ public class MainActivity extends NewLookActivity {
         }
         if (changed && result != 0) {
             logRaw("STRAP_VERDICT state=" + state + " result=" + result +
-                    " category=\"" + strapCategory(result, liveHr > 0 ? liveHr : hr) + "\"" +
+                    // was: " category=\"" + strapCategory(result, liveHr > 0 ? liveHr : hr) + "\"" +      // 0.148.0 B (was)
+                    " category=\"" + strapCategory(result, StrapVerdict.categoryHr148(hr, liveHr)) + "\"" +      // 0.148.0 B: byte 27 first
                     " hr27avg=" + hr + " hr28live=" + liveHr + " hrv=" + hrv + " mask26=" + mask +
                     (result < 0 || result > 6 ?
                             " *** CODE OUTSIDE THE KNOWN TABLE ***" : ""));
@@ -13655,35 +13703,45 @@ public class MainActivity extends NewLookActivity {
             return (ecgStrapState == 1 ? "<small>Strap: analysing&hellip;</small>" : "") +
                     (session.isEmpty() ? "" : "<br>" + session);
         }
-        int hrForScreen = ecgStrapLiveHr > 0 ? ecgStrapLiveHr : ecgStrapHr;
+        // was: int hrForScreen = ecgStrapLiveHr > 0 ? ecgStrapLiveHr : ecgStrapHr;      // 0.148.0 B (was)
+        int hrForScreen = StrapVerdict.categoryHr148(ecgStrapHr, ecgStrapLiveHr);      // 0.148.0 B: byte 27 (30-s average) first, byte 28 (live) shown beside it
         String cat = strapCategory(ecgStrapResult, hrForScreen);
-        String shown147 = ecgStrapResult == 5 && hrForScreen >= 100 && hrForScreen <= 200 ? StrapVerdict.HIGH_READABLE : cat;      // 0.147.0 TN: the one result-5 label on screen (display only; strapCategory() strings stay keys in the session file and the log)
+        // was: String shown147 = ecgStrapResult == 5 && hrForScreen >= 100 && hrForScreen <= 200 ? StrapVerdict.HIGH_READABLE : cat;      // 0.147.0 TN: the one result-5 label on screen (display only; strapCategory() strings stay keys in the session file and the log)      // 0.148.0 C (was)
+        String shown147 = StrapWords.label(ecgStrapResult, hrForScreen);      // 0.148.0 C: the IFU-aligned label (W2-W4, W6); strapCategory() strings stay keys
         // was: String color = cat.contains("AFib") ? "#FF5555" :      // 0.147.0 TN (was)
-        String color = shown147.contains("AFib") ? "#FF5555" :      // 0.147.0 TN: result 5 is a readable high heart rate, not red (its old key text named AFib)
+        // was: String color = shown147.contains("AFib") ? "#FF5555" :      // 0.147.0 TN: result 5 is a readable high heart rate, not red (its old key text named AFib)      // 0.148.0 C (was)
+        String color = StrapWords.saysPossibleAf(ecgStrapResult, hrForScreen) ? "#FF5555" :      // 0.148.0 C: red only when the strap says possible AFib (the new labels name AFib in 'not detected' / 'not checked')
                 cat.equals("Sinus rhythm") ? "#39FF6A" :
                 cat.equals("Inconclusive") || cat.equals("Unreadable") ? "#FFC947" : "#7FA7FF";
         StringBuilder b = new StringBuilder();
         b.append("<b>Strap verdict: <font color='").append(color).append("'>")
                 // was: .append(cat).append("</font></b><br><small>code ").append(ecgStrapResult);      // 0.147.0 TN (was)
                 .append(shown147).append("</font></b><br><small>code ").append(ecgStrapResult);      // 0.147.0 TN
-        if (hrForScreen > 0) b.append(", heart rate ").append(hrForScreen).append(" bpm");
+        // was: if (hrForScreen > 0) b.append(", heart rate ").append(hrForScreen).append(" bpm");      // 0.148.0 B (was)
+        if (hrForScreen > 0) b.append(", heart rate ").append(hrForScreen).append(" bpm").append(ecgStrapHr > 0 ? " (30-s average)" : "");      // 0.148.0 B
+        if (ecgStrapHr > 0 && ecgStrapLiveHr > 0 && ecgStrapLiveHr != ecgStrapHr) b.append(", live ").append(ecgStrapLiveHr).append(" bpm");      // 0.148.0 B: byte 28 only as 'live'
         // was: if (ecgStrapHrv > 0) b.append(", strap HRV field (RMSSD over about the last 45 s) ").append(ecgStrapHrv).append(" ms");      // 0.147.0 T2 (was)
         if (ecgStrapHrv > 0) b.append(", strap HRV field (RMSSD of its last 31 kept beat intervals) ").append(ecgStrapHrv).append(" ms");      // 0.147.0 T2: the superseded window text replaced (ECGH10B 1)
         if (ecgStrapMask != 0) {
             b.append(" &middot; reasons: ").append(android.text.TextUtils.join(", ",
                     EcgWhoopSpec.reasons(ecgStrapMask)));
         }
-        b.append("<br>The strap's own analysis (official mapping; matches WHOOP's " +
+        // was: b.append("<br>The strap's own analysis (official mapping; matches WHOOP's " +      // 0.148.0 C (was)
                 // was: "app line for line). Band-reported, not a diagnosis.</small>");      // 0.147.0 TN (was)
-                "app line for line). Strap-reported, not a diagnosis.</small>");      // 0.147.0 TN: 'strap' for the device (AUDIT-TEXT naming)
+                // was: "app line for line). Strap-reported, not a diagnosis.</small>");      // 0.147.0 TN: 'strap' for the device (AUDIT-TEXT naming)      // 0.148.0 C (was)
+        b.append("<br>The strap's own analysis, " + StrapWords.MAPPING + ". Strap-reported, not a diagnosis.</small>");      // 0.148.0 C: W8, the line-for-line claim dropped
+        if (StrapWords.saysPossibleAf(ecgStrapResult, hrForScreen)) b.append("<br><small>").append(StrapWords.DOCTOR_AF).append("</small>");      // 0.148.0 C: W10, only when the strap itself says possible AFib
         if (ecgStrapResult == 6) {
-            b.append("<br><small>The official app offers one retry after a first " +
-                    "inconclusive reading.</small>");
+            // was: b.append("<br><small>The official app offers one retry after a first " +      // 0.148.0 C (was)
+                    // was: "inconclusive reading.</small>");      // 0.148.0 C (was)
+            b.append("<br><small>").append(StrapWords.R6_NOTE).append(". ").append(StrapWords.RETAKE).append(".</small>");      // 0.148.0 C: W6 / W7 (the IFU rule replaces the unsourced one-retry line)
         }
         if (ecgStrapResult == 2) {
+            if (StrapWords.noiseOnly(2, ecgStrapMask)) b.append("<br><small>The strap rejected it for noise; the trace itself may still be readable: see the app's own analysis.</small>"); else      // 0.148.0 C: HYPNOS 1, result 2 with only the noise bit (36 of 36 such traces classifiable)
             b.append("<br><small>On this strap this verdict, including 'significant noise', also appeared on clean " +
                     "recordings (11 of 17 runs), so it does not on its own mean the trace was noisy.</small>");
         }
+        if (ecgStrapResult == 2) { if (cool148Start != ecgSessionStartUnix) { cool148 = StrapWords.coolDownNow(this, ecgSessionStartUnix, true); cool148Start = ecgSessionStartUnix; } if (cool148) b.append("<br><small>").append(StrapWords.COOL_DOWN).append("</small>"); }      // 0.148.0 C: W11 cool-down (read once per reading from the saved history)
         if (!session.isEmpty()) b.append("<br>").append(session);
         return b.toString();
     }
@@ -13910,6 +13968,11 @@ public class MainActivity extends NewLookActivity {
         return out;
     }
 
+    // 0.148.0 F begin
+    /** The strap's per-second heart rate (day-log table r18, read only) in the 2 minutes before a reading, as EcgOpinion.hrMove148 (largest minus smallest 30-s block mean); NaN when
+     *  the day log does not hold them yet. Analysis thread only. */
+    private double qtLagMove148(long startUnix) { return EcgReport.qtLagMove148(this, startUnix); }      // FIX ROUND S5: one reader, shared with the report rewrite (EcgReport.qtLagAgain148)
+    // 0.148.0 F end
     private void captureStoredEcgRecord(byte[] value) {
         if (!pendingEcgStoredAnalysis || value.length < 12) return;
         int ver = value[9] & 0xff;
@@ -14187,6 +14250,7 @@ public class MainActivity extends NewLookActivity {
             EcgR16Analyzer.Result r0;      // 0.109.0 round 4 (X7e-1, R1 S1): nothing in this thread may end the app or lose the history entry
             try { r0 = EcgR16Analyzer.analyse(mine); } catch (Throwable t) { r0 = null; logRaw("R16_ANALYSIS_FAILED " + t); }
             final EcgR16Analyzer.Result r = r0;
+            if (r != null) try { r.hrMove2m148 = qtLagMove148(startUnix); } catch (Throwable ignored) { }      // 0.148.0 F: the strap's HR move in the 2 min before (QT-lag note; read only)
             try { saveEcgHistoryEntry(r); }      // r null = the strap's verdict only (what is left)
             catch (Throwable t) { logRaw("ECG_HISTORY_SAVE_FAILED " + t); try { saveEcgHistoryEntry(null); } catch (Throwable t2) { logRaw("ECG_HISTORY_SAVE_FAILED " + t2); } }
             if (r == null) {
@@ -14194,8 +14258,10 @@ public class MainActivity extends NewLookActivity {
                 return;
             }
             try { logRaw(r.toLog()); } catch (Throwable t) { logRaw("R16_ANALYSIS_LOG_FAILED " + t); }
+            try { String oc148 = StrapWords.overCountLine(ecgStrapResult, ecgStrapHr, r.hr); if (oc148 != null) logRaw(oc148); } catch (Throwable ignored) { }      // 0.148.0 C: HYPNOS 2, research log line only (strap code 4 / 5, its HR byte > 10 bpm above our ECG HR), never a verdict
             try {
                 EcgR16Analyzer.Strip strip = EcgR16Analyzer.strip(mine);
+                try { String r6 = R6Early.line(R6Early.of(strip, r.inverted), ecgStrapResult); if (r6 != null) logRaw(r6); } catch (Throwable ignored) { }      // 0.148.0 H: research log line only (DETMAX rebuild; never shown); FIX ROUND F1: against the window fiducials, the lead's polarity
                 EcgAux.attach(strip, mineAux);
                 String timing = EcgAux.timingText(strip);
                 logRaw("ECG_AUX records=" + mineAux.size() + " pulse=" + (strip.pulse.length > 0)
@@ -14224,6 +14290,7 @@ public class MainActivity extends NewLookActivity {
                 logRaw("R16_ANALYSIS_HTML_FAILED " + t);
                 html0 = "<b>Stored 500 Hz ECG (from the strap's memory)</b><br><small>The result could not be shown on this screen. It is saved in the history.</small>";
             }
+            try { String oc148 = StrapWords.overCountSay(ecgStrapResult, ecgStrapHr, r.hr, OnePage.plain(EcgReport.rhythmTile(r)[0])); if (oc148 != null) html0 += "<br><small>" + oc148 + "</small>"; } catch (Throwable ignored) { }      // 0.148.0 C: FIX ROUND F5 (coordinator): the result card says what our ECG read when ECG_STRAP_OVERCOUNT fires
             final String html = html0;
             runOnUiThread(() -> {
                 if (ecgStoredResultText != null) ecgStoredResultText.setText(

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (K) an 'Early beats' ECG series (the report's early-beat count, meta ecg-early, per minute of the reading's length from the report text; readings of 30 s or more; 0 allowed; no better direction) for the Trends card and 'What changed' (TrendChange). Display only.
 // FILE VERSION 0.147.0 (19 Dec 2026): (M1) EcgPoint.labOut(): a Lab S or guided run, or a reading LabMark keeps out (lab / rig blocks, subject D, earlier owners, test signals), is left out of every ECG series (the noise and clean-beat lines too), the dots, the day grid and the ECG extras (EcgPoint.good); each series counts them (Series.labOut) for the card's note.
 // FILE VERSION 0.130.0 (11 Dec 2026): (TRENDSSTALL) rhythm() reads the Sleep pulse scatter of all nights with one database query (IrregularWatch.sleepScatterNights); its only main-thread caller (TrendsScreen.show) now calls it from a background thread.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the night series' band-width floors (minSpread) come from UsualRule's one table (resting HR 2.7 bpm, HRV 20 % of the median, ...).
@@ -61,6 +62,7 @@ final class TrendSeries {
          double qtAny = Double.NaN, beats = Double.NaN, durS = Double.NaN; String bpBefore, bpAfter;      // 0.108.0: QT as the report shows it, clean beats, and the reading notes bp_before / bp_after ("124/78/61@unix") and dur_s
          long ts; String grade = "-"; double hr = Double.NaN, rmssd = Double.NaN, R = Double.NaN, QRS = Double.NaN, QTcF = Double.NaN, noise = Double.NaN; int bucket, pos = -1;
          Baseline.Reading base;      // 0.117.0 (B1): this reading as Baseline sees it (null = could not be made)
+         double early148 = Double.NaN;      // 0.148.0 K: early beats per minute of the reading (meta ecg-early / the report's length), NaN when not known
          /** 0.117.0 (B1): the reading was made while the strap's sensor chip was not taking its settings (note, or strap A's window). */
          boolean afe() { return base != null && base.afeFault(); }
          /** 0.147.0 M1: not his heart at rest: a Lab S or guided run, or LabMark (Baseline.Reading.labOut); without a Baseline reading the time and strap rules of LabMark on this app's copy. */      // 0.147.0 M1
@@ -149,6 +151,7 @@ final class TrendSeries {
                 BaselineStore.Entry be = new BaselineStore.Entry(); be.ts = ts; BaselineStore.fill(be, head0 == null ? "" : head0, txt); be.posture = BaselineStore.tagNear(tags, ts);
                 p.base = BaselineStore.reading(be, nt, copy, uvNow, tz);
             } catch (Throwable ignored) { p.base = null; }
+            try { double en = OwnBeat.num(OwnRange.meta(head0 == null ? "" : head0, "ecg-early")); if (en >= 0 && r.dur >= 30) p.early148 = en / (r.dur / 60.0); } catch (Throwable ignored) { }      // 0.148.0 K: early beats per minute
             EcgSeg.Pt q = p.s; q.ts = ts; q.bucket = p.bucket; q.good = p.good(); q.grade = p.grade;
             q.v[EcgSeg.HR] = p.hr; q.v[EcgSeg.HRV] = p.rmssd; q.v[EcgSeg.NOISE] = p.noise;
             if (Double.isNaN(q.v[EcgSeg.QRS])) q.v[EcgSeg.QRS] = p.QRS; if (Double.isNaN(q.v[EcgSeg.QTC])) q.v[EcgSeg.QTC] = p.QTcF; if (!Double.isNaN(p.R)) q.v[EcgSeg.R] = p.R;
@@ -164,13 +167,15 @@ final class TrendSeries {
             { "ECG HRV", "ms", 0, 0xFF4CB4FF, 1, 4.0, 1.5 }, { "ECG heart rate", "bpm", 0, 0xFFFF7A93, -1, 2.5, 1.0 }, { "QRS", "ms", 0, 0xFF2EE0B8, 0, 4.0, 1.5 },
             { "QTc", "ms", 0, 0xFF9AA0F0, 0, 8.0, 3.0 }, { "R height", "\u00b5V", 0, 0xFFF2B35B, 0, 60.0, 25.0 }, { "Signal noise", "\u00b5V", 0, 0xFF8E93E8, -1, 4.0, 2.0 },
             { "P wave", "\u00b5V", 0, 0xFFE58CFF, 0, 6.0, 2.5 }, { "PR interval", "ms", 0, 0xFF7FD6FF, 0, 8.0, 3.0 }, { "T wave", "\u00b5V", 0, 0xFFFFD27F, 0, 20.0, 8.0 }, { "ST level", "\u00b5V", 0, 0xFFFF9A7A, 0, 12.0, 5.0 }, { "Tp-Te", "ms", 0, 0xFFA5E887, 0, 5.0, 2.0 },
-            { "QT", "ms", 0, 0xFFC3B5FF, 0, 8.0, 3.0 }, { "Clean beats", "beats", 0, 0xFF6FD3A8, 1, 10.0, 5.0 } };      // 0.108.0
+            // was: { "QT", "ms", 0, 0xFFC3B5FF, 0, 8.0, 3.0 }, { "Clean beats", "beats", 0, 0xFF6FD3A8, 1, 10.0, 5.0 } };      // 0.108.0      // 0.148.0 K (was)
+            { "QT", "ms", 0, 0xFFC3B5FF, 0, 8.0, 3.0 }, { "Clean beats", "beats", 0, 0xFF6FD3A8, 1, 10.0, 5.0 }, { "Early beats", "per min", 1, 0xFFFF8FB1, 0, 1.2, 0.5 } };      // 0.148.0 K: + Early beats (index 13; band floor 1.2 / min: counts are clustered, TRENDS148)
         List<Series> out = new ArrayList<>();
         for (int m = 0; m < def.length; m++) {
             Series s = new Series((String) def[m][0], (String) def[m][1], "ECG READINGS", (Integer) def[m][2], (Integer) def[m][3], (Integer) def[m][4], (Double) def[m][5], (Double) def[m][6], true);
             List<EcgPoint> use = new ArrayList<>();
             for (EcgPoint p : pts) {
-                double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9))) continue;
+                // was: double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9))) continue;      // 0.148.0 K (was)
+                double x = valueOf(p, m); if (Double.isNaN(x) || (x <= 0 && !(m == 6 || m == 8 || m == 9 || m == 13))) continue;      // 0.148.0 K: 0 early beats is a value
                 if (p.afe()) { s.afeOut++; s.afeFrom = s.afeFrom == 0 ? p.ts : Math.min(s.afeFrom, p.ts); s.afeTo = Math.max(s.afeTo, p.ts); }      // 0.117.0 (B1): counted for the card's note
                 // was: if (m != 5 && m != 12 && !p.good()) continue; use.add(p);      // 0.147.0 M1 (was)
                 if (p.labOut()) { s.labOut++; continue; } if (m != 5 && m != 12 && !p.good()) continue; use.add(p);      // 0.147.0 M1: lab / test readings out of every series (noise and clean beats too)
@@ -216,7 +221,8 @@ final class TrendSeries {
 
     static final String[] ORDER = { "ECG heart rate", "ECG HRV", "QTc", "QT", "QRS", "R height", "Clean beats" };
 
-    private static double valueOf(EcgPoint p, int m) { switch (m) { case 0: return p.rmssd; case 1: return p.hr; case 2: return p.QRS; case 3: return p.QTcF; case 4: return p.R; case 5: return p.noise; case 6: return p.s.v[EcgSeg.P]; case 7: return p.s.v[EcgSeg.PR]; case 8: return p.s.v[EcgSeg.T]; case 9: return p.s.v[EcgSeg.ST]; case 11: return p.qtAny; case 12: return p.beats; default: return p.s.v[EcgSeg.TPE]; } }
+    // was: private static double valueOf(EcgPoint p, int m) { switch (m) { case 0: return p.rmssd; case 1: return p.hr; case 2: return p.QRS; case 3: return p.QTcF; case 4: return p.R; case 5: return p.noise; case 6: return p.s.v[EcgSeg.P]; case 7: return p.s.v[EcgSeg.PR]; case 8: return p.s.v[EcgSeg.T]; case 9: return p.s.v[EcgSeg.ST]; case 11: return p.qtAny; case 12: return p.beats; default: return p.s.v[EcgSeg.TPE]; } }      // 0.148.0 K (was)
+    private static double valueOf(EcgPoint p, int m) { switch (m) { case 0: return p.rmssd; case 1: return p.hr; case 2: return p.QRS; case 3: return p.QTcF; case 4: return p.R; case 5: return p.noise; case 6: return p.s.v[EcgSeg.P]; case 7: return p.s.v[EcgSeg.PR]; case 8: return p.s.v[EcgSeg.T]; case 9: return p.s.v[EcgSeg.ST]; case 11: return p.qtAny; case 12: return p.beats; case 13: return p.early148; default: return p.s.v[EcgSeg.TPE]; } }      // 0.148.0 K: case 13 early beats
 
     /** The personal result for one series: for ECG metrics against the usual of the SAME time of day as the newest reading when that time of day has at least 8 readings (the amplitude and the HRV both change with the clock). ctx names it ("evening readings") or is empty. */
     static final class Judged { TrendStats.Result r; Series used; String ctx = ""; int nAll; }

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (X) X1 (STABLE21 P5): rebuildBusy / waitRebuild / deferLine: the automatic update self-test waits while a night rebuild is under way or still due (the 18 Dec WARN ran mid-rebuild), at most a set time, and logs why (SELFTEST_AUTO_DEFER). Pure.
 // FILE VERSION 0.146.0 (18 Dec 2026): (F2C, F2A) exits(..., installMs): process exits within 120 s of the app's install / update time (PackageInfo.lastUpdateTime) or with reason 15 / 16 (package changed / updated) are not counted ('N install exits skipped'); the 5-argument form is unchanged. rebuildAutoLine: the line of the self-test that runs once after a night rebuild. Pure.
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST, REBUILDLOG) autoDue / autoLine / detailLines (the self-test runs itself once per update and says why; a warned or failed row goes to the key log lines) and nightRebuildLine. Pure.
 // FILE VERSION 0.124.0 (8 Dec 2026): NEW (stability item 3). The rules of the one-tap self-test (You > Research and tests > SELF-TEST): what each check reads, when it passes, warns or fails,
@@ -237,6 +238,31 @@ final class SelfTestLogic {
     }
 
     // 0.146.0 F2A end
+    // 0.149.0 X begin
+    /** 0.149.0 (X1, STABLE21 P5): a night rebuild is under way (its last line is 'NIGHT_REBUILD start') or still due (the stored night rule is behind the built-in one: the first
+     *  nightStats call will delete and rebuild the stored nights). 18 Dec (0.145.0): the update self-test ran 60 s after the start while the rule 15 -> 16 rebuild of 56 nights
+     *  was still going (77.9 s) and warned on migr / rings. 0.149.0's rule 17 rebuilds copy A's 79 nights on install day. */
+    static boolean rebuildBusy(int storedRule, int nightRule, String rebuildLast) {
+        return storedRule < nightRule || (rebuildLast != null && rebuildLast.startsWith("NIGHT_REBUILD start"));
+    }
+    /** Is the rebuild still busy? (read again at each poll) */
+    interface Busy { boolean busy(); }
+    /** Sleep ms; false when interrupted. */
+    interface Nap { boolean nap(long ms); }
+    /** Polls every pollMs while busy, at most maxMs: the ms waited, or -1 when interrupted. Pure (the clock is the naps). */
+    static long waitRebuild(Busy b, Nap n, long pollMs, long maxMs) {
+        long w = 0L;
+        while (w < maxMs && b.busy()) { if (!n.nap(pollMs)) return -1L; w += pollMs; }
+        return w;
+    }
+    /** The line that says the automatic run waits for a rebuild (phase 'wait'), goes on after it ('resume') or goes on although it is still busy after the longest wait ('gave_up').
+     *  One line, no newline, at most 300 characters; a SELFTEST key line. */
+    static String deferLine(String phase, int storedRule, int nightRule, String rebuildLast, long waitedS) {
+        String r = rebuildLast == null || rebuildLast.trim().isEmpty() ? "none" : rebuildLast.trim().replace('\n', ' ');
+        String l = "SELFTEST_AUTO_DEFER " + phase + " waited_s=" + waitedS + " night_rule=" + storedRule + "/" + nightRule + " rebuild_last=" + r + " why=\"no update self-test during a night rebuild\"";
+        return l.length() > 300 ? l.substring(0, 300) : l;
+    }
+    // 0.149.0 X end
     /** A plain text copy of the result, for the log or a message. */
     static String text(String version, String copy, long nowS, List<Row> rows) {
         StringBuilder b = new StringBuilder("Self-test ").append(clock(nowS)).append(", v").append(version).append(", copy ").append(copy).append(": ").append(statusWord(overall(rows))).append('\n');

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (M1) REST_RULE 8 with DayLog.NIGHT_RULE 18, as the line above REST_RULE asks: the cached rest nights (wellbeing brief, sleep research list) are worked out again once. Nothing else changes.
+// FILE VERSION 0.149.0 (21 Dec 2026): (R) REST_RULE 7 with DayLog.NIGHT_RULE 17 (STAGER2 on strap-only nights + the sleep-onset frame), as the line above REST_RULE asks: the cached rest nights (wellbeing brief, sleep research list) are worked out again once. Nothing else changes.
 // FILE VERSION 0.144.0 (17 Dec 2026): (RULE16) REST_RULE 6 with DayLog.NIGHT_RULE 16 (SleepNight night rule 16): the cached Rest nights are worked out again once. Nothing else changes.
 // FILE VERSION 0.138.0 (14 Dec 2026): (0.138.0 SPLITFIX) REST_RULE 5 with DayLog.NIGHT_RULE 13 (SleepNight night rule 13, the night split fix), as the line above REST_RULE asks: the cached rest nights are worked out again once.
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) REST_RULE 3: restNights applies the p60 rule to each night (HealthModel.stagerWake via NightFix), so the wellbeing brief and the
@@ -107,7 +109,9 @@ final class RhythmData {
 
     // ------------------------------------------------------------------ 0.71.3: one source for the night
     /** Bump together with DayLog's night_rule whenever SleepNight's night rules change: it keys the stored nights. */
-    static final int REST_RULE = 6;      // 0.144.0 RULE16: 6 (night rule 16, the local-reference credit without the 30-min cap, with DayLog.NIGHT_RULE 16)
+    // was: static final int REST_RULE = 6;      // 0.144.0 RULE16: 6 (night rule 16, the local-reference credit without the 30-min cap, with DayLog.NIGHT_RULE 16)      // 0.149.0 R (was)
+    static final int REST_RULE = 8;      // 0.150.0 M1: 8 (night rule 18, with DayLog.NIGHT_RULE 18: the sleep-start credit shown as light, the placement in the stager cache key): the cached rest nights are worked out again once (coordinator, REVIEW149 F1)
+    // was: static final int REST_RULE = 7;      // 0.149.0 R: 7 (night rule 17, with DayLog.NIGHT_RULE 17: STAGER2 on strap-only nights + the onset frame): the cached rest nights are worked out again once (coordinator's decision)      // 0.150.0 M1 (was)
     // was: static final int REST_RULE = 5;      // 0.138.0 SPLITFIX: 5 (night rule 13, the night split fix SleepNight.splitFix, with DayLog.NIGHT_RULE 13)      // 0.144.0 RULE16 (was)
     // was: REST_RULE = 4;      // 0.105.1: 2 (the up bridge, SleepNight.upBridge); 0.121.0: 3 (the p60 asleep, with DayLog.NIGHT_RULE 8); 0.122.0: 4 (night rule 9, with DayLog.NIGHT_RULE 10: INT122)      // 0.138.0 SPLITFIX (was)
 

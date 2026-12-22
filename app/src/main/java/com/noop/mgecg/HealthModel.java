@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (N) REVIEW149 NIT-5: v3Cached's cache key holds the strap position at the night (Stager2Night.placement, as forNight asks it), so a position change inside one process stages the night again. Nothing else here changes.
+// FILE VERSION 0.149.0 (21 Dec 2026): (S) v3Cached asks Stager2Night first: on a wrist night without chest-strap beats (fromR18 kept no H10 beats) STAGER2 stages it (the strap's 1-s heart rate and gravity, V3's grid and window) and V3 still runs as before: its wake (60 % or more) stays the p60 mask, exactly rule 16's (H, coordinator 22 Dec); the STAGER2 result is cached under the same key; an H10 night, a non-wrist night (placement guard) or a night whose model or inputs are missing is staged by V3 exactly as before (reason in the app log). load / forNight / stagerWake hand their context to Stager2Night (the asset read).
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL N2, REVIEW-FINAL, 20 Dec) the zone card's grey band is 'estimate (lock lost)' (EST_BAND / EST_BAND_WHY; was 'moving, lock lost': it also holds still seconds with the lock lost over 60 s).
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-8, REVIEW-CODE-2, 20 Dec) allLeftOut: '\u2014 (N h of estimates left out)' for the 24-h row / Today strip when every second of the 24 h was left out.
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-7, REVIEW-CODE-2, 20 Dec) LOCK_MEASURED: the PULSE LOCK row's numbers are labelled 'measured on your own H10 periods (Dec 2026)', with this rule and its re-lock guard (they differ from the older sheet without the guard).
@@ -261,16 +263,20 @@ final class HealthModel {
         long lastTs = recs.isEmpty() ? 0 : R18Codec.ts(recs.get(recs.size() - 1));
         java.util.zip.Adler32 sum = new java.util.zip.Adler32();                // 0.120.0 (SL11c): + a checksum of every 64th record, so two captures with the same times never share an entry
         for (int i = 0; i < recs.size(); i += 64) { byte[] f = recs.get(i); if (f != null) sum.update(f, 0, f.length); }
-        String key = bed + "|" + wake + "|" + recs.size() + "|" + lastTs + "|" + (h10 == null ? 0 : h10.size()) + "|" + (luxT == null ? 0 : luxT.length) + "|" + Long.toHexString(sum.getValue());
+        String key = bed + "|" + wake + "|" + recs.size() + "|" + lastTs + "|" + (h10 == null ? 0 : h10.size()) + "|" + (luxT == null ? 0 : luxT.length) + "|" + Long.toHexString(sum.getValue()) + "|" + Stager2Night.placement(wake);      // 0.150.0 N: (REVIEW149 NIT-5) + the strap position at the night (Stager2Night.placement, as forNight asks it): a position change inside one process stages the night again instead of keeping the old entry
+        // was: String key = bed + "|" + wake + "|" + recs.size() + "|" + lastTs + "|" + (h10 == null ? 0 : h10.size()) + "|" + (luxT == null ? 0 : luxT.length) + "|" + Long.toHexString(sum.getValue());      // 0.150.0 N (was)
         synchronized (V3_CACHE) { SleepStagerV3.Result r = V3_CACHE.get(key); if (r != null) return r; }
         SleepStagerV3.Input in = SleepStagerV3.fromR18(recs, bed, wake, h10);
         in.luxT = luxT; in.lux = lux;
+        SleepStagerV3.Result s2 = Stager2Night.forNight(recs, in);      // 0.149.0 S: STAGER2 on a strap-only wrist night (null: an H10 night, or the model / the night's inputs missing: V3 alone as before; RULE16: the placement guard); V3 below runs on every night
         try {                                                     // SL12 pulse strength (ln perfusion index from b106-109, usable seconds only): the optional vasomotor slot
             java.util.HashMap<Long, Double> pi = new java.util.HashMap<Long, Double>();
             for (PulseStrength.Second x : PulseStrength.perSecond(recs)) if (x.usable && !Double.isNaN(x.lnPi) && !Double.isInfinite(x.lnPi)) pi.put(x.ts, x.lnPi);
             if (pi.size() >= 600) { in.pulse = new double[in.ts.length]; for (int i = 0; i < in.ts.length; i++) { Double v = pi.get(in.ts[i]); in.pulse[i] = v != null ? v : Double.NaN; } }
         } catch (Throwable ignored) { }
         SleepStagerV3.Result r = SleepStagerV3.stage(in);
+        if (s2 == Stager2Night.RULE16) Stager2Night.onsetOff(r);      // 0.149.0 S: placement guard: the strap was not on the wrist, so this V3 night gets no onset credit either (night rule 16's night)
+        else if (s2 != null) r = Stager2Night.withWakeOf(s2, r);      // 0.149.0 S: H (coordinator, 22 Dec): STAGER2's stages and onset with this V3 run as the p60 wake mask, exactly rule 16's mask (V3 itself when it would not have driven the night)
         synchronized (V3_CACHE) { V3_CACHE.put(key, r); while (V3_CACHE.size() > V3_CACHE_MAX) V3_CACHE.remove(V3_CACHE.keySet().iterator().next()); }
         return r;
     }
@@ -280,6 +286,7 @@ final class HealthModel {
      *  the day log and runs V3 (about a second a night, cached): call off the main thread. */
     static SleepStagerV3.Result stagerWake(Context c, SQLiteDatabase db, SleepNight.Night n) {
         if (n == null) return null;
+        Stager2Night.remember(c);      // 0.149.0 S
         SleepStagerV3.Result v = null;
         if (V3_MAIN && n.endTs - n.bedTs >= 1800L) {
             try {
@@ -567,6 +574,7 @@ final class HealthModel {
     // 0.145.0 DAILY end
     // ------------------------------------------------------------------ database wrapper (call off the main thread)
     static Data load(Context c, int maxHr, double goalH) {
+        Stager2Night.remember(c);      // 0.149.0 S: the context for STAGER2's model file
         RingRules.read(c);                                                   // 0.123.0: the Research switch (Recovery v1) before any recovery is worked out
         Data d = new Data();
         List<TodayModel.NightStat> earlier = DayLog.nightStats(c);          // 0.113.0: once per refresh (it ran twice: inside today() and for the last seven nights below)
@@ -701,6 +709,7 @@ final class HealthModel {
     /** 0.53.1: the full Data of an EARLIER night (night numbers, stages, the shape of it, SpO2) for the pager on the Rest page; everything else is shared with [base]. Reads the day log: call off the main thread.
      *  [bed] is the NightStat.bed of the night (the start of its sleep cluster). Returns null when the night cannot be rebuilt. */
     static Data forNight(Context c, Data base, long bed, double goalH) {
+        Stager2Night.remember(c);      // 0.149.0 S
         try {
             SQLiteDatabase db = DayLog.db(c);
             Cursor q = db.rawQuery("SELECT ts FROM r18 WHERE state = 2 AND ts BETWEEN ? AND ? ORDER BY ts", new String[] {String.valueOf(bed - 3600L), String.valueOf(bed + 24 * 3600L)});

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (A) OPTICAL TIER (agent OPT2): measureOptical keeps a regular window's mean; uneven (CV 0.10-0.25) = 60000 / median of the intervals without the 333 / 2400 stand-ins; very uneven (CV >= 0.25) = mean of the strap's own per-second pulse rate (R18 b22) over the same rows (>= 10 rows / intervals, else the mean); optCv / optN unchanged; optHow + wording, the stand-in count on the row; the 'within 2 bpm' text no longer said when the strap is > 2 bpm below. Display only; supersedes b1471 STANDIN.
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL S-1, SMOKE-2, 20 Dec) trustIn, eRows and the extra-word rule take C / D / E from a complete window with a real E whatever N (StrapBeatCheck.Ev118.ampReal147), so an N = 0 window's C / E is judged again (held L16 417: back to 'less reliable', C / E 0.847).
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL NIT-5, REVIEW-CODE-2, 20 Dec) hrvPick: a record that did not arrive (state -1 in mapRecords; was 0, read as 'state 0') right after the verdict no longer ends the search for the strap HRV sent after the verdict while its check still runs (state 2), so 'not released' is not shown when a later state-2 record holds a value.
 // FILE VERSION 0.147.0 (19 Dec 2026): (S1) beat-B slack 30 ms on R-up leads (B_SLACK_MS, was 4; held n1 equal 163 -> 190 of 224). (S2) 'Heart rate its way' gives the held numbers (191 of 227 result 1, 1 of 43 result 6) and says the HR byte covers the last 30 s before the verdict. (S4) E = the typical (median) beat height; ours stays the mean (it agreed more often). (S9) result-2 reasons: bit 0 likely about 176 uV (INFERRED), bits 1-3 best guesses, no 'press more firmly'. (C3) A = likely.
@@ -70,6 +71,17 @@ final class StrapDecode {
     static final int OPT_MIN_N = 10;
     /** X6 finding 7 (post hoc): strap HR above the optical one by more than this; shown as numbers only. OPT_CV_MAX: a beat-to-beat spread above it is called uneven. */
     static final double OPT_GAP_BPM = 2.0, OPT_CV_MAX = 0.10;
+    // 0.148.0 A begin
+    /** 0.148.0 (A, OPT2): an optical window this uneven or more (raw CV) shows the strap's own per-second pulse rate (R18 byte 22) averaged over the same rows instead of its intervals
+     *  (OPT2: the result is flat for 0.15-0.30; leave-one-strap-out picks 0.15-0.25). OPT_HOW_*: how the shown value was made. */
+    static final double OPT_HR_CV = 0.25;
+    static final int OPT_HOW_MEAN = 0, OPT_HOW_MEDIAN = 1, OPT_HOW_STRAP_HR = 2;
+    /** 0.148.0 (A; was b1471 STANDIN): the strap's exact stand-in beat-interval values (ms), decode log s147 (agent HRVSI): filler values on real beats, none within 20 ms of the true H10
+     *  interval (333 0 of 15, 2400 0 of 54). 500 is kept (DOPT: neutral in reading windows, 15 / 17). Used only by measureOptical's median tier and its count; no stored value uses it. */
+    static final int[] STAND_IN_MS = { 333, 2400 };
+    /** 0.148.0 (A): v is one of STAND_IN_MS. */
+    static boolean standIn(int v) { for (int x : STAND_IN_MS) if (v == x) return true; return false; }
+    // 0.148.0 A end
     /** X6 finding 8 / I2: wrist accel step (R18 float at byte 41) above this in the drop second = the wrist moved. */
     static final double WRIST_MOVE_G = 0.03;
 
@@ -98,19 +110,40 @@ final class StrapDecode {
     }
 
     /** X6 imp3: optical heart rate = 60000 / the mean of the R18 intervals of the rows whose window lies in [B, B + 29.5 s] (strip seconds of B on the lead-on clock); CV = SD / mean. */
+    // 0.148.0 A begin
+    /** 0.148.0 (A, OPT2 TIER): an UNEVEN window (raw CV >= OPT_CV_MAX) no longer shows that mean, which skipped / split optical beats and the 333 / 2400 ms stand-ins pull off
+     *  (OPT2: |optical - ECG| > 5 bpm in 45 of 93 uneven heart readings, 0 of 217 regular ones). CV in [OPT_CV_MAX, OPT_HR_CV) -> 60000 / the MEDIAN of the intervals without the
+     *  stand-ins (at least OPT_MIN_N of them, else the mean); CV >= OPT_HR_CV -> the mean of the strap's own per-second pulse rate (R18 byte 22) over the same rows (at least OPT_MIN_N rows
+     *  with a rate, else the mean). optCv / optN stay those of ALL the intervals, so 'uneven' and every StrapTrust rule read as before; a regular window is unchanged to the bit.
+     *  OPT2 (310 heart-like windows, both halves): mean |error| vs our ECG 2.73 -> 0.76 bpm, > 5 bpm 14.5 % -> 1.9 %; vs the H10 (127) 2.41 -> 0.78 bpm. Display only. */
+    // 0.148.0 A end
     static void measureOptical(Win w, EcgR16Analyzer.Strip s) {
         if (s.r18Rr == null || s.r18Rr.length == 0 || Double.isNaN(w.bMs) || w.c < 1) return;
         int xb = stripIdx(s, Math.round(streamAt(w.bMs, w.c)));
         if (xb < 0) return;
         double tb = xb / (double) FS;
         double sum = 0, sum2 = 0; int n = 0;
+        double hrSum = 0; int hrN = 0; int[] kept = new int[64]; int nk = 0, nsi = 0;      // 0.148.0 A: the strap's per-second pulse rate; the intervals without the exact 333 / 2400 stand-ins, and their count
         for (int j = 0; j < s.r18Rr.length; j++) {
             if (s.r18Rr[j] == null || j + R18_C < tb || j + R18_C + 1 > tb + 29.5) continue;
-            for (int v : s.r18Rr[j]) if (v > 0) { sum += v; sum2 += (double) v * v; n++; }
+            if (s.r18Hr != null && j < s.r18Hr.length && s.r18Hr[j] > 0) { hrSum += s.r18Hr[j]; hrN++; }      // 0.148.0 A
+            // was: for (int v : s.r18Rr[j]) if (v > 0) { sum += v; sum2 += (double) v * v; n++; }      // 0.148.0 A (was)
+            for (int v : s.r18Rr[j]) if (v > 0) {      // 0.148.0 A
+                sum += v; sum2 += (double) v * v; n++;      // 0.148.0 A
+                if (!standIn(v)) { if (nk == kept.length) kept = Arrays.copyOf(kept, 2 * nk); kept[nk++] = v; } else nsi++;      // 0.148.0 A
+            }      // 0.148.0 A
         }
         if (n < OPT_MIN_N) return;
         double m = sum / n;
         w.optHr = 60000.0 / m; w.optCv = Math.sqrt(Math.max(0, sum2 / n - m * m)) / m; w.optN = n;
+        w.optHow = OPT_HOW_MEAN; w.optStandIns = nsi;      // 0.148.0 A
+        if (w.optCv < OPT_CV_MAX) return;      // 0.148.0 A: regular: unchanged
+        if (w.optCv >= OPT_HR_CV && hrN >= OPT_MIN_N) { w.optHr = hrSum / hrN; w.optHow = OPT_HOW_STRAP_HR; return; }      // 0.148.0 A: very uneven: the strap's own pulse rate (>= 10 rows; FIX ROUND NIT-2 (REVIEW148C): fewer -> the median tier below, as OPT2's verified patch)
+        if (nk >= OPT_MIN_N) {      // 0.148.0 A: uneven: the median without the stand-ins (>= 10 intervals, else the mean)
+            Arrays.sort(kept, 0, nk);      // 0.148.0 A
+            double med = nk % 2 == 1 ? kept[nk / 2] : (kept[nk / 2 - 1] + kept[nk / 2]) / 2.0;      // 0.148.0 A
+            w.optHr = 60000.0 / med; w.optHow = OPT_HOW_MEDIAN; w.optKept = nk;      // 0.148.0 A
+        }      // 0.148.0 A
     }
 
     // ======================================================================== (c) records, the lead-on clock
@@ -251,6 +284,7 @@ final class StrapDecode {
         int offCount = -1, offOf;                          // intervals in [B, B + 30 s] off the window median by > 11.5 %
         double cUv = Double.NaN, dUv = Double.NaN, eUv = Double.NaN; int eBeats;      // C / D / E our way (min / max / mean)
         double optHr = Double.NaN, optCv = Double.NaN; int optN;                    // R18 optical pulse rate over [B, B + 29 s] (X6)
+        int optHow, optStandIns, optKept;      // 0.148.0 A: OPT_HOW_MEAN / MEDIAN / STRAP_HR; the 333 / 2400 stand-ins in the window; the intervals the median used
     }
 
     /** Our beats and measures in the strap's own window. e may be null (then only the clock is set). Never throws. */
@@ -488,13 +522,18 @@ final class StrapDecode {
         List<String[]> o = new ArrayList<>();
         if (w == null || Double.isNaN(w.optHr)) return o;
         Locale L = Locale.UK;
-        String base = String.format(L, "%.1f bpm from %d optical beat intervals of the strap's per-second record over B to B + 29 s (beat-to-beat spread %.1f %%)", w.optHr, w.optN, 100 * w.optCv);
+        // was: String base = String.format(L, "%.1f bpm from %d optical beat intervals of the strap's per-second record over B to B + 29 s (beat-to-beat spread %.1f %%)", w.optHr, w.optN, 100 * w.optCv);      // 0.148.0 A (was)
+        String base = w.optHow == OPT_HOW_STRAP_HR ? String.format(L, "%.1f bpm, the strap's own per-second pulse rate over B to B + 29 s: its %d optical beat intervals there were too uneven to average (beat-to-beat spread %.1f %%)", w.optHr, w.optN, 100 * w.optCv)      // 0.148.0 A
+                : w.optHow == OPT_HOW_MEDIAN ? String.format(L, "%.1f bpm from the median of %d optical beat intervals of the strap's per-second record over B to B + 29 s (uneven, beat-to-beat spread %.1f %% over all %d, so not their mean)", w.optHr, w.optKept, 100 * w.optCv, w.optN)      // 0.148.0 A
+                : String.format(L, "%.1f bpm from %d optical beat intervals of the strap's per-second record over B to B + 29 s (beat-to-beat spread %.1f %%)", w.optHr, w.optN, 100 * w.optCv);      // 0.148.0 A
+        if (w.optStandIns > 0) base += String.format(L, "; %d stand-in value%s (333 / 2400 ms) %s", w.optStandIns, w.optStandIns == 1 ? "" : "s", w.optHow == OPT_HOW_MEDIAN ? "left out" : w.optHow == OPT_HOW_STRAP_HR ? "among the intervals, not used" : "among them");      // 0.148.0 A: the stand-in count
         boolean regular = w.optCv < OPT_CV_MAX;
         boolean strapHigh = strapHr > 0 && strapHr - w.optHr > OPT_GAP_BPM;
         boolean oursAgree = !Double.isNaN(w.hr) && Math.abs(w.hr - w.optHr) <= OPT_GAP_BPM;
         String verdict;      // numbers only: X6's "strap above optical -> extra beats" test is post hoc (X6 I4, not registered), so no conclusion is drawn from it here
         if (strapHigh) verdict = String.format(L, ". The strap's %d is %.1f bpm above it%s%s", strapHr, strapHr - w.optHr, oursAgree ? String.format(L, "; our ECG %.0f bpm agrees with your pulse", w.hr) : "",
                 !regular ? "; the optical pulse itself was uneven" : "");
+        else if (strapHr > 0 && w.optHr - strapHr > OPT_GAP_BPM) verdict = String.format(L, ". The strap's %d is %.1f bpm below it", strapHr, w.optHr - strapHr);      // 0.148.0 A: OPT2 option 6: 'within 2 bpm' was said also when the strap was more than 2 bpm BELOW
         else if (strapHr > 0) verdict = String.format(L, ". The strap's %d is within %.0f bpm of it", strapHr, OPT_GAP_BPM);
         else verdict = "";
         if (strapHigh) verdict += ". On earlier readings the strap's rate was above the optical pulse by over 2 bpm in 11 of 12 result-6 readings and in 6 of 67 result-1 readings (measured after the fact)";
@@ -623,7 +662,8 @@ final class StrapDecode {
             if (c != null && c.e118 != null) { StrapBeatCheck.Ev118 e = c.e118; in.end118 = e.end; in.secs118 = e.secs; if (e.done()) { in.has118 = true; in.a = e.a; in.b = e.b; in.n = e.n; in.n1 = e.n1; in.n2 = e.n2; if (e.ampReal147()) { in.c = e.c; in.d = e.d; in.e = e.e; } } }      // 0.147.0 M3: a complete window only; C / D / E only when E is real (FINAL S-1: whatever N, so C / E is judged on an N = 0 window too)
             if (c != null && c.e119 != null) { in.has119 = true; in.n119 = c.e119.n; in.n1x119 = c.e119.n1; in.n2x119 = c.e119.n2; }
             Win w = c == null ? null : c.win;
-            if (w != null) { in.optHr = w.optHr; in.optCv = w.optCv; in.optN = w.optN; }
+            // was: if (w != null) { in.optHr = w.optHr; in.optCv = w.optCv; in.optN = w.optN; }      // 0.148.0 A (was)
+            if (w != null) { in.optHr = w.optHr; in.optCv = w.optCv; in.optN = w.optN; in.optHow = w.optHow; in.optKept = w.optKept; }      // 0.148.0 A; FIX ROUND NIT-1 (REVIEW148C): the intervals the median used
             if (w != null && w.ok) { in.ourN1 = w.n1; in.ourHr = w.hr; in.ourHrWindow = !Double.isNaN(w.hr); if (w.iB >= 0) in.ourBeatsAfterB = w.beatK.length - 1 - w.iB; }      // 0.110.1 (F1): ourHrWindow
             if (w != null && w.ok && w.iB >= 0 && w.iA > w.iB) in.beatsBA147 = w.iA - w.iB;      // 0.147.0 M2 (review NIT 6): beats from B to A for the HRV words
             if (w != null && w.ok && r != null) { double[] wr = windowRmssd(s, w, r); in.ourRmssdWin = wr[0]; in.ourRmssdWinPairs = (int) wr[1]; }      // 0.110.1 (F1): StrapTrust HRV sign

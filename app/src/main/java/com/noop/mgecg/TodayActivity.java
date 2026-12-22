@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.145.0 (17 Dec 2026): (EFFORT) the EFFORT TODAY card says how many minutes came from movement only (pulse lock lost; TodayModel.minuteLoad2).
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) (N1, N3, agent NORMSBODY) the efficiency tile row gets SleepNight.EFF_SHORT; the optical HRV line says 1.25 times a chest strap over a night (1.0 to 1.55 on 7 nights). Text only.
 // FILE VERSION 0.144.0 (17 Dec 2026): (REVIEWFIX) words only (review 144): the no-SpO2 line says the windows come about 20 minutes after the strap's sleep state starts, then every 20 minutes (was 'every 20 minutes').
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) the SLEEP card's 'SETTLED IN' tile reads 'STILL BEFORE SLEEP' (SleepNight.SETTLE_SHORT) with SleepNight.SETTLE_NOTE under the row (the strap's own stillness wait of about 10 minutes, not how fast you fell asleep); the recovery words no longer list HR settling (weight 0 in Recovery v2). Numbers unchanged.
 // FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
@@ -187,6 +188,7 @@ public class TodayActivity extends Activity {
             c.addView(statRow(new String[] {"IN BED", "EFFICIENCY", SleepNight.SETTLE_SHORT.toUpperCase(Locale.UK), "RESTLESS"},      // 0.141.0 SLEEPPOLISH (A): the strap's stillness wait
                     new String[] {hours(n.tibH), String.format(Locale.UK, "%.0f%%", n.effPct), String.format(Locale.UK, "%.0f min", n.settleMin), String.valueOf(n.restless.size()) + "\u00d7"}), lp(-1, -2, 12));
             c.addView(tv(SleepNight.SETTLE_NOTE, 11, DIM, false), lp(-2, -2, 6));      // 0.141.0 SLEEPPOLISH (A): what the minutes are
+            c.addView(tv(SleepNight.EFF_SHORT, 11, DIM, false), lp(-2, -2, 6));      // 0.150.0 T: N3: under the EFFICIENCY tile row
             if (n.partialStart || n.partialEnd) c.addView(tv("The log starts or ends while the band is in sleep, so the totals cover only the logged part.", 11, AMBER, false), lp(-2, -2, 8));
             addCard(c);
 
@@ -203,7 +205,8 @@ public class TodayActivity extends Activity {
                             Double.isNaN(n.brMedian) ? "\u2014" : SleepNight.brText(n) + " /min",      // 0.122.0: 1 decimal only when the night median is that precise
                             Double.isNaN(n.skinMedian) ? "\u2014" : String.format(Locale.UK, "%.1f \u00b0C", n.skinMedian)}), lp(-1, -2, 12));
             if (!Double.isNaN(d.zRhr)) rc.addView(tv(String.format(Locale.UK, "Resting HR %+.1f and HRV %+.1f standard deviations from your baseline.", d.zRhr, d.zHrv), 11, DIM, false), lp(-2, -2, 8));
-            rc.addView(tv("HRV here comes from the strap's optical beat intervals, which read about 1.5 times higher than an ECG chest strap did on the validation night. Use it for your own trend, not against other people's numbers.", 11, DIM, false), lp(-2, -2, 8));
+            // was: rc.addView(tv("HRV here comes from the strap's optical beat intervals, which read about 1.5 times higher than an ECG chest strap did on the validation night. Use it for your own trend, not against other people's numbers.", 11, DIM, false), lp(-2, -2, 8));      // 0.150.0 T (was)
+            rc.addView(tv("HRV here comes from the strap's optical beat intervals, which read about 1.25 times a chest strap's over a night (1.0 to 1.55 on 7 nights with a Polar H10). Use it for your own trend, not against other people's numbers.", 11, DIM, false), lp(-2, -2, 8));      // 0.150.0 T: N1
             addCard(rc);
 
             // ---- SpO2

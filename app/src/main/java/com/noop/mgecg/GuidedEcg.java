@@ -8,6 +8,7 @@ package com.noop.mgecg;
 //      T amplitude; frontal axis (atan2((I + 2 III) / sqrt 3, I)) and T axis (research) only when lead I and lead III ran together (axisI3 given): a single strap shows neither.
 //   X1: phases STILL / MOVE / RECOVERY: heart rate from our beats against the H10, beats found, live SNR (LiveSnr's definition), contact losses (count, seconds).
 //   The strap gives ONE verdict per reading (its window is about 7-37 s, the breathe-normally / sit-still phase): shown once, with that window, in the app's own words (StrapVerdict).
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) the guided card's strap result in StrapWords.label (IFU-aligned words); the exercise result-4 label unchanged.      // (after the 0.147.0 header: Build147Test checks it starts the file)
 final class GuidedEcg {
     static final int BH_OUT = 1, BH_IN = 2, EX = 3;
     static final String[] EX_TYPES = { "Cycling, arm resting", "Marching on the spot", "Squats", "Arm moving", "Other" };
@@ -173,7 +174,8 @@ final class GuidedEcg {
     static String strapResult(int result, int hrByte, boolean exercise) {
         if (result == 0) return "no verdict";
         try {
-            String w = exercise && result == 4 && hrByte >= 100 && hrByte <= 200 ? EX_RESULT4 : StrapVerdict.label147(result, Math.max(0, hrByte));
+            // was: String w = exercise && result == 4 && hrByte >= 100 && hrByte <= 200 ? EX_RESULT4 : StrapVerdict.label147(result, Math.max(0, hrByte));      // 0.148.0 C (was)
+            String w = exercise && result == 4 && hrByte >= 100 && hrByte <= 200 ? EX_RESULT4 : StrapWords.label(result, Math.max(0, hrByte));      // 0.148.0 C: the IFU-aligned label
             return w + " (result " + result + (hrByte > 0 ? ", heart rate " + hrByte + " bpm" : "") + ")";
         } catch (Throwable e) { return "result " + result; }
     }

@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.144.0 (17 Dec 2026): (TEXTS) words only: 'quiet stretches in bed' (night rule 16 credits stretches of any length under 3 h; was 'short quiet stretches').
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) (N9, agent NORMSBODY) the 7 h line names the recommendation (AASM and Sleep Research Society). Text only.
 // FILE VERSION 0.71.3 (20 Nov 2026): wording only: the "counted" line now says the hours are the Sleep page's own figure. The nights passed in are RhythmData.Bundle.nights.
 // FILE VERSION 0.58.0 (15 Nov 2026): NEW. The opinions of the wellbeing page, worked out from the nights the sleep screen already finds (SleepRegularity.Night: bed, wake, minutes asleep). Pure Java, no Android, tested off the phone
 // against the real nights. Rules: a figure is only shown if it is counted from the data; a pattern needs 5 nights each way (fewer is labelled "early signal"); a low night is called information, never a grade.
@@ -139,7 +140,8 @@ final class WellbeingModel {
             o.evidence = "Your data: " + o.ge7Last + " of the last " + o.nLast + " nights reached 7 h." + counted;
         } else {
             o.headline = "A fair night: " + hm(lastH) + ".";
-            o.body = "Close to your 7 h mark. A steady wake-up time helps more than chasing extra hours.";
+            // was: o.body = "Close to your 7 h mark. A steady wake-up time helps more than chasing extra hours.";      // 0.150.0 T (was)
+            o.body = "Close to 7 h, the least the AASM and Sleep Research Society recommend for adults. A steady wake-up time helps more than chasing extra hours.";      // 0.150.0 T: N9: Watson 2015 consensus
             o.evidence = "Your data: " + o.ge7Last + " of the last " + o.nLast + " nights reached 7 h." + counted + "\n" + why;
         }
 

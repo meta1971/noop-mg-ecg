@@ -4,6 +4,7 @@ package com.noop.mgecg;
 //   delay 263 ms = (102 + 29.5) / 500 s (was 264.5), low-pass -1 dB 37.6 Hz and -3 dB 41.2 Hz of the whole chain against its 3-25 Hz passband (was 37.4 / 41.0 measured), plus the
 //   design edges of the 60-tap equiripple low-pass (35.6 / 63.7 Hz) and the notches (50 and 60 Hz, Q 5). whoopLiveReplica() now runs the same chain (notches, 0.5 Hz high-pass,
 //   the firmware's 60 taps, R17[j] from sample 5j - 102) instead of the 29 Sep Kaiser fit; same signature and alignment. The scale R16_UV_PER_COUNT stays 0.06358.
+// FILE VERSION 0.149.0 (21 Dec 2026): (D) comment only: the R16 tag's bit 7 (lead-on) is reported per 50-sample block (decode log rev21 44A). No code change.
 
 import java.util.ArrayList;
 import java.util.List;
@@ -132,7 +133,8 @@ public final class EcgWhoopSpec {
     // ------------------------------------------------------------ R16 words
     /*
      * Each R16 sample = [tag][hi][lo]:
-     *   tag bit7 = lead-on (clears within one sample when fingers leave)
+     // was: *   tag bit7 = lead-on (clears within one sample when fingers leave)      // 0.149.0 D (was)
+     *   tag bit7 = lead-on, reported per 50-sample block: in full R16 frames it changes only at samples 51, 101, ..., 451 (1,700 / 1,700 changes; 10 or 11 lead-state groups per frame; decode log rev21 44A)      // 0.149.0 D: comment only
      *   tag bit6 = amplifier fast-recovery window: a contiguous 250-sample
      *              (500 ms) run that starts ~125-130 ms after the signal hits
      *              the rail - the documented automatic fast-settling behaviour

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (G) IRREGULAR WATCH (agent IRW2 options 1-4): every gate kept; the rest heart-rate cap 130 -> 150; awake checks on by default (pref default only); the stale strap-B clean-share text updated (98.6 %); a second, slower 7-day confirmation (>= 2 irregular 25-min periods, the later starting >= 2 h after the earlier ends (FIX ROUND S9), at most one a day and only on a new period (FIX ROUND S2)) from the stored windows, on the status line and in the log (IRW_CONFIRM).
 // FILE VERSION 0.130.0 (11 Dec 2026): (TRENDSSTALL) rhythm_win is created once per open database (ensureTable keeps the connection it last ran on), and sleepScatterNights reads every night's windows in one query (scatterOf is the pure rule); sleepScatter is its one-night form, same numbers (A748.3, A749.3).
 // FILE VERSION 0.128.0 (10 Dec 2026): the 'Irregular pulse pattern' notification opens the Heart Watch page (extra NavRules.EXTRA_RING) instead of the ECG tab; it no longer sets
 //   HealthActivity.pendingTab when it is POSTED (that moved the next Health screen resume to the ECG tab even when the note was never tapped). Request code 4402 and FLAG_IMMUTABLE unchanged.
@@ -52,7 +53,8 @@ import static com.noop.mgecg.HealthViews.*;
 final class IrregularWatch {
     private IrregularWatch() {}
 
-    static final int WIN_S = 300, MIN_INTERVALS = 100, NEED = 3, MAX_REST_HR = 130;      // 0.122.0: was 100 (AFDB: 61 % of AF windows kept at 100, 94 % at 130)
+    // was: static final int WIN_S = 300, MIN_INTERVALS = 100, NEED = 3, MAX_REST_HR = 130;      // 0.122.0: was 100 (AFDB: 61 % of AF windows kept at 100, 94 % at 130)      // 0.148.0 G (was)
+    static final int WIN_S = 300, MIN_INTERVALS = 100, NEED = 3, MAX_REST_HR = 150;      // 0.148.0 G: 130 -> 150 (IRW2: public AF windows 90.7 % flagged at 130, 99.1 % without the cap; both MIMIC PPG misses were fast AF at 129-147 bpm stopped by 130); every other gate kept
     static final double THR = 0.12, FILTER = 0.40, MIN_STILL = 0.80;
     private static final String PREFS = "irrwatch", CH = "irregular_watch";
 
@@ -157,7 +159,8 @@ final class IrregularWatch {
             SQLiteDatabase d = DayLog.db(c);
             Cursor cu = d.rawQuery("SELECT rec FROM r18 WHERE ts >= ? ORDER BY ts", new String[] { String.valueOf(now - 6L * 3600L) });
             try { while (cu.moveToNext()) { byte[] b = cu.getBlob(0); if (b != null) recs.add(b); } } finally { cu.close(); }
-            awakeToo = p.getBoolean("awakeToo", false);
+            // was: awakeToo = p.getBoolean("awakeToo", false);      // 0.148.0 G (was)
+            awakeToo = p.getBoolean("awakeToo", true);      // 0.148.0 G: awake checks on by default (pref default only; IRW2: 0 extra flagged windows on A / B / C in 90 nights; FIX ROUND R-MUST1 (REVIEW148C MUST-1): on public data only 23.4 % of AF periods fell at 00-06 h, so a sleep-only check sees about a quarter and misses about three quarters; AF records alerted 51 / 64 sleep-only vs 64 / 67 with awake checks)
             List<Win> ws = windows(recs);
             // keep the last 48 hours of window results (start,nr x1000,n,hr,flags: 1 rest, 2 irregular, 4 usable = every quality gate passed, 8 asleep = strap state 2 in 80 % of the window)
             java.util.TreeMap<Long, String> keep = new java.util.TreeMap<Long, String>();
@@ -166,6 +169,7 @@ final class IrregularWatch {
             StringBuilder sb = new StringBuilder(); for (String ln : keep.values()) sb.append(ln).append('\n');
             p.edit().putString("wins", sb.toString()).putLong("lastEval", now).apply();
             store(c, ws);
+            try { confirmStep148(c, p, d, now); } catch (Throwable ignored) { }      // 0.148.0 G: the 7-day WHOOP-style confirmation from the stored windows (read only)
             long[] ar = alertRun(ws); long alertEnd = ar[0]; double aNr = ar[1] / 1000.0; int aHr = (int) ar[2];
             long lastAlert = p.getLong("lastAlertEnd", 0L);
             if (alertEnd > 0 && alertEnd > lastAlert + 6L * 3600L && alertEnd >= now - 12L * 3600L) {
@@ -323,11 +327,57 @@ final class IrregularWatch {
         return out;
     }
 
+    // 0.148.0 G begin
+    /** 0.148.0 (G, IRW2 option 2): a second, slower check in the style of WHOOP's irregular heart rhythm notification (IHRN 1.1 IFU v10: 86.6 % sensitivity, 99.5 % specificity, n 447;
+     *  LEAD): at least CONFIRM_MIN irregular 25-minute periods (CONFIRM_RUN consecutive irregular windows, as stored in rhythm_win), the later starting at least 2 hours after the earlier
+     *  ends (IRW2 2.2; FIX ROUND S9, REVIEW148C SHOULD-9), within 7 days; at most one confirmation every 24 hours, and only on a period newer than the last confirmation (FIX ROUND S2, SHOULD-2). Read from the stored windows only (one query a check, no recompute). IRW2 on public ECG intervals: AF records 64 / 67, normal records 4 / 72
+     *  (6 / 72 with the single 15-minute run); on his three straps 0 periods in 90 nights. Shown on the status line and logged (IRW_CONFIRM); the ring colour and the 15-minute alert unchanged. */
+    static final int CONFIRM_RUN = 5, CONFIRM_MIN = 2;
+    static final long CONFIRM_GAP_S = 2L * 3600L, CONFIRM_SPAN_S = 7L * 86400L, CONFIRM_EVERY_S = 86400L;
+    /** Pure: the end times of non-overlapping 25-minute periods (CONFIRM_RUN consecutive irregular windows, flag bit 2, starts WIN_S apart) in rows sorted by start. */
+    static long[] periods148(long[] start, int[] flags, int n) {
+        java.util.List<Long> out = new ArrayList<Long>(); int run = 0; long prev = Long.MIN_VALUE;
+        for (int i = 0; i < n; i++) {
+            boolean irr = (flags[i] & 2) != 0;
+            if (irr && run > 0 && start[i] == prev + WIN_S) run++; else run = irr ? 1 : 0;
+            prev = start[i];
+            if (run == CONFIRM_RUN) { out.add(start[i] + WIN_S); run = 0; }
+        }
+        long[] o = new long[out.size()]; for (int i = 0; i < o.length; i++) o[i] = out.get(i); return o;
+    }
+    /** Pure: {count of periods counted, end of the newest} when at least CONFIRM_MIN periods within CONFIRM_SPAN_S before now each start at least CONFIRM_GAP_S after the end of the
+     *  one kept before (a period starts CONFIRM_RUN x WIN_S before its end, so ends at least 2 h 25 min apart; FIX ROUND S9, REVIEW148C SHOULD-9: was end to end 2 h); null otherwise. */
+    static long[] confirm148(long[] ends, long now) {
+        java.util.List<Long> kept = new ArrayList<Long>(); long lastKept = Long.MIN_VALUE;
+        for (long e : ends) { if (e < now - CONFIRM_SPAN_S || e > now) continue; if (kept.isEmpty() || (e - CONFIRM_RUN * (long) WIN_S) - lastKept >= CONFIRM_GAP_S) { kept.add(e); lastKept = e; } }
+        return kept.size() >= CONFIRM_MIN ? new long[] { kept.size(), kept.get(kept.size() - 1) } : null;
+    }
+    /** Pure (FIX ROUND S2, REVIEW148C SHOULD-2): a confirmation is due when one stands, 24 h have passed since the last, and its newest period ended after the last confirmed one. */
+    static boolean confirmDue148(long[] cf, long now, long lastAt, long lastEnd) { return cf != null && now - lastAt >= CONFIRM_EVERY_S && cf[1] > lastEnd; }
+    private static void confirmStep148(Context c, SharedPreferences p, SQLiteDatabase d, long now) {
+        ensureTable(d);
+        Cursor cu = d.rawQuery("SELECT start, flags FROM rhythm_win WHERE start >= ? ORDER BY start", new String[] { String.valueOf(now - CONFIRM_SPAN_S - WIN_S) });
+        long[] st; int[] fl; int n = 0;
+        try { st = new long[cu.getCount()]; fl = new int[st.length]; while (cu.moveToNext() && n < st.length) { st[n] = cu.getLong(0); fl[n] = cu.getInt(1); n++; } } finally { cu.close(); }
+        long[] cf = confirm148(periods148(st, fl, n), now);
+        if (!confirmDue148(cf, now, p.getLong("confirm148At", 0L), p.getLong("confirm148End", 0L))) return;      // FIX ROUND S2 (REVIEW148C SHOULD-2): a new period, not the same pair every day
+        p.edit().putLong("confirm148At", now).putLong("confirm148End", cf[1]).putInt("confirm148N", (int) cf[0]).apply();
+        try { MainActivity.appLog("IRW_CONFIRM periods=" + cf[0] + " newest_end=" + cf[1] + " rule=\"2 irregular 25-min periods in 7 days, the later starting >= 2 h after the earlier ends; a new period each time\""); } catch (Throwable ignored) { }
+    }
+    /** The status-line words of a confirmation within the last 7 days, or "". */
+    static String confirmText148(Context c) {
+        long at = sp(c).getLong("confirm148At", 0L), now = System.currentTimeMillis() / 1000L;
+        if (at <= 0 || now - at > CONFIRM_SPAN_S) return "";
+        return ". 7-day check: " + sp(c).getInt("confirm148N", CONFIRM_MIN) + " irregular 25-minute periods, each starting at least 2 hours after the one before ended (" + new SimpleDateFormat("EEE d MMM HH:mm", Locale.UK).format(new Date(at * 1000L)) + "): take an ECG when you can; research only, not a diagnosis";
+    }
+    // 0.148.0 G end
     static String statusLine(Context c) {
         if (!on(c)) return "Off";
         int[] k = last24(c);
         if (k[0] == 0) return "On. Waiting for the next history pull to check your pulse.";
-        return "On. Last 24 hours: " + k[0] + " windows checked (" + k[1] + " at rest, " + k[4] + " with a clean signal), " + k[2] + " irregular"
+        String conf148 = confirmText148(c);      // 0.148.0 G: the 7-day confirmation, when one stands
+        // was: return "On. Last 24 hours: " + k[0] + " windows checked (" + k[1] + " at rest, " + k[4] + " with a clean signal), " + k[2] + " irregular"      // 0.148.0 G (was)
+        return "On. Last 24 hours: " + k[0] + " windows checked (" + k[1] + " at rest, " + k[4] + " with a clean signal), " + k[2] + " irregular" + conf148      // 0.148.0 G
             + (k[1] >= 3 && 2 * k[4] < k[1] ? ". Most rest windows did not have a clean enough pulse signal to be judged, so no alert does not mean the rhythm was regular" : "");      // 0.122.0 (REV122): the 80 % clean-interval test can leave most windows unjudged (held strap B: 20 % of its intervals from clean seconds)
     }
 
@@ -347,9 +397,11 @@ final class IrregularWatch {
         final TextView status = HeartGraph.label(a, "", 15, INK, 400); status.setLineSpacing(0, 1.2f);
         final TextView toggle = HeartGraph.pill(a, "", BLUE, 0xFF05131E);
         final TextView toggle2 = HeartGraph.pill(a, "", 0x1AFFFFFF, INK);
-        final Runnable fill = new Runnable() { @Override public void run() { status.setText(statusLine(app)); ((TextView) toggle).setText(on(app) ? "Turn the watch off" : "Turn the watch on"); toggle2.setText(sp(app).getBoolean("awakeToo", false) ? "Awake checks: on (more alerts)" : "Awake checks: off (sleep only)"); } };
+        // was: final Runnable fill = new Runnable() { @Override public void run() { status.setText(statusLine(app)); ((TextView) toggle).setText(on(app) ? "Turn the watch off" : "Turn the watch on"); toggle2.setText(sp(app).getBoolean("awakeToo", false) ? "Awake checks: on (more alerts)" : "Awake checks: off (sleep only)"); } };      // 0.148.0 G (was)
+        final Runnable fill = new Runnable() { @Override public void run() { status.setText(statusLine(app)); ((TextView) toggle).setText(on(app) ? "Turn the watch off" : "Turn the watch on"); toggle2.setText(sp(app).getBoolean("awakeToo", true) ? "Awake checks: on (more alerts)" : "Awake checks: off (sleep only)"); } };      // 0.148.0 G: the default is on
         toggle.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setOn(app, !on(app)); fill.run(); } });
-        toggle2.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sp(app).edit().putBoolean("awakeToo", !sp(app).getBoolean("awakeToo", false)).apply(); fill.run(); } });
+        // was: toggle2.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sp(app).edit().putBoolean("awakeToo", !sp(app).getBoolean("awakeToo", false)).apply(); fill.run(); } });      // 0.148.0 G (was)
+        toggle2.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { sp(app).edit().putBoolean("awakeToo", !sp(app).getBoolean("awakeToo", true)).apply(); fill.run(); } });      // 0.148.0 G: the default is on
         LinearLayout card = new LinearLayout(a); card.setOrientation(LinearLayout.VERTICAL); card.setBackground(glass(a, 18)); int cp = Math.round(dp(a, 16)); card.setPadding(cp, cp, cp, cp);
         card.addView(status); card.addView(toggle, HeartGraph.lp(a, -2, -2, 12)); card.addView(toggle2, HeartGraph.lp(a, -2, -2, 8));
         col.addView(card, HeartGraph.lp(a, -1, -2, 14));
@@ -360,11 +412,14 @@ final class IrregularWatch {
         TextView how = HeartGraph.label(a,
             "HOW IT WORKS\n"
             + "After each history pull from the strap the app takes the last 6 hours of per-second records. It drops seconds where the strap's pulse lock is lost or its signal level (byte 33) is not clean, and any beat interval more than 40 % away from the recent median.\n\n"
-            + "A 5-minute window with at least 100 intervals, heart rate 130 or less and the strap's own STILL flag in at least 80 % of its seconds counts as irregular when RMSSD divided by the mean interval is above 0.12 (about 0.02 on your normal days). Three irregular windows in a row (15 minutes) raise one notification, at most one every 6 hours. It says: take an ECG.\n\n"
-            + "SINCE 0.50.0\nBy default only windows in which the strap says you are asleep can count as irregular; the switch Awake checks adds still windows while awake (more alerts: in held strap data they gave several irregular-looking runs with no known cause). A window must also have a clean pulse signal (since 0.122.0: at least 80 % of its beat intervals from seconds where the strap kept its pulse lock and its signal level was clean), movement above 0.05 g in at most 10 % of its seconds, no walking or running flag, pulse lock lost in at most 10 % of seconds, and a median interval that matches the heart rate within 20 % (this removes windows where the strap counted beats twice). Held strap data (decode log 141) showed that irregular-looking windows with a weak pulse signal were artefacts. If the three windows end while the strap says you are asleep, the alert waits until you are awake (or 9 hours). Every window is stored for the Trends row Sleep pulse scatter and the export file mg_rhythm_screen.csv.\n\n"
+            // was: + "A 5-minute window with at least 100 intervals, heart rate 130 or less and the strap's own STILL flag in at least 80 % of its seconds counts as irregular when RMSSD divided by the mean interval is above 0.12 (about 0.02 on your normal days). Three irregular windows in a row (15 minutes) raise one notification, at most one every 6 hours. It says: take an ECG.\n\n"      // 0.148.0 G (was)
+            + "A 5-minute window with at least 100 intervals, heart rate 150 or less and the strap's own STILL flag in at least 80 % of its seconds counts as irregular when RMSSD divided by the mean interval is above 0.12 (about 0.02 on your normal days). Three irregular windows in a row (15 minutes) raise one notification, at most one every 6 hours. It says: take an ECG.\n\n"      // 0.148.0 G: the cap is 150
+            // was: + "SINCE 0.50.0\nBy default only windows in which the strap says you are asleep can count as irregular; the switch Awake checks adds still windows while awake (more alerts: in held strap data they gave several irregular-looking runs with no known cause). A window must also have a clean pulse signal (since 0.122.0: at least 80 % of its beat intervals from seconds where the strap kept its pulse lock and its signal level was clean), movement above 0.05 g in at most 10 % of its seconds, no walking or running flag, pulse lock lost in at most 10 % of seconds, and a median interval that matches the heart rate within 20 % (this removes windows where the strap counted beats twice). Held strap data (decode log 141) showed that irregular-looking windows with a weak pulse signal were artefacts. If the three windows end while the strap says you are asleep, the alert waits until you are awake (or 9 hours). Every window is stored for the Trends row Sleep pulse scatter and the export file mg_rhythm_screen.csv.\n\n"      // 0.148.0 G (was)
+            + "SINCE 0.50.0\nThe switch Awake checks decides whether still windows while awake count too (since 0.148.0 it is on unless you turned it off: on your three straps it added no flagged window in 90 nights, and on public recordings only about a quarter of atrial fibrillation periods fell between midnight and 6 am, and a sleep-only check alerted on 51 of 64 recordings with atrial fibrillation against 64 of 67 with awake checks); off, only windows in which the strap says you are asleep can count as irregular. A window must also have a clean pulse signal (since 0.122.0: at least 80 % of its beat intervals from seconds where the strap kept its pulse lock and its signal level was clean), movement above 0.05 g in at most 10 % of its seconds, no walking or running flag, pulse lock lost in at most 10 % of seconds, and a median interval that matches the heart rate within 20 % (this removes windows where the strap counted beats twice). Held strap data (decode log 141) showed that irregular-looking windows with a weak pulse signal were artefacts. If the three windows end while the strap says you are asleep, the alert waits until you are awake (or 9 hours). Every window is stored for the Trends row Sleep pulse scatter and the export file mg_rhythm_screen.csv.\n\n"      // 0.148.0 G: awake checks on by default; FIX ROUND R-MUST1 (REVIEW148C MUST-1): the public-data sentence corrected (a quarter of AF periods fell at night; 51 / 64 vs 64 / 67)
             + "WHAT IS MEASURED\n"
             + "Public AF database, 25 recordings, 5-minute windows of ECG beat intervals through the same rule (0.122.0): atrial fibrillation windows flagged 94 to 97 % (987 windows; the heart-rate ceiling of 100 used before 0.122.0 kept only 61 to 69 %, because atrial fibrillation at rest often runs at 100 to 130); normal-rhythm windows of the same recordings flagged 4.7 to 4.9 % (1,670 windows); Normal Sinus Rhythm Database, 18 people over about a day each: 1.9 % of 4,602 windows. The two figures of each pair are two ways of reading the heart rate from the beats. So an alert means irregular, not necessarily atrial fibrillation.\n"
-            + "Clean pulse signal (0.122.0): the old test, median pulse level 20 or more, passed 98 to 100 % of the locked still seconds in your held records, so it removed almost nothing. The new test counts the beat intervals from seconds the strap marks clean. At night the seconds it does not mark clean held about 5 % of beat pairs over 23 earlier sleeps; in daytime checks against the strap's own ECG their intervals were off by a median 38 ms, against 6 ms for clean seconds. In the held records strap B gave only about 20 % of its beat intervals from clean seconds (61 still seconds), so on strap B most windows may not be judged: the line at the top says how many had a clean signal. Measured on the AF database with a fifth of the seconds marked unclean in short bursts, about 40 % of windows fail it; with a tenth, about 4 %.\n"
+            // was: + "Clean pulse signal (0.122.0): the old test, median pulse level 20 or more, passed 98 to 100 % of the locked still seconds in your held records, so it removed almost nothing. The new test counts the beat intervals from seconds the strap marks clean. At night the seconds it does not mark clean held about 5 % of beat pairs over 23 earlier sleeps; in daytime checks against the strap's own ECG their intervals were off by a median 38 ms, against 6 ms for clean seconds. In the held records strap B gave only about 20 % of its beat intervals from clean seconds (61 still seconds), so on strap B most windows may not be judged: the line at the top says how many had a clean signal. Measured on the AF database with a fifth of the seconds marked unclean in short bursts, about 40 % of windows fail it; with a tenth, about 4 %.\n"      // 0.148.0 G (was)
+            + "Clean pulse signal (0.122.0): the old test, median pulse level 20 or more, passed 98 to 100 % of the locked still seconds in your held records, so it removed almost nothing. The new test counts the beat intervals from seconds the strap marks clean. At night the seconds it does not mark clean held about 5 % of beat pairs over 23 earlier sleeps; in daytime checks against the strap's own ECG their intervals were off by a median 38 ms, against 6 ms for clean seconds. An early sample of strap B (61 still seconds) gave only about 20 % of its beat intervals from clean seconds; on its rest windows since 21 Nov the clean share is a median 98.6 % (strap A 99.6 %, C 99.4 %), so strap B is judged like the others: the line at the top says how many windows had a clean signal. Measured on the AF database with a fifth of the seconds marked unclean in short bursts, about 40 % of windows fail it; with a tenth, about 4 %.\n"      // 0.148.0 G: the stale strap-B figure updated (IRW2 2.4)
             + "Your strap, 10 days (20 to 31 Oct): 1,013 still windows of 1,320 with enough intervals: median 0.019, 99th percentile 0.081, none above 0.12, so no alert. The 307 windows where the strap was not still gave median 0.050, and the 6 windows above 0.12 under the older movement rule were all of that kind. Without the signal-level gate the same days give 156 windows above 0.12: the gates are what make it usable; together they drop about 23 % of windows.\n"
             + "Not measured: the strap has never recorded atrial fibrillation, so the sensitivity of the optical pulse is unknown. Pulse intervals arrive with each pull (every 30 minutes), so an alert can be up to about 45 minutes late.\n\n"
             + "Research only. Not a medical device. If you feel unwell, get help; do not wait for this.", 13, MUT, 400);

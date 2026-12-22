@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (L) the Readings library: head() also keeps ecg-strap, ecg-early, ecg-hrv, ecg-hrvn and ecg-rr; load() reads every lead packet this copy holds (all straps, for the session card) and the ECG history's exact HR and inverted flag (prefs, newest 200, read only); build() fills each row's library fields (ReadingsLib.fill: notes dur_s / result / strap_hr / pro_inverted / labq_ / user_test, LabMark's reason through the Baseline reading, the H10 files of the folder listing) before stamp(). Still nothing written.
 // FILE VERSION 0.147.0 (19 Dec 2026): (M1) a reading whose Baseline numbers meet LabMark's test-signal rule (RMSSD 2 ms or less over 30 or more pairs) also goes to the Lab shelf, badge LAB (ReadingsIndex.markLab147, before stamp()); the time and strap rules stay in stamp().
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): NEW. The rows of the Readings page, built from what the app already holds, off the main thread and kept:
 //   the report files ecg_report_<s>.html (late tails left out, HealthModel's rule) and their heads (ecg-grade, ecg-hr, ecg-rhythm, ecg-sum, ecg-sum1; each head read once, cached by
@@ -23,13 +24,15 @@ final class ReadingsData {
     private ReadingsData() {}
 
     /** A lead packet of this copy, reduced to what the page needs (the packets themselves are large). */
-    static final class Lead { long startMs; String key = "", run = "", role = ""; }
+    // was: static final class Lead { long startMs; String key = "", run = "", role = ""; }      // 0.148.0 L (was)
+    static final class Lead { long startMs; String key = "", run = "", role = ""; String letter = ""; long triAt; double hr = Double.NaN, noise = Double.NaN, leadOn = Double.NaN; int clean; }      // 0.148.0 L: + the copy letter and the packet's numbers (the session card)
 
     static final class Snap { final List<ReadingsIndex.Item> items; final String key; Snap(List<ReadingsIndex.Item> i, String k) { items = Collections.unmodifiableList(i); key = k; } }
 
     private static final Object LOCK = new Object();
     private static volatile Snap last;
     private static String leadsKey = ""; private static List<Lead> leadsHeld = new ArrayList<Lead>();      // under LOCK
+    private static List<Lead> allHeld148 = new ArrayList<Lead>();      // 0.148.0 L: every packet this copy holds (all straps), under LOCK
     private static final HashMap<String, String[]> HEADS = new HashMap<String, String[]>();      // name|lastModified|length -> {grade, hr, rhythm, sum, sum1} or {null} for a late tail
 
     /** The last rows built (any thread; never reads a file). Null before the first load. */
@@ -44,28 +47,34 @@ final class ReadingsData {
             String lk = listKey(ld, ".bin");
             String key = listKey(dir, ".html") + "#" + fileKey(new File(dir, "reading_notes.csv")) + "#" + fileKey(new File(dir, "reading_tags.csv")) + "#" + lk + "#" + uv + "#" + tz.getID();
             Snap s = last; if (s != null && s.key.equals(key)) return s;
-            if (!lk.equals(leadsKey)) { leadsHeld = leads(LeadStore.ofLetter(ld, letter, LeadStore.KEEP)); leadsKey = lk; }
+            // was: if (!lk.equals(leadsKey)) { leadsHeld = leads(LeadStore.ofLetter(ld, letter, LeadStore.KEEP)); leadsKey = lk; }      // 0.148.0 L (was)
+            if (!lk.equals(leadsKey)) { List<LeadPacket> ps148 = LeadStore.all(ld); List<LeadPacket> own148 = new ArrayList<LeadPacket>(); for (LeadPacket p : ps148) if (p.letter.equals(letter) && own148.size() < LeadStore.KEEP) own148.add(p); leadsHeld = leads(own148); allHeld148 = leads(ps148); leadsKey = lk; }      // 0.148.0 L: one read of the packets, this copy's own as before (LeadStore.ofLetter's rule) and every strap's for the session card
             List<Baseline.Reading> base = BaselineStore.load(c, dir);
-            last = new Snap(build(dir, base, leadsHeld, tz), key);
+            // was: last = new Snap(build(dir, base, leadsHeld, tz), key);      // 0.148.0 L (was)
+            last = new Snap(build(dir, base, leadsHeld, tz, hist148(c), allHeld148), key);      // 0.148.0 L: + the ECG history's exact HR / inverted flag and every strap's packets
             return last;
         }
     }
 
     static List<Lead> leads(List<LeadPacket> ps) {
         List<Lead> out = new ArrayList<Lead>();
-        if (ps != null) for (LeadPacket p : ps) { Lead l = new Lead(); l.startMs = p.startMs; l.key = p.key(); l.run = p.run == null ? "" : p.run; l.role = p.role == null ? "" : p.role; out.add(l); }
+        // was: if (ps != null) for (LeadPacket p : ps) { Lead l = new Lead(); l.startMs = p.startMs; l.key = p.key(); l.run = p.run == null ? "" : p.run; l.role = p.role == null ? "" : p.role; out.add(l); }      // 0.148.0 L (was)
+        if (ps != null) for (LeadPacket p : ps) { Lead l = new Lead(); l.startMs = p.startMs; l.key = p.key(); l.run = p.run == null ? "" : p.run; l.role = p.role == null ? "" : p.role; l.letter = p.letter == null ? "" : p.letter; l.triAt = p.triAt; l.hr = p.hr; l.noise = p.noiseUv; l.leadOn = p.leadOnShare; l.clean = p.cleanBeats; out.add(l); }      // 0.148.0 L: + letter and numbers
         return out;
     }
 
     // ------------------------------------------------------------------ pure core (tested off the phone)
 
     /** One item per saved report in dir, newest first. base = BaselineStore's readings (QTc, R); leads = this copy's packets. Never throws for one bad file. */
-    static List<ReadingsIndex.Item> build(File dir, List<Baseline.Reading> base, List<Lead> leads, TimeZone tz) {
+    // was: static List<ReadingsIndex.Item> build(File dir, List<Baseline.Reading> base, List<Lead> leads, TimeZone tz) {      // 0.148.0 L (was)
+    static List<ReadingsIndex.Item> build(File dir, List<Baseline.Reading> base, List<Lead> leads, TimeZone tz) { return build(dir, base, leads, tz, null, null); }      // 0.148.0 L
+    static List<ReadingsIndex.Item> build(File dir, List<Baseline.Reading> base, List<Lead> leads, TimeZone tz, Map<Long, double[]> hist, List<Lead> allLeads) {      // 0.148.0 L: hist = the ECG history (start -> {exact HR, inverted}), allLeads = every strap's packets
         List<ReadingsIndex.Item> out = new ArrayList<ReadingsIndex.Item>();
         File[] all = dir == null ? null : dir.listFiles(); if (all == null) return out;
         Map<Long, Baseline.Reading> bs = new HashMap<Long, Baseline.Reading>(); if (base != null) for (Baseline.Reading r : base) bs.put(r.ts, r);
         Map<Long, Map<String, String>> notes = ReadingNotes.all(dir); Long[] nk = notes.keySet().toArray(new Long[0]);
         Map<Long, String> tags = BaselineStore.loadTags(dir);
+        List<long[]> h10s148 = ReadingsLib.h10Spans(all); List<ReadingsLib.Pkt> pk148 = pkts148(allLeads); String copy148 = ExportMark.copyLetter();      // 0.148.0 L
         for (File f : all) {
             long ts = BaselineStore.tsOf(f.getName()); if (ts <= 0) continue;
             try {
@@ -84,6 +93,7 @@ final class ReadingsData {
                 Baseline.Reading br = bs.get(ts);
                 if (br != null) { it.qtcF = br.val(Baseline.QTC); double r = br.val(Baseline.R); it.rMv = Double.isNaN(r) ? Double.NaN : r / 1000.0; }
                 ReadingsIndex.markLab147(it, br);      // 0.147.0 M1: the test-signal rule through the reading's Baseline numbers (FIX-B NEEDS, applied at the merge)
+                ReadingsLib.fill(it, h, nt, br == null ? "" : br.excl, ReadingsLib.histNear(hist, ts), pk148, h10s148, copy148);      // 0.148.0 L: the library's fields, before stamp() (its search words)
                 out.add(ReadingsIndex.stamp(it, tz));
             } catch (Throwable ignored) { }
         }
@@ -107,7 +117,8 @@ final class ReadingsData {
         if (tot >= 0 && tot < 20) h = new String[] { null, null, null, null, null };
         else {
             String g = OwnRange.meta(hd, "ecg-grade"), hr = OwnRange.meta(hd, "ecg-hr"), rh = OwnRange.meta(hd, "ecg-rhythm"); String[] sm = MeaningBridge.latest(hd);
-            h = new String[] { g == null || g.trim().isEmpty() ? "-" : g.trim(), hr == null ? "-" : hr.trim(), rh == null || rh.equals("-") ? "" : MeaningBridge.unesc(rh), sm[0], sm[1] };
+            // was: h = new String[] { g == null || g.trim().isEmpty() ? "-" : g.trim(), hr == null ? "-" : hr.trim(), rh == null || rh.equals("-") ? "" : MeaningBridge.unesc(rh), sm[0], sm[1] };      // 0.148.0 L (was)
+            h = new String[] { g == null || g.trim().isEmpty() ? "-" : g.trim(), hr == null ? "-" : hr.trim(), rh == null || rh.equals("-") ? "" : MeaningBridge.unesc(rh), sm[0], sm[1], OwnRange.meta(hd, "ecg-strap"), OwnRange.meta(hd, "ecg-early"), OwnRange.meta(hd, "ecg-hrv"), OwnRange.meta(hd, "ecg-hrvn"), OwnRange.meta(hd, "ecg-rr") };      // 0.148.0 L: + strap verdict, early beats, HRV, NN pairs, RR (the library row and the test suggestion)
         }
         synchronized (HEADS) { if (HEADS.size() > 4000) HEADS.clear(); HEADS.put(key, h); }
         return h;
@@ -124,4 +135,25 @@ final class ReadingsData {
     }
 
     static String fileKey(File f) { return f.exists() ? f.length() + "|" + f.lastModified() : "-"; }
+    // 0.148.0 L begin
+    /** The packets as the library needs them. */
+    static List<ReadingsLib.Pkt> pkts148(List<Lead> ls) {
+        List<ReadingsLib.Pkt> out = new ArrayList<ReadingsLib.Pkt>();
+        if (ls != null) for (Lead l : ls) { ReadingsLib.Pkt p = new ReadingsLib.Pkt(); p.letter = l.letter; p.role = l.role; p.run = l.run; p.key = l.key; p.triAt = l.triAt; p.startMs = l.startMs; p.hr = l.hr; p.noise = l.noise; p.leadOn = l.leadOn; p.clean = l.clean; out.add(p); }
+        return out;
+    }
+    /** Worker thread: the ECG history (prefs labrador_ecg_control / ecg_history_json, the newest 200; read only) as start -> {exact ECG HR (NaN without the stored analysis), inverted 0 / 1}. */
+    static Map<Long, double[]> hist148(Context c) {
+        Map<Long, double[]> m = new HashMap<Long, double[]>();
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(c.getSharedPreferences("labrador_ecg_control", Context.MODE_PRIVATE).getString("ecg_history_json", "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i); if (o == null || o.optLong("start", 0L) <= 0L) continue;
+                org.json.JSONObject s = o.optJSONObject("stored");
+                m.put(o.optLong("start"), new double[] { s == null ? Double.NaN : s.optDouble("hr", Double.NaN), s != null && s.optBoolean("sqi_inverted", false) ? 1 : 0 });
+            }
+        } catch (Throwable ignored) { }
+        return m;
+    }
+    // 0.148.0 L end
 }

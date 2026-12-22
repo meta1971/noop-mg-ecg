@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (X) X1 (STABLE21 P5): the automatic update self-test does not run while a night rebuild is under way or still due: it waits for the rebuild's done line (polls every 15 s, at most 15 min), then 30 s more and any test already running, and logs why (SELFTEST_AUTO_DEFER wait / resume / gave_up).
 // FILE VERSION 0.146.0 (18 Dec 2026): (F2A, F2C) autoAfterRebuild: after a night rebuild finished (DayLog's NIGHT_REBUILD done line) the self-test runs once by itself on its own daemon thread, 5 s later (log: SELFTEST_AUTO why=rebuild, the SELFTEST line, SELFTEST_ROW lines); the process-exit row passes the app's install / update time (PackageInfo.lastUpdateTime), so exits caused by an update are skipped (SelfTestLogic.exits).
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST) autoRunIfDue: the first process of each new versionCode runs the test by itself on its own daemon thread, 60 s after the start, once; the result is kept as after a tap (the You tab shows it) and the log gets SELFTEST_AUTO, the SELFTEST line and a SELFTEST_ROW line for each row that warned or failed.
 // FILE VERSION 0.124.0 (8 Dec 2026): NEW (stability item 3). The phone side of the one-tap self-test: reads the database, the storage, the strap link, the stored seconds of the last 24 h, Android's
@@ -155,6 +156,11 @@ final class SelfTest {
     private static final java.util.concurrent.atomic.AtomicBoolean AUTO_STARTED = new java.util.concurrent.atomic.AtomicBoolean(false);
     /** 0.142.0 (AUTOTEST): wait this long after the process starts, so the first screen and the first night rebuild are not slowed by it. */
     static final long AUTO_DELAY_MS = 60_000L;
+    // 0.149.0 X begin
+    /** 0.149.0 (X1, STABLE21 P5): while a night rebuild is under way or due, the automatic run polls every AUTO_REBUILD_POLL_MS, at most AUTO_REBUILD_MAX_MS (a phone rebuild of
+     *  79 nights at rule 16 took about 1.4 s a night), then waits AUTO_AFTER_REBUILD_MS more (the rebuild's own test, autoAfterRebuild, starts 5 s after the done line). */
+    static final long AUTO_REBUILD_POLL_MS = 15_000L, AUTO_REBUILD_MAX_MS = 15L * 60_000L, AUTO_AFTER_REBUILD_MS = 30_000L;
+    // 0.149.0 X end
 
     /** The first process of each new versionCode runs the self-test by itself (once per process, once per version; read-only like the tap). Returns at once: the work is on its own daemon thread
      *  (application context only, so no screen is held for the 60 s wait) that sleeps AUTO_DELAY_MS first. A run that is cut short (the process ends) is not marked done, so the next start runs it.
@@ -171,6 +177,18 @@ final class SelfTest {
                 try {
                     try { Thread.sleep(AUTO_DELAY_MS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
                     SharedPreferences dm = c.getSharedPreferences("daylog_meta", Context.MODE_PRIVATE);
+                    // 0.149.0 X begin
+                    if (SelfTestLogic.rebuildBusy(dm.getInt("night_rule", 0), DayLog.NIGHT_RULE, dm.getString("rebuild_last", ""))) {      // X1 (STABLE21 P5): not during a night rebuild
+                        final SharedPreferences dmx = dm;
+                        try { MainActivity.appLog(SelfTestLogic.deferLine("wait", dm.getInt("night_rule", 0), DayLog.NIGHT_RULE, dm.getString("rebuild_last", ""), AUTO_DELAY_MS / 1000L)); } catch (Throwable ignored) { }
+                        SelfTestLogic.Nap nap = new SelfTestLogic.Nap() { @Override public boolean nap(long ms) { try { Thread.sleep(ms); return true; } catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; } } };
+                        long w = SelfTestLogic.waitRebuild(new SelfTestLogic.Busy() { @Override public boolean busy() { return SelfTestLogic.rebuildBusy(dmx.getInt("night_rule", 0), DayLog.NIGHT_RULE, dmx.getString("rebuild_last", "")); } }, nap, AUTO_REBUILD_POLL_MS, AUTO_REBUILD_MAX_MS);
+                        if (w < 0) return;      // interrupted: not marked done, the next start runs it
+                        boolean still = SelfTestLogic.rebuildBusy(dm.getInt("night_rule", 0), DayLog.NIGHT_RULE, dm.getString("rebuild_last", ""));
+                        if (!still) { if (!nap.nap(AUTO_AFTER_REBUILD_MS)) return; w += AUTO_AFTER_REBUILD_MS; for (int i = 0; i < 6 && running; i++) { if (!nap.nap(10_000L)) return; w += 10_000L; } }
+                        try { MainActivity.appLog(SelfTestLogic.deferLine(still ? "gave_up" : "resume", dm.getInt("night_rule", 0), DayLog.NIGHT_RULE, dm.getString("rebuild_last", ""), (AUTO_DELAY_MS + w) / 1000L)); } catch (Throwable ignored) { }
+                    }
+                    // 0.149.0 X end
                     String why = SelfTestLogic.autoLine(ran, code, dm.getInt("night_rule", 0), DayLog.NIGHT_RULE, dm.getString("rebuild_last", ""));
                     try { MainActivity.appLog(why); } catch (Throwable ignored) { }
                     List<SelfTestLogic.Row> rows = runAndRecord(c);

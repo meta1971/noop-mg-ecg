@@ -1,5 +1,11 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (S) mg_nights.csv: the night loop hands its context to Stager2Night before staging, so a strap-only night is staged by STAGER2 as on the screens (the file's stage columns follow).
+// FILE VERSION 0.149.0 (21 Dec 2026): (X) X2a: GATT_DISCONNECTED is a key-line token; X2c (STABLE21 P3): the key lines keep each day's newest 1,200 (at most 15,000) instead of the newest 3,000, and leave out the EVENT lines mg_strap_events.csv already holds; the header says the days cut and the lines left out.
+// FILE VERSION 0.148.0 (21 Dec 2026): (E) the summary export adds mg_feel.csv (the morning feel ratings 1-5 of its period: unix_ms, local time, rating), beside mg_nights.csv.
+// FILE VERSION 0.148.0 (21 Dec 2026): (G) the key lines also take IRW_CONFIRM. Only the token list: one inserted line.
+// FILE VERSION 0.148.0 (21 Dec 2026): (H) the key lines also take R6_EARLY (research line). Only the token list: one inserted line.
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) the key lines of the app log also take ECG_STRAP_OVERCOUNT (research line). Only the token list: one inserted line.
 // FILE VERSION 0.147.0 (19 Dec 2026): (SXCOLS) mg_v26.csv gains r18_b106 / r18_b107 (bytes 106 and 107 apart: slot B / slot A, 8 x the green photocurrent; AUDIT-DECODE S21); r18_det106 kept as it was. (TOKENS147) MAIN_STALL, STRAP_RESTART and EXPORT_ALL are key-line tokens (AUDIT-STABLE S3).
 // FILE VERSION 0.146.1 (19 Dec 2026): (TOKENS) the key lines of the app log also take AFE_WATCH (the sensor-chip watch, A970).
 // FILE VERSION 0.146.0 (18 Dec 2026): (UNKFRAME) B2: mg_export_info gets one row a day of unknown strap frames, unknown_frames_<yyyyMMdd>,<count> (the count FrameMonitor keeps, stored by MainActivity in prefs UNKNOWN_PREFS under UNKNOWN_KEY + day; days of the export's raw period; today's live count when higher). Pure helper unknownFrameRows; nothing else changes.
@@ -601,6 +607,7 @@ final class SummaryExport {
                     String ns = Rows.appendColumns(Rows.moveColumnToEnd(NightHrvCard.exportColumns(app, db, ExportCatalog.filterSince(nights(app, db, info, since, PP, recCols), 4, 1, since)), Rows.OLD_RHR_COL),
                             "bed_unix", Rows.REC_COLS, recCols);      // 0.122.0: lowest5_hr_old last; 0.123.0 (RINGBUILD): the recovery columns after it
                     sink.put("mg_nights.csv", ns);
+                    try { Object[] fr148 = MorningFeel.rows(app, since * 1000L); sink.put("mg_feel.csv", MorningFeel.csv((long[]) fr148[0], (int[]) fr148[1], since, java.util.TimeZone.getDefault())); } catch (Throwable ignored) { }      // 0.148.0 E: the morning feel ratings of the export's period (events kind 'feel', read only)
                     nightEnds = wakeAndAsleep(ns);
                 } catch (Throwable t) { sink.abort(); info.append("error_nights,").append(Rows.q(String.valueOf(t))).append('\n'); }
             }
@@ -761,7 +768,11 @@ final class SummaryExport {
     // was: static final String[] LOG_TOKENS = {"TODAY_LOAD_STUCK", "TODAY_LOAD", "CATCH_", "SPO2_", "PROBE62", "UNKNOWN_FRAME", "DECODE_", "GTEST_", "SENDGATE", "BATTERY_", "READING_WAIT", "READING_DURING_CAPTURE", "SLOT_TEST", "READING_R20_CUT", "INREAD_CAP", "HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.0 TOKENS: the stuck Today load (HealthActivity) and the 0.146.0 lines first (wave 3: + the reading that waits for a catch / starts during a capture, the slot-rule test); the rest as before      // 0.146.1 TOKENS (was)
     // was: static final String[] LOG_TOKENS = {"TODAY_LOAD_STUCK", "TODAY_LOAD", "CATCH_", "SPO2_", "PROBE62", "UNKNOWN_FRAME", "DECODE_", "GTEST_", "SENDGATE", "AFE_WATCH", "BATTERY_", "READING_WAIT", "READING_DURING_CAPTURE", "SLOT_TEST", "READING_R20_CUT", "INREAD_CAP", "HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.1 TOKENS: + AFE_WATCH (A970)      // 0.147.0 TOKENS147 (was)
     static final String[] LOG_TOKENS = {"TODAY_LOAD_STUCK", "TODAY_LOAD", "CATCH_", "SPO2_", "PROBE62", "UNKNOWN_FRAME", "DECODE_", "GTEST_", "SENDGATE", "AFE_WATCH", "MAIN_STALL", "STRAP_RESTART", "EXPORT_ALL", "BATTERY_", "READING_WAIT", "READING_DURING_CAPTURE", "SLOT_TEST", "READING_R20_CUT", "INREAD_CAP", "HEADLESS", "LINK_WATCHDOG", "LINK_HOST", "MAIN_DESTROY", "DAYLOG_", "BT_WATCHDOG", "BT_STUCK", "EASY_CONNECT", "RECONNECT", "ERROR", "Exception", "REALTIME_HR", "PULL_", "KEY_LIST", "GET_FF", "DEVICE_CONFIG_VALUE", "DEVICE_SETTINGS", "EVENT id=117", "EVENT id=123", "EVENT id=124",      // 0.146.1 TOKENS: + AFE_WATCH (A970)      // 0.147.0 TOKENS147: TOKENS147 (AUDIT-STABLE S3): main-thread stalls, Restart strap and export-everything lines reach app_log_key_lines (stalls were invisible in every 24h export)
+            "ECG_STRAP_OVERCOUNT",      // 0.148.0 C: the research line of a result 4 / 5 with the strap's HR byte > 10 bpm above our ECG
+            "R6_EARLY",      // 0.148.0 H: the early result-6 research line
+            "IRW_CONFIRM",      // 0.148.0 G: the Irregular Watch's 7-day confirmation line
             // was142: "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_"};      // 0.27.1; 0.140.0: the last line (why a process ended, the logger alarm, the timed raw motion capture)
+            "GATT_DISCONNECTED",      // 0.149.0 X: X2a (STABLE21 P1): the link drop with its GATT status
             "PROCESS_EXIT", "LOGGER_HEALTH", "LAST_CRASH", "LOG_FILE_OPENED", "LOGGER_ALARM", "CAPTURE_", "SELFTEST", "NIGHT_REBUILD"};      // 0.142.0 AUTOTEST: and the self-test lines (SELFTEST, SELFTEST_AUTO, SELFTEST_ROW) and the night rebuild lines
 
     /** 0.129.0 (SAFEKEEP): this run's unpacked copies of packed history files and app logs; null outside a run (exports run one at a time). */
@@ -790,7 +801,8 @@ final class SummaryExport {
     }
     // 0.146.0 TOKENS end
 
-    /** The newest 3,000 link-related lines of the app's text logs in the period, oldest first. */
+    // was: /** The newest 3,000 link-related lines of the app's text logs in the period, oldest first. */      // 0.149.0 X (was)
+    /** The link-related lines of the app's text logs in the period, oldest first: the newest KEY_DAY_BUDGET149 of each day (at most KEY_MAX149 in all), without the EVENT lines mg_strap_events.csv holds (0.149.0 X2c). */      // 0.149.0 X
     static String logKeyLines(Context app, long since) throws Exception {
         File dir = app.getExternalFilesDir(null);
         File[] fs = dir == null ? null : listed(dir);      // 0.129.0: and this run's unpacked copies of packed files
@@ -803,18 +815,50 @@ final class SummaryExport {
         }
         Collections.sort(logs, new Comparator<File>() { @Override public int compare(File a, File b) { return b.getName().compareTo(a.getName()); } });   // newest first
         ArrayList<String> keep = new ArrayList<>();
+        java.util.TreeMap<String, int[]> days149 = new java.util.TreeMap<>(); int[] ev149 = { 0 };      // 0.149.0 X: X2c: lines kept / cut per day; EVENT lines left out
         for (File f : logs) {
             ArrayList<String> mine = new ArrayList<>();
             BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8), 1 << 16);
-            try { String line; while ((line = r.readLine()) != null) if (isLinkLine(line)) mine.add(line.length() > 400 ? line.substring(0, 400) : line); } finally { r.close(); }
-            for (int i = mine.size() - 1; i >= 0 && keep.size() < 3000; i--) keep.add(mine.get(i));
-            if (keep.size() >= 3000) break;
+            // was: try { String line; while ((line = r.readLine()) != null) if (isLinkLine(line)) mine.add(line.length() > 400 ? line.substring(0, 400) : line); } finally { r.close(); }      // 0.149.0 X (was)
+            try { String line; while ((line = r.readLine()) != null) if (isLinkLine(line)) { if (inStrapEvents149(line, since * 1000L)) { ev149[0]++; continue; } mine.add(line.length() > 400 ? line.substring(0, 400) : line); } } finally { r.close(); }      // 0.149.0 X: X2c: an EVENT line mg_strap_events.csv holds stays out
+            // was: for (int i = mine.size() - 1; i >= 0 && keep.size() < 3000; i--) keep.add(mine.get(i));      // 0.149.0 X (was)
+            // was: if (keep.size() >= 3000) break;      // 0.149.0 X (was)
+            if (!take149(mine, keep, days149, KEY_DAY_BUDGET149, KEY_MAX149)) break;      // 0.149.0 X: X2c (STABLE21 P3): a per-day budget, not the newest 3,000 (which covered 3.7 of 7 days)
         }
-        StringBuilder out = new StringBuilder("# link-related lines of the app log, oldest first (" + keep.size() + " lines)\n");
+        // was: StringBuilder out = new StringBuilder("# link-related lines of the app log, oldest first (" + keep.size() + " lines)\n");      // 0.149.0 X (was)
+        StringBuilder out = new StringBuilder(keyHeader149(keep.size(), days149, KEY_DAY_BUDGET149, ev149[0]) + "\n");      // 0.149.0 X: X2c: the budget, the days cut and the EVENT lines left out
         for (int i = keep.size() - 1; i >= 0; i--) out.append(keep.get(i)).append('\n');
         return out.toString();
     }
 
+    // 0.149.0 X begin
+    /** 0.149.0 (X2c, STABLE21 P3): the key lines of each day kept (newest first), and the most in one export. 7-day export of 21 Dec: the newest 3,000 lines reached back only
+     *  3.7 days, and 974 of them (32 %) were EVENT lines (ids 117 / 123 / 124) that mg_strap_events.csv already holds; a day of 0.147.0 had 668 key lines. */
+    static final int KEY_DAY_BUDGET149 = 1200, KEY_MAX149 = 15000;
+    /** Pure: the day of a stamped log line ('yyyy-MM-dd HH:mm:ss.SSS TAB ms TAB text'), "" when it has no stamp. */
+    static String keyDay149(String line) {
+        return line != null && line.length() >= 10 && line.charAt(4) == '-' && line.charAt(7) == '-' && Character.isDigit(line.charAt(0)) && Character.isDigit(line.charAt(9)) ? line.substring(0, 10) : "";
+    }
+    /** Pure: an EVENT line that this export's mg_strap_events.csv holds (Rows.eventRow makes its row from the same log files and the same since). */
+    static boolean inStrapEvents149(String line, long sinceMs) { return line != null && line.indexOf("EVENT id=") >= 0 && Rows.eventRow(line, sinceMs) != null; }
+    /** Pure: one log file's key lines (oldest first) taken newest first into keep while their day has budget left and keep holds fewer than max; days: day -> {kept, cut}.
+     *  false once keep is full (the caller stops reading older files). */
+    static boolean take149(List<String> mineOldestFirst, List<String> keep, Map<String, int[]> days, int budget, int max) {
+        for (int i = mineOldestFirst.size() - 1; i >= 0; i--) {
+            if (keep.size() >= max) return false;
+            String l = mineOldestFirst.get(i), d = keyDay149(l); int[] c = days.get(d); if (c == null) { c = new int[2]; days.put(d, c); }
+            if (c[0] < budget) { keep.add(l); c[0]++; } else c[1]++;
+        }
+        return keep.size() < max;
+    }
+    /** Pure: the file's first line: the count (as before), the per-day budget, each day cut with its kept / all, and the EVENT lines left out. */
+    static String keyHeader149(int n, Map<String, int[]> days, int budget, int eventsOut) {
+        StringBuilder b = new StringBuilder("# link-related lines of the app log, oldest first (").append(n).append(" lines; each day's newest ").append(budget).append(" kept");
+        int cut = 0; for (Map.Entry<String, int[]> e : days.entrySet()) if (e.getValue()[1] > 0) { b.append(cut++ == 0 ? "; days cut: " : ", ").append(e.getKey().isEmpty() ? "no date" : e.getKey()).append(' ').append(e.getValue()[0]).append(" of ").append(e.getValue()[0] + e.getValue()[1]); }
+        b.append("; ").append(eventsOut).append(" EVENT lines left out: they are in mg_strap_events.csv)");
+        return b.toString();
+    }
+    // 0.149.0 X end
     /** The raw history files (historical_bin_*.bin) in the app folder whose stamp falls in the period. */
     static List<File> rawBins(Context app, long since) {
         List<File> out = new ArrayList<>();
@@ -1073,6 +1117,7 @@ final class SummaryExport {
                 Object[] lx = HealthModel.phoneLux(db, n.bedTs - 600L, n.endTs + 600L); luxT = (long[]) lx[0]; lux = (double[]) lx[1];
                 try { h10 = H10Hrv.beatsBetween(app, n.bedTs - 600L, n.endTs + 600L); } catch (Throwable ignored) { }
             }
+            Stager2Night.remember(app);      // 0.149.0 S: the context for STAGER2's model file (strap-only nights are staged by STAGER2, as on the screens)
             HealthModel.stagesForExport(nr, n.bedTs, n.endTs, d, h10, luxT, lux, n);      // 0.121.0: the p60 rule on n (asleep, efficiency, WASO, woke), stages follow it
             nr = null;
             Spo2.Summary sp = n.spo2;                                              // 0.122.0: the night's own (Spo2's rule over the p60 asleep seconds)

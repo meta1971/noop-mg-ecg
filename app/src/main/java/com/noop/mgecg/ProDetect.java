@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (P) P5 (BPPAT item 6): pat() inverts the raw green counts before filtering (more blood = less light, as XrefMetrics.pat and EcgAux do), so its peaks are the systolic peaks and foot148 finds the tangent foot of the real upstroke (before: the 'peak' was the pulse valley, and a foot came on 0 of 29 clean readings).
+// FILE VERSION 0.148.0 (21 Dec 2026): (F) Pat also gives pulse arrival at the FOOT of the pulse rise (footMedianMs / footSdMs, foot148), the report card's definition; the peak values and every other field unchanged (BpCapture keeps the peak).
 // FILE VERSION 0.25.0 (29 Oct 2026): pulse arrival time (ECG R wave to the wrist green-LED pulse peak) from the stored 50 Hz optical records of the reading. Pure Java. Research only.
 
 import java.util.ArrayList;
@@ -146,8 +148,20 @@ final class ProDetect {
     static final class Pat {
         int covered, confirmed, ivChecked, ivDisagree, earlyTotal, earlyNoPulse; List<Double> unconfirmedT = new ArrayList<>();      // 0.27.0 pulse-confirmed beats
         int beats, withPulse; double medianMs = Double.NaN, sdMs = Double.NaN, madMs = Double.NaN, breathPerMin = Double.NaN; double[] ms = new double[0]; double[] t = new double[0]; String note = "";
+        double footMedianMs = Double.NaN, footSdMs = Double.NaN; int footBeats;      // 0.148.0 F: pulse arrival at the FOOT of the pulse rise (intersecting tangent: the steepest rise traced back to the lowest point before it), the report card's definition (EcgAux.shape)
     }
 
+    // 0.148.0 F begin
+    /** 0.148.0 (F, LITECG option 6): the foot of the pulse whose peak is at index i of the filtered chunk y (times tt, 50 Hz): the steepest rise in the 0.4 s before the peak, traced back
+     *  along its tangent to the lowest point between 0.4 s before the peak and that rise (as EcgAux.shape does on the beat-locked average). NaN when the rise is not positive. */
+    static double foot148(double[] y, double[] tt, int i) {
+        int j0 = Math.max(1, i - 20), k = -1; double gk = 0;
+        for (int j = j0; j < i && j + 1 < y.length; j++) { double dt = tt[j + 1] - tt[j - 1]; if (!(dt > 0)) continue; double g = (y[j + 1] - y[j - 1]) / dt; if (g > gk) { gk = g; k = j; } }      // FIX ROUND NIT-9 (REVIEW148C): two samples with one time stamp are skipped (no division by zero)
+        if (k < 0 || gk <= 0) return Double.NaN;
+        double mn = Double.MAX_VALUE; for (int j = Math.max(0, i - 20); j <= k; j++) mn = Math.min(mn, y[j]);
+        return tt[k] - (y[k] - mn) / gk;
+    }
+    // 0.148.0 F end
     static Pat pat(ProAnalysis.Result R, List<byte[]> r20) {
         Pat P = new Pat();
         if (R == null || R.beatTimes == null || R.recT == null || r20 == null || r20.size() < 20) { P.note = "No stored optical data was found for this reading (the strap sends it with the next history pull)."; return P; }
@@ -166,14 +180,17 @@ final class ProDetect {
                 double[] x = new double[tot], tt = new double[tot]; int p = 0; double mean = 0;
                 for (int i = i0; i < i1; i++) for (int k = 0; k < fv[i].length; k++) { x[p] = fv[i][k]; tt[p] = ft[i] + k / 50.0; mean += x[p]; p++; }
                 mean /= tot; for (int i = 0; i < tot; i++) x[i] -= mean;
+                for (int i = 0; i < tot; i++) x[i] = -x[i];      // 0.149.0 P: P5 (BPPAT 6): blood volume = minus the green light (XrefMetrics.pat xo = -ox, EcgAux); was the raw light, whose 'peak' is the pulse valley
                 double[] y = ProDsp.filtfilt(x, ProDsp.bandPass(0.6, 8, 50)); double sd = 0; for (double v : y) sd += v * v; sd = Math.sqrt(sd / tot);
                 int last = -100;
                 for (int i = 2; i < tot - 2; i++) {
                     if (!(y[i] >= y[i - 1] && y[i] > y[i + 1])) continue;
                     double lo = y[i]; for (int j = Math.max(0, i - 20); j < i; j++) lo = Math.min(lo, y[j]);
                     if (y[i] - lo < 0.3 * sd) continue;
-                    if (i - last < 20) { if (y[i] > peaks.get(peaks.size() - 1)[1]) { peaks.set(peaks.size() - 1, new double[] {tt[i], y[i]}); last = i; } continue; }
-                    peaks.add(new double[] {tt[i], y[i]}); last = i;
+                    // was: if (i - last < 20) { if (y[i] > peaks.get(peaks.size() - 1)[1]) { peaks.set(peaks.size() - 1, new double[] {tt[i], y[i]}); last = i; } continue; }      // 0.148.0 F (was)
+                    if (i - last < 20) { if (y[i] > peaks.get(peaks.size() - 1)[1]) { peaks.set(peaks.size() - 1, new double[] {tt[i], y[i], foot148(y, tt, i)}); last = i; } continue; }      // 0.148.0 F: + the foot of this pulse
+                    // was: peaks.add(new double[] {tt[i], y[i]}); last = i;      // 0.148.0 F (was)
+                    peaks.add(new double[] {tt[i], y[i], foot148(y, tt, i)}); last = i;      // 0.148.0 F: + the foot of this pulse
                 }
             }
             i0 = i1;
@@ -181,12 +198,15 @@ final class ProDetect {
         if (peaks.size() < 20) { P.note = "Too few pulse peaks in the optical record."; return P; }
         double[] pt = new double[peaks.size()]; for (int i = 0; i < pt.length; i++) pt[i] = peaks.get(i)[0];
         P.beats = R.beatTimes.length; List<Double> pat = new ArrayList<>(), at = new ArrayList<>();
+        List<Double> foot148 = new ArrayList<>();      // 0.148.0 F
         for (double tb : R.beatTimes) {
             int s = (int) Math.floor(tb); if (s < 0 || s >= R.recT.length) continue; double abs = R.recT[s] + (tb - s);
             int j = Arrays.binarySearch(pt, abs + 0.10); if (j < 0) j = -j - 1;
             if (j < pt.length && pt[j] - abs < 0.7) { pat.add((pt[j] - abs) * 1000.0); at.add(abs); }
+            if (j < pt.length && pt[j] - abs < 0.7) { double ft148 = peaks.get(j)[2]; if (!Double.isNaN(ft148) && ft148 > abs && ft148 < pt[j]) foot148.add((ft148 - abs) * 1000.0); }      // 0.148.0 F: the foot of the same matched pulse
         }
         P.withPulse = pat.size(); if (pat.size() < 20) { P.note = "Pulse found for only " + pat.size() + " beats."; return P; }
+        P.footBeats = foot148.size(); if (foot148.size() >= 20) { double[] fa = new double[foot148.size()]; double fm = 0, fq = 0; for (int i = 0; i < fa.length; i++) { fa[i] = foot148.get(i); fm += fa[i]; } fm /= fa.length; for (double v : fa) fq += (v - fm) * (v - fm); P.footMedianMs = ProDsp.median(fa); P.footSdMs = Math.sqrt(fq / fa.length); }      // 0.148.0 F
         P.ms = new double[pat.size()]; P.t = new double[pat.size()]; for (int i = 0; i < P.ms.length; i++) { P.ms[i] = pat.get(i); P.t[i] = at.get(i); }
         P.medianMs = ProDsp.median(P.ms); double m = 0, q = 0; for (double v : P.ms) m += v; m /= P.ms.length; for (double v : P.ms) q += (v - m) * (v - m); P.sdMs = Math.sqrt(q / P.ms.length);
         double[] dev = new double[P.ms.length]; for (int i = 0; i < dev.length; i++) dev[i] = Math.abs(P.ms[i] - P.medianMs); P.madMs = ProDsp.median(dev);

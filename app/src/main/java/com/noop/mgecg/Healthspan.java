@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): VO2 max's awake still heart rate = stress VERSION 2's still baseline (HealthModel.Data.stressV2), as before, now that the Stress ring runs v3.
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) (N9, agent NORMSBODY) sleep duration '7 to 9 h is the recommended range for adults' (National Sleep Foundation), was 'the lowest-risk range'. Text only, not scored as before.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the medicine switch reads yes / no in the same case; heart-rate figures with such a medicine "can read wrong" (was "reads wrong").
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R, AUD-REC 1 and 9) VO2 max from heart rate = Voutilainen 2020's factor for the age (12.79 at 42 .. 11.32 at 60) x the profile's
 //   maximum (HrProfile: measured peak, else Tanaka) / the AWAKE resting heart rate (the stress screen's still baseline), +-15 %; a saved VO2 (entered, Rockport, step test) first;
@@ -190,7 +191,8 @@ final class Healthspan {
         else s.append(String.format(Locale.UK, "VO2 max %.1f ml/kg/min (%s)%s: %+.1f to %+.1f years against 36 (typical for men 50 to 59)\n", o.vo2, o.vo2Src.isEmpty() ? "entered by you" : o.vo2Src, o.vo2HrBased ? medTag(o) : "", Math.min(o.yVo2Lo, o.yVo2Hi), Math.max(o.yVo2Lo, o.yVo2Hi)));
         if (!Double.isNaN(o.fitLo)) s.append(String.format(Locale.UK, "Fitness age %s (your age plus the VO2 max part above: the same risk model and reference as the age equivalent)%s\n", fitWords(o), o.vo2HrBased ? medTag(o) : ""));
         s.append(Double.isNaN(o.sri) ? "Sleep regularity: needs 24 hours of minutes one day apart over the last 14 days: not scored\n" : String.format(Locale.UK, "Sleep regularity index %.0f (the regularity screen's; UK Biobank median 60): %+.1f years\n", o.sri, o.ySri));
-        s.append(String.format(Locale.UK, "Sleep duration %.1f h a night (7 to 9 h is the lowest-risk range): not scored\n\n", o.sleepH));
+        // was: s.append(String.format(Locale.UK, "Sleep duration %.1f h a night (7 to 9 h is the lowest-risk range): not scored\n\n", o.sleepH));      // 0.150.0 T (was)
+        s.append(String.format(Locale.UK, "Sleep duration %.1f h a night (7 to 9 h is the recommended range for adults, National Sleep Foundation): not scored\n\n", o.sleepH));      // 0.150.0 T: N9: Hirshkowitz 2015
         s.append(Double.isNaN(o.pace) ? o.paceNote : String.format(Locale.UK, "Pace of aging %.1fx (1x = the calendar rate, 0 = holding steady)", o.pace)).append("\n\n");
         s.append("Not scored yet: steps, time in heart rate zones, strength time, lean body mass (no usable evidence value or no input). Evidence used: resting heart rate, relative risk 1.09 (CMAJ 2016) to 1.17 (Nutr Metab Cardiovasc Dis 2017) per 10 bpm; fitness, 11 to 17 % lower all-cause mortality per MET (Br J Sports Med 2024; Kodama, JAMA 2009); sleep regularity, all-cause mortality hazard 1.53 at SRI 41 and 0.90 at SRI 75 against the median 60 (Cribb, eLife 2023, UK Biobank). Risk is turned into years with a mortality doubling time of about 8 years. A VO2 max estimated from heart rate is the weakest input: enter a measured value or take the Rockport walk test. This is a research estimate and not the vendor's WHOOP Age. Not medical advice.");
         return s.toString();

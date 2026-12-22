@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D1: page 1 of the Pro PDF gets the two labelled rhythm checks (RhythmStatement.twoChecks149 of the same statement).
+// FILE VERSION 0.148.0 (21 Dec 2026): (B) FIX ROUND S6 (REVIEW148C SHOULD-6): the history fallback of statementFor (reports without the ecg-strap meta) takes byte 27 first (StrapVerdict.categoryHr148), as the live screen, log and history do.
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP, review fix S 6) findH10 / findH10All also find H10 ECG files the nightly archive packed (H10Validation.packedH10*: unpacked, checked, into the cache).
 // FILE VERSION 0.117.0 (6 Dec 2026): B3 (plan117 F5 PDF part, F7, F8): make(a, html, share): share = after saving, hand the PDF to the share sheet (ACTION_SEND, application/pdf, the content Uri with a read
 // grant and ClipData) instead of opening it; make(a, html) = share false. The report's time in local time with its zone (PdfLayout.whenLocal; was UTC), the lead from the reading's notes
@@ -97,6 +99,7 @@ final class ProReportMaker {
                         ProPdf.Info info = new ProPdf.Info(); info.when = PdfLayout.whenLocal((long) r.t0, TimeZone.getDefault()); info.fileName = html.getName();      // 0.117.0: local time and zone
                         try { info.lead = PdfLayout.leadShort(OnePage.position(dir, unixOf(html))); } catch (Throwable ignored) { }
                         try { info.rhythm = RhythmStatement.oneLine(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr)); } catch (Throwable ignored) { info.rhythm = ""; }
+                        try { info.checks149 = RhythmStatement.twoChecks149(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr)); } catch (Throwable ignored) { info.checks149 = null; }      // 0.149.0 P: P1 (DOCREPORT D1): the two labelled checks for page 1
                         info.note = ProAnalysis.methodNote(r) + " Source files: " + bin.getName() + (hf != null ? ", " + hf.getName() : "") + ". App build " + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName + ".";
                         ProPdfAndroid pen = new ProPdfAndroid(); ProPdf.render(pen, r, h, info);
                         String name = "MG_ECG_report_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.UK).format(new java.util.Date((long) (r.t0 * 1000))) + ".pdf";
@@ -142,7 +145,8 @@ final class ProReportMaker {
             for (int i = arr.length() - 1; i >= 0; i--) {
                 org.json.JSONObject o = arr.optJSONObject(i);
                 if (o == null || unix <= 0 || Math.abs(o.optLong("start") - unix) > 20L) continue;
-                if (o.has("code")) { hist[0] = o.optInt("code", -1); hist[1] = o.optInt("mask", -1); int live = o.optInt("liveHr", 0), avg = o.optInt("avgHr", 0); hist[2] = live > 0 ? live : avg > 0 ? avg : -1; }
+                // was: if (o.has("code")) { hist[0] = o.optInt("code", -1); hist[1] = o.optInt("mask", -1); int live = o.optInt("liveHr", 0), avg = o.optInt("avgHr", 0); hist[2] = live > 0 ? live : avg > 0 ? avg : -1; }      // 0.148.0 B (was)
+                if (o.has("code")) { hist[0] = o.optInt("code", -1); hist[1] = o.optInt("mask", -1); int live = o.optInt("liveHr", 0), avg = o.optInt("avgHr", 0), h148 = StrapVerdict.categoryHr148(avg, live); hist[2] = h148 > 0 ? h148 : -1; }      // 0.148.0 B: FIX ROUND S6 (REVIEW148C SHOULD-6): byte 27 (the 30-s average) first, as every other verdict path
                 if (o.has("stop") && o.optLong("stop") > o.optLong("start")) hist[4] = (int) (o.optLong("stop") - o.optLong("start"));
                 org.json.JSONObject sd = o.optJSONObject("stored");
                 if (sd != null) { hist[3] = sd.optInt("usableS", -1); hist[5] = sd.optInt("intervals", -1); }

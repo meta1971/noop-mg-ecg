@@ -5,6 +5,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (X1) the SHOWN QRS edges (QRS onset, end, duration, the single-lead QRS and PR's end) by the slope threshold KQ_ON / KQ_OFF 0.06 (agent ECGDELIN option 3: global QRS onset bias +9.7 -> +2.9 ms, QRS -19.2 -> -5.2 ms on LUDB I+II+III; QTDB +9.2 -> +3.2 / -12.0 -> +1.3 ms; both halves); every other measure (PQ level, P, T wave, QT, axes, angle) keeps the 0.12 edges (KQ_REST): on held-out FDA ECGRDVQ the earlier onset made QT worse in both halves (agent XVALDELIN: MAE 10.3 -> 15.4 ms) and on PTB-XL the axes against 12SL got slightly worse. The card's typical errors (TYP_*) re-derived on PTB-XL. (X5) the QRS-T angle's reference words by the sex set in the app (SEX, from HrProfile.male via LeadSheet.load): ARIC frontal QRS-T 95th centile men 73, women 67 degrees (Zhang et al., Am J Cardiol 2007, n 13,973, age 45-64).
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) text only (NORMSECG P2-6, P2-7; integrator, the items B150TEXT left for B150SIX): angleRef calls ARIC a general population and adds the PTB-XL strictly-normal 95th centile (about 50 degrees, men and women alike); one card line after the axes gives the usual adult axes (QRS -30 to +90, AHA/ACCF/HRS 2009; QRS / T / P in the 50s, Rijnbeek 2014). No number the app computes changes.
 // FILE VERSION 0.119.0 (6 Dec 2026): NEW. The waves of a six-lead result (SixLead.join), measured across the simultaneous limb leads. Pure Java 8, no Android classes (tested off the phone).
 //  (1) frontal P, QRS and T axes from net areas (P: onset to offset of the P wave, against a straight line between its two ends; QRS: global onset to end; T: QRS end to T end; both against the PQ level)
 //      fitted to the MEASURED limb leads (weighted least squares, weight 1 / noise^2; two leads: exact; areas do not depend on the timing between straps), and the frontal QRS-T angle
@@ -35,7 +37,10 @@ final class SixWave {
 
     // Tunables (volatile like EcgIntervals' own; the app never changes them, the off-phone tests do).
     // QRS boundaries: the slope envelope (|d/dt| over 10 ms) walked out from its peak until it stays under max(KQ x its peak, NOISE_X x the window's quiet slope) for QUIET samples
-    static volatile double KQ_ON = 0.12, KQ_OFF = 0.12, NOISE_X = 3.0;
+    // was: static volatile double KQ_ON = 0.12, KQ_OFF = 0.12, NOISE_X = 3.0;      // 0.150.0 X1 (was)
+    static volatile double KQ_ON = 0.06, KQ_OFF = 0.06, NOISE_X = 3.0;      // 0.150.0 X1: the SHOWN QRS edges (QRS onset / end / duration, single-lead QRS, PR's end) at 0.06 (ECGDELIN option 3): at 0.12 they sat inside the QRS
+    // 0.150.0 X1: KQ_REST = the edges the PQ level, the P search, the T wave, QT and the axes keep (0.12, the shipped value). QT's reference behaviour (T end with TANGENT_MS, the card's QT) was validated with these edges; on the FDA ECGRDVQ set the 0.06 onset made the six-lead QT worse in both halves (agent XVALDELIN: MAE 10.3 -> 15.4 ms, bias +8.9 -> +15.0: the T end sits about 16 ms late there, so an earlier onset lengthens QT), and on PTB-XL the axes against 12SL got slightly worse (QRS axis MAE 7.7 -> 8.6, angle 11.8 -> 12.7 degrees, both halves).
+    static volatile double KQ_REST = 0.12;      // 0.150.0 X1
     static volatile int QUIET = 6;
     // T end: tangent on the steepest descent after the T peak meeting the PQ level, plus TANGENT_MS (EcgIntervals' own rule); TEND = 0 tangent, 1 trapezium area (Vazquez-Seisdedos 2011)
     static volatile double TANGENT_MS = 15, BIPHASIC = 0.5, MAX_EXTRAP_MS = 120; static volatile int TEND = 0;
@@ -52,14 +57,19 @@ final class SixWave {
     static volatile double AX_GOOD = 5, AX_FAIR = 12, AX_SHOW = 25;
     // the strap's own first-order high-pass undone on every lead before measuring (Hz, 0 = as joined); set from the validation
     static volatile double UNDO_FC_HZ = 0.40;
-    // typical errors quoted on the card: mean absolute error against the PTB-XL+ 12SL global values on the 400 held-out PTB-XL test records (folds 9-10), two straps (I and III),
-    // strap-like chain (E2, 6 Dec 2026); NaN = not quoted. Biases there: QT -7 ms, QRS -13 ms (limb leads only), QRS-T angle +6 degrees, PR +6 ms.
-    static volatile double TYP_QT_MS = 19, TYP_QRS_MS = 16, TYP_ANGLE_DEG = 14, TYP_TAXIS_DEG = 12, TYP_QRSAXIS_DEG = 8, TYP_PAXIS_DEG = 12, TYP_PR_MS = 16;
+    static volatile int SEX = 0;      // 0.150.0 X5: the sex set in the app (HrProfile.male, put here by LeadSheet.load): 1 male, 2 female, 0 not known (off the phone: both numbers shown)
+    // was: // typical errors quoted on the card: mean absolute error against the PTB-XL+ 12SL global values on the 400 held-out PTB-XL test records (folds 9-10), two straps (I and III),      // 0.150.0 X1 (was)
+    // was: // strap-like chain (E2, 6 Dec 2026); NaN = not quoted. Biases there: QT -7 ms, QRS -13 ms (limb leads only), QRS-T angle +6 degrees, PR +6 ms.      // 0.150.0 X1 (was)
+    // typical errors quoted on the card: mean absolute error against the PTB-XL+ 12SL global values; NaN = not quoted. 0.150.0 X1: re-derived on 1,200 PTB-XL test records (folds 9-10, the first 1,200 by ecg_id with 12SL values), two straps (I and III): each lead through the strap's 0.40 Hz pole, LeadBeat's own packet, SixLead.join (agent B150SIX, PtbSixHarness), with the shown QRS edges at 0.06 and everything else at KQ_REST.      // 0.150.0 X1
+    // 0.150.0 X1: whole set (even / odd ecg_id): QT 15.9 (16.3 / 15.6) ms, QRS 11.1 (11.6 / 10.6) ms, QRS-T angle 11.8 (12.5 / 11.0), T axis 9.7 (10.4 / 9.1), QRS axis 7.7 (7.5 / 8.0), P axis 10.8 (11.6 / 10.0) degrees, PR 12.9 (12.6 / 13.3) ms. Biases: QT -5.5 ms, QRS +1.3 ms, angle +5.6 degrees, PR -1.3 ms. With 0.12 for the QRS too, this chain gave E2's biases back (QRS -12.8, QT -5.5, angle +5.6, PR +4.8; QRS 15.7, PR 14.3 ms); E2's errors were 1-4 higher (it added his wrist / ankle noise). Held out (agent XVALDELIN): FDA ECGRDVQ QT 10.3, QRS 12.2, PR 5.6 ms; PTB-XL folds 1-8 vs 12SL QT 19.2, QRS 11.4, PR 9.7 ms.      // 0.150.0 X1
+    // was: static volatile double TYP_QT_MS = 19, TYP_QRS_MS = 16, TYP_ANGLE_DEG = 14, TYP_TAXIS_DEG = 12, TYP_QRSAXIS_DEG = 8, TYP_PAXIS_DEG = 12, TYP_PR_MS = 16;      // 0.150.0 X1 (was)
+    static volatile double TYP_QT_MS = 16, TYP_QRS_MS = 11, TYP_ANGLE_DEG = 12, TYP_TAXIS_DEG = 10, TYP_QRSAXIS_DEG = 8, TYP_PAXIS_DEG = 11, TYP_PR_MS = 13;      // 0.150.0 X1: PTB-XL (above)
 
     /** One lead's fiducials (sample indices on the join's time base; NaN = not found). */
     static final class Lead {
         String name; boolean allow; double sigma = Double.NaN;
         double on = Double.NaN, off = Double.NaN, pp = Double.NaN, base = Double.NaN;
+        double on6 = Double.NaN, off6 = Double.NaN;      // 0.150.0 X1: the shown QRS edges (KQ_ON / KQ_OFF); on / off = the KQ_REST edges
         double tPeak = Double.NaN, tAmp = Double.NaN, tEnd = Double.NaN;
         double pPeak = Double.NaN, pAmp = Double.NaN;
         boolean useQrs, useT;
@@ -193,13 +203,17 @@ final class SixWave {
             double[] q = Arrays.copyOfRange(env[i], 5, Math.min(60, pre - 100));
             Arrays.sort(q);
             double quiet = q.length == 0 ? 0 : q[q.length / 2];
-            double thOn = Math.max(KQ_ON * env[i][pk], NOISE_X * quiet), thOff = Math.max(KQ_OFF * env[i][pk], NOISE_X * quiet);
+            // was: double thOn = Math.max(KQ_ON * env[i][pk], NOISE_X * quiet), thOff = Math.max(KQ_OFF * env[i][pk], NOISE_X * quiet);      // 0.150.0 X1 (was)
+            double thOn = Math.max(KQ_REST * env[i][pk], NOISE_X * quiet), thOff = Math.max(KQ_REST * env[i][pk], NOISE_X * quiet);      // 0.150.0 X1: the edges every measure but the shown QRS uses (0.12, as shipped)
             int on = walk(env[i], pk, -1, thOn, QUIET, 75), off = walk(env[i], pk, +1, thOff, QUIET, 100);
             if (on < 0 || off < 0) continue;
             d.on = on; d.off = off;
+            int s6 = walk(env[i], pk, -1, Math.max(KQ_ON * env[i][pk], NOISE_X * quiet), QUIET, 75), e6 = walk(env[i], pk, +1, Math.max(KQ_OFF * env[i][pk], NOISE_X * quiet), QUIET, 100);      // 0.150.0 X1: the shown QRS edges
+            d.on6 = s6 < 0 ? on : s6; d.off6 = e6 < 0 ? off : e6;      // 0.150.0 X1: no quiet stretch at the lower threshold: the KQ_REST edge
             double mx = -1e18, mn = 1e18; for (int s = on; s <= off; s++) { mx = Math.max(mx, x[i][s]); mn = Math.min(mn, x[i][s]); }
             d.pp = mx - mn; ppMax = Math.max(ppMax, d.pp);
-            w.leadQrsMs[i] = (off - on) * 1000.0 / FS; w.leadOnMs[i] = ms(on - pre); w.leadOffMs[i] = ms(off - pre);
+            // was: w.leadQrsMs[i] = (off - on) * 1000.0 / FS; w.leadOnMs[i] = ms(on - pre); w.leadOffMs[i] = ms(off - pre);      // 0.150.0 X1 (was)
+            w.leadQrsMs[i] = (d.off6 - d.on6) * 1000.0 / FS; w.leadOnMs[i] = ms(d.on6 - pre); w.leadOffMs[i] = ms(d.off6 - pre);      // 0.150.0 X1: shown edges
             if (sigma[i] > 0) w.qrsSnrDb[i] = 20 * Math.log10(d.pp / sigma[i]);
         }
         double gOn = Double.NaN, gOff = Double.NaN; int nq = 0;
@@ -211,7 +225,10 @@ final class SixWave {
         }
         if (nq == 0) { w.why = "no lead has a clear QRS"; w.qrsWhy = "no lead with a clear QRS"; w.qtWhy = w.qrsWhy; w.pWhy = w.qrsWhy; w.axisWhy = w.qrsWhy; return w; }
         int on = (int) gOn, off = (int) gOff;
-        w.qrsOnMs = ms(on - pre); w.qrsOffMs = ms(off - pre); w.qrsMs = ms(off - on);
+        double gOn6 = Double.NaN, gOff6 = Double.NaN; for (int i = 0; i < nl; i++) if (L[i].useQrs) { gOn6 = Double.isNaN(gOn6) ? L[i].on6 : Math.min(gOn6, L[i].on6); gOff6 = Double.isNaN(gOff6) ? L[i].off6 : Math.max(gOff6, L[i].off6); }      // 0.150.0 X1
+        int on6 = (int) gOn6, off6 = (int) gOff6;      // 0.150.0 X1: the shown QRS onset / end (QRS, PR); on / off (KQ_REST) for the PQ level, the P search, T, QT and the axes
+        // was: w.qrsOnMs = ms(on - pre); w.qrsOffMs = ms(off - pre); w.qrsMs = ms(off - on);      // 0.150.0 X1 (was)
+        w.qrsOnMs = ms(on6 - pre); w.qrsOffMs = ms(off6 - pre); w.qrsMs = ms(off6 - on6);      // 0.150.0 X1
         w.qrsConf = nq >= 2 ? "good" : "fair";
         // 2. PQ level of every lead
         for (int i = 0; i < nl; i++) L[i].base = median(x[i], Math.max(0, on - 10), Math.max(1, on - 3));
@@ -235,7 +252,8 @@ final class SixWave {
             if (pOn < 0 || pOff <= pOn || pd < 40 || pd > 180 || pr < 70 || pr > 400) { w.pWhy = "the P wave in lead " + names[pl] + " has no clear start or end"; pOn = -1; }
             else {
                 w.pLead = names[pl]; w.pMeasured = measured[pl]; w.pAmpUv = xs[pl][(int) L[pl].pPeak] - L[pl].base;
-                w.pOnMs = ms(pOn - pre); w.pOffMs = ms(pOff - pre); w.pDurMs = pd; w.prMs = pr;
+                // was: w.pOnMs = ms(pOn - pre); w.pOffMs = ms(pOff - pre); w.pDurMs = pd; w.prMs = pr;      // 0.150.0 X1 (was)
+                w.pOnMs = ms(pOn - pre); w.pOffMs = ms(pOff - pre); w.pDurMs = pd; w.prMs = ms(on6 - pOn);      // 0.150.0 X1: PR ends at the shown QRS onset (the P wave itself and its checks keep the KQ_REST onset)
             }
         }
         // 4. T, before the next beat's P (its PR as this beat's, else 200 ms). The T peak of the vector magnitude (the measured limb leads' frontal vector, or the RMS of the allowed leads)
@@ -471,8 +489,10 @@ final class SixWave {
         a.append("  ·  T ").append(Double.isNaN(w.tAxisDeg) ? "not shown" + (w.axisWhy.isEmpty() ? "" : " (" + w.axisWhy + ")") : axis(w.tAxisDeg, w.tAxisSd, TYP_TAXIS_DEG, w.tAxisConf));
         a.append("  ·  P ").append(Double.isNaN(w.pAxisDeg) ? "not shown" : axis(w.pAxisDeg, w.pAxisSd, TYP_PAXIS_DEG, w.pAxisConf));
         out.add(a.toString());
+        out.add("Usual adult axes on a 12-lead ECG  ·  QRS -30° to +90° (AHA/ACCF/HRS 2009), turning left with age: in healthy people in their 50s the QRS axis is about +55° (men) and +40° (women), T about 0° to +85°, P about 0° to +80° (Rijnbeek 2014).");      // 0.150.0 T: NORMSECG P2-7 (text only): one axis reference line after the axes line
         if (!Double.isNaN(w.angleDeg))
-            out.add("QRS-T angle (frontal)  ·  " + axis(w.angleDeg, w.angleSd, TYP_ANGLE_DEG, w.angleConf) + "  ·  usual in adults: under about 45-60°; 100° or more is abnormal on a 12-lead ECG. A research number on straps, not a diagnosis.");
+            // was: out.add("QRS-T angle (frontal)  ·  " + axis(w.angleDeg, w.angleSd, TYP_ANGLE_DEG, w.angleConf) + "  ·  usual in adults: under about 45-60°; 100° or more is abnormal on a 12-lead ECG. A research number on straps, not a diagnosis.");      // 0.150.0 X5 (was)
+            out.add("QRS-T angle (frontal)  ·  " + axis(w.angleDeg, w.angleSd, TYP_ANGLE_DEG, w.angleConf) + "  ·  " + angleRef(SEX));      // 0.150.0 X5
         else out.add("QRS-T angle (frontal)  ·  not shown" + (w.axisWhy.isEmpty() ? "" : ": " + w.axisWhy));
         // global intervals beside the single-lead values
         StringBuilder g = new StringBuilder("Across the leads  ·  QRS ");
@@ -501,6 +521,16 @@ final class SixWave {
         return out;
     }
 
+    // 0.150.0 X5 begin
+    /** The reference words of the frontal QRS-T angle by the sex set in the app (1 male, 2 female, else both): the 95th centile of the frontal angle in ARIC (Zhang et al., Am J Cardiol 2007;100:844-9,
+     *  13,973 adults aged 45-64: men 73, women 67 degrees) and Aro et al. (Europace 2012: 100 degrees or more abnormal). */
+    static String angleRef(int sex) {
+        // was: String who = sex == 1 ? "men: under 73° in 95 of 100 (sex as set in the app)" : sex == 2 ? "women: under 67° in 95 of 100 (sex as set in the app)" : "under 73° (men) or 67° (women) in 95 of 100";      // 0.150.0 T (was)
+        String who = sex == 1 ? "men under 73° in 95 of 100 (sex as set in the app)" : sex == 2 ? "women under 67° in 95 of 100 (sex as set in the app)" : "under 73° (men) or 67° (women) in 95 of 100";      // 0.150.0 T: NORMSECG P2-6 (text only): the ARIC words as its suggested full text
+        // was: return "usual in adults aged 45 to 64 (ARIC study), " + who + "; 100° or more is abnormal on a 12-lead ECG. This is the frontal angle; the spatial one from a 12-lead runs wider. A research number on straps, not a diagnosis.";      // 0.150.0 T (was)
+        return "usual in a general population aged 45 to 64 (ARIC study): " + who + "; among ECGs read as normal, 95 in 100 are under about 50° in men and women alike (PTB-XL); 100° or more is abnormal on a 12-lead ECG. This is the frontal angle; the spatial one from a 12-lead runs wider. A research number on straps, not a diagnosis.";      // 0.150.0 T: NORMSECG P2-6 (text only): ARIC is a general population; the PTB-XL strictly-normal 95th centile (48 deg men, 48 women, aged 45-64) beside it
+    }
+    // 0.150.0 X5 end
     /** "36° ±15° (signal good)", "(approximate)" when the noise alone is large. */
     private static String axis(double v, double sd, double typ, String conf) {
         if (Double.isNaN(v)) return "not shown";

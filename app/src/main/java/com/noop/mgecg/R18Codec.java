@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.149.0 (21 Dec 2026): (D) comments only: the R-R words are milliseconds (as rr() says since 0.11.1); byte 35's bit 4 / bit 7 / low nibble as the held data shows them. No code change.
 // 0.129.1 (10 Dec 2026, SPO2MARK): spo2Window = both SpO2 LED current steps active (low nibble of bytes 78 and 80 in 1-11), not the exact 11,114,7 (missed every window from 6 Dec).
 // 0.123.0 (8 Dec 2026, EXPORTFIX): scanFile(file, v, chunk, sel): frames are looked at in place and only the wanted ones copied (export: stored ECG and pulse packets).
 // 0.69.0 (17 Nov 2026): CSV header column 'cadence' renamed 'step_interval' (the field is an interval, about x 5 ms, decode log 205.4); no reader by that name exists in the repo. Exports made before 0.69.0 keep the old name.
@@ -10,14 +11,16 @@ import java.util.zip.CRC32;
  * Decoder for the strap's per-second summary record (history record type 47, layout 18, 124 bytes) and a scanner
  * for the history capture files. Fields follow the public OpenStrap gen5 map and NOOP's R18 layout, re-checked on this project's own data (Oct 2026):
  * byte 10 = flags (bit 7 SET = optical front end at 25 Hz, clear = 50 Hz, which is why it clears while an ECG runs); bytes 19-20 = sub-second (1/32768 s);
- * bytes 24-31 = four R-R slots (u16, 1024 = 1 s; byte 31 is the high byte of slot 4); byte 63 = activity class (0 none, 1 walk, 2 run);
+ // was: * bytes 24-31 = four R-R slots (u16, 1024 = 1 s; byte 31 is the high byte of slot 4); byte 63 = activity class (0 none, 1 walk, 2 run);      // 0.149.0 D (was)
+ * bytes 24-31 = four R-R slots (u16 in milliseconds, see rr(); byte 31 is the high byte of slot 4); byte 63 = activity class (0 none, 1 walk, 2 run);      // 0.149.0 D: comment only: the words are milliseconds (rr(), 0.11.1)
  * bytes 69-70 = cell temperature and 71-72 = ambient temperature (i16, tenths of a degree C; bytes 70 and 72 are their high bytes, 1 once the value reaches 25.6 C);
  * bytes 73-74 = skin temperature (i16, hundredths of a degree C; -5000 = unavailable); bytes 75/77/79 = packed per-channel AGC state words;
  * byte 81 bits 4-5 = strap sleep state, byte 82 = SpO2 estimate/status; byte 40 = optical quality score (255 clean); bytes 113-116 = a per-second signal-quality float32
  * (byte 116 is only its top byte, so its 192 to 191 changes mean nothing by themselves); bytes 78-80 mark the sleep-only byte-82 window (11,114,7 or 11,98,6 to 4 Dec,
  * 11,178,7 / 7,178,7 from 6 Dec; 0.129.1: the window is the low nibbles of 78 and 80 both in 1-11, see spo2Window);
  * bytes 38-39 are extra HR estimates that went to zero after 26 Sep 2026.
- * Census of 48,745 records (18 Oct 2026): byte 35 bits 6:5 repeat the sleep state of byte 81 (100%), its bits 3:0 look random (0-15, not a counter), bit 4 never set;
+ // was: * Census of 48,745 records (18 Oct 2026): byte 35 bits 6:5 repeat the sleep state of byte 81 (100%), its bits 3:0 look random (0-15, not a counter), bit 4 never set;      // 0.149.0 D (was)
+ * Census of 48,745 records (18 Oct 2026): byte 35 bits 6:5 repeat the sleep state of byte 81 (100%), bit 4 is set in 468 records of the held data (recount 21 Dec), bit 7 is a 1-s pulse every 462 records and bits 3:0 are a 460-nibble stream that restarts at each bit-7 marker (decode log s115, 15 Dec);      // 0.149.0 D: comment only: byte 35 as the held data shows it
  * byte 34 is a fixed 5.02 s cycle (0.1991 Hz on two runs two days apart; not physiological, not locked to the 1 s record clock); byte 105 is non-zero
  * almost only while pulse SNR (byte 108 as int8) sits at its floor of -128, i.e. pulse lock lost; AGC word 1 (75-76) is the only live one, words 2 and 3
  * (77-78, 79-80) are 3073 and 3074 except in the sleep-only window (low nibbles of 78 and 80 not 12); constant bytes: 0-9, 14, 18, 21, 38, 39, 60-62, 64-68, 77, 83-104, 110-112, 117-119.

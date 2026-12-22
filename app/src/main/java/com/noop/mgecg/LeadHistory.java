@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (X2) the history's axis is the card's (LeadText.axisCard: SixWave's QRS axis). (X3) every earlier run shows its T axis and frontal QRS-T angle (SixWave) beside the axis, and band() / bandLine() give his own spread band: median +- 2 SD of the axis, T axis and angle over his newest earlier runs of the same code (BAND_RUNS 20, at least BAND_MIN 8; agent MULTILEAD option 1: L1 SD 8.1 / 6.5 / 12.3 degrees on 24 runs), and say whether this run lies inside it.
 // FILE VERSION 0.108.0 (2 Dec 2026): NEW. The run history and the contact quality of the lead-run result card. Pure Java (tested off the phone). Research display, not a diagnosis.
 //  earlier()   the earlier runs of the same run code held in this copy (LeadStore), newest first, up to 10: time, the run's main ratio (|III|/|I| when I and III were measured; |III|/|II| in L2; the twin's size
 //              ratio in L3), the same ratio corrected for the stored strap gains when there are some, the axis, and per strap clean beats, contact (lead-on share), noise and R spread. Each earlier run is joined
@@ -136,6 +137,7 @@ final class LeadHistory {
     static final class Row {
         String key = "", run = ""; long atMs; List<LeadPacket> ps = new ArrayList<>(); SixLead.Result r;
         String ratioName = ""; double ratio = Double.NaN, ratioCorr = Double.NaN, axis = Double.NaN; boolean approx;
+        double tAxis = Double.NaN, angle = Double.NaN;      // 0.150.0 X3: the run's T axis and frontal QRS-T angle (SixWave; NaN = not measured)
     }
 
     private static final Map<String, SixLead.Result> CACHE = new LinkedHashMap<String, SixLead.Result>(32, 0.75f, true) {
@@ -181,7 +183,9 @@ final class LeadHistory {
             if (w.r == null) continue;
             String[] nm = { "" };
             if (ratioPackets(w.r, nm) != null) { w.ratioName = nm[0]; w.ratio = ratio(w.r); }
-            w.axis = w.r.leads != null && w.r.leads.containsKey("II") ? LeadText.axisShown(w.r) : Double.NaN;
+            // was: w.axis = w.r.leads != null && w.r.leads.containsKey("II") ? LeadText.axisShown(w.r) : Double.NaN;      // 0.150.0 X2 (was)
+            w.axis = w.r.leads != null && w.r.leads.containsKey("II") ? LeadText.axisCard(w.r) : Double.NaN;      // 0.150.0 X2: the card's axis (SixWave's)
+            if (w.r.waves != null && w.r.leads != null && w.r.leads.containsKey("II")) { w.tAxis = w.r.waves.tAxisDeg; w.angle = w.r.waves.angleDeg; }      // 0.150.0 X3
             w.approx = LeadText.twoStrap(w.r);
             if (g != null && LeadGains.applies(w.r)) w.ratioCorr = ratioCorrected(w.r, LeadGains.divisors(g, w.ps.toArray(new LeadPacket[0]), w.r));
         }
@@ -195,12 +199,72 @@ final class LeadHistory {
         else {
             if (!Double.isNaN(w.ratio)) sb.append(String.format(Locale.UK, "  ·  %s %.2f", w.ratioName, w.ratio)).append(Double.isNaN(w.ratioCorr) ? "" : String.format(Locale.UK, " (gain-corrected %.2f)", w.ratioCorr));
             if (!Double.isNaN(w.axis)) sb.append(String.format(Locale.UK, w.approx ? "  ·  axis about %d°" : "  ·  axis %d°", Math.round(w.axis)));
+            if (!Double.isNaN(w.tAxis)) sb.append(String.format(Locale.UK, "  ·  T axis %d°", Math.round(w.tAxis))); if (!Double.isNaN(w.angle)) sb.append(String.format(Locale.UK, "  ·  QRS-T %d°", Math.round(w.angle)));      // 0.150.0 X3
             if (w.r.beatCheck) sb.append("  ·  ").append(w.r.seenAll).append(" beats in every strap");
             if (!w.r.ok && !w.r.twin) sb.append("  ·  not joined");
         }
         return sb.toString();
     }
 
+    // 0.150.0 X3 begin
+    /** His own spread band: the newest earlier runs of the same code it is made of, and the fewest it needs (agent MULTILEAD option 1). */
+    static final int BAND_RUNS = 20, BAND_MIN = 8;
+    static final String[] BAND_NAME = { "axis", "T axis", "QRS-T angle" };
+
+    /** Per measure (0 QRS axis as the card shows it, 1 T axis, 2 frontal QRS-T angle): how many earlier runs have it, their median and SD (n - 1); NaN with fewer than BAND_MIN.
+     *  Plain (not circular) statistics: frontal axes of a sitting adult stay far from the +-180 degree seam. */
+    static final class Band {
+        String run = ""; final int[] n = new int[3];
+        final double[] med = { Double.NaN, Double.NaN, Double.NaN }, sd = { Double.NaN, Double.NaN, Double.NaN };
+        double lo(int m) { return med[m] - 2 * sd[m]; }
+        double hi(int m) { return med[m] + 2 * sd[m]; }
+    }
+
+    static double of(Row w, int m) { return w == null || w.r == null ? Double.NaN : m == 0 ? w.axis : m == 1 ? w.tAxis : w.angle; }
+
+    /** The band of the earlier runs (LeadHistory.earlier of the same run code, newest first; at most BAND_RUNS are used). */
+    static Band band(List<Row> rows, String run) {
+        Band b = new Band(); b.run = run == null ? "" : run;
+        for (int m = 0; m < 3; m++) {
+            double[] v = new double[BAND_RUNS]; int k = 0;
+            if (rows != null) for (Row w : rows) { if (k >= BAND_RUNS) break; double x = of(w, m); if (!Double.isNaN(x) && !Double.isInfinite(x)) v[k++] = x; }
+            b.n[m] = k;
+            if (k < BAND_MIN) continue;
+            double[] a = Arrays.copyOf(v, k); double s = 0, ss = 0; for (double x : a) s += x; double mean = s / k; for (double x : a) ss += (x - mean) * (x - mean);
+            b.med[m] = median(a); b.sd[m] = Math.sqrt(ss / (k - 1));
+        }
+        return b;
+    }
+
+    /** The current run's value of measure m (the card's axis, SixWave's T axis and angle); NaN when not measured. */
+    static double now(SixLead.Result r, int m) {
+        if (r == null || r.leads == null || !r.leads.containsKey("II")) return Double.NaN;
+        if (m == 0) return LeadText.axisCard(r);
+        return r.waves == null ? Double.NaN : m == 1 ? r.waves.tAxisDeg : r.waves.angleDeg;
+    }
+
+    /** "Your usual on L1 (your 20 newest earlier runs; band = middle value +- 2 SD of your own runs): axis 5° (-11 to 21°), T axis 44° (31 to 57°), QRS-T angle 40° (15 to 65°).  ·  This run: axis 3°, T axis 46°,
+     *  QRS-T angle 43°: inside your band."; with fewer than BAND_MIN earlier runs how many it still needs; "" without any earlier run. */
+    static String bandLine(Band b, SixLead.Result cur) {
+        if (b == null || b.n[0] == 0) return "";
+        if (b.n[0] < BAND_MIN) return String.format(Locale.UK, "Your own spread band (axis, T axis, QRS-T angle) needs %d earlier %s runs with these numbers; %d so far.", BAND_MIN, b.run, b.n[0]);
+        StringBuilder sb = new StringBuilder(String.format(Locale.UK, "Your usual on %s (your %d newest earlier runs; band = middle value ± 2 SD of your own runs):", b.run, b.n[0]));
+        String sep = " ";
+        for (int m = 0; m < 3; m++) {
+            if (Double.isNaN(b.med[m])) continue;
+            sb.append(sep).append(String.format(Locale.UK, "%s %d° (%d to %d°%s)", BAND_NAME[m], Math.round(b.med[m]), Math.round(b.lo(m)), Math.round(b.hi(m)), b.n[m] == b.n[0] ? "" : ", " + b.n[m] + " runs")); sep = ", ";
+        }
+        sb.append(".");
+        StringBuilder th = new StringBuilder(), out = new StringBuilder(); int shown = 0;
+        for (int m = 0; m < 3; m++) {
+            double x = now(cur, m); if (Double.isNaN(x)) continue;
+            th.append(shown++ == 0 ? "" : ", ").append(String.format(Locale.UK, "%s %d°", BAND_NAME[m], Math.round(x)));
+            if (!Double.isNaN(b.med[m]) && (x < b.lo(m) || x > b.hi(m))) out.append(out.length() == 0 ? "" : ", ").append(BAND_NAME[m]);
+        }
+        if (shown > 0) sb.append("  ·  This run: ").append(th).append(out.length() == 0 ? ": inside your band." : ": outside your band for " + out + " (a bigger change than your usual run-to-run spread).");
+        return sb.toString();
+    }
+    // 0.150.0 X3 end
     /** "A 117 beats, contact 100 %, noise 16 uV, R spread 0.06  ·  C 112 beats, ...". */
     static String rowStraps(Row w) {
         StringBuilder sb = new StringBuilder();

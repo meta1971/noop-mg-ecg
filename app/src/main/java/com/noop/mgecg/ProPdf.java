@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (U5) DOCREPORT D5: a neutral title, 'MG Heart research ECG report' (page 1 and the footer of every page; was 'WHOOP MG 500 Hz ECG: evaluation report' / '... evaluation'), with one grey line under it naming the strap and saying MG Heart is an independent research app; the 40 Hz and 256 Hz research questions move from page 1, word for word, to a 'Research notes' page before the references (pageResearch150). (U4) REVIEW149 NIT-4: the motion-wave paragraph names the pulse arrival at the foot and the optical pulse peak separately (it called the peak 'pulse arrival'). Text and page order only; no number changes.
+// FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D1: page 1 gives, under the rhythm summary, the two separately labelled checks (the strap's own result with its words, heart rate and code; MG Heart's own beat-timing check), Info.checks149.
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) (agent NORMSECG P1-1, P1-2, P3-9) reference words only: heart rate '50 to 100 at rest'; QRS '110 or less; 120 = BBB' / 'up to 110 ms' (AHA/ACCF/HRS 2009); the QT accuracy as the median error (QT Database); the HRV research note's age fall is Voss 2015's (NORMSBODY N5, the same claim). No colour, value or analysis change.
+// FILE VERSION 0.148.0 (21 Dec 2026): (F) the pulse-arrival section leads with the FOOT of the pulse rise (ProDetect.Pat.footMedianMs, the report card's definition) and says it is not a blood-pressure measurement; the peak figures follow for comparison.
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 6): no population rank of RMSSD or SDNN: the NSRDB percentiles (5-minute windows of people aged about 25 to 45) are gone from
 //   page 1, the summary table, the HRV page, page 8 panel B and rmssdSentence (every held Pro PDF said "below the 5th percentile"). No sourced age-matched reference for a 1-3 minute
 //   seated lead-I reading was found, so HRV is compared with his own readings only (as EcgOpinion.HRV_REF and MetricMeaning since 0.117.0). Words and one panel only; no number changes.
@@ -44,6 +48,7 @@ final class ProPdf {
         String when = "", fileName = ""; String note = "";
         String lead = PdfLayout.leadShort(null);      // 0.117.0: PdfLayout.leadShort of the reading's wear position
         String rhythm = "";                           // 0.117.0: RhythmStatement.oneLine of the reading; "" = none
+        String[] checks149;                           // 0.149.0 P: RhythmStatement.twoChecks149 of the reading {strap's own result, MG Heart's own check, summary}; null = none
     }
 
     /** Draws every page. h may be null (no H10 recording of the reading). */
@@ -53,14 +58,16 @@ final class ProPdf {
         pageAnswers(p, r, h, info); pageSummary(p, r, info); pageStrip(p, r, info); pageBeat(p, r, info); pageHrv(p, r, info); pageBand(p, r, info);
         if (h != null && h.nPaired >= 20) pageH10(p, r, h, info);
         pageConditions(p, r, info); pageDetectors(p, r, info);
-        pageEval(p, r, info); pageMethods(p, r, info); pageRefs(p, info);
+        // was: pageEval(p, r, info); pageMethods(p, r, info); pageRefs(p, info);      // 0.150.0 U5 (was)
+        pageEval(p, r, info); pageMethods(p, r, info); pageResearch150(p, r, info); pageRefs(p, info);      // 0.150.0 U5: the research notes (from page 1) before the references
     }
 
     // ------------------------------------------------------------------ helpers
     static void header(Pen p, String title, String sub, Info info, int page) {
         p.newPage(); p.text(title, 36, 52, 20, INK, true, 0); if (sub != null) p.text(sub, 36, 70, 9, GREY, false, 0);
         p.text(info.lead + "  |  " + PdfLayout.PRINT_100, W - 36, 26, 7.5, GREY, false, 2);      // 0.117.0: the lead and the print size on every page
-        p.text("WHOOP MG 500 Hz ECG evaluation  |  " + info.when + "  |  research use only: not a diagnosis and not a medical device", 36, 578, 7.5, GREY, false, 0); p.text("page " + (++pageNo), W - 36, 578, 7.5, GREY, false, 2);
+        // was: p.text("WHOOP MG 500 Hz ECG evaluation  |  " + info.when + "  |  research use only: not a diagnosis and not a medical device", 36, 578, 7.5, GREY, false, 0); p.text("page " + (++pageNo), W - 36, 578, 7.5, GREY, false, 2);      // 0.150.0 U5 (was)
+        p.text("MG Heart research ECG report  |  " + info.when + "  |  research use only: not a diagnosis and not a medical device", 36, 578, 7.5, GREY, false, 0); p.text("page " + (++pageNo), W - 36, 578, 7.5, GREY, false, 2);      // 0.150.0 U5: the neutral title in the footer (DOCREPORT D5)
     }
     static double para(Pen p, String s, double x, double y, double maxW, double size, double lead, int rgb, boolean bold) {
         for (String blk : s.split("\n")) {
@@ -137,28 +144,46 @@ final class ProPdf {
 
     // ------------------------------------------------------------------ pages
     static void pageAnswers(Pen p, ProAnalysis.Result r, H10Compare.Result h, Info info) {
-        header(p, "WHOOP MG 500 Hz ECG: evaluation report", info.lead + ". " + info.when + ": " + r.seconds + " s recorded, " + r.cleanSeconds + " s of quality 3, " + r.beatsUsed + " beats averaged.", info, 1);
+        // was: header(p, "WHOOP MG 500 Hz ECG: evaluation report", info.lead + ". " + info.when + ": " + r.seconds + " s recorded, " + r.cleanSeconds + " s of quality 3, " + r.beatsUsed + " beats averaged.", info, 1);      // 0.150.0 U5 (was)
+        header(p, "MG Heart research ECG report", info.lead + ". " + info.when + ": " + r.seconds + " s recorded, " + r.cleanSeconds + " s of quality 3, " + r.beatsUsed + " beats averaged.", info, 1);      // 0.150.0 U5: the neutral title (DOCREPORT D5)
+        p.text("Recorded with a WHOOP MG strap. MG Heart is an independent research app: not made, endorsed or cleared by WHOOP or by any regulator.", 36, 84, 8, GREY, false, 0);      // 0.150.0 U5: what made the report and what recorded it (DOCREPORT D5)
         double y = 96, w = W - 72;
         p.text("Reading by reading: what this report found", 36, y, 12.5, BLUE, true, 0); y += 16;
         if (info.rhythm != null && !info.rhythm.isEmpty()) y = bullet(p, info.rhythm, 36, y, w, 9.3);      // 0.117.0: the rhythm in plain words first
+        if (info.checks149 != null && info.checks149.length >= 2) { y = bullet(p, info.checks149[0], 36, y, w, 9.3); y = bullet(p, info.checks149[1], 36, y, w, 9.3); }      // 0.149.0 P: P1 (DOCREPORT D1): the two checks, each labelled
         if (r.hrvNote != null && !r.hrvNote.isEmpty()) y = bullet(p, r.hrvNote, 36, y, w, 9.3);
         if (r.tag != null && !r.tag.isEmpty()) y = bullet(p, "Position or activity tag chosen before Start: " + r.tag + ".", 36, y, w, 9.3);
         y = bullet(p, String.format(Locale.UK, "Rhythm and rate: %.1f bpm, R-R %.0f to %.0f ms, irregularity (normalised RMSSD) %.3f; in the public AF database sinus windows have a median of 0.03 and AF windows 0.29.", r.hrv.hr, r.rrMin, r.rrMax, r.nrmssdMedian), 36, y, w, 9.3);
         y = bullet(p, String.format(Locale.UK, "Intervals on the mean beat: PR %s ms, QRS %s ms, QT %s ms, QTc Fridericia %s ms (Bazett %s, Framingham %s). P %s, R %s, S %s, T %s microvolts. QT is repeatable but only accurate to about 40 ms; the P boundary to about 25 ms.", f0(r.iv.pr), f0(r.iv.qrs), f0(r.iv.qt), f0(r.iv.qtcF), f0(r.iv.qtcB), f0(r.iv.qtcFr), f0(r.iv.pAmp), f0(r.iv.rAmp), f0(r.iv.sAmp), f0(r.iv.tAmp)), 36, y, w, 9.3);
         y = bullet(p, String.format(Locale.UK, "Heart-rate variability: SDNN %.1f ms, RMSSD %.1f ms, breathing %s. Compare these with your own readings at the same time of day: no population range fits a short seated reading at your age.", r.hrv.sdnnDetr, r.hrv.rmssd, specOk(r.hrv) ? String.format(Locale.UK, "%.0f a minute", r.hrv.fpk * 60) : "not computed (needs about 3 minutes)"), 36, y, w, 9.3);      // 0.122.0: no NSRDB percentile
         if (r.hrv.removed > 0) y = bullet(p, r.hrv.removed + " interval(s) were more than 20 % away from the running median and left out of the variability figures. Seen by both devices when an H10 was worn, such an interval is a real early or late beat, not noise.", 36, y, w, 9.3);
-        y += 6; p.text("Is the signal above 40 Hz useful? (study of 26 to 28 Oct 2026 on this strap, 9 readings)", 36, y, 12.5, BLUE, true, 0); y += 16;
+        // was: y += 6; p.text("Is the signal above 40 Hz useful? (study of 26 to 28 Oct 2026 on this strap, 9 readings)", 36, y, 12.5, BLUE, true, 0); y += 16;      // 0.150.0 U5 (was)
+        // was: y = bullet(p, String.format(Locale.UK, "Real: two independent halves of the beats agree in the 40 to 150 Hz band (this reading %.2f, QRS-free control %.2f; the study range 0.93 to 0.98 against -0.10 to 0.26). After averaging this reading's beats the QRS stays %.0f dB above the noise at 40 to 60 Hz and %.0f dB at 100 to 130 Hz.", r.splitQrs, r.splitCtl, r.snrAvg[2], r.snrAvg[5]), 36, y, w, 9.3);      // 0.150.0 U5 (was)
+        // was: y = bullet(p, "Small on a single beat: 5 to 7 dB at 40 to 60 Hz, about 2 dB at 60 to 80 Hz and about 0 dB above 80 Hz. Above about 80 Hz the detail only appears after averaging.", 36, y, w, 9.3);      // 0.150.0 U5 (was)
+        // was: y = bullet(p, String.format(Locale.UK, "Waveform: the filtered 100 Hz stream (R17) draws the same QRS width (%.0f against %.0f ms) but only %.0f %% of the R height (%.0f against %.0f microvolts). The AHA/ACC/HRS statement asks for a cutoff of at least 150 Hz to measure amplitudes correctly and calls 40 Hz suboptimal.", r.r17Width, r.widthLp40, 100 * r.r17Height / r.rLp40, r.r17Height, r.rLp40), 36, y, w, 9.3);      // 0.150.0 U5 (was)
+        // was: y = bullet(p, "Timing and rhythm: no gain. Against a Polar H10 (264 beats) the R-R error was 0.7 ms with a 40 Hz low-pass, 2.5 ms with none and 4.1 ms from whole 100 Hz samples; interpolated 100 Hz samples gave 0.7 ms. Atrial-fibrillation screening from beat times scored an AUC of 0.983 at 250 Hz and at 100 Hz (public AF database) and fell only at 25 Hz.", 36, y, w, 9.3);      // 0.150.0 U5 (was)
+        // was: y += 6; p.text("Two modes, 256 Hz for atrial fibrillation?", 36, y, 12.5, BLUE, true, 0); y += 16;      // 0.150.0 U5 (was)
+        // was: y = bullet(p, "No strap bandwidth mode exists in what we found: the 40 Hz limit was a display filter and the strap already stores 500 Hz raw. AF is judged from beat timing and the absence of P waves (energy at about 4 to 10 Hz); neither needs 256 Hz.", 36, y, w, 9.3);      // 0.150.0 U5 (was)
+        if (h != null && h.nPaired >= 20) y = bullet(p, String.format(Locale.UK, "H10 worn with this reading: %d of %d beats paired, beat-time scatter %.1f ms, R-R difference SD %.1f ms, RMSSD %.1f (strap) against %.1f ms (H10).", h.nPaired, h.nMg, h.timingSdMs, h.rrDiffSdMs, h.rmssdMg, h.rmssdH10), 36, y, w, 9.3);
+        else y = bullet(p, "No H10 recording was found for this reading. Switch on \"Record the H10 with each ECG reading\" in Settings to add a chest-strap check page.", 36, y, w, 9.3);
+        para(p, info.note, 36, 560, w, 8, 10, GREY, false);
+    }
+
+    // 0.150.0 U5 begin
+    /** 0.150.0 (U5, DOCREPORT D5): the two research questions that were on page 1 (is the signal above 40 Hz useful; a 256 Hz mode for atrial fibrillation), word for word, on their own
+     *  page before the references, so page 1 holds only what this reading found. */
+    static void pageResearch150(Pen p, ProAnalysis.Result r, Info info) {
+        header(p, "Research notes", "Questions studied on this strap, not findings about the heart. Research use only.", info, 0);
+        double y = 96, w = W - 72;
+        p.text("Is the signal above 40 Hz useful? (study of 26 to 28 Oct 2026 on this strap, 9 readings)", 36, y, 12.5, BLUE, true, 0); y += 16;
         y = bullet(p, String.format(Locale.UK, "Real: two independent halves of the beats agree in the 40 to 150 Hz band (this reading %.2f, QRS-free control %.2f; the study range 0.93 to 0.98 against -0.10 to 0.26). After averaging this reading's beats the QRS stays %.0f dB above the noise at 40 to 60 Hz and %.0f dB at 100 to 130 Hz.", r.splitQrs, r.splitCtl, r.snrAvg[2], r.snrAvg[5]), 36, y, w, 9.3);
         y = bullet(p, "Small on a single beat: 5 to 7 dB at 40 to 60 Hz, about 2 dB at 60 to 80 Hz and about 0 dB above 80 Hz. Above about 80 Hz the detail only appears after averaging.", 36, y, w, 9.3);
         y = bullet(p, String.format(Locale.UK, "Waveform: the filtered 100 Hz stream (R17) draws the same QRS width (%.0f against %.0f ms) but only %.0f %% of the R height (%.0f against %.0f microvolts). The AHA/ACC/HRS statement asks for a cutoff of at least 150 Hz to measure amplitudes correctly and calls 40 Hz suboptimal.", r.r17Width, r.widthLp40, 100 * r.r17Height / r.rLp40, r.r17Height, r.rLp40), 36, y, w, 9.3);
         y = bullet(p, "Timing and rhythm: no gain. Against a Polar H10 (264 beats) the R-R error was 0.7 ms with a 40 Hz low-pass, 2.5 ms with none and 4.1 ms from whole 100 Hz samples; interpolated 100 Hz samples gave 0.7 ms. Atrial-fibrillation screening from beat times scored an AUC of 0.983 at 250 Hz and at 100 Hz (public AF database) and fell only at 25 Hz.", 36, y, w, 9.3);
         y += 6; p.text("Two modes, 256 Hz for atrial fibrillation?", 36, y, 12.5, BLUE, true, 0); y += 16;
         y = bullet(p, "No strap bandwidth mode exists in what we found: the 40 Hz limit was a display filter and the strap already stores 500 Hz raw. AF is judged from beat timing and the absence of P waves (energy at about 4 to 10 Hz); neither needs 256 Hz.", 36, y, w, 9.3);
-        if (h != null && h.nPaired >= 20) y = bullet(p, String.format(Locale.UK, "H10 worn with this reading: %d of %d beats paired, beat-time scatter %.1f ms, R-R difference SD %.1f ms, RMSSD %.1f (strap) against %.1f ms (H10).", h.nPaired, h.nMg, h.timingSdMs, h.rrDiffSdMs, h.rmssdMg, h.rmssdH10), 36, y, w, 9.3);
-        else y = bullet(p, "No H10 recording was found for this reading. Switch on \"Record the H10 with each ECG reading\" in Settings to add a chest-strap check page.", 36, y, w, 9.3);
-        para(p, info.note, 36, 560, w, 8, 10, GREY, false);
     }
-
+    // 0.150.0 U5 end
     static void pageSummary(Pen p, ProAnalysis.Result r, Info info) {
         header(p, "ECG evaluation: summary", info.lead + ", 500 Hz, " + info.when + "  |  " + PdfLayout.scaleLine(ScaleSetting.uv(), ScaleSetting.verified()), info, 2);
         double sx0 = 36; if (r.stripY != null) stripRow(p, r, sx0, 84, 0, 10, true);
@@ -167,8 +192,10 @@ final class ProPdf {
         // table
         double tx = 478, ty = 238, rowH = 14.2; ProAnalysis.Iv v = r.iv; ProAnalysis.Hrv hv = r.hrv;
         String[][] rows = {
-            {"RATE AND RHYTHM", "", ""}, {"Heart rate / R-R", String.format(Locale.UK, "%.1f bpm / %.0f ms", hv.hr, hv.meanRr), "60 to 100 at rest"}, {"Irregularity (nRMSSD)", String.format(Locale.UK, "%.3f", r.nrmssdMedian), "sinus 0.03, AF 0.29"},
-            {"INTERVALS (mean beat)", "", ""}, {"PR", ciTxt(v.pr, r.ci[1], "ms"), "120-200; P edge +-25"}, {"QRS", ciTxt(v.qrs, r.ci[0], "ms"), "<120; method based"}, {"QT", ciTxt(v.qt, r.ci[2], "ms"), "accuracy +-40 ms"},
+            // was: {"RATE AND RHYTHM", "", ""}, {"Heart rate / R-R", String.format(Locale.UK, "%.1f bpm / %.0f ms", hv.hr, hv.meanRr), "60 to 100 at rest"}, {"Irregularity (nRMSSD)", String.format(Locale.UK, "%.3f", r.nrmssdMedian), "sinus 0.03, AF 0.29"},      // 0.150.0 T (was)
+            {"RATE AND RHYTHM", "", ""}, {"Heart rate / R-R", String.format(Locale.UK, "%.1f bpm / %.0f ms", hv.hr, hv.meanRr), "50 to 100 at rest"}, {"Irregularity (nRMSSD)", String.format(Locale.UK, "%.3f", r.nrmssdMedian), "sinus 0.03, AF 0.29"},      // 0.150.0 T: P1-2
+            // was: {"INTERVALS (mean beat)", "", ""}, {"PR", ciTxt(v.pr, r.ci[1], "ms"), "120-200; P edge +-25"}, {"QRS", ciTxt(v.qrs, r.ci[0], "ms"), "<120; method based"}, {"QT", ciTxt(v.qt, r.ci[2], "ms"), "accuracy +-40 ms"},      // 0.150.0 T (was)
+            {"INTERVALS (mean beat)", "", ""}, {"PR", ciTxt(v.pr, r.ci[1], "ms"), "120-200; P edge +-25"}, {"QRS", ciTxt(v.qrs, r.ci[0], "ms"), "110 or less; 120 = BBB"}, {"QT", ciTxt(v.qt, r.ci[2], "ms"), "median error 11 ms (QT Database)"},      // 0.150.0 T: P1-1 (the AHA/ACCF/HRS 2009 points; no colour here) and P3-9 (ECGDELIN C)
             {"QTc Fridericia", ciTxt(v.qtcF, r.ci[3], "ms"), "<450 M, <460 F"}, {"QTc Bazett", f0(v.qtcB) + " ms", ""}, {"QTc Framingham", f0(v.qtcFr) + " ms", "QT + 154 (1 - R-R)"},
             {"AMPLITUDES", "", ""}, {"P / R / S / T", f0(v.pAmp) + " / " + f0(v.rAmp) + " / " + f0(v.sAmp) + " / " + f0(v.tAmp) + " uV", PdfLayout.scaleShort(ScaleSetting.verified())}, {"ST at J+60 ms", f0(v.st) + " uV", PdfLayout.scaleShort(ScaleSetting.verified())},
             {"VARIABILITY", "", ""}, {"SDNN / RMSSD", f1(hv.sdnnDetr) + " / " + f1(hv.rmssd) + " ms", "your own usual only"}, {"LF / HF, breathing", specOk(hv) ? f0(hv.lf) + " / " + f0(hv.hf) + " ms2, " + f0(hv.fpk * 60) + "/min" : "not computed", specOk(hv) ? "short reading" : "needs about 3 min"}};
@@ -213,8 +240,10 @@ final class ProPdf {
         drawBeat(p, r, 36, 80, W - 72, 300, true);
         ProAnalysis.Iv v = r.iv; String[][] rows = {{"Measure", "Value (95 % range)", "Usual range", "Notes"},
             {"PR interval", ciTxt(v.pr, r.ci[1], "ms"), "120 to 200 ms", "P onset (15 % of the P height) to QRS onset; the P wave (" + f0(v.pAmp) + " uV) is small against " + f0(r.noiseSingle) + " uV of noise per beat."},
-            {"QRS duration", ciTxt(v.qrs, r.ci[0], "ms"), "under 120 ms", "Slope threshold 4 % of the steepest slope on a 40 Hz low-pass (0.45.1). Against cardiologists' marks on 180 LUDB records at 500 Hz this rule read the QRS onset +1 ms and the offset 0 ms from theirs on average (the 8 % rule: +9 and -11 ms); the 8 % rule gives " + f0(v.qrsAlt) + " ms on this reading. " + (v.qrsIndicative ? "Indicative only: " + v.nBeats + " beats, fewer than 100. " : "Average of " + v.nBeats + " beats. ") + "R wave width at 50 / 25 / 10 % of its height: " + f1(v.rW50) + " / " + f1(v.rW25) + " / " + f1(v.rW10) + " ms. Method dependent."},
-            {"QT interval", ciTxt(v.qt, r.ci[2], "ms"), "depends on rate", "QRS onset to the tangent T end; repeatable, but absolute accuracy about 40 ms (QT Database test)."},
+            // was: {"QRS duration", ciTxt(v.qrs, r.ci[0], "ms"), "under 120 ms", "Slope threshold 4 % of the steepest slope on a 40 Hz low-pass (0.45.1). Against cardiologists' marks on 180 LUDB records at 500 Hz this rule read the QRS onset +1 ms and the offset 0 ms from theirs on average (the 8 % rule: +9 and -11 ms); the 8 % rule gives " + f0(v.qrsAlt) + " ms on this reading. " + (v.qrsIndicative ? "Indicative only: " + v.nBeats + " beats, fewer than 100. " : "Average of " + v.nBeats + " beats. ") + "R wave width at 50 / 25 / 10 % of its height: " + f1(v.rW50) + " / " + f1(v.rW25) + " / " + f1(v.rW10) + " ms. Method dependent."},      // 0.150.0 T (was)
+            {"QRS duration", ciTxt(v.qrs, r.ci[0], "ms"), "up to 110 ms", "Slope threshold 4 % of the steepest slope on a 40 Hz low-pass (0.45.1). Against cardiologists' marks on 180 LUDB records at 500 Hz this rule read the QRS onset +1 ms and the offset 0 ms from theirs on average (the 8 % rule: +9 and -11 ms); the 8 % rule gives " + f0(v.qrsAlt) + " ms on this reading. " + (v.qrsIndicative ? "Indicative only: " + v.nBeats + " beats, fewer than 100. " : "Average of " + v.nBeats + " beats. ") + "R wave width at 50 / 25 / 10 % of its height: " + f1(v.rW50) + " / " + f1(v.rW25) + " / " + f1(v.rW10) + " ms. Method dependent."},      // 0.150.0 T: P1-1
+            // was: {"QT interval", ciTxt(v.qt, r.ci[2], "ms"), "depends on rate", "QRS onset to the tangent T end; repeatable, but absolute accuracy about 40 ms (QT Database test)."},      // 0.150.0 T (was)
+            {"QT interval", ciTxt(v.qt, r.ci[2], "ms"), "depends on rate", "QRS onset to the tangent T end; repeatable; against the QT Database the median error was about 11 ms, and about 1 in 10 readings was more than 50 ms off."},      // 0.150.0 T: P3-9
             {"QTc Fridericia", ciTxt(v.qtcF, r.ci[3], "ms"), "under 450 men, 460 women", "QT / R-R^(1/3); Bazett " + f0(v.qtcB) + " ms, Framingham " + f0(v.qtcFr) + " ms (the heart-rate recovery of 29 Oct favoured Fridericia and Framingham over Bazett)."},
             {"ST at J+60 ms", f0(v.st) + " uV", "about 0", "Relative to the end of the PR segment, " + (poleTxt(r) != null ? "with the strap high-pass (" + poleTxt(r) + ") undone" : "as recorded (strap high-pass not undone)") + "; the 0.5 Hz zero-phase filter after it matched a 0.05 Hz reference within 1 uV."},
             {"P / R / S / T", f0(v.pAmp) + " / " + f0(v.rAmp) + " / " + f0(v.sAmp) + " / " + f0(v.tAmp) + " uV", "wrist lead", "S = lowest point within 80 ms after R. " + (ScaleSetting.verified() ? "Scale verified with a known voltage." : "Scale measured ±5 %; known-voltage check still to come.")}};      // 0.119.0 (S2): one line, as before
@@ -332,7 +361,9 @@ final class ProPdf {
 
     static void pageDetectors(Pen p, ProAnalysis.Result r, Info info) {
         header(p, "Detectors: pulse arrival, early beats, QT and ST", "Each value comes with its own measurement error. A change is only called real when it is larger than that error. Research use only.", info, 0);
-        double y = 96; p.text("Pulse arrival time (ECG R wave to the green-LED pulse peak at the wrist, stored 50 Hz optical)", 36, y, 10, INK, true, 0); y += 16;
+        // was: double y = 96; p.text("Pulse arrival time (ECG R wave to the green-LED pulse peak at the wrist, stored 50 Hz optical)", 36, y, 10, INK, true, 0); y += 16;      // 0.148.0 F (was)
+        double y = 96; p.text("Pulse arrival time (ECG R wave to the foot of the green-LED pulse at the wrist, stored 50 Hz optical; not a blood-pressure measurement)", 36, y, 10, INK, true, 0); y += 16;      // 0.148.0 F: one definition (the foot), tagged not blood pressure
+        if (r.pat != null && !Double.isNaN(r.pat.footMedianMs)) y = para(p, String.format(Locale.UK, "At the foot of the pulse rise (the start of the pulse, the definition the app's report card uses): median %.0f ms, spread (SD) %.0f ms, %d beats. The peak-based figures below are kept for comparison; the peak is later and more affected by wave reflection. Pulse arrival depends on arm position, temperature and strap tension: it is not a blood-pressure measurement.", r.pat.footMedianMs, r.pat.footSdMs, r.pat.footBeats), 40, y, 760, 8.5, 11, INK, false) + 4;      // 0.148.0 F
         ProDetect.Pat P = r.pat;
         if (P == null || Double.isNaN(P.medianMs)) y = para(p, P == null ? "Not available." : P.note, 40, y, 760, 8.5, 11, GREY, false) + 4;
         else {
@@ -362,8 +393,10 @@ final class ProPdf {
         if (Bc != null && Bc.beats >= 40 && !Double.isNaN(Bc.gyroPeakMs)) {
             y = room(p, y, 70, info);      // 0.27.1: continue on a new page instead of running into the footer
             p.text("Heartbeat in the wrist motion sensors (stored 100 Hz gyroscope and accelerometer)", 36, y, 10, INK, true, 0); y += 16;
-            y = para(p, String.format(Locale.UK, "Averaged over %d beats: gyroscope wave starts %s ms and peaks %.0f ms after the R wave (%.2f deg/s, signal %.0f times its noise; random timing gives about 1); accelerometer peak %.0f ms (%.1f mg, signal %.0f). Pulse arrival at the LED: %s ms. The motion wave is the mechanical beat at the wrist, a third view of the same heartbeat next to the ECG and the optical pulse.",
-                    Bc.beats, Double.isNaN(Bc.gyroOnsetMs) ? "-" : String.format(Locale.UK, "%.0f", Bc.gyroOnsetMs), Bc.gyroPeakMs, Bc.gyroPeakDps, Bc.gyroSnr, Bc.accPeakMs, Bc.accPeakMg, Bc.accSnr, r.pat == null || Double.isNaN(r.pat.medianMs) ? "-" : String.format(Locale.UK, "%.0f", r.pat.medianMs)), 40, y, 760, 8.5, 11, INK, false) + 6;
+            // was: y = para(p, String.format(Locale.UK, "Averaged over %d beats: gyroscope wave starts %s ms and peaks %.0f ms after the R wave (%.2f deg/s, signal %.0f times its noise; random timing gives about 1); accelerometer peak %.0f ms (%.1f mg, signal %.0f). Pulse arrival at the LED: %s ms. The motion wave is the mechanical beat at the wrist, a third view of the same heartbeat next to the ECG and the optical pulse.",      // 0.150.0 U4 (was)
+            y = para(p, String.format(Locale.UK, "Averaged over %d beats: gyroscope wave starts %s ms and peaks %.0f ms after the R wave (%.2f deg/s, signal %.0f times its noise; random timing gives about 1); accelerometer peak %.0f ms (%.1f mg, signal %.0f). Pulse arrival at the LED (foot of the pulse rise): %s ms; optical pulse peak %s ms. The motion wave is the mechanical beat at the wrist, a third view of the same heartbeat next to the ECG and the optical pulse.",      // 0.150.0 U4 (REVIEW149 NIT-4): the foot is the pulse arrival (this page's definition); the peak is named as the peak
+                    // was: Bc.beats, Double.isNaN(Bc.gyroOnsetMs) ? "-" : String.format(Locale.UK, "%.0f", Bc.gyroOnsetMs), Bc.gyroPeakMs, Bc.gyroPeakDps, Bc.gyroSnr, Bc.accPeakMs, Bc.accPeakMg, Bc.accSnr, r.pat == null || Double.isNaN(r.pat.medianMs) ? "-" : String.format(Locale.UK, "%.0f", r.pat.medianMs)), 40, y, 760, 8.5, 11, INK, false) + 6;      // 0.150.0 U4 (was)
+                    Bc.beats, Double.isNaN(Bc.gyroOnsetMs) ? "-" : String.format(Locale.UK, "%.0f", Bc.gyroOnsetMs), Bc.gyroPeakMs, Bc.gyroPeakDps, Bc.gyroSnr, Bc.accPeakMs, Bc.accPeakMg, Bc.accSnr, r.pat == null || Double.isNaN(r.pat.footMedianMs) ? "-" : String.format(Locale.UK, "%.0f", r.pat.footMedianMs), r.pat == null || Double.isNaN(r.pat.medianMs) ? "-" : String.format(Locale.UK, "%.0f", r.pat.medianMs)), 40, y, 760, 8.5, 11, INK, false) + 6;      // 0.150.0 U4: the foot, then the peak
         }
         if (!Double.isNaN(r.twaRms)) {
             y = room(p, y, 70, info);      // 0.27.1: continue on a new page instead of running into the footer
@@ -422,7 +455,8 @@ final class ProPdf {
         p.text("timing resolution (first six) and random timing error added at 250 Hz (last four)", ax.x0, ax.y0 + ax.h + 22, 7, GREY, false, 0);
         // B: 0.122.0 (AUD-ECG 6): no rank against the healthy-rhythm database (was a box of its 5th to 95th percentiles with this reading's dot)
         p.text("B  RMSSD: why it is not ranked against healthy people", 440, 98, 9, INK, true, 0); p.text("Normal Sinus Rhythm DB: 5-minute Holter windows, ages about 25 to 45", 440, 108, 7.5, GREY, false, 0);
-        para(p, "This reading: RMSSD " + f1(r.hrv.rmssd) + " ms. The database's windows are 5 minutes long and come from people aged about 25 to 45. RMSSD falls with age, to about half its 20s value by the 50s, and a 1 to 3 minute seated reading reads lower again, so a percentile would mostly measure age and posture. No sourced range for short seated readings at your age was found: compare with your own readings at the same time of day.", 440, 126, 366, 8.2, 10.6, INK, false);
+        // was: para(p, "This reading: RMSSD " + f1(r.hrv.rmssd) + " ms. The database's windows are 5 minutes long and come from people aged about 25 to 45. RMSSD falls with age, to about half its 20s value by the 50s, and a 1 to 3 minute seated reading reads lower again, so a percentile would mostly measure age and posture. No sourced range for short seated readings at your age was found: compare with your own readings at the same time of day.", 440, 126, 366, 8.2, 10.6, INK, false);      // 0.150.0 T (was)
+        para(p, "This reading: RMSSD " + f1(r.hrv.rmssd) + " ms. The database's windows are 5 minutes long and come from people aged about 25 to 45. RMSSD falls with age (men aged 45 to 54 lying down averaged about 23 ms over 5 minutes; Voss 2015), and a 1 to 3 minute seated reading reads lower again, so a percentile would mostly measure age and posture. No sourced range for short seated readings at your age was found: compare with your own readings at the same time of day.", 440, 126, 366, 8.2, 10.6, INK, false);      // 0.150.0 T: NORMSBODY N5 applied to the same claim (the 'half its 20s value' baseline is age 10-19 in its source)
         // C: QTDB table
         p.text("C  Delineation against cardiologists' marks (PhysioNet QT Database, 35 of 105 records)", 36, 262, 9, INK, true, 0);
         String[][] rows = {{"Boundary", "Mean error", "SD across records", "Records", "CSE tolerance on the SD"}, {"QRS onset", "+6.5 ms", "10.5 ms", "16 (held out)", "6.5 ms"}, {"QRS end", "-10.1 ms", "14.1 ms", "16 (held out)", "11.6 ms"}, {"T end", "+11.6 ms", "82.9 ms (median |error| 46 ms)", "14", "30.6 ms"}, {"P onset / end (single beats)", "", "25 and 27 ms", "35", "10.2 / 12.7 ms"}};

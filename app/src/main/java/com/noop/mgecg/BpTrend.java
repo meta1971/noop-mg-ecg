@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (U6) agent BPPAT option 2: a 'CUFF AND ECG, SIDE BY SIDE' card: one row per cuff reading with an ECG beside it (cuff values, minutes before or after the ECG's start, that ECG's heart rate, HRV, QTc, pulse arrival foot +- its beat spread, grade, where the strap sat) and the progress toward 30 pairs. The pulse arrival is XrefData.patOf per reading (read only, on its own low-priority thread, kept in memory). No fitted line, no mmHg axis on pulse arrival, no blood-pressure estimate; nothing written.
 // FILE VERSION 0.108.0 (2 Dec 2026): NEW. BLOOD PRESSURE AND YOUR ECG, the section of the Trends screen that puts the cuff log (BpCapture, bp_captures.csv) beside the ECG readings (TrendSeries.loadEcg):
 // (a) systolic and diastolic over time, the before and after cuff readings of one ECG joined by a short line; (b) the cuff reading against that ECG's heart rate, HRV, QT and QTc (grade A or B readings; its "before" cuff
 // reading, or its "after" one when there is no before), the number of pairs and a Spearman rank correlation from 8 pairs; (c) the change from before to after per ECG.
@@ -42,10 +43,12 @@ final class BpTrend {
     static final class Pair {
         long ecgTs; Cuff before, after; boolean good; String grade = "-";
         double hr = Double.NaN, hrv = Double.NaN, qt = Double.NaN, qtc = Double.NaN;
+        int pos150 = -1;      // 0.150.0 U6: where the strap was worn for this ECG (TrendSeries.EcgPoint.pos: 0 wrist, 1 ankle, -1 elsewhere or not noted)
         Cuff paired() { return before != null ? before : after; }
     }
 
-    static final class Model { final List<Cuff> all = new ArrayList<>(); final List<Pair> pairs = new ArrayList<>(); int tagged, timed; }
+    // was: static final class Model { final List<Cuff> all = new ArrayList<>(); final List<Pair> pairs = new ArrayList<>(); int tagged, timed; }      // 0.150.0 U6 (was)
+    static final class Model { final List<Cuff> all = new ArrayList<>(); final List<Pair> pairs = new ArrayList<>(); int tagged, timed; java.util.Map<Long, Pat150> pat150; int patState150; double win150 = 30; }      // 0.150.0 U6: + the pulse arrival of the paired ECGs (ECG start -> result; null until worked out), its state (0 not started, 1 working, 2 done) and the range last drawn
 
     // ------------------------------------------------------------------ model (pure)
     private static Cuff cuff(BpCapture.Cap c, boolean tagged) { Cuff k = new Cuff(); k.ms = c.ms; k.sys = c.sys; k.dia = c.dia; k.pulse = c.pulse; k.tagged = tagged; return k; }
@@ -79,6 +82,7 @@ final class BpTrend {
         for (TrendSeries.EcgPoint p : pts) {
             if (p == null || p.ts <= 0L) continue;
             Pair q = new Pair(); q.ecgTs = p.ts; q.good = p.good(); q.grade = p.grade; q.hr = p.hr; q.hrv = p.rmssd; q.qt = p.qtAny; q.qtc = p.QTcF;
+            q.pos150 = p.pos;      // 0.150.0 U6
             long st = p.ts * 1000L;
             q.before = exact(fromNote(p.bpBefore), caps);
             if (q.before == null) { BpCapture.Cap t = taggedFor(caps, p.ts, "before"); if (t != null) q.before = cuff(t, true); }
@@ -148,11 +152,141 @@ final class BpTrend {
         try { box.addView(timeCard(a, m, t0, tEnd, winDays), HeartGraph.lp(a, -1, -2, 0)); } catch (Throwable e) { box.addView(failed(a, "CUFF READINGS OVER TIME"), HeartGraph.lp(a, -1, -2, 0)); }
         try { box.addView(scatterCard(a, m), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable e) { box.addView(failed(a, "YOUR CUFF AGAINST THE ECG"), HeartGraph.lp(a, -1, -2, 10)); }
         try { box.addView(changeCard(a, m, t0, tEnd, winDays), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable e) { box.addView(failed(a, "BEFORE TO AFTER"), HeartGraph.lp(a, -1, -2, 10)); }
+        try { box.addView(pairLogCard150(a, box, m, winDays), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable e) { box.addView(failed(a, PAIRS_TITLE150), HeartGraph.lp(a, -1, -2, 10)); }      // 0.150.0 U6: the cuff and ECG paired log (agent BPPAT option 2)
         try {
             box.addView(cap(a, "Matches to an ECG: " + m.tagged + " from the ECG's own notes or tags, " + m.timed + " by time with the app's own windows (up to 10 min before the start, up to 20 min after it; cuff readings typed before 1 Dec carry no tag). A cuff log only: nothing here is estimated from the strap, and no colour judges a pressure."), HeartGraph.lp(a, -1, -2, 8));
         } catch (Throwable ignored) { }
     }
 
+    // 0.150.0 U6 begin
+    // ------------------------------------------------------------------ (d) 0.150.0 U6: cuff and ECG, side by side (agent BPPAT option 2; display only)
+    /** 0.150.0 (U6, BPPAT option 2): one row per cuff reading that has an ECG beside it (the pairs above): when, the cuff values, minutes before or after the ECG's start, and that ECG's heart
+     *  rate, HRV, QTc and pulse arrival (the foot, median of the still beats +- their spread), its grade and where the strap sat; progress toward PAIRS_TARGET150 pairs. Measured values only:
+     *  no fitted line, no axis of pulse arrival in mmHg, no blood-pressure estimate. BPPAT: about 30 pairs detect a within-person correlation of r 0.5 (two-sided 0.05, power 0.8; 14 for
+     *  r 0.7, 85 for r 0.3); his held data had 4 such ECGs (all lead runs, which the Xref card leaves out, so the pulse arrival is worked out here per reading). */
+    static final int PAIRS_TARGET150 = 30, ROWS150 = 12, PAT_MAX150 = 40;
+    static final String PAIRS_TITLE150 = "CUFF AND ECG, SIDE BY SIDE";
+    static final String PAIRS_HOW150 = "Side by side, not a blood-pressure estimate. Each row is one cuff reading and the ECG it was taken with (up to 10 min before the ECG's start or 20 min after it). "
+            + "Pulse arrival is the time from the ECG's R wave to the foot of the pulse-light rise at the strap: the median of the still beats, \u00b1 their spread (SD). It also changes with heart rate, "
+            + "skin temperature, arm height, strap tension and where the strap sits, so it is not a blood-pressure measurement and no line is fitted to it here. A pair counts toward the "
+            + PAIRS_TARGET150 + " when its ECG is grade A or B (not a test run) and has a pulse arrival: about " + PAIRS_TARGET150 + " pairs are needed before even a moderate link between your cuff and your pulse arrival could be detected.";
+    static final String NO_FILE150 = "no ECG file on this phone", NO_R20_150 = "no pulse-light record yet (a later pull brings it)", FEW150 = "not enough still beats", NOT_READ150 = "could not be measured";
+    /** The pulse arrival of one ECG for the paired log (XrefData.patOf: the tangent foot of the inverted green light, the Xref card's and the report card's definition). ms / sd NaN = none. */
+    static final class Pat150 { double ms = Double.NaN, sd = Double.NaN; int beats; String why = ""; boolean needHist; long hist; }
+    /** Results kept for the process, by live ECG file name and length (a result still waiting for its pulse-light record is worked out again after a newer history file). */
+    private static final java.util.Map<String, Pat150> CACHE150 = new java.util.HashMap<>();
+
+    /** One row per cuff reading of the pairs, newest cuff first: {Cuff, Pair}. Pure. */
+    static List<Object[]> rows150(List<Pair> ps) {
+        List<Object[]> o = new ArrayList<>(); if (ps == null) return o;
+        for (Pair p : ps) { if (p == null) continue; if (p.before != null) o.add(new Object[] { p.before, p }); if (p.after != null) o.add(new Object[] { p.after, p }); }
+        Collections.sort(o, new Comparator<Object[]>() { @Override public int compare(Object[] x, Object[] y) { return Long.compare(((Cuff) y[0]).ms, ((Cuff) x[0]).ms); } });
+        return o;
+    }
+    /** "2 min before the ECG" / "4 min after the ECG started" (BpLog.minutes: 'under 1 min' below half a minute). Pure. */
+    static String apart150(Cuff k, long ecgTs) {
+        long st = ecgTs * 1000L;
+        return k.ms <= st ? BpLog.minutes((st - k.ms) / 1000L) + " before the ECG" : BpLog.minutes((k.ms - st) / 1000L) + " after the ECG started";
+    }
+    static String head150(Cuff k, Pair p) { return day(k.ms) + "  \u00b7  cuff " + k.sys + "/" + k.dia + "  \u00b7  " + apart150(k, p.ecgTs); }
+    static String site150(int pos) { return pos == 0 ? "wrist" : pos == 1 ? "ankle" : "strap elsewhere or not noted"; }
+    private static String n150(double v, String unit) { return v > 0 && !Double.isNaN(v) && !Double.isInfinite(v) ? Math.round(v) + unit : "\u2014"; }
+    /** The pulse arrival words of a row: a value with its spread, the reason there is none, or 'working it out'. Pure. */
+    static String patWord150(Pat150 t, boolean working) {
+        if (t == null) return working ? "pulse arrival: working it out\u2026" : "pulse arrival \u2014";
+        if (!Double.isNaN(t.ms)) return "pulse arrival " + Math.round(t.ms) + " \u00b1 " + (Double.isNaN(t.sd) ? "\u2014" : String.valueOf(Math.round(t.sd))) + " ms";
+        return "pulse arrival: " + (t.why == null || t.why.isEmpty() ? FEW150 : t.why);
+    }
+    /** The ECG's numbers in a row. Pure. */
+    static String vals150(Pair p, Pat150 t, boolean working) {
+        return "heart rate " + n150(p.hr, " bpm") + "  \u00b7  HRV " + n150(p.hrv, " ms") + "  \u00b7  QTc " + n150(p.qtc, " ms") + "  \u00b7  " + patWord150(t, working) + "  \u00b7  grade " + p.grade
+                + "  \u00b7  " + site150(p.pos150) + (p.good ? "" : "  \u00b7  not counted");
+    }
+    /** Pairs counted toward the target: a grade A or B ECG (Pair.good: not a lab or test run) with a cuff reading and a pulse arrival value. Pure. */
+    static int counted150(List<Pair> ps, java.util.Map<Long, Pat150> pats) {
+        int n = 0; if (ps == null || pats == null) return 0;
+        for (Pair p : ps) { if (p == null || !p.good || p.paired() == null) continue; Pat150 t = pats.get(p.ecgTs); if (t != null && !Double.isNaN(t.ms)) n++; }
+        return n;
+    }
+    static String progress150(int n) { return Math.min(n, PAIRS_TARGET150) + " of " + PAIRS_TARGET150 + " pairs with a pulse arrival" + (n > PAIRS_TARGET150 ? " (" + n + " in all)" : ""); }
+    private static double sd150(double[] v) {
+        if (v == null || v.length < 2) return Double.NaN; double s = 0; for (double x : v) s += x; double mu = s / v.length, q = 0; for (double x : v) q += (x - mu) * (x - mu); return Math.sqrt(q / (v.length - 1));
+    }
+
+    /** The pulse arrival of the given pairs from the files in dir (read only: live ECG files, history files, reading notes, as the Xref card reads them), into out by ECG start. Worker threads only. */
+    static void patAll150(java.io.File dir, List<Pair> want, java.util.Map<Long, Pat150> out) {
+        java.io.File[] fs = dir == null ? null : dir.listFiles(); if (fs == null || want == null) return;
+        java.util.Map<Long, java.io.File> bins = new java.util.HashMap<>(); long hist = 0;
+        for (java.io.File f : fs) {
+            String n = f.getName();
+            if (n.startsWith("historical_bin_") && n.endsWith(".bin")) { try { hist = Math.max(hist, Long.parseLong(n.substring(15, n.length() - 4))); } catch (NumberFormatException ignored) { } continue; }
+            if (!n.startsWith("realtime_ecg_bin_") || !n.endsWith(".bin") || f.length() < 60000) continue;
+            try { long st = Long.parseLong(n.substring(17, n.length() - 4)); java.io.File o = bins.get(st); if (o == null || f.length() > o.length()) bins.put(st, f); } catch (NumberFormatException ignored) { }
+        }
+        java.util.Map<Long, java.util.Map<String, String>> notes = null;
+        for (Pair p : want) {
+            if (p == null) continue;
+            java.io.File bin = null; long bs = 0L;
+            for (java.util.Map.Entry<Long, java.io.File> e : bins.entrySet()) { long d = Math.abs(e.getKey() - p.ecgTs); if (d <= MATCH_S && (bin == null || d < Math.abs(bs - p.ecgTs))) { bin = e.getValue(); bs = e.getKey(); } }
+            Pat150 r;
+            if (bin == null) { r = new Pat150(); r.why = NO_FILE150; }
+            else {
+                String key = bin.getName() + ":" + bin.length();
+                synchronized (CACHE150) { r = CACHE150.get(key); }
+                if (r == null || (r.needHist && hist > r.hist)) {
+                    if (notes == null) notes = ReadingNotes.all(dir);
+                    r = patOne150(dir, bin, notes, bs, hist);
+                    synchronized (CACHE150) { CACHE150.put(key, r); }
+                }
+            }
+            out.put(p.ecgTs, r);
+        }
+    }
+    /** One ECG: XrefData.patOf on its live file (its notes give the still seconds when noted, else the strap's movement records). Never throws. */
+    static Pat150 patOne150(java.io.File dir, java.io.File bin, java.util.Map<Long, java.util.Map<String, String>> notes, long binStart, long hist) {
+        Pat150 o = new Pat150(); o.hist = hist;
+        try {
+            long[] ns = { 0L }; java.util.Map<String, String> note = XrefData.noteOf(notes == null ? new java.util.HashMap<Long, java.util.Map<String, String>>() : notes, binStart, ns);
+            XrefData.Reading r = new XrefData.Reading();
+            XrefData.patOf(dir, bin, note, ns[0], r);
+            o.needHist = r.needHist;
+            if (r.pat != null) { o.beats = r.pat.beats; if (r.pat.enough) { o.ms = r.pat.value; o.sd = sd150(r.pat.ms); } }
+            o.why = r.needHist ? NO_R20_150 : r.pat == null ? NOT_READ150 : r.pat.enough ? "" : FEW150;
+        } catch (Throwable t) { o.why = NOT_READ150; }
+        return o;
+    }
+    /** Works out the pulse arrival of the newest PAT_MAX150 paired ECGs on its own low-priority thread (once per model), then draws the section again if it is still on screen. */
+    private static void startPat150(final Activity a, final LinearLayout box, final Model m) {
+        m.patState150 = 1;
+        final List<Pair> want = new ArrayList<>(); for (int i = m.pairs.size() - 1; i >= 0 && want.size() < PAT_MAX150; i--) want.add(m.pairs.get(i));      // pairs are oldest first
+        Thread t = new Thread(new Runnable() { @Override public void run() {
+            final java.util.Map<Long, Pat150> out = new java.util.HashMap<>();
+            try { patAll150(a.getExternalFilesDir(null), want, out); } catch (Throwable ignored) { }
+            a.runOnUiThread(new Runnable() { @Override public void run() {
+                try { m.pat150 = out; m.patState150 = 2; if (box.isAttachedToWindow()) fill(a, box, m, m.win150); } catch (Throwable ignored) { }
+            } });
+        } }, "bp-pat150");
+        t.setPriority(Thread.MIN_PRIORITY); t.setDaemon(true); t.start();
+    }
+    /** The card (main thread). */
+    private static View pairLogCard150(final Activity a, final LinearLayout box, final Model m, double winDays) {
+        m.win150 = winDays;
+        LinearLayout c = card(a); c.addView(HeartGraph.label(a, PAIRS_TITLE150, 11, MUT, 400));
+        boolean working = m.patState150 != 2;
+        List<Object[]> rows = rows150(m.pairs);
+        c.addView(body(a, progress150(counted150(m.pairs, m.pat150)) + (working && !rows.isEmpty() ? "  \u00b7  working out pulse arrival\u2026" : "")), HeartGraph.lp(a, -1, -2, 8));
+        if (rows.isEmpty()) c.addView(cap(a, "No cuff reading sits within 10 minutes before or 20 minutes after an ECG yet."), HeartGraph.lp(a, -1, -2, 8));
+        for (int i = 0; i < Math.min(ROWS150, rows.size()); i++) {
+            Cuff k = (Cuff) rows.get(i)[0]; Pair p = (Pair) rows.get(i)[1]; Pat150 t = m.pat150 == null ? null : m.pat150.get(p.ecgTs);
+            c.addView(HeartGraph.label(a, head150(k, p), 13, INK, 400), HeartGraph.lp(a, -1, -2, 10));
+            c.addView(cap(a, vals150(p, t, working)), HeartGraph.lp(a, -1, -2, 2));
+        }
+        if (rows.size() > ROWS150) c.addView(cap(a, (rows.size() - ROWS150) + " older cuff " + (rows.size() - ROWS150 == 1 ? "reading" : "readings") + " not listed here."), HeartGraph.lp(a, -1, -2, 8));
+        c.addView(cap(a, PAIRS_HOW150), HeartGraph.lp(a, -1, -2, 10));
+        if (m.patState150 == 0 && !rows.isEmpty()) startPat150(a, box, m);
+        return c;
+    }
+    // 0.150.0 U6 end
     // ------------------------------------------------------------------ (a) over time
     private static View timeCard(final Activity a, Model m, long t0, long t1, double winDays) {
         LinearLayout c = card(a); c.addView(HeartGraph.label(a, "CUFF READINGS OVER TIME", 11, MUT, 400));

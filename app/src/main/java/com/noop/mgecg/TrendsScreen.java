@@ -1,4 +1,8 @@
 package com.noop.mgecg;
+// FILE VERSION 0.148.0 (21 Dec 2026): (K) FIX ROUND ring text (coordinator's decision): 'Two or more at once is the stronger sign.' under the big Trends ring's count line (TrendChange.RING_TWO); display only, the ring's rule unchanged.
+// FILE VERSION 0.148.0 (21 Dec 2026): (K) WHAT CHANGED at the top, noise-aware and in plain words (TrendChange: the last 7 days' mean vs the 30 days before, and the last 30 vs the 60 before, in units of each measure's own wobble; |z| >= 2 named, ranked, with common causes; the rest 'steady'); the range chips under it; each card a 7-night line, a long-term line, 'what it is' and 'how much to trust it'; the detail a HOW MUCH TO TRUST THIS card; a ring note; 'Early beats' explained. Display only.
+// FILE VERSION 0.148.0 (21 Dec 2026): (E) a 'HOW YOU FELT (MORNINGS)' card under the Recovery card (MorningFeel.trendLines: dots 1-5 per rated morning with that night's recovery; read off the main thread).
+// FILE VERSION 0.148.0 (21 Dec 2026): (D) an 'HRV BALANCE (7 NIGHTS) · RESEARCH' card above HRV STEADINESS (HrvBalance.line / NOTE: 7-night mean ln night RMSSD against mean +- 0.5 SD of the nights in the 30 days before). Text only.
 // FILE VERSION 0.147.0 (19 Dec 2026): (C11) 'in %' for the sleep pulse scatter text (FIX-B). (M1) the ECG card notes add TrendText.labLine (the lab / test readings left out; merge of FIX-B's NEEDS).
 // FILE VERSION 0.145.0 (17 Dec 2026): (NIGHTZ) OVERNIGHT 2 (agent nightz): an 'HRV STEADINESS (7 NIGHTS) · RESEARCH' card above NIGHTS (HrvSteady.line / NOTE: 100 x SD / mean of ln night RMSSD, 5 or more nights in the last 7 days, against his own usual band). Text only.
 // FILE VERSION 0.130.0 (11 Dec 2026): (TRENDSSTALL) show() no longer calls TrendSeries.rhythm on the main thread: the Sleep pulse scatter is read on its own thread ("trends-rhythm") and added to the night series before a second render (7 Dec 20:29: 12.6 s main-thread stall in ensureTable, A748.3).
@@ -157,6 +161,7 @@ final class TrendsScreen {
         if ("Clean beats".equals(name)) return "How many clean beats went into each reading's average beat. More clean beats make the averaged measures (QT, QRS, R height) steadier; a low count usually means a short or noisy reading. Every reading counts here, whatever its grade.";
         // was: if ("Sleep pulse scatter".equals(name)) return "How uneven the optical pulse intervals were while you slept (the median normalised successive difference, in percent, over the night's usable windows). It has no better direction: only a change in your own line is worth a look.";      // 0.147.0 C11 (was)
         if ("Sleep pulse scatter".equals(name)) return "How uneven the optical pulse intervals were while you slept (the median normalised successive difference, in %, over the night's usable windows). It has no better direction: only a change in your own line is worth a look.";      // 0.147.0 C11
+        if ("Early beats".equals(name)) return "Beats that came sooner than expected (the report's early-beat count) per minute of each graded reading. A few are common in healthy people, and a 2-minute reading holds only a handful, so one reading says little: read many readings at the same time of day.";      // 0.148.0 K
         return "Your own values over time against your own usual.";
     }
 
@@ -196,22 +201,32 @@ final class TrendsScreen {
                 final TextView pk = HeartGraph.label(a, "Tap a dot for its numbers.", 12.5f, MUT, 400); pk.setLineSpacing(0, 1.2f); rc.addView(pk, HeartGraph.lp(a, -1, -2, 6));
                 bv.setPick(new TrendsRing.Pick() { @Override public void onPick(String t) { pk.setText(t); pk.setTextColor(INK); } });
                 TextView ot = HeartGraph.label(a, "", 13, INK, 400); ot.setLineSpacing(0, 1.25f); rc.addView(ot, HeartGraph.lp(a, -1, -2, 8));
+                rc.addView(HeartGraph.label(a, TrendChange.RING_TWO, 12.5f, INK, 500), HeartGraph.lp(a, -1, -2, 4));      // 0.148.0 K: FIX ROUND ring text (coordinator): under the ring's count line; display only, the rule unchanged
                 TextView lg = HeartGraph.label(a, TrendsRing.LEGEND, 11, MUT, 400); lg.setLineSpacing(0, 1.25f); rc.addView(lg, HeartGraph.lp(a, -1, -2, 8));
+                TextView rn148 = HeartGraph.label(a, TrendChange.RING_NOTE, 11, MUT, 400); rn148.setLineSpacing(0, 1.25f); rc.addView(rn148, HeartGraph.lp(a, -1, -2, 6));      // 0.148.0 K: chance outside vs the 7-night averages
                 col.addView(rc, HeartGraph.lp(a, -1, -2, 16)); ringV[0] = bv; ringTxt[0] = ot;
                 try { meanV[0] = RingMeaningView.box(a); col.addView(meanV[0], HeartGraph.lp(a, -1, -2, 12)); } catch (Throwable e) { meanV[0] = null; }      // MEANING 0.129.0
             } catch (Throwable e) { ringV[0] = null; ringTxt[0] = null; }
         }
 
         final LinearLayout seg = new LinearLayout(a); seg.setOrientation(LinearLayout.HORIZONTAL); seg.setBackground(glass(a, 16)); seg.setPadding(Math.round(dp(a, 4)), Math.round(dp(a, 4)), Math.round(dp(a, 4)), Math.round(dp(a, 4)));
-        col.addView(seg, HeartGraph.lp(a, -1, -2, 16));
+        // was: col.addView(seg, HeartGraph.lp(a, -1, -2, 16));      // 0.148.0 K (was)
 
         final LinearLayout weekCard = card(a); final TextView weekBody = HeartGraph.label(a, "", 16, INK, 400); weekBody.setLineSpacing(0, 1.3f);
-        weekCard.addView(HeartGraph.label(a, "WHAT CHANGED THIS WEEK", 11, MUT, 400)); weekCard.addView(weekBody, HeartGraph.lp(a, -1, -2, 8));
-        weekCard.addView(HeartGraph.label(a, "The last three days against your usual. Higher or lower is not good or bad on its own.", 11.5f, MUT, 400), HeartGraph.lp(a, -1, -2, 6));
+        // was: weekCard.addView(HeartGraph.label(a, "WHAT CHANGED THIS WEEK", 11, MUT, 400)); weekCard.addView(weekBody, HeartGraph.lp(a, -1, -2, 8));      // 0.148.0 K (was)
+        weekCard.addView(HeartGraph.label(a, "WHAT CHANGED", 11, MUT, 400)); weekCard.addView(weekBody, HeartGraph.lp(a, -1, -2, 8)); weekBody.setVisibility(View.GONE);      // 0.148.0 K: the noise-aware section (kBox148) replaces the 3-day sentence
+        final LinearLayout kBox148 = new LinearLayout(a); kBox148.setOrientation(LinearLayout.VERTICAL); weekCard.addView(kBox148, HeartGraph.lp(a, -1, -2, 6));      // 0.148.0 K
+        // was: weekCard.addView(HeartGraph.label(a, "The last three days against your usual. Higher or lower is not good or bad on its own.", 11.5f, MUT, 400), HeartGraph.lp(a, -1, -2, 6));      // 0.148.0 K (was)
+        weekCard.addView(HeartGraph.label(a, TrendChange.NOTE, 11.5f, MUT, 400), HeartGraph.lp(a, -1, -2, 8));      // 0.148.0 K
         col.addView(weekCard, HeartGraph.lp(a, -1, -2, 14));
+        col.addView(seg, HeartGraph.lp(a, -1, -2, 16));      // 0.148.0 K: the range chips under WHAT CHANGED (they set the cards' windows; WHAT CHANGED keeps its own 7 / 30 / 60 days)
         final LinearLayout sumCard = card(a); final TextView sumHead = HeartGraph.label(a, "YOUR PATTERN", 11, MUT, 400); final TextView sumBody = HeartGraph.label(a, "", 14, INK, 400); sumBody.setLineSpacing(0, 1.3f);
         sumCard.addView(sumHead); sumCard.addView(sumBody, HeartGraph.lp(a, -1, -2, 8)); col.addView(sumCard, HeartGraph.lp(a, -1, -2, 14));
 
+        try { LinearLayout hb = new LinearLayout(a); hb.setOrientation(LinearLayout.VERTICAL); hb.setBackground(HealthViews.glass(a, 22)); int bp = Math.round(16 * a.getResources().getDisplayMetrics().density); hb.setPadding(bp, bp, bp, bp);      // 0.148.0 D
+              hb.addView(HeartGraph.label(a, "HRV BALANCE (7 NIGHTS) \u00b7 RESEARCH", 11, MUT, 400)); long bnow = Math.max(d.nowTs, System.currentTimeMillis() / 1000L);      // 0.148.0 D
+              TextView bl = HeartGraph.label(a, HrvBalance.line(HrvBalance.of(Trends.allNights(d), bnow)), 13, INK, 400); bl.setLineSpacing(0, 1.25f); hb.addView(bl, HeartGraph.lp(a, -1, -2, 8));      // 0.148.0 D
+              TextView bn = HeartGraph.label(a, HrvBalance.NOTE, 11.5f, MUT, 400); bn.setLineSpacing(0, 1.2f); hb.addView(bn, HeartGraph.lp(a, -1, -2, 6)); col.addView(hb, HeartGraph.lp(a, -1, -2, 14)); } catch (Throwable ignored) { }      // 0.148.0 D
         try { LinearLayout hs = new LinearLayout(a); hs.setOrientation(LinearLayout.VERTICAL); hs.setBackground(HealthViews.glass(a, 22)); int hp = Math.round(16 * a.getResources().getDisplayMetrics().density); hs.setPadding(hp, hp, hp, hp);      // 0.145.0 NIGHTZ
               hs.addView(HeartGraph.label(a, "HRV STEADINESS (7 NIGHTS) \u00b7 RESEARCH", 11, MUT, 400)); long hnow = Math.max(d.nowTs, System.currentTimeMillis() / 1000L);      // 0.145.0 NIGHTZ
               TextView hl = HeartGraph.label(a, HrvSteady.line(Trends.allNights(d), hnow), 13, INK, 400); hl.setLineSpacing(0, 1.25f); hs.addView(hl, HeartGraph.lp(a, -1, -2, 8));      // 0.145.0 NIGHTZ
@@ -233,6 +248,7 @@ final class TrendsScreen {
 
         final List<TrendSeries.Series> night = TrendSeries.nights(d);
         final List<TrendSeries.Series>[] ecgHolder = new List[] { null };
+        final List<String>[] feel148 = new List[] { null };      // 0.148.0 E: the morning feel lines (read off the main thread below)
         final Runnable[] render = new Runnable[1];
         render[0] = new Runnable() { @Override public void run() {
             seg.removeAllViews();
@@ -264,6 +280,7 @@ final class TrendsScreen {
                 }
                 weekBody.setText(wb);
             } catch (Throwable ignored) { weekBody.setText(TrendText.weekText(all, js)); }
+            try { fillChanged148(a, kBox148, all); } catch (Throwable e) { kBox148.removeAllViews(); kBox148.addView(HeartGraph.label(a, "Could not work out what changed.", 12, MUT, 400)); }      // 0.148.0 K
             sumBody.setText(summary(all, js, win));
             nightsBox.removeAllViews(); ecgBox.removeAllViews();
             boolean anyN = false, anyE = false;
@@ -272,6 +289,7 @@ final class TrendsScreen {
                 final TrendSeries.Series sf = s; View c;
                 try { c = card(a, sf, j, win); } catch (Throwable e) { c = failedCard(a, s.name); }      // 0.108.0
                 LinearLayout box = s.ecg ? ecgBox : nightsBox; box.addView(c, HeartGraph.lp(a, -1, -2, 10)); if (s.ecg) anyE = true; else anyN = true;
+                if (!s.ecg && "Recovery".equals(s.name) && feel148[0] != null && !feel148[0].isEmpty()) { try { nightsBox.addView(feelCard148(a, feel148[0]), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable ignored) { } }      // 0.148.0 E: the morning feel beside recovery
             }
             if (!anyN) { TextView t = HeartGraph.label(a, "No nights in this period yet.", 13, MUT, 400); nightsBox.addView(t); }
             if (ecgHolder[0] != null) { ecgStatus.setVisibility(anyE ? View.GONE : View.VISIBLE); if (!anyE) ecgStatus.setText("No graded ECG readings in this period yet. Take one (Table tag, Auto-stop) to start your ECG trends."); }
@@ -293,6 +311,11 @@ final class TrendsScreen {
                 try { if (dlg.isShowing()) render[0].run(); } catch (Throwable ignored) { }
             } });
         } }, "trends-rhythm").start();
+        new Thread(new Runnable() { @Override public void run() {      // 0.148.0 E: the morning feel ratings (events kind 'feel', read only) and the recovery points they sit beside
+            try { Object[] fr = MorningFeel.rows(a, System.currentTimeMillis() - 90L * 86400000L); TrendSeries.Series rec = null; for (TrendSeries.Series s0 : night) if ("Recovery".equals(s0.name)) rec = s0;      // 0.148.0 E
+                  final List<String> ls = MorningFeel.trendLines((long[]) fr[0], (int[]) fr[1], rec == null ? null : rec.ts, rec == null ? null : rec.v, java.util.TimeZone.getDefault(), 14); if (ls.isEmpty()) return;      // 0.148.0 E
+                  a.runOnUiThread(new Runnable() { @Override public void run() { feel148[0] = ls; try { if (dlg.isShowing()) render[0].run(); } catch (Throwable ignored) { } } }); } catch (Throwable ignored) { }      // 0.148.0 E
+        } }, "trends-feel").start();      // 0.148.0 E
         final List<TrendSeries.EcgPoint>[] lastPts = new List[1];      // 0.101.0: the readings the three own-data cards (EcgCards) are drawn from
         new Thread(new Runnable() { @Override public void run() {
             List<TrendSeries.Series> e = null; EcgSeg.Grid gr = null;
@@ -311,6 +334,57 @@ final class TrendsScreen {
         } }, "trends-ecg").start();
     }
 
+    // 0.148.0 E begin
+    /** 0.148.0 (E): HOW YOU FELT (MORNINGS) under the Recovery card: one line per rated morning (dots 1-5, the word, that night's recovery). Your own rating, not a measurement. */
+    private static View feelCard148(Activity a, List<String> lines) {
+        LinearLayout c = card(a); c.addView(HeartGraph.label(a, "HOW YOU FELT (MORNINGS) \u00b7 BESIDE RECOVERY", 11, MUT, 400));
+        StringBuilder b = new StringBuilder(); for (String l : lines) b.append(b.length() > 0 ? "\n" : "").append(l);
+        TextView t = HeartGraph.label(a, b.toString(), 13, INK, 400); t.setLineSpacing(0, 1.3f); c.addView(t, HeartGraph.lp(a, -1, -2, 8));
+        c.addView(HeartGraph.label(a, "Your own 1-5 tap on the Today page, newest first. It is not used in any score.", 11.5f, MUT, 400), HeartGraph.lp(a, -1, -2, 6));
+        return c;
+    }
+    // 0.148.0 E end
+    // 0.148.0 K begin
+    /** 0.148.0 (K): WHAT CHANGED: the short-term (7 days vs the 30 before) and long-term (30 days vs the 60 before) changes beyond each measure's own wobble, largest first, each with its common causes; then the steady and the not-known measures. */
+    private static void fillChanged148(Activity a, LinearLayout box, List<TrendSeries.Series> all) {
+        box.removeAllViews(); double now = System.currentTimeMillis() / 86400000.0;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean lt = pass == 1; List<TrendChange.Change> cs = TrendChange.all(all, now, lt), ch = TrendChange.changed(cs);
+            box.addView(HeartGraph.label(a, lt ? "LONG TERM \u00b7 THE LAST 30 DAYS AGAINST THE 60 BEFORE" : "SHORT TERM \u00b7 THE LAST 7 NIGHTS (AND 7 DAYS OF READINGS) AGAINST THE 30 DAYS BEFORE", 10.5f, MUT, 400), HeartGraph.lp(a, -1, -2, lt ? 16 : 4));
+            if (ch.isEmpty()) { TextView t = HeartGraph.label(a, cs.isEmpty() ? "No measures with values yet." : lt ? "No slow drift beyond the normal wobble." : "Nothing moved beyond its normal wobble.", 15, INK, 400); box.addView(t, HeartGraph.lp(a, -1, -2, 6)); }
+            for (TrendChange.Change c : ch) {
+                int f = c.good == 0 ? 0 : (c.good * c.dir > 0 ? 1 : -1), col = f > 0 ? GREEN : f < 0 ? GOLD : GREY;
+                android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(); String ln = TrendChange.line(c); String w = TrendChange.dirWord(c); int at = ln.indexOf(w);
+                b.append(ln); if (at >= 0) { b.setSpan(new android.text.style.ForegroundColorSpan(col), at, at + w.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); b.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), at, at + w.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); }
+                TextView t = HeartGraph.label(a, "", 14, INK, 400); t.setText(b); t.setLineSpacing(0, 1.25f); box.addView(t, HeartGraph.lp(a, -1, -2, 8));
+                String cz = TrendChange.causes(c.name, c.dir); if (!cz.isEmpty()) { TextView z = HeartGraph.label(a, cz, 12, MUT, 400); z.setLineSpacing(0, 1.2f); box.addView(z, HeartGraph.lp(a, -1, -2, 2)); }
+            }
+            String st = TrendChange.steadyLine(cs); if (!st.isEmpty()) { TextView t = HeartGraph.label(a, st, 12.5f, MUT, 400); t.setLineSpacing(0, 1.2f); box.addView(t, HeartGraph.lp(a, -1, -2, 8)); }
+            String un = TrendChange.unknownLine(cs); if (!un.isEmpty()) { TextView t = HeartGraph.label(a, un, 11.5f, MUT, 400); t.setLineSpacing(0, 1.2f); box.addView(t, HeartGraph.lp(a, -1, -2, 4)); }
+        }
+    }
+
+    /** 0.148.0 (K): under a card's trend line: the 7-night (or 7-day) line, the long-term line, what it is, how much to trust it. */
+    private static void addKLines148(Activity a, LinearLayout c, TrendSeries.Series s) {
+        double now = System.currentTimeMillis() / 86400000.0; TrendChange.Change k7 = TrendChange.of(s, now, false), k30 = TrendChange.of(s, now, true);
+        int f = k7.good == 0 ? 0 : (k7.good * k7.dir > 0 ? 1 : -1); int col = k7.changed() ? (f > 0 ? GREEN : f < 0 ? GOLD : GREY) : INK;
+        TextView t7 = HeartGraph.label(a, TrendChange.cardShort(k7), 12.5f, col, 400); t7.setLineSpacing(0, 1.2f); c.addView(t7, HeartGraph.lp(a, -1, -2, 8));
+        TextView tl = HeartGraph.label(a, TrendChange.cardLong(k30), 11.5f, k30.changed() ? INK : MUT, 400); tl.setLineSpacing(0, 1.2f); c.addView(tl, HeartGraph.lp(a, -1, -2, 2));
+        String wh = TrendChange.what(s.name); String[] tr = TrendChange.trust(s.name);
+        if (!wh.isEmpty()) { TextView w = HeartGraph.label(a, "What it is: " + wh, 11.5f, MUT, 400); w.setLineSpacing(0, 1.2f); c.addView(w, HeartGraph.lp(a, -1, -2, 6)); }
+        if (!tr[0].isEmpty()) { TextView w = HeartGraph.label(a, "How much to trust it: " + tr[0].toLowerCase(Locale.UK) + " (tap for why).", 11.5f, MUT, 400); w.setLineSpacing(0, 1.2f); c.addView(w, HeartGraph.lp(a, -1, -2, 2)); }
+    }
+
+    /** 0.148.0 (K): the detail's HOW MUCH TO TRUST THIS card (the measured trust words, then the live wobble numbers); null when there is nothing to say. */
+    private static View trustCard148(Activity a, TrendSeries.Series s) {
+        String[] tr = TrendChange.trust(s.name); String nb = TrendChange.noiseLine(s, System.currentTimeMillis() / 86400000.0);
+        if (tr[0].isEmpty() && nb.isEmpty()) return null;
+        LinearLayout c = card(a); c.addView(HeartGraph.label(a, "HOW MUCH TO TRUST THIS", 11, MUT, 400));
+        String body = (tr[0].isEmpty() ? "" : tr[0] + ". " + tr[1]) + (nb.isEmpty() ? "" : (tr[0].isEmpty() ? "" : "\n\n") + nb);
+        TextView t = HeartGraph.label(a, body, 14, INK, 400); t.setLineSpacing(0, 1.28f); c.addView(t, HeartGraph.lp(a, -1, -2, 6));
+        return c;
+    }
+    // 0.148.0 K end
     /** 0.72.0: the ECG DAY BY DAY card: the watch line, the grid (21 days) and the legend. */
     private static void dayCard(Activity a, LinearLayout box, EcgSeg.Grid g) {
         box.removeAllViews(); boolean any = false; for (int m : EcgSeg.ROWS) if (EcgSeg.hasRow(g, m)) { any = true; break; }
@@ -354,6 +428,7 @@ final class TrendsScreen {
         String tx = trendText(s, r, win); if (!ctx.isEmpty() && !u.baseline) tx += "  \u00b7  usual of your " + ctx;
         double ageD = System.currentTimeMillis() / 86400000.0 - u.lastDay; if (ageD > oldAfter(s)) tx += "  \u00b7  latest " + (int) ageD + " days ago";
         TextView tr = HeartGraph.label(a, tx, 11, r.trend == 0 ? MUT : (favour(s, r.slopePerWeek) > 0 ? GREEN : favour(s, r.slopePerWeek) < 0 ? GOLD : GREY), 400); tr.setLineSpacing(0, 1.2f); c.addView(tr, HeartGraph.lp(a, -1, -2, 6));
+        try { addKLines148(a, c, s); } catch (Throwable ignored) { }      // 0.148.0 K: the 7-night and long-term lines, what it is, how much to trust it
         return c;
     }
 
@@ -433,6 +508,7 @@ final class TrendsScreen {
         final LinearLayout tiles = new LinearLayout(a); tiles.setOrientation(LinearLayout.VERTICAL); col.addView(tiles, HeartGraph.lp(a, -1, -2, 14));
         LinearLayout about = card(a); about.addView(HeartGraph.label(a, "WHAT THIS MEANS", 11, MUT, 400));
         TextView at = HeartGraph.label(a, explain(s0.name) + "\n\nOnly your own line matters here: another device or method will read higher or lower for the same you, but it should rise and fall with it.", 14, INK, 400); at.setLineSpacing(0, 1.28f); about.addView(at, HeartGraph.lp(a, -1, -2, 6)); col.addView(about, HeartGraph.lp(a, -1, -2, 14));
+        try { View tc148 = trustCard148(a, s0); if (tc148 != null) col.addView(tc148, HeartGraph.lp(a, -1, -2, 14)); } catch (Throwable ignored) { }      // 0.148.0 K: HOW MUCH TO TRUST THIS
         dBucket = s0.ecg && bucket0 >= 0 && bucket0 <= 2 ? bucket0 : -1;
         final Runnable[] redraw = new Runnable[1];
         redraw[0] = new Runnable() { @Override public void run() {

@@ -1,5 +1,16 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (R2) when the rhythm word is unclassified (Inconclusive or Not judged, not a not-heart reading), the Rhythm card adds one plain line: keep holding for 2 minutes and take another reading (a reading under 2 minutes), or rest and take another reading (keepHolding150; ALGOAF option 3; text only).
+// FILE VERSION 0.150.0 (22 Dec 2026): (E1) early beats are also checked and typed on a grade-D reading whose only fault is the odd-shape rule (poorFromShapes150: grade C or better without it; ALGOECT option 1): the 'Early beats on this reading' section shows the types there; the grade, the tile count (a dash) and the rhythm word stay as before (earlyGate148 skips grade D).
+// FILE VERSION 0.150.0 (22 Dec 2026): (E2) the types caption and the explainer add 'type unclear' (EarlyType.UNCLEAR: a usual QRS with a full pause; 'upper chambers' needs an incomplete pause).
+// FILE VERSION 0.150.0 (22 Dec 2026): (U1) REVIEW149 SHOULD-2: when the rhythm statement is neutral (0.149.0 P4: MG Heart's AF-like word against the strap's classified result, or outside 51-150 bpm), the 'Rhythm timing' tile, the compact rhythm tile and the Rhythm card keep MG Heart's word but in amber with the statement's words as the caption, as the summary card already does (no red 'speak to a doctor' under an amber summary). Display only.
+// FILE VERSION 0.150.0 (22 Dec 2026): (V) the analysis tag EcgReport.BUILD 0.149.0 -> 0.150.0 (INTEGRATE150): early-beat typing E1 / E2 (what the report says about early beats) and the six-lead QRS edges X1.
+// FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D7: when the rhythm statement is neutral (MG Heart's AF-like word against the strap's classified result, or outside 50-150 bpm), the summary card's rhythm line takes the neutral 'uneven' words in amber, not the red AF line.
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) (agent NORMSECG P1-2, P3-9, P3-10) words only: the heart-rate box and the lifestyle card say 'usual 50 to 100' (the lifestyle card's 'below' sentence from under 50, was under 60); the cap under the averaged-beat table gives the QT error as ECGDELIN C (median 11 ms, about 1 in 10 more than 50 ms); the HRV box: 19 to 75 ms are study averages (Nunan 2010), men 45 to 54 about 23 ms (Voss 2015) (NORMSBODY N5, the same claim); the averaged-beat QTcF row names its source (Luo 2004, Vandenberk 2016; was an unsourced '22,000 healthy people'). No analysis or colour change.
+// FILE VERSION 0.148.0 (21 Dec 2026): (F) FIX ROUND S5 (REVIEW148C SHOULD-5): when the report is written again after the next pull (refreshLastWhy), the QT-lag value is read again from the day log (qtLagAgain148), not only once at the first analysis.
+// FILE VERSION 0.148.0 (21 Dec 2026): (I) the Research fold's Technical details add a 'Published signal-quality indices' row (PubSqi: tSQI with Orphanidou's rules, bSQI against a Pan-Tompkins detector, kSQI; his cut words; the BUT QDB check).
+// FILE VERSION 0.148.0 (21 Dec 2026): (J) early beats checked and typed (EarlyType) on the report's strip: the tile leaves out beats ruled out and captions the types, the explainer says how, a line 'Early beats on this reading' with the rate and its range; the 'Early beats' word needs >= 2 checked beats (earlyGate148).
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) the finished report's strap row shows StrapWords.label (IFU-aligned words).
 // FILE VERSION 0.147.0 (19 Dec 2026): (S6) R height texts: rises about 30 uV an hour awake while contact stays flat (not contact). (T8) one microvolt-scale statement (5 Dec held runs 0.0636, nominal to about 5 %). (TV) event 118 / 119 hint says first 30 s; the 51-reading verdict-check measures named as older heuristics beside the settled SNR rule. (TN) strap, not band (naming147 renames the pinned row labels in the finished html), one result-5 label. (PR) wristLead147 from the reading's lead class.
 // FILE VERSION 0.147.0 (19 Dec 2026): (T2) the PR lines (parameter table and times table) add PR_WRIST_NOTE '(the wrist lead reads PR short; a chest strap reads the same)' (s146.1). (V1) VERDICT WINDOW (s146.6): after an R16 progress reset before the verdict the strap card leaves out the trust / decode lines that mix its verdict window with the 118 window (StrapBeatCheck.mixesWindows), the verdict-check hint names the first 30-s window, and a 'Band's own check covers' row labels the verdict / HR byte 'last 30 s before the verdict'. (T2 audit) PR note 'PR probably reads short on the wrist lead; a chest strap reads it short too', QT note 'the wrist lead reads QT about 15-25 ms longer than a chest strap' on both QT rows, the strap-HRV caption = StrapBeatCheck.HRV_RULE. (V1 audit) the 'Band's own check covers' row on every reading with a verdict.
 // FILE VERSION 0.144.0 (17 Dec 2026): (REVIEWFIX) (review 144 finding 1) the 'Band's own check' sentence uses the heart rate the report shows (showHr), none on a grade-D reading where the tile shows a dash.
@@ -54,7 +65,9 @@ public final class EcgReport {
     /** Where saved reports go (set by the app at start-up). Null = do not save. */
     public static volatile java.io.File reportDir;
     /** 0.101.0: the build that wrote the report (meta ecg-ver); kept with the FILE VERSION lines. */
-    static final String BUILD = "0.117.0";      // 0.117.0: words, colours and paper only (no analysis change; ecg-ver 0.117.0 still counts as the 0.116.0 method for Baseline, atLeast 0.116.0). 0.116.0: R / Q / S wide band (ecg-rm), HRV on fractional beat times, level-step seconds out of the averaged beat, strap pole undone on the report strip. 0.109.0: 0.109.0: detector floor, search-back (beat count only), X11 HRV (H1 + H1b) and rhythm rules, W1 QT and T with a method tag, QT gate everywhere, signal-quality card, the strap's verdict explained and trust check. 0.108.0: reports carry the QT gate (QT not reliable when the averaged-beat table rejects it)
+    // was: static final String BUILD = "0.117.0";      // 0.117.0: words, colours and paper only (no analysis change; ecg-ver 0.117.0 still counts as the 0.116.0 method for Baseline, atLeast 0.116.0). 0.116.0: R / Q / S wide band (ecg-rm), HRV on fractional beat times, level-step seconds out of the averaged beat, strap pole undone on the report strip. 0.109.0: 0.109.0: detector floor, search-back (beat count only), X11 HRV (H1 + H1b) and rhythm rules, W1 QT and T with a method tag, QT gate everywhere, signal-quality card, the strap's verdict explained and trust check. 0.108.0: reports carry the QT gate (QT not reliable when the averaged-beat table rejects it)      // 0.149.0 Q (was)
+    // was: static final String BUILD = "0.149.0";      // 0.149.0 Q: new wave-boundary method (P onset by SixWave's slope walk; T-end search ends 200 ms after the T peak, tangents over 120 ms refused: agent ECGDELIN options 1 + 2), so ecg-ver marks readings measured this way (PR moves, median +6 ms on his strap; atLeast 0.116.0 still holds for Baseline's HRV tag); was "0.117.0" (words, colours and paper only)      // 0.150.0 V (was)
+    static final String BUILD = "0.150.0";      // 0.150.0 V: the analysis tag (INTEGRATE150): early-beat typing (E1: types on a reading graded Poor only for odd shapes; E2: 'type unclear') changes what the report says, and the six-lead QRS edges (X1) move, so ecg-ver marks readings measured this way (atLeast 0.116.0 still holds for Baseline's HRV tag); was "0.149.0" (Q wave boundaries)
     /** 0.104.0: the cuff line of the heading sits between these two marks, so it can be filled in later (refreshCuff). */
     static final String CUFF_A = "<!--cuff-->", CUFF_B = "<!--/cuff-->";
 
@@ -130,9 +143,29 @@ public final class EcgReport {
             if (sinceUnix > 0 && Math.abs(s.startUnix - sinceUnix) > 120L) return "other_reading_" + (s.startUnix - sinceUnix);
             long secs = s.rawUv.length / StrapBeatCheck.FS;
             if (StrapEvents.raw(appCtx, 118, s.startUnix, s.startUnix + secs + 120, 1).isEmpty()) return "no_events_strip" + secs + "s";
+            qtLagAgain148(r, appCtx, s.startUnix);      // 0.148.0 F: FIX ROUND S5 (REVIEW148C SHOULD-5): the QT-lag value read again from the day log on every rewrite (the next pull has ingested the 2 minutes before)
             return saveReportFile(r, s) ? "ok" : "not_written";
         } catch (Throwable t) { return "error_" + t.getClass().getSimpleName(); }
     }
+    // 0.148.0 F begin
+    /** FIX ROUND S5 (REVIEW148C SHOULD-5): the strap's per-second heart rate (day-log table r18, read only) in the 2 minutes before a reading, as EcgOpinion.hrMove148; NaN when the
+     *  day log does not hold them yet (at the first analysis it usually does not: the in-memory ring starts 60 s before the session). Shared by MainActivity's first analysis and the rewrite. */
+    static double qtLagMove148(android.content.Context c, long startUnix) {
+        android.database.Cursor cu = null;
+        try {
+            cu = DayLog.db(c).rawQuery("SELECT ts, hr FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts", new String[] { String.valueOf(startUnix - 120), String.valueOf(startUnix) });
+            int n = cu.getCount(); long[] ts = new long[n]; int[] hr = new int[n]; int i = 0;
+            while (cu.moveToNext() && i < n) { ts[i] = cu.getLong(0); hr[i] = cu.getInt(1); i++; }
+            return EcgOpinion.hrMove148(ts, hr, startUnix);
+        } catch (Throwable t) { return Double.NaN; }
+        finally { if (cu != null) try { cu.close(); } catch (Throwable ignored) { } }
+    }
+    /** Read again on each rewrite; a known value is kept when the new read gives none. Never throws. */
+    static void qtLagAgain148(EcgR16Analyzer.Result r, android.content.Context c, long startUnix) {
+        if (r == null || c == null || startUnix <= 0) return;
+        try { double m = qtLagMove148(c, startUnix); if (!Double.isNaN(m)) r.hrMove2m148 = m; } catch (Throwable ignored) { }
+    }
+    // 0.148.0 F end
 
     public static boolean saveReportFile(EcgR16Analyzer.Result r, EcgR16Analyzer.Strip s) {
         java.io.File dir = reportDir;
@@ -278,7 +311,8 @@ public final class EcgReport {
     /** 0.119.0 (E1 task 4): on the P and PR rows. Two side-by-side lead runs (l7, l7b: A lead I wrist, B lead II left ankle, both right fingertip): P 111 / 122 uV on the ankle
      *  against 57 / 48 uV on the wrist (x 1.95 / 2.55); the table's PR range +-6 / +-23 ms against +-96 / +-107 ms (gate +-10 ms: 1 of 2 against 0 of 2); PR odd against even beats 10 / 30 ms against 40 / 130 ms. */
     static final String PR_WRIST_NOTE = "(PR probably reads short on the wrist lead; a chest strap reads it short too)";      // 0.147.0 T2 (s146.1, audit text): on the PR lines of the report; MetricMeaning PR says the same
-    static final String QT_WRIST_NOTE = "the wrist lead reads QT about 15-25 ms longer than a chest strap";      // 0.147.0 T2 (audit S7: strap - H10 QT +15 / +26 ms, ECGH10 / ECGH10B)
+    // was: static final String QT_WRIST_NOTE = "the wrist lead reads QT about 15-25 ms longer than a chest strap";      // 0.147.0 T2 (audit S7: strap - H10 QT +15 / +26 ms, ECGH10 / ECGH10B)      // 0.149.0 Q (was)
+    static final String QT_WRIST_NOTE = "the gap to a chest strap's QT depends on how the end of the T wave is measured (the strap read about 35 ms longer with this app's method, 2 to 10 ms with another published method; which is closer to a hospital ECG is not known)";      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)
     static final String P_LEAD_TIP = "Tip: for P and PR, an ankle reading with the right fingertip (strap on the left ankle) shows the P wave about 2 x larger than the wrist";
 
     /** 0.40.0: segments from the average beat of all readings together (PooledSegments). Never throws. Research only. */
@@ -318,6 +352,7 @@ public final class EcgReport {
 
     public static String html(EcgR16Analyzer.Result r, EcgR16Analyzer.Strip strip, Meta meta) {
         STRAP_RMSSD.set(strip == null ? -1 : strip.strapRmssd);      // 0.109.0 (X7-9): for strapHrvCheck() in the segment tables
+        checkEarly148(r, strip);      // 0.148.0 J: the early beats checked and typed on this strip (ECTOPY); FIX ROUND F3 (SMOKE148 issue 3): only on a heart reading of grade A-C; FIX ROUND S1 (REVIEW148C SHOULD-1): one helper for every path
         // was: try { return htmlImpl(r, strip, meta); } finally { STRAP_RMSSD.remove(); }      // 0.147.0 TN (was)
         try { return naming147(htmlImpl(r, strip, meta)); } finally { STRAP_RMSSD.remove(); }      // 0.147.0 TN: display names (strap, not band; one result-5 label)
     }
@@ -405,7 +440,8 @@ public final class EcgReport {
                 .append(g.word).append("</div><p>").append(qualitySentence(r, g, secs, meta)).append("</p>").append(noiseLine(strip, mn.bands.get("noise"))).append(coachLine(strip)).append("</div></section>");      // 0.119.0 (E1 task 3): CoachRules' one fix line
         b.append("<div class=\"tgl\"><label for=\"vE\">Everyday</label><label for=\"vR\">Research</label></div>");
         b.append(heroCard(r, usableReading));
-        b.append(summaryTiles(r, usableReading));
+        // was: b.append(summaryTiles(r, usableReading));      // 0.150.0 U1 (was)
+        b.append(summaryTiles(r, usableReading, mn.rs));      // 0.150.0 U1: the compact rhythm tile follows a neutral statement (amber)
         {
             EcgIntervals.Result q0 = r.qt;
             double hrN = usableReading && !Double.isNaN(reportHr(r)) ? Math.round(reportHr(r)) : Double.NaN;
@@ -413,7 +449,8 @@ public final class EcgReport {
             double qtN = usableReading && q0 != null && q0.status == EcgIntervals.Status.OK && !qtVetoed(q0) ? q0.qtMs : Double.NaN;      // 0.107.0: no QT row in the own-range card when the averaged-beat table did not accept it
             b.append(OwnRange.cardFor(hrN, hrvN, qtN, nzUv > 0 ? nzUv : Double.NaN, rUv > 0 ? rUv / 1000.0 : Double.NaN, mn.bands));      // 0.117.0 (B1): Baseline's usual (R: same method via ecg-rm or a known offset)
         }
-        b.append(rhythmCard(r, usableReading));
+        // was: b.append(rhythmCard(r, usableReading));      // 0.150.0 U1 (was)
+        b.append(rhythmCard(r, usableReading, mn.rs));      // 0.150.0 U1: the Rhythm card follows a neutral statement (amber, its words)
         b.append(rhythmStatementCard(mn.rs));      // 0.117.0 (B1): Rhythm in plain words
 
         b = fHr;
@@ -427,9 +464,11 @@ public final class EcgReport {
         b.append(tile("HRV (RMSSD)", showHrv ? String.valueOf(Math.round(r.rmssd)) : "&ndash;", showHrv ? "ms" : "",
                 showHrv ? "How much the gap between beats varies. Compare with your own past readings, not other people's."
                         : hrvWhyNot(r), null));
-        String[] rt = rhythmTile(r);
+        // was: String[] rt = rhythmTile(r);      // 0.150.0 U1 (was)
+        String[] rt = neutral150(rhythmTile(r), mn.rs);      // 0.150.0 U1: the 'Rhythm timing' tile follows a neutral statement (amber, its words)
         b.append(tile("Rhythm timing", rt[0], "", rt[1], rt[2]));
-        b.append(tile("Early beats", usableReading ? String.valueOf(r.early) : "&ndash;", "", "Beats that came sooner than expected.", null));
+        // was: b.append(tile("Early beats", usableReading ? String.valueOf(r.early) : "&ndash;", "", "Beats that came sooner than expected.", null));      // 0.148.0 J (was)
+        b.append(tile("Early beats", usableReading ? String.valueOf(r.early148 == null ? r.early : r.early - r.early148.notEarly) : "&ndash;", "", r.early148 == null || r.early148.flagged == 0 || !usableReading || r.notHeart != null ? "Beats that came sooner than expected." : earlyCaption148(r.early148), null));      // 0.148.0 J: beats ruled out on the trace left out of the count; the types as the caption; FIX ROUND F3 (SMOKE148 issue 3): caption only on a heart / usable reading
         b.append("</div>");
 
         b = fQt;
@@ -493,7 +532,8 @@ public final class EcgReport {
         } else if (strip != null && strip.strapResult != 0) {      // 0.109.0 (X7-7a): the strap's verdict from its own verdict record, with the result-2 reasons in words
             String why = StrapDecode.verdictWhy(strip.strapResult, strip.strapMask);
             // was: b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT (was)
-            b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why) + Labels.strapHrNote(strip.strapHr, showHr ? (int) Math.round(hrShown) : 0))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT: the report's own heart rate beside the band's; 0.144.0 REVIEWFIX: only when the report shows it (showHr; no sentence on a grade-D reading)
+            // was: b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why) + Labels.strapHrNote(strip.strapHr, showHr ? (int) Math.round(hrShown) : 0))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT: the report's own heart rate beside the band's; 0.144.0 REVIEWFIX: only when the report shows it (showHr; no sentence on a grade-D reading)      // 0.148.0 C (was)
+            b.append(row("Band's own check", esc(StrapWords.label(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why) + Labels.strapHrNote(strip.strapHr, showHr ? (int) Math.round(hrShown) : 0))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT: the report's own heart rate beside the band's; 0.144.0 REVIEWFIX: only when the report shows it (showHr; no sentence on a grade-D reading)      // 0.148.0 C: the IFU-aligned label
             b.append(row("Strap's own check covers", esc(StrapBeatCheck.progressReset(strip) ? StrapBeatCheck.LAST_WIN + ": " + StrapBeatCheck.TWO_WINDOWS : StrapBeatCheck.VERDICT_WINDOW)));      // 0.147.0 V1: the verdict / HR byte always labelled with its own window
         }
         if (strip != null && strip.strapResult != 0) try {      // 0.109.0 (B4): the trust headline only when the level is low
@@ -519,6 +559,7 @@ public final class EcgReport {
         b.append(row("Recording", secs + " s at 500 samples a second"));
         b.append(row("Filters", EcgIntervals.STRAP_HP_FC_HZ > 0 ? String.format(Locale.US, "Trace: the strap's %.3f Hz high-pass undone, then ", EcgIntervals.STRAP_HP_FC_HZ) + PdfLayout.stripBandText() : PdfLayout.stripBandText()));      // 0.117.0 (B1): the -3 dB band of the two-pass filter (0.116.0 audit item 4)
         if (strip != null) b.append(row("Heartbeats found", strip.beats.length + " in clean stretches"));
+        if (strip != null) { String q148 = PubSqi.row(PubSqi.of(strip.mv, strip.beats)); if (!q148.isEmpty()) b.append(row("Published signal-quality indices", q148)); }      // 0.148.0 I: tSQI / bSQI / kSQI on our beats, his cut words, the public check (agent SQI 1-2; Research fold)
         if (r.qt != null) {
             b.append(row("Averaged beats", r.qt.beatsUsed + " of " + r.qt.beatsOffered + " matched the typical shape"));
             if (!Double.isNaN(r.qt.rHalfWidthMs)) {
@@ -588,6 +629,7 @@ public final class EcgReport {
             RhythmStatement.Input in = new RhythmStatement.Input();
             if (strip != null) { in.strapCode = strip.strapResult; in.strapMask = strip.strapMask; in.strapHr = strip.strapHr; }
             in.appWord = word; in.grade = g.letter; in.usableS = r.usableSeconds; in.totalS = secs; in.intervals = r.intervals; in.appHr = g.letter == 'D' ? Double.NaN : reportHr(r);
+            in.ecgHr148 = r.hr;      // 0.148.0 C: FIX ROUND F5: the over-count sentence uses the log line's heart rate (r.hr)
             mn.rs = RhythmStatement.of(in);
         } catch (Throwable ignored) { mn.rs = null; }
         java.io.File dir = reportDir; java.util.Map<String, String> notes = new java.util.HashMap<>(); String posture = "";
@@ -597,7 +639,8 @@ public final class EcgReport {
         try {
             mn.x = MeaningBridge.fromResult(r, g, nzUv, female);
             if (mn.rs != null && mn.rs.kind == RhythmStatement.MIXED) mn.x.rhythm = ReadingSummary.MIXED;            // the card never says "regular" where the rhythm card says "mixed"
-            else if (mn.rs != null && mn.rs.kind == RhythmStatement.AF_LIKE) mn.x.rhythm = ReadingSummary.AF_LIKE;   // nor less than the rhythm card's "a pattern like AF"
+            // was: else if (mn.rs != null && mn.rs.kind == RhythmStatement.AF_LIKE) mn.x.rhythm = ReadingSummary.AF_LIKE;   // nor less than the rhythm card's "a pattern like AF"      // 0.149.0 P (was)
+            else if (mn.rs != null && mn.rs.kind == RhythmStatement.AF_LIKE) mn.x.rhythm = mn.rs.neutral149 ? ReadingSummary.INCONCLUSIVE : ReadingSummary.AF_LIKE;   // nor less than the rhythm card's "a pattern like AF"      // 0.149.0 P: P4 (DOCREPORT D7): MG Heart's AF-like word against the strap's result, or outside 50-150 bpm: the card's neutral 'uneven' words, amber
             java.util.List<Baseline.Reading> hist = appCtx != null && dir != null ? BaselineStore.load(appCtx, dir) : java.util.Collections.<Baseline.Reading>emptyList();
             mn.target = MeaningBridge.target(r, mn.x, start, java.util.TimeZone.getDefault(), notes, posture, BaselineStore.appCopy(), tagMeta);
             try { mn.x.wristLead147 = mn.target == null || Baseline.LEAD_I_WRIST.equals(mn.target.lead); } catch (Throwable ignored) { }      // 0.147.0 PR: a short PR is a note on the wrist lead
@@ -665,13 +708,28 @@ public final class EcgReport {
     static final String NOT_AVAILABLE = "not available";
     static boolean finite(double v) { return !Double.isNaN(v) && !Double.isInfinite(v); }
 
+    // 0.150.0 U1 begin
+    /** 0.150.0 (U1, REVIEW149 SHOULD-2): the tile words of a reading whose rhythm statement is neutral (RhythmStatement.Statement.neutral149: MG Heart's AF-like word against the strap's classified
+     *  result, or at a heart rate outside 51-150 bpm): MG Heart's word kept, in amber, with the statement's own words as the caption (the summary card and the rhythm statement are amber on
+     *  the same report; the red 'speak to a doctor' caption is not shown beside them). Any other reading, or no statement: rt as given. Pure, display only. */
+    static String[] neutral150(String[] rt, RhythmStatement.Statement rs) {
+        if (rt == null || rt.length < 3 || rs == null || !rs.neutral149) return rt;
+        return new String[] { rt[0], esc(rs.detail), "var(--amber)" };
+    }
+    /** 0.150.0 U1: the card and the compact tiles without a statement (as before). */
+    static String rhythmCard(EcgR16Analyzer.Result r, boolean usable) { return rhythmCard(r, usable, null); }
+    static String summaryTiles(EcgR16Analyzer.Result r, boolean usable) { return summaryTiles(r, usable, null); }
+    // 0.150.0 U1 end
     /** 0.91.0: the timing screen's word, the gap plot and the steadiness plot in one card (they were two cards in the Graphs fold). */
-    static String rhythmCard(EcgR16Analyzer.Result r, boolean usable) {
+    // was: static String rhythmCard(EcgR16Analyzer.Result r, boolean usable) {      // 0.150.0 U1 (was)
+    static String rhythmCard(EcgR16Analyzer.Result r, boolean usable, RhythmStatement.Statement rs150) {      // 0.150.0 U1: + the rhythm statement (null = none)
         if (!usable || r.rrMs.length < 8) return "";
-        String[] rt = rhythmTile(r);
+        // was: String[] rt = rhythmTile(r);      // 0.150.0 U1 (was)
+        String[] rt = neutral150(rhythmTile(r), rs150);      // 0.150.0 U1: a neutral statement makes the card amber with its words
         double[] ax = tachAxis(r);
         StringBuilder b = new StringBuilder("<section class=\"card\"><div class=\"row2\"><div class=\"k\">Rhythm</div><span class=\"pill n\">Beat timing only</span></div><div class=\"big\""
                 + (rt[2] != null ? " style=\"color:" + rt[2] + "\"" : "") + ">" + rt[0] + "</div><p class=\"cap\">" + rt[1] + "</p>");
+        { String kh = keepHolding150(r); if (!kh.isEmpty()) b.append("<p class=\"hint\">").append(esc(kh)).append("</p>"); }      // 0.150.0 R2: unclassified -> keep holding / take another reading
         b.append("<h3>Time between beats</h3><p class=\"hint\">Each dot is the gap before one heartbeat.</p>").append(tachChart(r, ax)).append("<p class=\"cap\">").append(tachCaption(r)).append("</p>");
         String po = poincare(r, ax);
         if (po != null) b.append("<h3>Steadiness plot</h3><p class=\"hint\">Each dot compares one gap with the next.</p>").append(po)
@@ -756,10 +814,12 @@ public final class EcgReport {
         return note.isEmpty() || !tile.endsWith("</div></div>") ? tile : tile.substring(0, tile.length() - 6) + note + "</div>";
     }
 
-    static String summaryTiles(EcgR16Analyzer.Result r, boolean usable) {
+    // was: static String summaryTiles(EcgR16Analyzer.Result r, boolean usable) {      // 0.150.0 U1 (was)
+    static String summaryTiles(EcgR16Analyzer.Result r, boolean usable, RhythmStatement.Statement rs150) {      // 0.150.0 U1: + the rhythm statement (null = none)
         double hr = reportHr(r); boolean showHr = usable && !Double.isNaN(hr);
         boolean showHrv = showHr && hrvShown(r);      // 0.122.0
-        String[] rt = rhythmTile(r);
+        // was: String[] rt = rhythmTile(r);      // 0.150.0 U1 (was)
+        String[] rt = neutral150(rhythmTile(r), rs150);      // 0.150.0 U1: a neutral statement makes the compact tile amber
         final boolean sq = r.sqi != null && r.sqi.valid;
         return "<div class=\"grid\">"
                 + withNote(ctile("Heart rate", showHr ? String.valueOf(Math.round(hr)) : "&ndash;", showHr ? "bpm" : "", null), sq && showHr ? trustNote(r.sqi.hrTrust) : "")
@@ -920,6 +980,7 @@ public final class EcgReport {
         if (SHAPE_WORD_0108 && r.shapeBlocked) return word0108(r);      // 0.109.0 (X7b-1): a shape-blocked reading never gets an R1 word
         if (R1_NEEDS_TIMING && (r.rhythm == null || (r.rhythm.verdict != EcgRhythm.Verdict.REGULAR && r.rhythm.verdict != EcgRhythm.Verdict.IRREGULAR))) return word0108(r);      // 0.109.0 (X7b-1)
         RhythmRule.Decision d = rhythmDecision(r);      // 0.109.0 (X7-14, X11 R1 registered, B1 RhythmRule): steps 2 / 7 / 8 give the 0.108 words; 3 (Early beats), 5, 6 are new
+        d = earlyGate148(r, d);      // 0.148.0 J: the 'Early beats' word needs >= 2 checked (typed) early beats
         if (R1_FALLBACK && d.word == RhythmRule.NOT_JUDGED) return word0108(r);
         if (r.afHeld0108) return word0108(r);      // 0.109.0 (X7b-1, EcgR16Analyzer.AF_NEEDS_BOTH_GATES): AF-like withdrawn, the 0.108.2 word      // 0.109.0 (X7-20): where R1 makes no call, the 0.108 word (main step 3; LabD whole pulls Regular -> Not judged)
         switch (d.step) {
@@ -939,6 +1000,21 @@ public final class EcgReport {
         return new String[]{"Not judged", why, null};
     }
 
+    // 0.148.0 J begin
+    /** 0.148.0 (J, ECTOPY option 4): R1 step 5 ('Early beats', E >= 2 and not uneven) stands only when at least RhythmRule.EARLY_WORD_MIN of the flags were checked on the trace and typed
+     *  (upper or lower chambers; 'not an early beat' and 'cannot tell' do not count). Otherwise the same rule is decided again with E = the checked count (the next steps: uneven,
+     *  irregular, regular). Without a check (no strip: r.early148 null) the decision stands as before. ECTOPY: removes 3 of 5 wrong 'Early beats' words on H10-checked readings. */
+    static RhythmRule.Decision earlyGate148(EcgR16Analyzer.Result r, RhythmRule.Decision d) {
+        if (r == null || d == null || r.early148 == null || d.word != RhythmRule.EARLY_BEATS || d.step != 5 || r.early148.checked() >= RhythmRule.EARLY_WORD_MIN) return d;
+        if (grade(r).letter == 'D' && poorFromShapes150(r)) return d;      // 0.150.0 E1: a grade-D reading that E1 checks (poorFromShapes150) is checked for its types only; its word stays as it was before E1 (no check there)
+        int[] b = NnFilter.boundsFromTimes(r.rrMs, r.rrTimeS);
+        RhythmRule.Timing t0 = r.timing != null ? r.timing : RhythmRule.timing(r.rrMs, r.rrBad, b), t = new RhythmRule.Timing();
+        t.early = t0.early; t.earlyCount = r.early148.checked(); t.unevenCount = t0.unevenCount; t.unevenOf = t0.unevenOf; t.unevenShare = t0.unevenShare; t.uneven = t0.uneven;
+        return RhythmRule.decide(r.notHeart != null, r.afState == AfScreen.AF_LIKE || (r.rhythm != null && r.rhythm.strong),
+                r.afState == AfScreen.IRREGULAR || (r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR),
+                r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.REGULAR, r.shapeBlocked, r.blockedUneven, r.intervals, t, EcgR16Analyzer.X11_R1D);
+    }
+    // 0.148.0 J end
     /** 0.109.0 (X7-20): stated rule, not per reading: R1 shows its word only where it makes a call; its 'Not judged' (shape gate without early beats, or no regular verdict) falls back to the 0.108 word. */
     static final boolean R1_FALLBACK = true;
 
@@ -1030,6 +1106,58 @@ public final class EcgReport {
         return b.toString();
     }
 
+    // 0.148.0 J begin
+    /** FIX ROUND S1 (REVIEW148C SHOULD-1): the early beats checked and typed on this strip (ECTOPY), set once on r by every path that shows the rhythm word or the early-beat count
+     *  (html, OnePage.from, DoctorPage.rhythmInput), so the report, the one-page PDF and the doctor page agree. Only on a heart reading of grade A-C (FIX ROUND F3, SMOKE148 issue 3). Never throws. */
+    static void checkEarly148(EcgR16Analyzer.Result r, EcgR16Analyzer.Strip strip) {
+        // was: try { if (r != null && strip != null && r.early148 == null && r.timing != null && r.notHeart == null && grade(r).letter != 'D') r.early148 = EarlyType.check(strip.mv, r.rrMs, r.rrTimeS, r.timing.early, r.usableSeconds); }      // 0.150.0 E1 (was)
+        try { if (r != null && strip != null && r.early148 == null && r.timing != null && r.notHeart == null && (grade(r).letter != 'D' || poorFromShapes150(r))) r.early148 = EarlyType.check(strip.mv, r.rrMs, r.rrTimeS, r.timing.early, r.usableSeconds); }      // 0.150.0 E1: also on a grade-D reading made D only by odd-shaped beats
+        catch (Throwable t) { r.early148 = null; }
+    }
+    /** The early-beat count shown (tile, one-page row): the analyser's count less the beats ruled out on the trace. */
+    static int earlyCount148(EcgR16Analyzer.Result r) { return r.early148 == null ? r.early : r.early - r.early148.notEarly; }
+    /** The Early beats tile caption: the checked types in a few words. */
+    static String earlyCaption148(EarlyType.Result e) {
+        java.util.List<String> p = new java.util.ArrayList<>();
+        if (e.upper > 0) p.add(e.upper + " likely upper chambers"); if (e.lower > 0) p.add(e.lower + " likely lower chambers");
+        if (e.unclear > 0) p.add(e.unclear + " type unclear");      // 0.150.0 E2
+        if (e.notEarly > 0) p.add(e.notEarly + " ruled out"); if (e.cannotTell > 0) p.add(e.cannotTell + " cannot tell");
+        return "Checked on the trace: " + String.join(", ", p) + ".";
+    }
+    // 0.148.0 J end
+    // 0.150.0 E1 begin
+    /** 0.150.0 E1 (ALGOECT option 1): grade D only because of the odd-shape rule (noiseFraction > 0.10: more than 10 % of the beats correlate under 0.8 with their run's median beat,
+     *  EcgR16Analyzer's bad-shape count), with enough clean seconds and beat gaps that the reading would grade C or better without that rule (grade(): usable seconds > 0, >= 10 intervals,
+     *  clean share >= 0.30 or >= 25 clean seconds). Frequent early beats are odd-shaped beats themselves, so they made such a reading 'Poor' and switched the check off where there was most
+     *  to type (ALGOECT: grade D in 20-52 % of readings with >= 10 % ectopy). ALGOECT what-if (EarlyType unchanged on grade-D readings): V Se +0.03 to +0.20 in all 6 halves, V +P equal or higher.
+     *  EarlyType's own guards (an average beat of >= 8 regular beats, median correlation >= 0.6, neighbours >= 0.90) still decide 'cannot tell'. Pure. */
+    static boolean poorFromShapes150(EcgR16Analyzer.Result r) {
+        if (r == null || r.usableSeconds <= 0 || r.intervals < 10 || !(r.noiseFraction > 0.10)) return false;
+        int total = Math.max(1, r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn);
+        return r.usableSeconds / (double) total >= 0.30 || r.usableSeconds >= 25;
+    }
+    /** 0.150.0 E1: the sentence after the early-beat line on such a grade-D reading. */
+    static final String EARLY_ON_D150 = " This reading was graded Poor because many beats had an odd shape (early beats have one, but so do movement and poor contact), so its beats were still checked on the trace; the count tile stays blank on a Poor reading.";
+    // 0.150.0 E1 end
+    // 0.150.0 R2 begin
+    /** 0.150.0 R2 (ALGOAF option 3): a reading of under HOLD_S150 recorded seconds is asked for a 2-minute hold next time; a longer one only to be taken again. */
+    static final int HOLD_S150 = 120;
+    static final String KEEP_HOLDING150 = "No rhythm result this time. Take another reading and keep holding for 2 minutes, sitting still with your forearm on a table: longer, still readings give a result more often.";
+    static final String TAKE_ANOTHER150 = "No rhythm result this time. Rest for a few minutes, then take another reading, sitting still with your forearm on a table.";
+    /** 0.150.0 R2 (ALGOAF option 3): the plain prompt under an unclassified rhythm word (the word shown is Inconclusive or Not judged; never on a not-heart reading, whose caption says why).
+     *  ALGOAF, reference beats through the app's classifier: 30 -> 60 s windows left AF unclassified 12.6 -> 6.9 % (afdb) and 12.2 -> 4.6 % (ltafdb); CinC records of 40-70 s 78.8 % AF-like vs
+     *  69.5 % at 20-40 s. A longer hold does not fix a reading that fails for the person (afdb 120 s = 30 s, 69.8 vs 69.4 %), so a reading of 2 minutes or more is only asked to be taken
+     *  again. Text and logic only: no analysis, threshold or acquisition change. "" = no prompt. Never throws. */
+    static String keepHolding150(EcgR16Analyzer.Result r) {
+        try {
+            if (r == null || r.notHeart != null) return "";
+            String w = rhythmTile(r)[0];
+            if (!"Inconclusive".equals(w) && !"Not judged".equals(w)) return "";
+            int secs = Math.max(r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn, r.usableSeconds);
+            return secs < HOLD_S150 ? KEEP_HOLDING150 : TAKE_ANOTHER150;
+        } catch (Throwable t) { return ""; }
+    }
+    // 0.150.0 R2 end
     static String why(String title, String... paras) {
         StringBuilder b = new StringBuilder("<details class=\"why\"><summary>").append(title).append("</summary><div class=\"wb\">");
         for (String p : paras) b.append("<p>").append(p).append("</p>");
@@ -1044,16 +1172,22 @@ public final class EcgReport {
                 "A: at least 80% clean and under 3% distorted beats. B: 60% and 6%. C: 30% or 25 seconds. D: anything less, or too noisy to tell beats apart."));
         b.append(why("Heart rate" + (Double.isNaN(hr) ? "" : " (" + Math.round(hr) + " bpm)"),
                 "Counted from the gaps between R peaks, the tall spikes of each beat, in the clean stretches: 60,000 divided by the median gap (the middle one, so a single missed or extra beat does not move it). When the reading was too uneven to pick clean beats, the mean of every plausible gap is used instead.",
-                "The usual adult resting range is 60 to 100 beats a minute. Fit people are often in the 40s and 50s. Recent activity, caffeine, stress, heat, illness, dehydration and standing up all raise it. Compare with your own readings taken in the same way."));
+                // was: "The usual adult resting range is 60 to 100 beats a minute. Fit people are often in the 40s and 50s. Recent activity, caffeine, stress, heat, illness, dehydration and standing up all raise it. Compare with your own readings taken in the same way."));      // 0.150.0 T (was)
+                "The usual adult resting range is 50 to 100 beats a minute (older texts say 60 to 100). Fit people are often in the 40s and 50s. Recent activity, caffeine, stress, heat, illness, dehydration and standing up all raise it. Compare with your own readings taken in the same way."));      // 0.150.0 T: P1-2
         b.append(why("HRV, RMSSD" + (!hrvShown(r) ? "" : " (" + Math.round(r.rmssd) + " ms)"),
                 "Heart rate variability is how much the gap between beats changes from one beat to the next. RMSSD is the root mean square of those successive changes, in milliseconds. It mostly reflects the vagus nerve's calming influence, rising and falling with each breath.",
-                "Higher usually means more relaxed and better recovered; lower is expected with age, tiredness, poor sleep, alcohol, caffeine, illness, stress and shallow breathing. Healthy adults measured over 5 minutes average 42 ms (usual range 19 to 75 ms). Your recording is shorter and seated, and uneven beats or missed detections distort the number, so use it mainly to compare with your own readings.",
+                // was: "Higher usually means more relaxed and better recovered; lower is expected with age, tiredness, poor sleep, alcohol, caffeine, illness, stress and shallow breathing. Healthy adults measured over 5 minutes average 42 ms (usual range 19 to 75 ms). Your recording is shorter and seated, and uneven beats or missed detections distort the number, so use it mainly to compare with your own readings.",      // 0.150.0 T (was)
+                "Higher usually means more relaxed and better recovered; lower is expected with age, tiredness, poor sleep, alcohol, caffeine, illness, stress and shallow breathing. Across 15 studies of healthy adults measured over 5 minutes the study averages ran from 19 to 75 ms (overall 42 ms; Nunan 2010); men aged 45 to 54 lying down averaged about 23 ms (Voss 2015). Your recording is shorter and seated, and uneven beats or missed detections distort the number, so use it mainly to compare with your own readings.",      // 0.150.0 T: NORMSBODY N5 applied to the same claim in the report's HRV box
                 "How it was calculated: gaps between clean beats, with any gap that touches an odd-shaped beat, differs by more than 32% from the median of its two neighbours on each side, belongs to an early beat and its pause, or starts or ends a clean stretch set aside first. Shown only on a regular rhythm (Regular or Early beats) and from at least 30 pairs of clean gaps over 30 s; SDNN and pNN50 need 60 gaps over 60 s."));
         b.append(why("Rhythm timing",
                 "Whether the gaps between beats form a steady pattern. It uses a published screen (Dash et al. 2009) that looks at three things together: how much successive gaps differ (above 0.10 of the average gap), how unpredictable the pattern is (entropy above 0.70), and whether the ups and downs look random.",
                 "Steady means none of the screen's AF-like signs were present. Irregular means the gaps were uneven, which early beats, mis-detected beats, movement or poor contact can all cause as well as an irregular rhythm. It looks only at timing, never at the shape of the beats."));
         b.append(why("Early beats",
-                "A beat that arrives clearly sooner than the pattern predicts, followed by a longer pause. Occasional early beats happen in most healthy people. This count comes from timing alone, so it cannot say where in the heart they start."));
+                // was: "A beat that arrives clearly sooner than the pattern predicts, followed by a longer pause. Occasional early beats happen in most healthy people. This count comes from timing alone, so it cannot say where in the heart they start."));      // 0.148.0 J (was)
+                // was: "A beat that arrives clearly sooner than the pattern predicts, followed by a longer pause. Occasional early beats happen in most healthy people. The count comes from timing; each one is then checked on the trace against your usual beat: a normal beat where one was due means 'not an early beat', a QRS like your usual one means 'likely from the upper chambers', a different QRS 'likely from the lower chambers', and a noisy stretch 'cannot tell'. One wrist lead can say 'likely', never for certain."));      // 0.148.0 J      // 0.150.0 E2 (was)
+                "A beat that arrives clearly sooner than the pattern predicts, followed by a longer pause. Occasional early beats happen in most healthy people. The count comes from timing; each one is then checked on the trace against your usual beat: a normal beat where one was due means 'not an early beat', a QRS like your usual one with a shortened pause after it means 'likely from the upper chambers' (with a full pause, 'type unclear'), a different QRS 'likely from the lower chambers', and a noisy stretch 'cannot tell'. One wrist lead can say 'likely', never for certain."));      // 0.150.0 E2: 'upper' needs an incomplete pause
+        // was: if (r.early148 != null && r.early148.flagged > 0 && r.notHeart == null && g != null && g.letter != 'D') b.append(why("Early beats on this reading", EarlyType.line(r.early148)));      // 0.148.0 J; FIX ROUND F3 (SMOKE148 issue 3): the section only on a heart / usable reading      // 0.150.0 E1 (was)
+        if (r.early148 != null && r.early148.flagged > 0 && r.notHeart == null && g != null && (g.letter != 'D' || poorFromShapes150(r))) b.append(why("Early beats on this reading", EarlyType.line(r.early148) + (g.letter == 'D' ? EARLY_ON_D150 : "")));      // 0.150.0 E1: also on a grade-D reading made D only by odd-shaped beats, with one sentence why
         b.append(why("QT interval and corrected QT",
                 "QT is the time from the start of the QRS (the main spike) to the end of the T wave, which is the heart's electrical recharging after each beat. It shortens as the heart speeds up, so it is corrected for rate. This report uses Fridericia's formula, QT divided by the cube root of the beat-to-beat gap in seconds, which holds up better than Bazett's at faster and slower rates.",
                 "The start is found where the QRS begins (slope method). The end is found with the tangent method: a line along the steepest downslope of the T wave is extended to the baseline, and the end is taken 15 ms after that crossing, as published tangent methods do. From version 0.79.0 a 0.40 Hz first-order high-pass of the strap's input is undone on the averaged beat before measuring (start-up decays on skin and test tones on 22 and 23 Nov 2026 both give that corner; a known battery step is still owed as proof), and the as-recorded value is printed beside it. The Polar H10 figures that follow were measured as recorded. On 23 readings taken alongside a Polar H10 (13 to 23 Oct 2026), the same method on the same minutes gave a strap QT a median 12 ms longer (the middle half of readings 10 to 16 ms longer) while the shape of the QRS matched, so the difference is steady and does not change a trend. The two leads differ, so some difference is expected, and this is one person and one strap, not a validation. Versions before 18 Oct undid an assumed 1.5 Hz high-pass (QT about 30-40 ms longer; withdrawn), versions from 18 Oct to 0.78.0 undid nothing, and the 0.40 Hz correction reads about 10 ms longer than as recorded on the wrist, so compare QT values only within one of these three periods or use the as-recorded value. The range shown comes from 200 resamplings of the averaged beats.",
@@ -1083,9 +1217,12 @@ public final class EcgReport {
         double hr = reportHr(r);
         String hrLead;
         if (Double.isNaN(hr)) hrLead = "No reliable heart rate came out of this recording, so the notes below are general.";
-        else if (hr < 60) hrLead = "Yours (" + Math.round(hr) + " bpm) is below the usual 60 to 100 range. That is common in people who train regularly and in people who are very relaxed.";
-        else if (hr > 100) hrLead = "Yours (" + Math.round(hr) + " bpm) is above the usual 60 to 100 range. Recent activity, caffeine, stress, a recent meal, heat, fever or dehydration are the common reasons.";
-        else hrLead = "Yours (" + Math.round(hr) + " bpm) is inside the usual 60 to 100 range.";
+        // was: else if (hr < 60) hrLead = "Yours (" + Math.round(hr) + " bpm) is below the usual 60 to 100 range. That is common in people who train regularly and in people who are very relaxed.";      // 0.150.0 T (was)
+        else if (hr < 50) hrLead = "Yours (" + Math.round(hr) + " bpm) is below the usual 50 to 100 range. That is common in people who train regularly and in people who are very relaxed.";      // 0.150.0 T: P1-2: the text branch at 50 (was 60)
+        // was: else if (hr > 100) hrLead = "Yours (" + Math.round(hr) + " bpm) is above the usual 60 to 100 range. Recent activity, caffeine, stress, a recent meal, heat, fever or dehydration are the common reasons.";      // 0.150.0 T (was)
+        else if (hr > 100) hrLead = "Yours (" + Math.round(hr) + " bpm) is above the usual 50 to 100 range. Recent activity, caffeine, stress, a recent meal, heat, fever or dehydration are the common reasons.";      // 0.150.0 T: P1-2
+        // was: else hrLead = "Yours (" + Math.round(hr) + " bpm) is inside the usual 60 to 100 range.";      // 0.150.0 T (was)
+        else hrLead = "Yours (" + Math.round(hr) + " bpm) is inside the usual 50 to 100 range.";      // 0.150.0 T: P1-2
         StringBuilder b = new StringBuilder("<section class=\"card\"><div class=\"row2\"><h2>How habits and lifestyle can move these numbers</h2><span class=\"pill\">Research only</span></div>");
         b.append("<p class=\"hint\">Tap a heading to open it.</p>");
         b.append("<p>These are effects reported in published studies of groups of people. They show what tends to move each number, not why yours is what it is, and they are not advice to change anything. One reading is a snapshot: compare readings taken the same way, at the same time of day, seated, and a similar number of hours after eating. If a number worries you, or you take medicines, ask a clinician or pharmacist. This is not a diagnosis.</p>");
@@ -1459,7 +1596,8 @@ public final class EcgReport {
         if (res == null || res.qt == null || res.qt.seg == null || !res.qt.seg.valid || res.qt.beatsUsed < 25) return "";
         EcgSegments.Result s = res.qt.seg;
         String no = "not reliable on this recording";
-        String qtBasis = "checked against 104 annotated ECGs: typical error 12 ms";
+        // was: String qtBasis = "checked against 104 annotated ECGs: typical error 12 ms";      // 0.149.0 Q (was)
+        String qtBasis = "checked against 104 annotated ECGs: median error about 11 ms, about 1 in 10 readings more than 50 ms off";      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)
         StringBuilder b = new StringBuilder("<section class=\"card\"><h2>Complete ECG parameter table</h2><p class=\"hint\">Every standard single-lead parameter, what this reading gave, and how far it can be trusted. "
                 + "&ldquo;Not checked&rdquo; means measured but never compared with a reference. Research only.</p>");
         b.append("<p class=\"hint\"><b>Waves</b></p>");
@@ -1494,7 +1632,8 @@ public final class EcgReport {
         // was: b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no, qtBasis));      // 0.147.0 T2 (was)
         b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no, qtBasis + "; " + QT_WRIST_NOTE));      // 0.147.0 T2: the QT offset against a chest strap (audit S7)
         if (s.qtOk) {
-            b.append(prow("QTc Fridericia", f0(s.qtcFMs) + " ms (&plusmn;" + f0(s.qtcFHwMs) + ")", "the most reliable across heart rates in a study of 22,000 healthy people. In 51 healthy adults measured with this same code, lead I (what a wrist gives) has a median of 400 ms, middle half 390-412 ms"));
+            // was: b.append(prow("QTc Fridericia", f0(s.qtcFMs) + " ms (&plusmn;" + f0(s.qtcFHwMs) + ")", "the most reliable across heart rates in a study of 22,000 healthy people. In 51 healthy adults measured with this same code, lead I (what a wrist gives) has a median of 400 ms, middle half 390-412 ms"));      // 0.150.0 T (was)
+            b.append(prow("QTc Fridericia", f0(s.qtcFMs) + " ms (&plusmn;" + f0(s.qtcFHwMs) + ")", "Fridericia corrects for heart rate better than Bazett (Luo 2004, 10,303 normal ECGs; Vandenberk 2016). In 51 healthy adults measured with this same code, lead I (what a wrist gives) has a median of 400 ms, middle half 390-412 ms"));      // 0.150.0 T: P3-10 (the same unsourced '22,000 healthy people' claim as OnePage's QTcF row, the same fix)
             b.append(prow("QTc Bazett", f0(s.qtcBMs) + " ms", "over-corrects at higher heart rates"));
             b.append(prow("QTc Framingham", f0(s.qtcFraminghamMs) + " ms", "QT + 154 x (1 - RR in s)"));
             b.append(prow("QTc Hodges", f0(s.qtcHodgesMs) + " ms", "QT + 1.75 x (heart rate - 60)"));
@@ -1567,8 +1706,10 @@ public final class EcgReport {
         b.append(row("Beat-to-beat noise of the average", String.format(Locale.US, "%.1f &micro;V", s.noiseUv)));
         b.append("</details>");
         b.append("<p class=\"cap\"><b>P</b> top chambers firing, <b>QRS</b> main pump firing, <b>ST</b> the quiet stretch after it, <b>T</b> the reset, <b>U</b> a small bump after it that is not always there. ")
-                .append("Tested against 104 ECG records annotated by a cardiologist, the typical error was 8 ms for QRS, 10 ms for PR and 12 ms for QT, ")
-                .append("but about one PR or QT value in four can be off by more than 20 ms. This test does not cover this strap's own lead. ")
+                // was: .append("Tested against 104 ECG records annotated by a cardiologist, the typical error was 8 ms for QRS, 10 ms for PR and 12 ms for QT, ")      // 0.150.0 T (was)
+                .append("Tested against 104 ECG records annotated by a cardiologist, the typical error was 8 ms for QRS and 10 ms for PR, and the median error 11 ms for QT, ")      // 0.150.0 T: P3-9: ECGDELIN C, as MetricMeaning's QT text
+                // was: .append("but about one PR or QT value in four can be off by more than 20 ms. This test does not cover this strap's own lead. ")      // 0.150.0 T (was)
+                .append("but about one PR value in four can be off by more than 20 ms, and about one QT value in ten by more than 50 ms. This test does not cover this strap's own lead. ")      // 0.150.0 T: P3-9
                 .append("ST is a measurement only: a wrist-to-finger lead is not a standard lead, so it is not interpreted.</p></section>");
         return b.toString();
     }
@@ -1599,7 +1740,8 @@ public final class EcgReport {
         b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms " + PR_WRIST_NOTE));      // 0.147.0 T2
         b.append(bt("QRS", s.qrsOk ? f0(s.qrsMs) + " &plusmn;" + f0(s.qrsHwMs) : no, "typical error 8 ms"));
         // was: b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "typical error 12 ms"));      // 0.147.0 T2 (was)
-        b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "typical error 12 ms; " + QT_WRIST_NOTE));      // 0.147.0 T2
+        // was: b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "typical error 12 ms; " + QT_WRIST_NOTE));      // 0.147.0 T2      // 0.149.0 Q (was)
+        b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "median error about 11 ms, about 1 in 10 readings more than 50 ms off; " + QT_WRIST_NOTE));      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)
         b.append(bt("QTc Fridericia", s.qtOk ? f0(s.qtcFMs) + " &plusmn;" + f0(s.qtcFHwMs) : no, "from QT and RR"));
         b.append(bt("QTc Bazett", s.qtOk ? f0(s.qtcBMs) : no, "over-corrects at fast rates"));
         if (s.qtOk) b.append(bt("T peak to T end", f0(s.tpeMs), "typical error 11 ms"));

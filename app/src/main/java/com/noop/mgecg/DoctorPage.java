@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D1 / D3: under the measurement cells, RHYTHM: TWO SEPARATE CHECKS (the strap's own result with its words, heart rate and code; MG Heart's own beat-timing check; the summary; what each rests on; what was not tested); the footer names the app version and the analysis method tag.
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) (agent NORMSECG P3-10) the QTcF line says what has and has not been compared (this strap not against a same-time 12-lead; the method on public 12-lead records). Text only.
+// FILE VERSION 0.148.0 (21 Dec 2026): (J) FIX ROUND S1 (REVIEW148C SHOULD-1): the doctor page's rhythm statement checks the early beats as the report does (EcgReport.checkEarly148), so its rhythm word matches the report's; FIX ROUND F5: it passes r.hr for the over-count sentence.
 // FILE VERSION 0.117.0 (6 Dec 2026): B3 print fixes (plan117 F7, F8). One 10 s continuous strip (two rows of 5 s: an A4 portrait page holds 7.6 s at 25 mm/s; the most uneven stretch when the
 // rhythm is irregular) and the first and last clean 6 s strips; a 1 mV x 200 ms pulse in its own 10 mm zone at the start of every row (never on the trace); the trace pen lifted over gaps and
 // clamped at the row edge with a red tick; the time in local time with its zone (PdfLayout.whenLocal); the lead (PdfLayout.leadShort / leadLabel) and "Print at 100 %" on the page; the band
@@ -157,6 +160,8 @@ final class DoctorPage {
         RhythmStatement.Input in = new RhythmStatement.Input();
         if (s != null) { in.strapCode = s.strapResult; in.strapMask = s.strapMask; in.strapHr = s.strapHr; }
         if (r != null) {
+            EcgReport.checkEarly148(r, s);      // 0.148.0 J: FIX ROUND S1 (REVIEW148C SHOULD-1): the early beats checked as in the report, before the rhythm word
+            in.ecgHr148 = r.hr;      // 0.148.0 C: FIX ROUND F5: the over-count sentence uses the log line's heart rate (r.hr)
             in.appWord = OnePage.plain(EcgReport.rhythmTile(r)[0]); in.grade = EcgReport.grade(r).letter; in.usableS = r.usableSeconds;
             in.totalS = Math.max(r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn, r.usableSeconds); in.intervals = r.intervals; in.appHr = EcgReport.reportHr(r);
         }
@@ -184,6 +189,9 @@ final class DoctorPage {
                 .append("<div>Rhythm, beat timing only<br><b>").append(EcgReport.esc(rs.headline)).append("</b><br>Confidence ").append(EcgReport.esc(rs.confidence)).append("</div>")
                 .append("<div>Reading quality<br><b>").append(g.word).append("</b> (").append(r.usableSeconds).append(" of ").append(Math.max(secs, r.usableSeconds)).append(" s clean)</div>")
                 .append("<div>QTcF, Fridericia<br><b>").append(qtOk && usable ? String.format(Locale.US, "%.0f ms", q.qtcFMs) : EcgReport.qtVetoed(q) && usable ? "not reliable" : "not measured").append("</b> experimental</div></div>");
+        { String[] two = RhythmStatement.twoChecks149(rs.in149 != null ? rs : RhythmStatement.of(rhythmInput(r, strip)));      // 0.149.0 P: P1 (DOCREPORT D1): the two checks, each labelled
+          b.append("<p class=\"dpl\"><b>RHYTHM: TWO SEPARATE CHECKS</b><br>").append(EcgReport.esc(two[0])).append(" ").append(EcgReport.esc(RhythmStatement.STRAP_NOTE149)).append("<br>").append(EcgReport.esc(two[1])).append(" ").append(EcgReport.esc(RhythmStatement.APP_NOTE149))      // 0.149.0 P
+                  .append("<br>").append(EcgReport.esc(two[2])).append("<br><small>").append(EcgReport.esc(RhythmStatement.NOT_TESTED149)).append("</small></p>"); }      // 0.149.0 P
         int[] pk = usable ? picks(strip, rs.irregular()) : new int[] { -1, -1, -1 };
         if (pk[0] < 0 && pk[1] < 0) {
             b.append("<p class=\"dpl\">No clean stretch of 6 seconds or more was found in this reading, so no strip is shown.</p>");
@@ -206,10 +214,12 @@ final class DoctorPage {
         b.append("<ul><li>Time axis is exact. ").append(EcgReport.esc(PdfLayout.scaleLine(ScaleSetting.uv(), ScaleSetting.verified()))).append(", so heights are close but not exact. Each row starts with a 1 mV pulse, 200 ms wide.</li>")
                 .append("<li>Filtered ").append(EcgReport.esc(PdfLayout.stripBandText() + PdfLayout.strapPoleText(fc))).append(", which can change the ST segment and T wave; do not read ST from this strip.</li>")
                 .append("<li>").append(EcgReport.esc(PdfLayout.leadLabel(position, r.inverted))).append(".</li>")
-                .append("<li>The QTcF is a research estimate from an averaged beat. It has not been compared with a 12-lead ECG.</li>")
+                // was: .append("<li>The QTcF is a research estimate from an averaged beat. It has not been compared with a 12-lead ECG.</li>")      // 0.150.0 T (was)
+                .append("<li>The QTcF is a research estimate from an averaged beat. This strap's QTcF has not been compared with a 12-lead ECG taken at the same time; the method was checked on public 12-lead records.</li>")      // 0.150.0 T: P3-10
                 .append("<li>").append(EcgReport.esc(PdfLayout.PRINT_NOTE)).append("</li></ul>");
         b.append("<p class=\"dpf\">Research instrument. Not a medical device and not a diagnosis. One lead from wrist to finger is not a 12-lead ECG and cannot detect or rule out any heart condition. ")
-                .append(EcgReport.esc(RhythmStatement.SAFETY_STD)).append("</p></section>");
+                // was: .append(EcgReport.esc(RhythmStatement.SAFETY_STD)).append("</p></section>");      // 0.149.0 P (was)
+                .append(EcgReport.esc(RhythmStatement.SAFETY_STD)).append(" ").append(EcgReport.esc(OnePage.appVersion149())).append(".</p></section>");      // 0.149.0 P: P2 (DOCREPORT D3): the app version and the analysis method tag
         return b.toString();
     }
 }

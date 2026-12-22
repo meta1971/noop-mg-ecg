@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (X3) YOUR EARLIER <run> RUNS opens with his own spread band (LeadHistory.band / bandLine over his 20 newest earlier runs of the code; median +- 2 SD of the axis, T axis and QRS-T angle; at least 8 runs) and whether this run lies inside it; each row adds its T axis and angle (LeadHistory.rowHead). (X5) load() puts the sex set in the app (HrProfile.male) into SixWave.SEX for the QRS-T angle's reference words. Display only.
 // FILE VERSION 0.144.0 (17 Dec 2026): (COMBINED) COMBINED ECG on a lead run's result card (copy A only; his words 17 Dec 17:52 'When I take an ECG reading with multiple devices, provide a combined amalgamated ECG waveform graph'): load() hands every strap with 10 or more clean beats (its beat times and windows, its lead from SixLead.leadOf, the Bridge's own lead names) and, when the H10 match worked, the H10 rows on the anchor's clock to LeadCombined (combinedInto, worker thread); drawCombined shows the stacked graph (every device on one clock, 5 s with the same two buttons as the H10 strip), the combined trace (and lead II derived when a lead-I and a lead-III strap ran), the averaged beats and the lines; log LEAD_COMBINED once per result. Section hidden with fewer than two such straps. Display only: nothing stored. Every other part of the card is unchanged.
 // FILE VERSION 0.143.0 (16 Dec 2026): STRAPS WITH THE H10 on a lead run's result card (copy A only; six-lead joins and Bridge runs): load() cuts copy A's H10 rows of the run window (H10Slice) and lays the
 //   straps on them (LeadH10: anchor = SixLead's anchor packet / the Bridge's strap A; lanes through each packet's clock offset against the anchor); drawH10 shows the overlay and the 5 s strip (LeadH10View),
@@ -247,10 +248,12 @@ final class LeadSheet {
         LeadH10.Result h10; List<LeadH10.Lane> h10Lanes; List<String> h10Lines; String h10Log; String[] h10Names; String[] h10Letters; List<float[]> h10Beats; int h10Pre;
         String h10Anchor = ""; double h10RunS = Double.NaN;      // review 1: the overlay's zero ("strap A, lead I"); the run start on the H10 clock (s, the phone's at the slice's first row)
         LeadCombined.Result comb; List<String> combLines; String combLog;      // 0.144.0 COMBINED: the combined ECG (null = section hidden: copies B / C, fewer than two straps with beats)
+        String band150 = "";      // 0.150.0 X3: his own spread band line (LeadHistory.bandLine; "" = none)
     }
 
     private static Loaded load(File dir, String key, String me, File ext, Context app) {
         Loaded l = new Loaded();
+        try { if (app != null) SixWave.SEX = HrProfile.male(app) ? 1 : 2; } catch (Throwable ignored) { }      // 0.150.0 X5: the sex set in the app, for the QRS-T angle's reference words (before any card line is made)
         l.all = LeadStore.all(dir);      // 0.108.0: read once
         l.have = LeadStore.keyOf(l.all, key);
         for (LeadPacket p : l.have) if (p.letter.equals(me)) l.own = true;
@@ -311,6 +314,7 @@ final class LeadSheet {
             else l.gainsNote = "Stored strap gains (" + LeadGains.line(stored) + ") do not cover every strap of this run.";
         }
         l.rows = LeadHistory.earlier(l.all, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.MAX_ROWS, stored);
+        try { if (l.r != null && l.r.leads != null && l.r.leads.containsKey("II")) l.band150 = LeadHistory.bandLine(LeadHistory.band(LeadHistory.earlier(l.all, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.BAND_RUNS, null), l.have.get(0).run), l.r); } catch (Throwable ignored) { }      // 0.150.0 X3: six-lead runs only
         if (TriGo.isBridgeRun(run0)) { try { l.lbHint = LeadNext.lbHint(LeadNext.lbTonight(l.all, System.currentTimeMillis())); } catch (Throwable ignored) { } }      // 0.136.0: the evening's next run, not the seated pick
         else try { if (LeadStore.waiting(run0, l.have).isEmpty()) l.next = LeadNext.pick(LeadNext.summarise(l.all), System.currentTimeMillis(), java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX)
         if (!CopyB.B && ext != null && l.ps != null && l.ps.length >= 2 && (l.r != null || l.bridge != null)) { try { h10Into(l, key, ext); } catch (Throwable ignored) { } }      // 0.143.0: the straps with copy A's H10
@@ -657,6 +661,7 @@ final class LeadSheet {
         }
         {
             TextView cap = t(a, "YOUR EARLIER " + first.run + " RUNS", 11, MUT, 400); cap.setLetterSpacing(0.12f); col.addView(cap, lp(a, -1, -2, 16));
+            if (!l.band150.isEmpty()) col.addView(t(a, l.band150, 12.5f, INK, 400), lp(a, -1, -2, 4));      // 0.150.0 X3: his own spread band before the rows
             if (l.rows == null || l.rows.isEmpty()) col.addView(t(a, "None in this copy yet.", 12, MUT, 400), lp(a, -1, -2, 4));
             else {
                 LinearLayout c = card(a);

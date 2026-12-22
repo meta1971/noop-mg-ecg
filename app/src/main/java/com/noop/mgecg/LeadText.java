@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+// FILE VERSION 0.150.0 (22 Dec 2026): (X2) one QRS axis number on the card: the axis line and the headline show SixWave's frontal QRS axis (net area from the global QRS onset to its end, the literature's area method: agent MULTILEAD D1, within 0.8 degrees SD on 24 held L1 runs) through axisCard, the same number as the waves line; axisPqDeg only when the waves have no QRS axis. LEAD_JOIN keeps both (axis = axisPqDeg as before, qrs_axis_w = SixWave's).
 // FILE VERSION 0.136.0 (12 Dec 2026, part L): the Bridge runs LBV1 .. LBV6 (TriGo): MENU gets "LB" (after L12; the sheet's Start asks the chest site, EcgPage.leadStart), menuTitle / menuWhy for "LB" and
 //   each LBV<k>; hand() reads the Bridge roles' fingers as RIGHT / LEFT; touchOn / backOn name the finger (13 Dec placement: "RIGHT index fingertip" on A, "RIGHT thumb" on B, "RIGHT middle fingertip" on A at
 //   V2, "LEFT index + middle fingertips" on C). Every older role, run and line reads as before.
@@ -239,8 +240,11 @@ final class LeadText {
         return "";
     }
 
-    /** 0.104.0: the frontal axis shown to the user: SixLead.Result.axisPqDeg (baseline just before the QRS, -80..-60 ms); axisDeg (baseline -150..-100 ms, on this user's P wave) only when the first is missing. */
+    // was: /** 0.104.0: the frontal axis shown to the user: SixLead.Result.axisPqDeg (baseline just before the QRS, -80..-60 ms); axisDeg (baseline -150..-100 ms, on this user's P wave) only when the first is missing. */      // 0.150.0 X2 (was)
+    /** 0.104.0: the frontal axis of the LEAD_JOIN log (shown on the card until 0.150.0; the card now shows axisCard): SixLead.Result.axisPqDeg (baseline just before the QRS, -80..-60 ms); axisDeg (baseline -150..-100 ms, on this user's P wave) only when the first is missing. */      // 0.150.0 X2
     static double axisShown(SixLead.Result r) { return r == null ? Double.NaN : !Double.isNaN(r.axisPqDeg) ? r.axisPqDeg : r.axisDeg; }
+    /** 0.150.0 X2: the QRS axis the card, the headline and the run history show: SixWave's (r.waves.qrsAxisDeg, the waves line's QRS number), else axisShown (the log's axis). */      // 0.150.0 X2
+    static double axisCard(SixLead.Result r) { return r != null && r.waves != null && !Double.isNaN(r.waves.qrsAxisDeg) ? r.waves.qrsAxisDeg : axisShown(r); }      // 0.150.0 X2
 
     /** 0.104.0: true when the six limb leads come from only TWO limb packets (no closure: the third limb lead is worked out, the timing between the two measured leads is an assumption). */
     static boolean twoStrap(SixLead.Result r) { return r != null && r.leads != null && r.leads.containsKey("II") && !r.closure; }
@@ -265,8 +269,10 @@ final class LeadText {
         String gc = corrected ? ", gain-corrected" : "";
         if (six) {
             out.add("R wave" + gc + "  ·  I " + uv(r.rI) + "  ·  II " + uv(r.rII) + "  ·  III " + uv(r.rIII));
-            double ax = axisShown(r);      // 0.104.0: the axis with the baseline just before the QRS (axisPqDeg); axisDeg's baseline window sits on the P wave and goes to the log only
-            if (!Double.isNaN(ax)) out.add(String.format(Locale.UK, twoStrap(r) ? "Axis in the frontal plane" + gc + "  ·  about %.0f degrees (approximate)" : "Axis in the frontal plane" + gc + "  ·  %.0f degrees", ax));
+            // was: double ax = axisShown(r);      // 0.104.0: the axis with the baseline just before the QRS (axisPqDeg); axisDeg's baseline window sits on the P wave and goes to the log only      // 0.150.0 X2 (was)
+            double ax = axisCard(r);      // 0.150.0 X2: SixWave's QRS axis, the same number as the waves line (axisPqDeg only when the waves have none)
+            // was: if (!Double.isNaN(ax)) out.add(String.format(Locale.UK, twoStrap(r) ? "Axis in the frontal plane" + gc + "  ·  about %.0f degrees (approximate)" : "Axis in the frontal plane" + gc + "  ·  %.0f degrees", ax));      // 0.150.0 X2 (was)
+            if (!Double.isNaN(ax)) out.add(String.format(Locale.UK, twoStrap(r) ? "Axis in the frontal plane" + gc + "  ·  about %d degrees (approximate)" : "Axis in the frontal plane" + gc + "  ·  %d degrees", Math.round(ax)));      // 0.150.0 X2: rounded as the waves line rounds it (Math.round: no '-0', no half-up split)
             String two = twoStrapNote(r); if (!two.isEmpty()) out.add(two);
         } else if (!Double.isNaN(r.rI)) out.add("R wave" + gc + "  ·  I " + uv(r.rI));
         if (r.anchor >= 0 && r.anchor < ps.length && ps[r.anchor] != null) {
@@ -339,7 +345,8 @@ final class LeadText {
     static String headline(SixLead.Result r) {
         if (r == null) return "";
         String ra = LeadHistory.ratioText(r);
-        double ax = r.leads != null && r.leads.containsKey("II") ? axisShown(r) : Double.NaN;
+        // was: double ax = r.leads != null && r.leads.containsKey("II") ? axisShown(r) : Double.NaN;      // 0.150.0 X2 (was)
+        double ax = r.leads != null && r.leads.containsKey("II") ? axisCard(r) : Double.NaN;      // 0.150.0 X2
         String axs = Double.isNaN(ax) ? "" : String.format(Locale.UK, twoStrap(r) ? "axis about %d°" : "axis %d°", Math.round(ax));      // %d of the rounded value: no "-0"
         return ra.isEmpty() ? axs : axs.isEmpty() ? ra : ra + "  ·  " + axs;
     }

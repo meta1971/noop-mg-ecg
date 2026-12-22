@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) describe() shows StrapWords.label (IFU-aligned words); category(), display147 and label147 unchanged.
+// FILE VERSION 0.148.0 (21 Dec 2026): (B) categoryHr148: the HR a verdict's band is taken from = byte 27 (30-s average), byte 28 only when 27 is 0.
 // FILE VERSION 0.147.0 (19 Dec 2026): (TN) display147: one display label for result 5 (High heart rate (readable), 100-200 bpm; label147); category() unchanged (its strings are keys); VERDICT_TIME, the one figure for the verdict time (about 40 s from first contact, the last 30 s unbroken; any lead-off sample restarts the count).
 // FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) describe(code, hr, mask, ourHr): the research line adds '; strap HR byte 70 vs ECG 35 bpm' when they differ by more than 5 bpm (Labels.strapHrOff). Text only; category() unchanged.
 // FILE VERSION 0.27.1 (31 Oct 2026): the strap's own ECG verdict, decoded.
@@ -38,6 +40,11 @@ final class StrapVerdict {
     /** One figure for when the strap gives its verdict (KNOWLEDGE 8 / ECGSTAT 3: progress starts 7-8 frames after the first, verdict at 30 progress frames; any lead-off sample resets the count in that frame, 74 of 74). */
     static final String VERDICT_TIME = "about 40 s from first contact, the last 30 s without a break in contact (any lead-off sample, however short, restarts its count)";
     // 0.147.0 TN end
+    // 0.148.0 B begin
+    /** The heart rate a verdict's HR band is taken from (ECGCHK W1): byte 27, the strap's 30-s average (HeartKey), as WHOOP's app maps code + byte 27; byte 28
+     *  (live HR, about the last 11 beats) only when byte 27 is 0. OBSERVED (ECGCHK s2): at the verdict frame byte 28 - byte 27 was 3 bpm or more in 31 of 144 readings. */
+    static int categoryHr148(int hr27, int hr28) { return hr27 > 0 ? hr27 : Math.max(0, hr28); }
+    // 0.148.0 B end
     /** The unreadable-reason bits by name, or "" when none are set. */
     static String reasons(int mask) {
         StringBuilder s = new StringBuilder();
@@ -54,6 +61,7 @@ final class StrapVerdict {
     static String describe(int code, int hr, int mask) {
         String r = reasons(mask);
         // was: return category(code, hr) + " (strap code " + code + ", heart rate " + hr + ")" + (r.isEmpty() ? "" : "; reasons: " + r);      // 0.147.0 TN (was)
-        return label147(code, hr) + " (strap code " + code + ", heart rate " + hr + ")" + (r.isEmpty() ? "" : "; reasons: " + r);      // 0.147.0 TN: the display label (category() stays the key)
+        // was: return label147(code, hr) + " (strap code " + code + ", heart rate " + hr + ")" + (r.isEmpty() ? "" : "; reasons: " + r);      // 0.147.0 TN: the display label (category() stays the key)      // 0.148.0 C (was)
+        return StrapWords.label(code, hr) + " (strap code " + code + ", heart rate " + hr + ")" + (r.isEmpty() ? "" : "; reasons: " + r);      // 0.148.0 C: the IFU-aligned label (category() stays the key)
     }
 }

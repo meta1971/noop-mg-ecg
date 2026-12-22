@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (Q) T-end caps (agent ECGDELIN option 2): the N2 tangent search stops 200 ms after the T peak (TEND_SEARCH_N) and a tangent that runs more than 120 ms past its point is refused (TEND_MAX_EXTRAP_MS), SixWave.tEnd's own limits; the search ran on into the next beat's P wave (LUDB 106: T end 641 ms against 350). Values on every qtOk record unchanged (ECGDELIN: LUDB 60, QTDB 134).
 // FILE VERSION 0.109.0 (3 Dec 2026, X7c): W1's registered averaged-beat QT and T (W1/decision.txt, last two lines; W1/registered.txt R-W1-1).
 //   SHIP QT = PC: the app's kept QT windows (EcgR16Analyzer runs / peaks / shape and quality-3 exclusions, EcgIntervals tile corr gate >= 0.60)
 //     + X9 level chain per continuous run (pole 0.40 -> 0.02 Hz, zero-phase 50 Hz notch Q30, no HP / LP, Hermite PR-knot baseline)
@@ -39,6 +40,12 @@ public final class W1Port {
     static final int PAD = 100;
     static final int QSM = 3, QN = 3, TSM = 9;
     static final double BIG = 0.25, LOW = 0.04, LPD_HZ = 60.0, ALP_HZ = 40.0, TLP_HZ = 20.0, TOFF_MS = 20.0;
+    // 0.149.0 Q begin
+    /** 0.149.0 (Q, ECGDELIN option 2): the T-end tangent search ends this many samples (200 ms) after the T peak, and a tangent that meets the baseline more than
+     *  TEND_MAX_EXTRAP_MS past its point is refused (NaN): SixWave.tEnd's limits (search last + 100 samples, MAX_EXTRAP_MS 120), not fitted. EcgSegments.fid uses the same two. */
+    static final int TEND_SEARCH_N = 100;
+    static final double TEND_MAX_EXTRAP_MS = 120.0;
+    // 0.149.0 Q end
     public static final int BOOTSTRAPS = 200;
     public static final long SEED = 12345L;
 
@@ -300,10 +307,13 @@ public final class W1Port {
         double[] dy = gradient(yy);
         int zE = Math.min(ta + 150, n - 2);
         zE = Math.min(zE, i0 + (int) Math.rint((rrMs + F.qrsOnMs - 20) / DT));
+        zE = Math.min(zE, ta + TEND_SEARCH_N);      // 0.149.0 Q: and not past 200 ms after the T peak (the next P wave's down-slope was taken as the T end)
         if (zE > ta + 2) {
             int dd = ta;
             for (int i = ta + 1; i < zE; i++) if (dy[i] < dy[dd]) dd = i;
-            if (dy[dd] < 0) F.tEndMs = (dd - i0) * DT + yy[dd] / (-dy[dd]) + TOFF_MS;
+            if (dy[dd] < 0 && yy[dd] / (-dy[dd]) > TEND_MAX_EXTRAP_MS) F.why = "T end tangent runs more than 120 ms";      // 0.149.0 Q: refused, as SixWave.tEnd
+            // was: if (dy[dd] < 0) F.tEndMs = (dd - i0) * DT + yy[dd] / (-dy[dd]) + TOFF_MS;      // 0.149.0 Q (was)
+            else if (dy[dd] < 0) F.tEndMs = (dd - i0) * DT + yy[dd] / (-dy[dd]) + TOFF_MS;      // 0.149.0 Q: the same value when the tangent is accepted
             else F.why = "no descending T slope";
         } else F.why = "T end search window empty";
         F.qtMs = F.tEndMs - F.qrsOnMs;

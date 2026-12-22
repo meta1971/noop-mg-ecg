@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (L) newZip148 / finishZip148: package entries to the Full pull's own zip save (Download/MGpull, pending until complete) for the Readings page's Send runs and Share this reading (RunsZip). The pull itself is unchanged.
 // FILE VERSION 0.146.0 (18 Dec 2026): (B9PULL) the Full pull of one reading also carries the ECG test battery's own files of that reading's session (BatteryRunner.pullMembers: battery_truth_ / battery_frames_ / battery_score_<session>.csv, battery_bank.csv, battery_run.csv, each up to 4 MB) and the guided tests' files (test_<id>_<start>.csv, _score.txt) written from 2 h before the reading to a day after it (up to 2 MB each), with one manifest line. Read only; no other file changes.
 // FILE VERSION 0.146.0 (18 Dec 2026): (C1, B9EXPORT) every Full pull (one reading, the lead-run pull through LeadPull, and Send all new) also carries events_db.csv: this copy's own strap events from daylog.db for the reading (60 s before its start to 900 s after it, every id; the columns of the export's mg_strap_events.csv), so 118 / 119 reach the pull in copies B and C too; build() adds the ECG test battery's battery_*.csv files of the reading (TestFiles.pullMembers). Nothing is sent to the strap; no file, column or folder renamed.
 // FILE VERSION 0.129.0 (10 Dec 2026, review fix S 6): the unknown_frames_ files of the reading's days are read from their zip too when packed (the day window no
@@ -299,6 +300,8 @@ final class ReadingPull {
         return cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
     }
     private static void finishZipUri(ContentResolver cr, Uri uri) { ContentValues done = new ContentValues(); done.put(MediaStore.MediaColumns.IS_PENDING, 0); cr.update(uri, done, null, null); }
+    static Uri newZip148(ContentResolver cr, String name) { return newZipUri(cr, name); }      // 0.148.0 L: the Readings page's Send runs / Share this reading save their zip the Full pull's way (same Download folder, pending until complete)
+    static void finishZip148(ContentResolver cr, Uri uri) { finishZipUri(cr, uri); }      // 0.148.0 L
 
     static void make(final Activity a, final File html, final Runnable onSaved) { make(a, html, onSaved, null); }
 

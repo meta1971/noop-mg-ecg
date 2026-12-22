@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (A) In.optHow (copied by StrapDecode.trustIn) and the trust row says how the wrist pulse was made: '(median of N optical intervals, ...)' / '(the strap's per-second pulse rate, its N optical intervals too uneven to average, ...)'. Rules unchanged.
 // FILE VERSION 0.147.0 (19 Dec 2026): (TV) 'first 30-s window' where a row named the strap's 30 s window without saying which.
 // FILE VERSION 0.147.0 (19 Dec 2026): (S4) E is the typical (median) beat height. (S9) result-2 reasons: bit 0 likely about 176 uV (INFERRED, ECGSTAT 1), bits 1-3 best guesses. (C3) A = likely the end of the first accepted interval.
 // FILE VERSION 0.147.0 (19 Dec 2026): (M2, S3) result 2: 'not released' with the held count (93 of 93) and that a value sent after the verdict is not used, so this line and the strap HRV row tell one story; stale 29-of-29 / 16-of-29 counts dropped; the HRV-release constant named as the superseded rule.
@@ -96,6 +97,7 @@ final class StrapTrust {
         double noiseUv = Double.NaN;            // windowNoise(): verdict-run 8-25 Hz noise between beats
         double lobeShare = Double.NaN;          // secondLobeShare()
         double optHr = Double.NaN, optCv = Double.NaN; int optN = -1;      // R18 optical pulse over [B, B + 29 s]
+        int optHow, optKept;      // 0.148.0 A: StrapDecode.OPT_HOW_MEAN / MEDIAN / STRAP_HR (how optHr was made); FIX ROUND NIT-1: the intervals the median used (stand-ins left out)
         int ourBeatsAfterB = -1;                // our beats after B inside unbroken contact (HRV release text)
         boolean noHeart;                        // 0.109.0 round 3 (X7d): the app judged the reading not a heartbeat or found no heart rate (HEADLINE_NEEDS_HEART)
 
@@ -257,8 +259,11 @@ final class StrapTrust {
         }
         // (3) X6 optical
         if (opticalOk(in) && in.hrByte > 0 && in.result != 2) {
+            String how148 = in.optHow == StrapDecode.OPT_HOW_STRAP_HR ? "the strap's per-second pulse rate, its " : in.optHow == StrapDecode.OPT_HOW_MEDIAN ? "median of " : "";      // 0.148.0 A
+            String uneven148 = in.optHow == StrapDecode.OPT_HOW_STRAP_HR ? " too uneven to average" : "";      // 0.148.0 A
             String base = String.format(L, "your wrist pulse %.1f bpm over the strap's window B to B + 29 s%s; the strap's heart rate %d (%+.1f)",
-                    in.optHr, in.optN > 0 || !Double.isNaN(in.optCv) ? " (" + (in.optN > 0 ? in.optN + " optical intervals" : "") + (in.optN > 0 && !Double.isNaN(in.optCv) ? ", " : "") + (!Double.isNaN(in.optCv) ? String.format(L, "spread %.1f %%", 100 * in.optCv) : "") + ")" : "", in.hrByte, v.optGap);
+                    // was: in.optHr, in.optN > 0 || !Double.isNaN(in.optCv) ? " (" + (in.optN > 0 ? in.optN + " optical intervals" : "") + (in.optN > 0 && !Double.isNaN(in.optCv) ? ", " : "") + (!Double.isNaN(in.optCv) ? String.format(L, "spread %.1f %%", 100 * in.optCv) : "") + ")" : "", in.hrByte, v.optGap);      // 0.148.0 A (was)
+                    in.optHr, in.optN > 0 || !Double.isNaN(in.optCv) ? " (" + how148 + (in.optN > 0 ? (in.optHow == StrapDecode.OPT_HOW_MEDIAN && in.optKept > 0 ? in.optKept + " of " + in.optN : String.valueOf(in.optN)) + " optical intervals" + uneven148 : "") + (in.optN > 0 && !Double.isNaN(in.optCv) ? ", " : "") + (!Double.isNaN(in.optCv) ? String.format(L, "spread %.1f %%", 100 * in.optCv) : "") + ")" : "", in.hrByte, v.optGap);      // 0.148.0 A: how the pulse was made (OPT2); FIX ROUND NIT-1 (REVIEW148C): the median counts the intervals it used (optKept of optN)
             String tail;
             if (!OPT_UNDER_ACT && v.opticalExtra) tail = String.format(L, ". Your pulse %.0f bpm, our ECG %.0f bpm", in.optHr, in.ourHr);      // 0.109.0 (X7b-5a): numbers only
             else if (v.opticalExtra) tail = String.format(L, ". Your pulse and our ECG agree (%.0f and %.0f bpm), the strap is above both%s (with a chest strap this test caught every strap rate above it, 5 of 5, 1 false of 15)", in.optHr, in.ourHr,

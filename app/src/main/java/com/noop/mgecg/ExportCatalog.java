@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (E) what() describes mg_feel.csv (the morning feel ratings).
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL CAT, TESTS-2 note, 20 Dec) what() / timeCols() describe mg_rhythm_screen.csv (its columns as IrregularWatch.csv writes them: start_unix, n, nr_x1000, hr, flags, snr, mot_x1000, lost_x1000, sleep_x1000), the one Send-set file without a catalogue line.
 // FILE VERSION 0.147.0 (19 Dec 2026): (BAT63) the strap_events.csv index line names event 63 bytes 1-2 the current now and 3-4 the smoothed one, and event 3 / 29 byte 9 the battery pack (the old stored text had them reversed / as charging).
 // FILE VERSION 0.140.0 (15 Dec 2026): the index lines of r18_minutes.csv (the three new end columns: heart rate re-timed 7 s, pulse lock held, cadence) and strap_events.csv (every event id;
@@ -84,6 +85,7 @@ final class ExportCatalog {
             case "strap_events.csv": return "Strap events with their raw payload, every event id (3, 29, 63 and 124 too): the app log's rows, then the events kept only in the day database (src db: payload rebuilt from the stored body, sub-second unknown). Event 63 body bytes 1-2 = the current now (instant), 3-4 = the same current smoothed over about 16 s (the app's stored text before 0.147.0 called them average / now the wrong way round); event 3 / 29 byte 9 = the battery pack on, not charging";      // 0.140.0      // 0.147.0 BAT63: BAT63 (AUDIT-TEXT M1): the event 63 / 3 / 29 bytes named as settled (s145.4)
             case "idx_runs.csv": return "Record counter against the strap clock: runs and gaps";
             case "rhythm_screen.csv": return "One row per 5-minute pulse-regularity window (the irregular-rhythm screen, IrregularWatch): start_unix, n = beat intervals used, nr_x1000 = their successive-difference spread / mean interval x 1000, hr = median heart rate, flags (1 at rest, 2 irregular, 4 every quality gate passed, 8 asleep, 16 isolated early beats), snr = median pulse SNR (byte 108; -999 none), mot / lost / sleep = shares of the window moving, with the pulse lock lost and asleep x 1000";      // 0.147.0 FINALCAT: the one Send-set file without a line (TESTS-2)
+            case "feel.csv": return "Your optional morning rating, one row per tap on the Today page: unix_ms, local time, feel 1-5 (1 = poorly, 5 = very well); your own rating, not a measurement";      // 0.148.0 E
             case "export_info.csv": return "Counts and settings of this export";
             case "r16_fixture.json": return "Real, unedited stored-ECG frames with every decoded field (for decoder tests)";
             case "r16_fixture_hex.txt": return "The same frames, one hex line each";

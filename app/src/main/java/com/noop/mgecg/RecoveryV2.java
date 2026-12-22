@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (D) (agent RECOV) the HRV part's NUMBER: 0.6 from last night, 0.4 from the 7-night HRV balance (HrvBalance, the Trends card's figure), both on ln RMSSD against the mean +- SD of the usable earlier nights in the 30 days before (at least 5; SD floored 0.05 ln, never binds on strap A). last-night share = 100 x Phi((ln x - mean) / SD); 7-night share = 100 x Phi((7-night mean ln - mean) / (0.5 SD)), one smallest worthwhile change = one z (Vesterinen 2016 MSSE 48:1347; Javaloyes 2019 IJSPP 14:23; Plews 2012 EJAP 112:3729); under 3 nights in the last 7 days last night alone. 0.6 = the strap's measured reliability for one night (1 - residual variance vs the H10 / his night-to-night variance = 1 - (0.077 / 0.12)^2 = 0.59; the best one-night estimate leans on the recent average by the rest). Replaces the floored band for the NUMBER only: the HRV line's words and the ring's HRV lane keep UsualRule's tier of last night's value, as every other screen. Why (RECOV, strap A, 75 nights, halves = even / odd wake day): the old floor (20 % of the median, >= 3 ms) bound on 71 / 75 scored nights (even 33 / 35, odd 38 / 40; band IQR median 2.22 ms), so HRV was scored on a fixed 3 ms whatever his spread; the strap's single-night HRV follows a chest strap only r .74 (7 H10 nights, slope .48, residual SD .077 ln against his own 30-night SD .095-.149) while sleeping HR matched it within 0.15 bpm on 6 / 6 nights; with that error put back in (Monte Carlo, 200 runs), the share of the score's spread that is measurement error falls 12.2 % -> 9.3 % (even 11.0 -> 8.7, odd 13.1 -> 9.8), the score's SD 16.3 -> 15.9, past scores move 3.1 points on average (max 9.2; 6 / 75 change band). No ground truth: steadier and less error-driven, not proven closer to how he felt. Weights, the other parts, quality rules, bands and the 1-99 limit are unchanged. Recovery is worked out at display and export, never stored: no NIGHT_RULE bump.
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 N10: SETTLE_WHY says 'mostly very early or very late' in place of 'nearly always' (the audit: 57 % of 74 nights under 15 % and 28 % over 85 %, 85 % at the ends). Text only; no weight or score changes.
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) sleep audit of 15 Dec. (C) HR settling: weight 0, shown, not counted (as blood oxygen): on 74 nights its part was bimodal (57 % of nights under 15 %, 28 % over 85 %) and flipped between about 2 and 98 points on a 1-2 bpm difference between the halves' lowest heart rates (audit Q2, INFERRED); the other five keep their proportions, scaled to sum to 1 (HRV .35, sleeping HR .25, sleep .15, breathing .10, skin .10, each / 0.95). (D) Breathing's quality rule: since 0.141.0 the night breathing value also comes from wrist movement, so beat coverage no longer says how well it was measured; now the share of the night's asleep 5-min windows with a counted breathing value (Night.brShare = SleepNight.brShare): >= BR_SHARE_FULL (0.50) full weight, BR_SHARE_HALF (0.30) to 0.50 half (striped), under 0.30 left out. The thresholds are a 0.141.0 choice (INFERRED: the measured fused coverage on his 8 H10 nights was about 0.6-0.68, on a different denominator), not measured. A night without the share (every night read back from night_stats, which keeps no window count) keeps the 0.123.0 beat-coverage rule for breathing. HRV keeps the beat-coverage rule.
 // FILE VERSION 0.126.0 (9 Dec 2026): the level / colour of a ring score is judged on the whole number the screens print (RingRules.shown), so the word and the number never disagree (66.6 printed 67 and read 'partly' before).
@@ -70,7 +71,12 @@ import java.util.Locale;
 final class RecoveryV2 {
     private RecoveryV2() {}
 
-    static final int VERSION = 1;
+    // was: static final int VERSION = 1;      // 0.148.0 D (was)
+    static final int VERSION = 2;      // 0.148.0 D: the HRV part's number = 0.6 last night + 0.4 the 7-night balance
+    // 0.148.0 D begin
+    /** 0.148.0 (D): share of the HRV part's number from last night (the rest from the 7-night balance, HrvBalance). */
+    static final double HRV_NIGHT_SHARE = 0.6;      // = 1 - (0.077 / 0.12)^2 = 0.59: the share of the strap's night-to-night HRV spread a chest strap also sees (RECOV: 7 H10 nights; INFERRED)
+    // 0.148.0 D end
     static final double DAYS = UsualRule.DAYS;                                  // the usual window: 30 days before the night
 
     // ------------------------------------------------------------------ parts
@@ -196,6 +202,8 @@ final class RecoveryV2 {
         boolean sure = true;                // false: partial night or low beat coverage (the ring stripes it)
         boolean counted;                    // carries weight in this night's score
         String note = "";                   // why missing / less certain
+        double hrvNight = Double.NaN, hrvWeek = Double.NaN;      // 0.148.0 D: the HRV part's two shares (0-100); hrvWeek NaN = under 3 nights in 7 days
+        HrvBalance.Result bal;                                   // 0.148.0 D: the 7-night balance behind hrvWeek (HRV part only)
         boolean ok() { return !Double.isNaN(score); }
         boolean hasUsual() { return band != null && band.enough; }
     }
@@ -269,6 +277,23 @@ final class RecoveryV2 {
     static boolean brHalf(Night n) { return !brDrop(n) && (Double.isNaN(n.brShare) ? n.cover < COVER_HALF : n.brShare < BR_SHARE_FULL); }      // 0.141.0 SLEEPPOLISH
     /** 0.141.0 SLEEPPOLISH (D): the breathing part's note under the share rule: 'left out: a breathing value in 24 % of the 5-minute stretches asleep (under 30 %)' / 'counts half: ... (under 50 %)'. */
     static String brNote(Night n, boolean drop) { return String.format(Locale.UK, "%s: a breathing value in %.0f %% of the 5-minute stretches asleep (under %.0f %%)", drop ? "left out" : "counts half", Math.floor(100.0 * n.brShare), 100.0 * (drop ? BR_SHARE_HALF : BR_SHARE_FULL)); }      // 0.141.0 SLEEPPOLISH
+    // 0.148.0 D begin
+
+    /** 0.148.0 (D): the HRV part's number: HRV_NIGHT_SHARE x last night + the rest x the 7-night balance, both against the mean +- SD of ln RMSSD of the usable nights
+     *  in win (the 30 days before; HrvBalance.of: at least 5, SD floored); the 7-night half needs 3 nights in the last 7 days, else last night alone. P.score left as it was
+     *  (the 0.141.0 floored band) only when HrvBalance has no usual, which cannot happen when P has a band (both need 5 usable nights in the same window). */
+    static void hrvNumber(Part P, Night now, List<Night> win) {
+        int n = win.size() + 1; long[] b = new long[n]; double[] h = new double[n], c = new double[n];
+        for (int i = 0; i < win.size(); i++) { Night e = win.get(i); b[i] = e.bed; h[i] = e.hrv; c[i] = e.cover; }
+        b[n - 1] = now.bed; h[n - 1] = now.hrv; c[n - 1] = now.cover;
+        HrvBalance.Result r = HrvBalance.of(now.bed, b, h, c);
+        if (Double.isNaN(r.mu) || !(now.hrv > 0)) return;
+        P.bal = r;
+        P.hrvNight = 100.0 * TodayModel.phi((Math.log(now.hrv) - r.mu) / r.sd);
+        P.hrvWeek = r.enough() ? 100.0 * TodayModel.phi(r.z) : Double.NaN;
+        P.score = Double.isNaN(P.hrvWeek) ? P.hrvNight : HRV_NIGHT_SHARE * P.hrvNight + (1.0 - HRV_NIGHT_SHARE) * P.hrvWeek;
+    }
+    // 0.148.0 D end
 
     /**
      * Recovery v2 of night now against the earlier nights (any order; nights at or after now.bed, and before the 30-day window, are ignored).
@@ -304,6 +329,7 @@ final class RecoveryV2 {
             P.level = UsualRule.level(x, P.band, DEC[p], fl);
             int[] g = goodOf(DIR[p], P.level); P.good = g[0]; P.neutral = g[1] == 1;
             P.score = partScore(DIR[p], zOf(x, P.band, fl));
+            if (p == HRV) hrvNumber(P, now, win);      // 0.148.0 D: the number from last night and the 7-night balance (the tier above stays UsualRule's)
         }
         // combine the counted parts
         Part h = R.parts[HRV], r = R.parts[RHR];
@@ -386,6 +412,10 @@ final class RecoveryV2 {
         if (P.hasUsual()) b.append(" (usual ").append(valueText(P.id, P.band.p25)).append('-').append(valueText(P.id, P.band.p75)).append(')');
         if (!Double.isNaN(P.value) && P.hasUsual()) b.append(": ").append(UsualRule.words(P.level));
         if (P.ok()) b.append(String.format(Locale.UK, ", part %.0f", P.score));
+        // 0.148.0 D begin
+        if (P.id == HRV && P.bal != null && !Double.isNaN(P.hrvNight)) b.append(Double.isNaN(P.hrvWeek) ? String.format(Locale.UK, " (last night only: under %d nights this week)", HrvBalance.MIN7)
+                : String.format(Locale.UK, " (last night %.0f x 0.6 + 7-night %.1f ms vs your range %.1f-%.1f ms: %.0f x 0.4)", P.hrvNight, P.bal.ms7(), P.bal.lo(), P.bal.hi(), P.hrvWeek));      // 0.148.0 D
+        // 0.148.0 D end
         if (P.counted) b.append(String.format(Locale.UK, " x %.2f = %.1f points", P.weight, P.contrib));
         else if (WEIGHT[P.id] == 0) b.append(", not counted");
         if (!P.note.isEmpty() && (Double.isNaN(P.value) || !P.sure || !P.hasUsual())) b.append(" [").append(P.note).append(']');
