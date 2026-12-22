@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.150.0 (22 Dec 2026): (X4) the SixLead.java pin is checked with its 0.150.0 lines out (UpdateCheckTest.un150): the P-wave placement check of 0.150.0 lives in SixLead; every other line of SixLead.java stays the reviewed 0.135.0 bytes.
 
 import java.security.MessageDigest;
 import java.util.HashMap;
@@ -34,7 +35,8 @@ public final class LeadBridgeTest {
     public static void main(String[] args) throws Exception {
         T.suite("LeadBridgeTest");
 
-        T.eq("SixLead.java byte for byte as 0.135.0", SIXLEAD_SHA, sha("app/src/main/java/com/noop/mgecg/SixLead.java"));
+        // was: T.eq("SixLead.java byte for byte as 0.135.0", SIXLEAD_SHA, sha("app/src/main/java/com/noop/mgecg/SixLead.java"));      // 0.150.0 X4 (was)
+        T.eq("SixLead.java byte for byte as 0.135.0 with its 0.150.0 lines out", SIXLEAD_SHA, UpdateCheckTest.sha(UpdateCheckTest.un150(T.text("app/src/main/java/com/noop/mgecg/SixLead.java")).getBytes(java.nio.charset.StandardCharsets.UTF_8)));      // 0.150.0 X4: renewed on purpose (the P-wave check lives in SixLead)
         T.eq("HandLeads.java byte for byte as 0.135.0", HANDLEADS_SHA, sha("app/src/main/java/com/noop/mgecg/HandLeads.java"));
 
         long tri = 1765574400000L;

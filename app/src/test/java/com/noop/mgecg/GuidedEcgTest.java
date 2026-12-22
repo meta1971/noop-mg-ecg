@@ -5,6 +5,7 @@ package com.noop.mgecg;
 //   numbers from the recorder's samples (heart rate per phase, R-R range, RMSSD, R amplitude and CV, contact losses, live SNR) and from H10 beats, the frontal axis from leads I and III,
 //   in-hold minus out-hold, result 5 as 'High heart rate (readable)', the safety lines, the page hooks (source). Synthetic data only.
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) renewed on purpose: the strap's display labels are the IFU-aligned words of StrapWords.label (0.148.0 C); label147 / display147 / category() and their own checks unchanged.      // (after the earlier headers: an older suite checks the file starts with its own)
 public final class GuidedEcgTest {
     private GuidedEcgTest() {}
 
@@ -153,9 +154,12 @@ public final class GuidedEcgTest {
         T.ok("X1: the H10 heart rate in STILL (70 bpm from 860 ms beats), none in MOVE", Math.abs(xs.get(0).h10Hr - 60000.0 / 860) < 0.01 && Double.isNaN(xs.get(1).h10Hr));
         String xc = x.card(xs, 5, 112, "I", null, Double.NaN);
         T.ok("X1: card: safety line, H10 / our beats per phase, SNR words, contact losses, the strap's ONE result (result 5 in the app's own words)", xc.startsWith("EXERCISE ECG: MARCHING ON THE SPOT\nStop if you get chest pain, feel faint or unusually short of breath. If chest pain does not ease within a few minutes of stopping, call 999.")
-                && xc.contains("H10 not recording") && xc.contains("(30 or more: clean)") && xc.contains("contact lost 1 time, 1.0 s") && xc.endsWith("The strap's own result (one per reading; its window is about 7-37 s: mostly the sit-still phase): High heart rate (readable) (result 5, heart rate 112 bpm)."));
-        T.eq("result labels are the app's own (StrapVerdict.category), one label across screens", StrapVerdict.category(4, 110) + " (result 4, heart rate 110 bpm)", GuidedEcg.strapResult(4, 110));
-        T.ok("result 5 at 100-150 bpm: the one result-5 label 'High heart rate (readable)' (FIX-B TN, SMOKE-1), never an error word", GuidedEcg.strapResult(5, 120).startsWith(StrapVerdict.HIGH_READABLE) && !GuidedEcg.strapResult(5, 120).toLowerCase(java.util.Locale.UK).contains("error"));
+                // was: && xc.contains("H10 not recording") && xc.contains("(30 or more: clean)") && xc.contains("contact lost 1 time, 1.0 s") && xc.endsWith("The strap's own result (one per reading; its window is about 7-37 s: mostly the sit-still phase): High heart rate (readable) (result 5, heart rate 112 bpm)."));      // 0.148.0 C (was)
+                && xc.contains("H10 not recording") && xc.contains("(30 or more: clean)") && xc.contains("contact lost 1 time, 1.0 s") && xc.endsWith("The strap's own result (one per reading; its window is about 7-37 s: mostly the sit-still phase): High heart rate, AFib not detected (result 5, heart rate 112 bpm)."));      // 0.148.0 C
+        // was: T.eq("result labels are the app's own (StrapVerdict.category), one label across screens", StrapVerdict.category(4, 110) + " (result 4, heart rate 110 bpm)", GuidedEcg.strapResult(4, 110));      // 0.148.0 C (was)
+        T.eq("result labels are the app's own (StrapVerdict.category), one label across screens", StrapWords.label(4, 110) + " (result 4, heart rate 110 bpm)", GuidedEcg.strapResult(4, 110));      // 0.148.0 C
+        // was: T.ok("result 5 at 100-150 bpm: the one result-5 label 'High heart rate (readable)' (FIX-B TN, SMOKE-1), never an error word", GuidedEcg.strapResult(5, 120).startsWith(StrapVerdict.HIGH_READABLE) && !GuidedEcg.strapResult(5, 120).toLowerCase(java.util.Locale.UK).contains("error"));      // 0.148.0 C (was)
+        T.ok("result 5 at 100-150 bpm: StrapWords.label (0.148.0 C: 'High heart rate, AFib not detected'), never an error word", GuidedEcg.strapResult(5, 120).startsWith(StrapWords.label(5, 120)) && !GuidedEcg.strapResult(5, 120).toLowerCase(java.util.Locale.UK).contains("error"));      // 0.148.0 C
     }
 
     static void hooks() throws Exception {

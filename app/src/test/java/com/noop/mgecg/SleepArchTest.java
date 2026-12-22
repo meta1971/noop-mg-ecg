@@ -1,8 +1,10 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.146.0 (18 Dec 2026): (E1REM, E2DEEP) NEW. SleepArch's 0.146.0 display rows on synthetic nights only: REM / deep as estimates, your usual REM, the 7-night median / mean,
+// FILE VERSION 0.149.0 (21 Dec 2026): (R) renewed on purpose: night rule 17 (DayLog.NIGHT_RULE 16 -> 17: STAGER2 on strap-only nights + the sleep-onset frame); REST_RULE 6 unchanged.      // (after the earlier headers)
 //   the age check on the 7-night mean only, front-loading words, 'REM periods', the 14-night REM latency (pick, dedupe, text), the reworded confident-REM row (one, no duplicate);
 //   plus the strip-back of the six P2 files (the 0.146.0 lines out = git e83c46c, SHA-256) and the night rule.
+// FILE VERSION 0.150.0 (22 Dec 2026): (M1) renewed on purpose: night rule 18 / rest rule 8 (DayLog.NIGHT_RULE, RhythmData.REST_RULE: M1 the sleep-start credit shown as light, N the placement in the stager cache key); the old lines kept as was-lines.
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -187,7 +189,9 @@ public final class SleepArchTest {
             T.ok(fb[0] + ": carries a FILE VERSION 0.146.0 line", cur.contains("\n// FILE VERSION 0.146.0 (18 Dec 2026): ("));
             T.eq(fb[0] + " with the 0.146.0 lines out = git e83c46c (SHA-256)", fb[1], UpdateCheckTest.sha(un146(cur).getBytes(StandardCharsets.UTF_8)));
         }
-        T.eq("night rule still 16", 16, DayLog.NIGHT_RULE);
+        // was: T.eq("night rule still 16", 16, DayLog.NIGHT_RULE);      // 0.149.0 R (was)
+        T.eq("night rule 18 (0.150.0 M1)", 18, DayLog.NIGHT_RULE);      // 0.150.0 M1: renewed on purpose: night rule 18 / rest rule 8 (0.150.0: M1 the sleep-start credit shown as light, N the placement in the stager cache key)
+        // was: T.eq("night rule 17 (0.149.0 R)", 17, DayLog.NIGHT_RULE);      // 0.149.0 R: renewed on purpose: night rule 17 (STAGER2 on strap-only nights + the onset frame)      // 0.150.0 M1 (was)
         String dl = T.text(SRC + "DayLog.java"); int n146 = 0; StringBuilder code = new StringBuilder();
         for (String ln : dl.split("\n")) if (ln.contains("// 0.146.0 ") && !ln.startsWith("// FILE VERSION")) { n146++; code.append(ln.substring(0, ln.indexOf("      // 0.146.0 "))).append('\n'); }
         T.eq("DayLog: two 0.146.0 lines", 2, n146);

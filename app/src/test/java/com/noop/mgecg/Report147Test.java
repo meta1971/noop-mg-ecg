@@ -4,6 +4,7 @@ package com.noop.mgecg;
 //   strap within about 1 ms on clean readings'. V1: a SYNTHETIC reading whose R16 progress resets before the verdict: progressReset true (and false without the reset, after the verdict,
 //   on missing records), the 118 / 119 rows labelled 'first 30-s window' and the verdict / HRV rows 'last 30 s before the verdict' (never both in one line), the mixing rows named, our beats
 //   counted only over the 118 window (the first 30 records from the first quality > 0 record when B is unknown), the strap card text. Synthetic data only.
+// FILE VERSION 0.149.0 (21 Dec 2026): (Q) renewed on purpose (the coordinator's Q3 text sweep): the QT note's new words; the 0.147.0 QT row is looked for with the 0.149.0 lines out.
 
 import java.util.List;
 
@@ -37,7 +38,8 @@ public final class Report147Test {
         T.ok("T2: the parameter table's PR interval row carries it", er.contains("\"typical error 10 ms, but about one in four values is off by more than 20 ms \" + PR_WRIST_NOTE + \". \" + P_LEAD_TIP));      // 0.147.0 T2"));
         T.ok("T2: the times table's PR row carries it", er.contains("b.append(bt(\"PR\", s.prOk ? f0(s.prMs) + \" &plusmn;\" + f0(s.prHwMs) : no, \"typical error 10 ms \" + PR_WRIST_NOTE));      // 0.147.0 T2"));
         T.eq("T2: the PR words (audit text)", "(PR probably reads short on the wrist lead; a chest strap reads it short too)", EcgReport.PR_WRIST_NOTE);
-        T.ok("T2: the QT note on both QT rows", er.contains("qtBasis + \"; \" + QT_WRIST_NOTE));      // 0.147.0 T2") && er.contains("\"typical error 12 ms; \" + QT_WRIST_NOTE));      // 0.147.0 T2") && EcgReport.QT_WRIST_NOTE.equals("the wrist lead reads QT about 15-25 ms longer than a chest strap"));
+        // was: T.ok("T2: the QT note on both QT rows", er.contains("qtBasis + \"; \" + QT_WRIST_NOTE));      // 0.147.0 T2") && er.contains("\"typical error 12 ms; \" + QT_WRIST_NOTE));      // 0.147.0 T2") && EcgReport.QT_WRIST_NOTE.equals("the wrist lead reads QT about 15-25 ms longer than a chest strap"));      // 0.149.0 Q (was)
+        T.ok("T2: the QT note on both QT rows", er.contains("qtBasis + \"; \" + QT_WRIST_NOTE));      // 0.147.0 T2") && UpdateCheckTest.un149(er).contains("\"typical error 12 ms; \" + QT_WRIST_NOTE));      // 0.147.0 T2") && er.contains("\"median error about 11 ms, about 1 in 10 readings more than 50 ms off; \" + QT_WRIST_NOTE));      // 0.149.0 Q") && EcgReport.QT_WRIST_NOTE.startsWith("the gap to a chest strap's QT depends on how the end of the T wave is measured"));      // 0.149.0 Q: renewed on purpose (Q3 text sweep): the QT note's new words
         T.ok("T2: the strap-HRV caption is HRV_RULE", er.contains("b.append(\"<p class=\\\"cap\\\">The strap's HRV is \" + StrapBeatCheck.HRV_RULE + \".</p>\");"));
         T.ok("T2: HRV_RULE words", StrapBeatCheck.HRV_RULE.startsWith("the RMSSD of the last 31 beat intervals the strap kept, rounded; a new value every 15 beats; the first after about 31 beats;") && StrapBeatCheck.HRV_RULE.endsWith("within about 1 ms on clean readings"));
         for (String fn : new String[] { "EcgReport.java", "StrapDecode.java", "StrapTrust.java", "MetricMeaning.java", "MainActivity.java", "EcgPage.java", "StrapBeatCheck.java" }) {

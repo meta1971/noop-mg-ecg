@@ -1,12 +1,16 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.148.0 / 273.
 // FILE VERSION 0.147.0 (19 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.147.0 / 272.
 // FILE VERSION 0.146.1 (19 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.146.1 / 271; tagged() reads the file with the 0.146.1 lines out first (UpdateCheckTest.un1461).
 // FILE VERSION 0.146.0 (18 Dec 2026): (VERSION) NEW. The guards of build 0.146.0 (versionCode 270): (1) un146 unit cases; (2) every file 0.146.0 touches, main and test, with the 0.146.0 lines out
+// FILE VERSION 0.149.0 (21 Dec 2026): (R) renewed on purpose: night rule 17 (DayLog.NIGHT_RULE 16 -> 17: STAGER2 on strap-only nights + the sleep-onset frame); REST_RULE 6 unchanged.      // (after the earlier headers)
 //   (UpdateCheckTest.un146) = git e83c46c byte for byte (SHA-256); (3) FILE VERSION 0.146.0 headers on the new files; (4) deny-lists: no strap, BLE, database-write, prefs-write or file-write call in the
 //   0.146.0 lines of the files outside the strap link (named exemptions only), none in the new files (append-only file writers), the old display texts only in was-lines; (5) files that must stay
 //   untouched, no INTERNET; (6) the version 0.146.0 / 270 and its history line; (7) the wave-3 lines: SleepNight's A8 hook (display only), the Rest page's E1 / A7 / A8 lines, the research rows and
 //   their copy-H guards, the export's daily unknown-frame rows (pure helper). Synthetic data only.
+// FILE VERSION 0.150.0 (22 Dec 2026): (M1) renewed on purpose: night rule 18 / rest rule 8 (DayLog.NIGHT_RULE, RhythmData.REST_RULE: M1 the sleep-start credit shown as light, N the placement in the stager cache key); the old lines kept as was-lines.
+// FILE VERSION 0.150.0 (22 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.150.0 / 275.      // (after the earlier headers: an older suite checks its own header starts the file)
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -169,17 +173,25 @@ public final class Build146Test {
         for (String f : UNTOUCHED) T.ok(f + ": no 0.146.0 line", !T.text(SRC + f).contains("0.146.0"));
         String man = T.text("app/src/main/AndroidManifest.xml");
         T.ok("AndroidManifest: no INTERNET permission, no 0.146.0 line (no new permission)", !man.contains("android.permission.INTERNET") && !man.contains("0.146.0"));
-        T.eq("night rule 16, rest rule 6, stress min rule 2, effort rule 2 (unchanged)", "16/6/2/2", DayLog.NIGHT_RULE + "/" + RhythmData.REST_RULE + "/" + StressV3.MIN_RULE + "/" + DayLoad.EFFORT_RULE);
+        // was: T.eq("night rule 16, rest rule 6, stress min rule 2, effort rule 2 (unchanged)", "16/6/2/2", DayLog.NIGHT_RULE + "/" + RhythmData.REST_RULE + "/" + StressV3.MIN_RULE + "/" + DayLoad.EFFORT_RULE);      // 0.149.0 R (was)
+        T.eq("night rule 18, rest rule 8 (0.150.0 M1), stress min rule 2, effort rule 2", "18/8/2/2", DayLog.NIGHT_RULE + "/" + RhythmData.REST_RULE + "/" + StressV3.MIN_RULE + "/" + DayLoad.EFFORT_RULE);      // 0.150.0 M1: renewed on purpose: night rule 18 / rest rule 8 (0.150.0: M1 the sleep-start credit shown as light, N the placement in the stager cache key)
+        // was: T.eq("night rule 17, rest rule 7 (0.149.0 R), stress min rule 2, effort rule 2", "17/7/2/2", DayLog.NIGHT_RULE + "/" + RhythmData.REST_RULE + "/" + StressV3.MIN_RULE + "/" + DayLoad.EFFORT_RULE);      // 0.149.0 R: renewed on purpose: night rule 17 (STAGER2 on strap-only nights + the onset frame)      // 0.150.0 M1 (was)
 
         // ---- (6) version
         String bg = T.text("app/build.gradle");
         // was: T.ok("version 0.146.0, code 270, four names", bg.contains("versionCode 270") && bg.contains("'0.146.0-pro'") && bg.contains("'0.146.0-pro-B'") && bg.contains("'0.146.0-pro-C'") && bg.contains("'0.146.0-pro-H'"));      // 0.146.1 VERSION (was)
         // was: T.ok("version 0.146.1, code 271, four names", bg.contains("versionCode 271") && bg.contains("'0.146.1-pro'") && bg.contains("'0.146.1-pro-B'") && bg.contains("'0.146.1-pro-C'") && bg.contains("'0.146.1-pro-H'"));      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)      // 0.147.0 VERSION (was)
-        T.ok("version 0.147.0, code 272, four names", bg.contains("versionCode 272") && bg.contains("'0.147.0-pro'") && bg.contains("'0.147.0-pro-B'") && bg.contains("'0.147.0-pro-C'") && bg.contains("'0.147.0-pro-H'"));      // 0.147.0 VERSION: renewed on purpose (0.147.0 / 272)
+        // was: T.ok("version 0.147.0, code 272, four names", bg.contains("versionCode 272") && bg.contains("'0.147.0-pro'") && bg.contains("'0.147.0-pro-B'") && bg.contains("'0.147.0-pro-C'") && bg.contains("'0.147.0-pro-H'"));      // 0.147.0 VERSION: renewed on purpose (0.147.0 / 272)      // 0.148.0 VERSION (was)
+        // was: T.ok("version 0.148.0, code 273, four names", bg.contains("versionCode 273") && bg.contains("'0.148.0-pro'") && bg.contains("'0.148.0-pro-B'") && bg.contains("'0.148.0-pro-C'") && bg.contains("'0.148.0-pro-H'"));      // 0.148.0 VERSION: renewed on purpose (0.148.0 / 273)      // 0.149.0 VERSION (was)
+        // was: T.ok("version 0.149.0, code 274, four names", bg.contains("versionCode 274") && bg.contains("'0.149.0-pro'") && bg.contains("'0.149.0-pro-B'") && bg.contains("'0.149.0-pro-C'") && bg.contains("'0.149.0-pro-H'"));      // 0.149.0 VERSION: renewed on purpose (0.149.0 / 274)      // 0.150.0 VERSION (was)
+        T.ok("version 0.150.0, code 275, four names", bg.contains("versionCode 275") && bg.contains("'0.150.0-pro'") && bg.contains("'0.150.0-pro-B'") && bg.contains("'0.150.0-pro-C'") && bg.contains("'0.150.0-pro-H'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)
         { String vn = "", vc = ""; for (String l : bg.split("\n")) { if (l.trim().startsWith("versionName copyH ?")) vn = l; if (l.contains("targetSdk 34; versionCode")) vc = l; }
           // was: T.ok("defaultConfig: the versionName line holds only 0.146.0 and the versionCode line 270 (" + vc.trim() + ")", vn.contains("'0.146.0-pro'") && !vn.contains("0.145.0") && vc.trim().endsWith("versionCode 270")); }      // 0.146.1 VERSION (was)
           // was: T.ok("defaultConfig: the versionName line holds only 0.146.1 and the versionCode line 271 (" + vc.trim() + ")", vn.contains("'0.146.1-pro'") && !vn.contains("0.146.0") && vc.trim().endsWith("versionCode 271")); }      // 0.146.1 VERSION: renewed on purpose (0.146.1 / 271)      // 0.147.0 VERSION (was)
-          T.ok("defaultConfig: the versionName line holds only 0.147.0 and the versionCode line 272 (" + vc.trim() + ")", vn.contains("'0.147.0-pro'") && !vn.contains("0.146.1") && vc.trim().endsWith("versionCode 272")); }      // 0.147.0 VERSION: renewed on purpose (0.147.0 / 272)
+          // was: T.ok("defaultConfig: the versionName line holds only 0.147.0 and the versionCode line 272 (" + vc.trim() + ")", vn.contains("'0.147.0-pro'") && !vn.contains("0.146.1") && vc.trim().endsWith("versionCode 272")); }      // 0.147.0 VERSION: renewed on purpose (0.147.0 / 272)      // 0.148.0 VERSION (was)
+          // was: T.ok("defaultConfig: the versionName line holds only 0.148.0 and the versionCode line 273 (" + vc.trim() + ")", vn.contains("'0.148.0-pro'") && !vn.contains("0.147.0") && vc.trim().endsWith("versionCode 273")); }      // 0.148.0 VERSION: renewed on purpose (0.148.0 / 273)      // 0.149.0 VERSION (was)
+          // was: T.ok("defaultConfig: the versionName line holds only 0.149.0 and the versionCode line 274 (" + vc.trim() + ")", vn.contains("'0.149.0-pro'") && !vn.contains("0.148.0") && vc.trim().endsWith("versionCode 274")); }      // 0.149.0 VERSION: renewed on purpose (0.149.0 / 274)      // 0.150.0 VERSION (was)
+          T.ok("defaultConfig: the versionName line holds only 0.150.0 and the versionCode line 275 (" + vc.trim() + ")", vn.contains("'0.150.0-pro'") && !vn.contains("0.149.0") && vc.trim().endsWith("versionCode 275")); }      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)
         T.ok("history: the 0.146.0 line first, the 0.145.0 line under it", bg.indexOf("\n// 0.146.0 (versionCode 270): ") > 0 && bg.indexOf("// 0.146.0 (versionCode 270): ") < bg.indexOf("// 0.145.0 (versionCode 269): "));
         String hl = bg.substring(bg.indexOf("// 0.146.0 (versionCode 270): "), bg.indexOf('\n', bg.indexOf("// 0.146.0 (versionCode 270): ")));
         for (String w : new String[] { "Build 146.0", "recommended set", "SendGate", "Spo2Catch", "GuidedTest", "Spo2Night", "Spo2Calc", "formula not yet checked", "FREEZE", "KNOWN RISKS", "no INTERNET" })

@@ -6,7 +6,9 @@ package com.noop.mgecg;
 // FILE VERSION 0.141.0 (15 Dec 2026): (SLEEPPOLISH) sources() takes the 0.141.0 SLEEPPOLISH lines out of SleepNight.java first (SleepPolishTest.unpolish), then the BREATHFUSE ones; no pin changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): pins renewed on purpose for 0.141.0 BREATHFUSE: DayLog.NIGHT_RULE 14; the source checks read SleepNight.java and DayLog.java with the BREATHFUSE lines taken out first (NightBreathFuseTest.unfuse; NightBreathFuseTest checks them against 0.140.0). Nothing else changed.
 // FILE VERSION 0.138.0 (14 Dec 2026): NEW. The night split fix (SleepNight.splitFix, night rule 13; DayLog.NIGHT_RULE 13, RhythmData.REST_RULE 5).
+// FILE VERSION 0.149.0 (21 Dec 2026): (R) renewed on purpose: night rule 17 (DayLog.NIGHT_RULE 16 -> 17: STAGER2 on strap-only nights + the sleep-onset frame); REST_RULE 6 unchanged.      // (after the earlier headers)
 // review fix R1 (14 Dec 2026): edge(): analyse()'s window never pre-joins a block whose start the window cut (evening guard read from a cut start); source checks follow mainCluster's one changed line.
+// FILE VERSION 0.150.0 (22 Dec 2026): (M1) renewed on purpose: night rule 18 / rest rule 8 (DayLog.NIGHT_RULE, RhythmData.REST_RULE: M1 the sleep-start credit shown as light, N the placement in the stager cache key); the old lines kept as was-lines.
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -547,8 +549,12 @@ public final class SleepNightSplitTest {
     }
 
     static void rules() throws Exception {
-        T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: renewed on purpose; was 15, BREATHV2)", 16, DayLog.NIGHT_RULE);      // 0.144.0 RULE16: renewed on purpose
-        T.eq("RhythmData.REST_RULE 6 (0.144.0 RULE16: renewed on purpose, bumped with the night rule as its own comment asks; was 5)", 6, RhythmData.REST_RULE);      // 0.144.0 RULE16: renewed on purpose
+        // was: T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: renewed on purpose; was 15, BREATHV2)", 16, DayLog.NIGHT_RULE);      // 0.144.0 RULE16: renewed on purpose      // 0.149.0 R (was)
+        T.eq("DayLog.NIGHT_RULE 18 (0.150.0 M1: renewed on purpose; was 17, 0.149.0 R)", 18, DayLog.NIGHT_RULE);      // 0.150.0 M1: renewed on purpose: night rule 18 / rest rule 8 (0.150.0: M1 the sleep-start credit shown as light, N the placement in the stager cache key)
+        // was: T.eq("DayLog.NIGHT_RULE 17 (0.149.0 R: renewed on purpose; was 16, RULE16)", 17, DayLog.NIGHT_RULE);      // 0.149.0 R: renewed on purpose: night rule 17 (STAGER2 on strap-only nights + the onset frame)      // 0.150.0 M1 (was)
+        // was: T.eq("RhythmData.REST_RULE 6 (0.144.0 RULE16: renewed on purpose, bumped with the night rule as its own comment asks; was 5)", 6, RhythmData.REST_RULE);      // 0.144.0 RULE16: renewed on purpose      // 0.149.0 R (was)
+        T.eq("RhythmData.REST_RULE 8 (0.150.0 M1: renewed on purpose, bumped with night rule 18; was 7)", 8, RhythmData.REST_RULE);      // 0.150.0 M1: renewed on purpose: night rule 18 / rest rule 8 (0.150.0: M1 the sleep-start credit shown as light, N the placement in the stager cache key)
+        // was: T.eq("RhythmData.REST_RULE 7 (0.149.0 R: renewed on purpose, bumped with night rule 17; was 6)", 7, RhythmData.REST_RULE);      // 0.149.0 R: renewed on purpose: rest rule 7 with night rule 17 (coordinator's decision)      // 0.150.0 M1 (was)
         String aw = T.text(SRC + "AlertWatch.java"), dl = T.text(SRC + "DayLog.java"), rd = T.text(SRC + "RhythmData.java");
         T.eq("AlertWatch.java byte-identical to 0.137.0 (its refresh on a new rule unchanged)", ALERTWATCH_0137, sha(T.text(SRC + "AlertWatch.java")));
         T.ok("AlertWatch refreshes the kept nights when nc_rule != DayLog.NIGHT_RULE", aw.contains("p.getInt(\"nc_rule\", 0) == DayLog.NIGHT_RULE) return;") && aw.contains(".putInt(\"nc_rule\", DayLog.NIGHT_RULE).apply();"));

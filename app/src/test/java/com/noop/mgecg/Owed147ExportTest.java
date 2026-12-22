@@ -8,6 +8,7 @@ package com.noop.mgecg;
 //   another request's reply and a final state are not overwritten), no URI grant in LeadLinkReceiver / ExportAll / LeadLink / ExportService's E1 path (source), and the b106 / b107 columns
 //   at their byte edges. No health data.
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (E) renewed on purpose: the 24-h Send set gains mg_feel.csv (the morning feel ratings, 0.148.0 E), which has its catalogue line.      // (after the earlier headers: an older suite checks the file starts with its own)
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -41,7 +42,8 @@ public final class Owed147ExportTest {
     static void sendSet() throws Exception {
         TreeSet<String> mem = members();
         T.eq("24-h Send set: the member names SummaryExport writes (pinned; mg_v26 splits into mg_v26_p<N>.csv past 20,000 rows)",
-                "[mg_app_log_key_lines.txt, mg_day_load.csv, mg_ecg_readings.csv, mg_ecg_status.csv, mg_export_info.csv, mg_idx_runs.csv, mg_nights.csv, mg_pulse_wave.csv, mg_r16_fixture.json, mg_r16_fixture_hex.txt, mg_r18_minutes.csv, mg_rhythm_screen.csv, mg_strap_events.csv, mg_v26.csv]",
+                // was: "[mg_app_log_key_lines.txt, mg_day_load.csv, mg_ecg_readings.csv, mg_ecg_status.csv, mg_export_info.csv, mg_idx_runs.csv, mg_nights.csv, mg_pulse_wave.csv, mg_r16_fixture.json, mg_r16_fixture_hex.txt, mg_r18_minutes.csv, mg_rhythm_screen.csv, mg_strap_events.csv, mg_v26.csv]",      // 0.148.0 E (was)
+                "[mg_app_log_key_lines.txt, mg_day_load.csv, mg_ecg_readings.csv, mg_ecg_status.csv, mg_export_info.csv, mg_feel.csv, mg_idx_runs.csv, mg_nights.csv, mg_pulse_wave.csv, mg_r16_fixture.json, mg_r16_fixture_hex.txt, mg_r18_minutes.csv, mg_rhythm_screen.csv, mg_strap_events.csv, mg_v26.csv]",      // 0.148.0 E
                 mem.toString());
         T.ok("the parts of a v26 over 20,000 rows are named mg_v26_p<N>.csv (and the catalogue describes them as v26)", T.text(SRC + "SummaryExport.java").contains("nparts == 1 ? \"mg_v26.csv\" : \"mg_v26_p\" + part + \".csv\"") && ExportCatalog.what("v26_p3.csv").equals(ExportCatalog.what("v26.csv")) && SummaryExport.V26_PART_ROWS == 20000);
         StringBuilder undescribed = new StringBuilder();

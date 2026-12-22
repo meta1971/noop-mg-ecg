@@ -5,6 +5,8 @@ package com.noop.mgecg;
 //   one verdict-time figure, NewLookActivity's latched verdict, OwnRange's PDF history through LabMark, EcgOpinion's QTc sentence, TrendText's lab note; FIX-A's LeadPull CrashLog line
 //   and ChargeLog state names. Synthetic data only (temporary report files with made-up times and values).
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) renewed on purpose: the strap's display labels are the IFU-aligned words of StrapWords.label (0.148.0 C); label147 / display147 / category() and their own checks unchanged. The source checks (code()) read each file with its 0.148.0 lines out (UpdateCheckTest.un148): they pin the 0.147.0 lines; 0.148.0's own suites pin the new ones.      // (after the earlier headers: an older suite checks the file starts with its own)
+// FILE VERSION 0.149.0 (21 Dec 2026): (Q) renewed on purpose: EcgOpinion.QTC_CHEST147's words (the strap / chest-strap QT gap depends on how the T end is measured; was 'the strap reads 15 to 26 ms longer').      // (after the earlier headers: an older suite checks the file starts with its own)
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.Map;
@@ -15,7 +17,8 @@ public final class Merge147Test {
     static final String SRC = "app/src/main/java/com/noop/mgecg/";
 
     /** The file without its comment-only lines (was-lines, FILE VERSION headers). */
-    static String code(String f) throws Exception { return T.text(SRC + f).replaceAll("(?m)^\\s*//.*$", ""); }
+    // was: static String code(String f) throws Exception { return T.text(SRC + f).replaceAll("(?m)^\\s*//.*$", ""); }      // 0.148.0 C (was)
+    static String code(String f) throws Exception { return UpdateCheckTest.un148(T.text(SRC + f)).replaceAll("(?m)^\\s*//.*$", ""); }      // 0.148.0 C
 
     public static void main(String[] a) throws Exception {
         T.suite("Merge147Test");
@@ -89,8 +92,10 @@ public final class Merge147Test {
     /** FIX-B NEEDS Labels (TN, T6) + FIX-A M6: one result-5 label, one verdict-time figure. */
     static void labels() throws Exception {
         T.eq("code 0: the one verdict-time figure", "The strap's rhythm check did not finish: it needs " + StrapVerdict.VERDICT_TIME + ".", Labels.strapCheck(0, 70, 0));
-        T.ok("result 5 at 100-150 and 151-200 bpm: High heart rate (readable)", Labels.strapCheck(5, 120, 0).startsWith("High heart rate (readable) (the strap's own check, heart rate 120 bpm)") && Labels.strapCheck(5, 170, 0).startsWith("High heart rate (readable) ("));
-        T.ok("result 4 keeps the strap's label; result 1 unchanged", Labels.strapCheck(4, 120, 0).startsWith("AFib with high heart rate (") && Labels.strapCheck(1, 64, 0).startsWith("Sinus rhythm ("));
+        // was: T.ok("result 5 at 100-150 and 151-200 bpm: High heart rate (readable)", Labels.strapCheck(5, 120, 0).startsWith("High heart rate (readable) (the strap's own check, heart rate 120 bpm)") && Labels.strapCheck(5, 170, 0).startsWith("High heart rate (readable) ("));      // 0.148.0 C (was)
+        T.ok("result 5: 'High heart rate, AFib not detected' at 100-150, 'AFib not checked (rate too high)' at 151-200 (0.148.0 C)", Labels.strapCheck(5, 120, 0).startsWith("High heart rate, AFib not detected (the strap's own check, heart rate 120 bpm)") && Labels.strapCheck(5, 170, 0).startsWith("High heart rate, AFib not checked (rate too high) ("));      // 0.148.0 C
+        // was: T.ok("result 4 keeps the strap's label; result 1 unchanged", Labels.strapCheck(4, 120, 0).startsWith("AFib with high heart rate (") && Labels.strapCheck(1, 64, 0).startsWith("Sinus rhythm ("));      // 0.148.0 C (was)
+        T.ok("result 4 at 100-150: 'Possible AFib, high heart rate' (0.148.0 C: the IFU hedge); result 1 unchanged", Labels.strapCheck(4, 120, 0).startsWith("Possible AFib, high heart rate (") && Labels.strapCheck(1, 64, 0).startsWith("Sinus rhythm ("));      // 0.148.0 C
         String lb = code("Labels.java");
         T.ok("result-code list: '5 high heart rate (readable)'; strapCheck through label147", lb.contains("4 possible AFib, 5 high heart rate (readable), 6 inconclusive.") && lb.contains("return StrapVerdict.label147(code, hr) + \" (the strap's own check")
                 && !lb.contains("return StrapVerdict.category(code, hr) + \" (the strap's own check"));
@@ -144,7 +149,8 @@ public final class Merge147Test {
 
     /** FIX-B NEEDS EcgOpinion (optional): the QTc chest-strap sentence. */
     static void opinion() throws Exception {
-        T.ok("QTC_CHEST147: 15 to 26 ms longer than a chest strap; may be the method", EcgOpinion.QTC_CHEST147.contains("15 to 26 ms longer than a chest strap (Polar H10)") && EcgOpinion.QTC_CHEST147.contains("may be the method"));
+        // was: T.ok("QTC_CHEST147: 15 to 26 ms longer than a chest strap; may be the method", EcgOpinion.QTC_CHEST147.contains("15 to 26 ms longer than a chest strap (Polar H10)") && EcgOpinion.QTC_CHEST147.contains("may be the method"));      // 0.149.0 Q (was)
+        T.ok("QTC_CHEST147 (0.149.0 Q): the strap / chest-strap QT gap depends on how the T end is measured, which is closer to a 12-lead is not known; may be the method", EcgOpinion.QTC_CHEST147.contains("(Polar H10)") && EcgOpinion.QTC_CHEST147.contains("depends on how the end of the T wave is measured") && EcgOpinion.QTC_CHEST147.contains("closer to a hospital 12-lead ECG is not known") && EcgOpinion.QTC_CHEST147.contains("may be the method") && !EcgOpinion.QTC_CHEST147.contains("15 to 26"));      // 0.149.0 Q: renewed on purpose (the 15-26 ms claim depended on the delineator, agent ECGDELIN G)
         T.ok("the QTc item appends it after the 'compared as' sentence", code("EcgOpinion.java").contains("base += QTC_CHEST147;"));
     }
 

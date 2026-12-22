@@ -1,4 +1,6 @@
 package com.noop.mgecg;
+// FILE VERSION 0.149.0 (21 Dec 2026): (R) renewed on purpose: night rule 17 (DayLog.NIGHT_RULE 16 -> 17: STAGER2 on strap-only nights + the sleep-onset frame); REST_RULE 6 unchanged.      // (after the earlier headers)
+// FILE VERSION 0.150.0 (22 Dec 2026): (M1) renewed on purpose: night rule 18 / rest rule 8 (DayLog.NIGHT_RULE, RhythmData.REST_RULE: M1 the sleep-start credit shown as light, N the placement in the stager cache key); the old lines kept as was-lines.
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,8 +46,12 @@ public final class NightRule16Test {
         T.suite("NightRule16Test");
 
         // ---- constants (the rule as registered 17 Dec)
-        T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: stored nights rebuilt once)", 16, DayLog.NIGHT_RULE);
-        T.eq("RhythmData.REST_RULE 6 (bumped with the night rule, as its own comment asks)", 6, RhythmData.REST_RULE);
+        // was: T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: stored nights rebuilt once)", 16, DayLog.NIGHT_RULE);      // 0.149.0 R (was)
+        T.eq("DayLog.NIGHT_RULE 18 (0.150.0 M1 after 0.149.0 R and 0.144.0 RULE16: stored nights rebuilt once)", 18, DayLog.NIGHT_RULE);      // 0.150.0 M1: renewed on purpose: night rule 18 / rest rule 8 (0.150.0: M1 the sleep-start credit shown as light, N the placement in the stager cache key)
+        // was: T.eq("DayLog.NIGHT_RULE 17 (0.149.0 R after 0.144.0 RULE16: stored nights rebuilt once)", 17, DayLog.NIGHT_RULE);      // 0.149.0 R: renewed on purpose: night rule 17 (STAGER2 on strap-only nights + the onset frame)      // 0.150.0 M1 (was)
+        // was: T.eq("RhythmData.REST_RULE 6 (bumped with the night rule, as its own comment asks)", 6, RhythmData.REST_RULE);      // 0.149.0 R (was)
+        T.eq("RhythmData.REST_RULE 8 (0.150.0 M1: bumped with night rule 18, as its own comment asks)", 8, RhythmData.REST_RULE);      // 0.150.0 M1: renewed on purpose: night rule 18 / rest rule 8 (0.150.0: M1 the sleep-start credit shown as light, N the placement in the stager cache key)
+        // was: T.eq("RhythmData.REST_RULE 7 (0.149.0 R: bumped with night rule 17, as its own comment asks)", 7, RhythmData.REST_RULE);      // 0.149.0 R: renewed on purpose: rest rule 7 with night rule 17 (coordinator's decision)      // 0.150.0 M1 (was)
         T.eq("CREDIT_MAX_S == NIGHT_JOIN_S (3 h)", SleepNight.NIGHT_JOIN_S, SleepNight.CREDIT_MAX_S);
         T.eq("CREDIT_MAX_S 10,800 s", 10800L, SleepNight.CREDIT_MAX_S);
         T.eq("CREDIT_HR_DELTA 3.0 bpm", 3.0, SleepNight.CREDIT_HR_DELTA);
@@ -135,7 +141,8 @@ public final class NightRule16Test {
         T.eq("RhythmData.java without the 0.144.0 edits = 0.143.0 (SHA-256)", RHYTHMDATA_0143, sha(UpdateCheckTest.un144(rd)));
         T.ok("SleepNight: the credit uses localSleepHr + CREDIT_HR_DELTA and the walking ceiling", snSrc.contains("mv <= Math.min(CREDIT_MOVE_SHARE * rl, CREDIT_MOVE_MAX_S) && median(hh, 0, nh) <= localSleepHr(recs, ts, st, k2, j, hrSleep) + CREDIT_HR_DELTA)"));
         T.ok("SleepNight: no 30-min cap in the credit", snSrc.contains("if (ts[j] - ts[k2] < CREDIT_MAX_S) {      // 0.144.0 RULE16") && !UpdateCheckTest.un144(snSrc).contains("CREDIT_MAX_S"));
-        T.ok("DayLog: NIGHT_RULE 16 line tagged, rule 15 kept as its was-line", dl.contains("    static final int NIGHT_RULE = 16;      // 0.144.0 RULE16: ") && dl.contains("    // was: static final int NIGHT_RULE = 15;      // 0.141.0 BREATHV2: "));
+        // was: T.ok("DayLog: NIGHT_RULE 16 line tagged, rule 15 kept as its was-line", dl.contains("    static final int NIGHT_RULE = 16;      // 0.144.0 RULE16: ") && dl.contains("    // was: static final int NIGHT_RULE = 15;      // 0.141.0 BREATHV2: "));      // 0.149.0 R (was)
+        T.ok("DayLog with its 0.149.0 lines out: NIGHT_RULE 16 line tagged, rule 15 kept as its was-line", UpdateCheckTest.un149(dl).contains("    static final int NIGHT_RULE = 16;      // 0.144.0 RULE16: ") && UpdateCheckTest.un149(dl).contains("    // was: static final int NIGHT_RULE = 15;      // 0.141.0 BREATHV2: "));      // 0.149.0 R: renewed on purpose: DayLog's rule-16 line is a 0.149.0 was-line now, so it is looked for with the 0.149.0 lines out
         T.ok("night_stats layout unchanged (no stored-format change)", dl.contains("CREATE TABLE IF NOT EXISTS night_stats (bed INTEGER PRIMARY KEY, tst_h REAL, hr_low5 REAL, rmssd REAL, skin REAL, br REAL, spo2 INTEGER)"));
         System.exit(T.done());
     }

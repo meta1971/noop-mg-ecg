@@ -8,6 +8,7 @@ package com.noop.mgecg;
 //   (released / less reliable / result 2 / stopped / failed / no B / not released with the A + 31 rule and D119); an EarlyCue golden on 3 synthetic signals x 3 progress starts with the
 //   exact progress rule floor(100 n / 30) (P8). Synthetic data only (SynthEcg frames from the repository's own template; no reading of a person).
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (C) renewed on purpose: the strap's display labels are the IFU-aligned words of StrapWords.label (0.148.0 C); label147 / display147 / category() and their own checks unchanged.      // (after the earlier headers: an older suite checks the file starts with its own)
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -52,7 +53,8 @@ public final class Owed147EcgTest {
         T.eq("reasons: 6 = noise + unstable", "significant noise, unstable signal", StrapVerdict.reasons(6));
         T.eq("describe: label, code and HR", "Sinus rhythm (strap code 1, heart rate 64)", StrapVerdict.describe(1, 64, 0));
         T.eq("describe: result 2 with reasons", "Unreadable (strap code 2, heart rate 0); reasons: low amplitude, not enough data", StrapVerdict.describe(2, 0, 9));
-        T.eq("describe: result 5 at 120 shows the display label", "High heart rate (readable) (strap code 5, heart rate 120)", StrapVerdict.describe(5, 120, 0));
+        // was: T.eq("describe: result 5 at 120 shows the display label", "High heart rate (readable) (strap code 5, heart rate 120)", StrapVerdict.describe(5, 120, 0));      // 0.148.0 C (was)
+        T.eq("describe: result 5 at 120 shows the display label (0.148.0 C: StrapWords.label)", "High heart rate, AFib not detected (strap code 5, heart rate 120)", StrapVerdict.describe(5, 120, 0));      // 0.148.0 C
         T.ok("describe with our HR: more than 5 bpm off adds the line; 5 bpm does not; code 0 never", StrapVerdict.describe(1, 70, 0, 76).endsWith("; strap HR byte 70 vs ECG 76 bpm") && StrapVerdict.describe(1, 70, 0, 75).equals(StrapVerdict.describe(1, 70, 0))
                 && StrapVerdict.describe(0, 70, 0, 30).equals(StrapVerdict.describe(0, 70, 0)));
     }

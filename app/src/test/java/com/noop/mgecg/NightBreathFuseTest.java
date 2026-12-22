@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.144.0 (17 Dec 2026): (RULE16) unrf calls UpdateCheckTest.un144 first and v2sources reads DayLog through it, so every SHA pin stands; DayLog.NIGHT_RULE 16 renewed on purpose.
+// FILE VERSION 0.150.0 (22 Dec 2026): (T) the Trends breathing-card check follows NORMSBODY N4's range sentence (renewed on purpose, was-line kept).
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141. unrf() is REVIEWFIX's strip-back (TAG3: its lines out, its was-lines restored); rfsources() checks that it gives
 // SleepNight / Explain / HealthActivity / RecoveryV2 / LiveHr back as git ee6a34c byte for byte (DayBreath and LiveBreathRolling, never released, are edited directly: FILE VERSION
 // lines only), N3's night check words and every code use of SleepNight.BR_NIGHT_CHECK (4: its definition, DayBreath.HOW, Explain twice). v2sources() and sources() now take the
@@ -16,7 +17,9 @@ package com.noop.mgecg;
 // estimates a window); (b) / (c) compare with ref141 in place of 0.140.0's night value. Nothing else changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): (SLEEPPOLISH) sources() reads SleepNight.java with the 0.141.0 SLEEPPOLISH lines taken out first (SleepPolishTest.unpolish; that suite checks them), so every BREATHFUSE check and the 0.140.0 strip-back stand unchanged. No pin changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): NEW. Night breathing fusion (SleepNight 0.141.0 BREATHFUSE, DayLog.NIGHT_RULE 14): the optical clear windows exactly as 0.140.0 plus BreathEst
+// FILE VERSION 0.149.0 (21 Dec 2026): (R) renewed on purpose: night rule 17 (DayLog.NIGHT_RULE 16 -> 17: STAGER2 on strap-only nights + the sleep-onset frame); REST_RULE 6 unchanged.      // (after the earlier headers)
 // wrist-gravity clear windows of ASLEEP seconds on the same 5-min grid where the optical window is not clear.
+// FILE VERSION 0.150.0 (22 Dec 2026): (M1) renewed on purpose: night rule 18 / rest rule 8 (DayLog.NIGHT_RULE, RhythmData.REST_RULE: M1 the sleep-start credit shown as light, N the placement in the stager cache key); the old lines kept as was-lines.
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -830,7 +833,8 @@ public final class NightBreathFuseTest {
         String how = DayBreath.HOW, tr = Explain.trend("Breathing"), w = "";
         for (String[] row : Explain.recoveryV2()) if (row[0].equals(Explain.recoveryV2()[Explain.recoveryV2().length - 1][0])) w = row[1];
         T.ok("REVIEWFIX N3: the Breathing dialog: 'At night (asleep) the value comes from your beats, and the method was checked on public recordings (chest ECG beats) ...'", how.contains("At night (asleep) the value comes from your beats, and " + SleepNight.BR_NIGHT_CHECK + ".\n"));
-        T.ok("REVIEWFIX N3: Trends' breathing card: 'For the value from beats, the method was checked ...'", tr.contains(" For the value from beats, the method was checked on public recordings (chest ECG beats) against a breathing sensor: 96 % within 1 a minute; on your H10 nights it matched the chest strap's beats in 98 %. Adults usually"));
+        // was: T.ok("REVIEWFIX N3: Trends' breathing card: 'For the value from beats, the method was checked ...'", tr.contains(" For the value from beats, the method was checked on public recordings (chest ECG beats) against a breathing sensor: 96 % within 1 a minute; on your H10 nights it matched the chest strap's beats in 98 %. Adults usually"));      // 0.150.0 T (was)
+        T.ok("REVIEWFIX N3: Trends' breathing card: 'For the value from beats, the method was checked ...'", tr.contains(" For the value from beats, the method was checked on public recordings (chest ECG beats) against a breathing sensor: 96 % within 1 a minute; on your H10 nights it matched the chest strap's beats in 98 %. In 10,000 adults measured"));      // 0.150.0 T: renewed on purpose: the breathing range sentence after BR_NIGHT_CHECK is NORMSBODY N4's (Natarajan 2021), was 'Adults usually breathe about 12 to 16 times a minute asleep'
         T.ok("REVIEWFIX N3: Recovery's WATCH: the beats check and the wrist check in sentences of their own", w.contains(". For night breathing from beats, the method was checked on public recordings (chest ECG beats) against a breathing sensor: 96 % within 1 a minute; on your H10 nights it matched the chest strap's beats in 98 %. Night breathing from wrist movement: on your H10 nights within 1 a minute of the chest strap's beats in 77 % of the 5-minute stretches where it is used (one person). "));
         System.out.println("  REVIEWFIX: " + PRE_RF.length + " files strip back to git ee6a34c; BR_NIGHT_CHECK used in " + users.toString().trim());
     }
@@ -866,7 +870,9 @@ public final class NightBreathFuseTest {
         String sn = SleepPolishTest.unpolish(unv2(unrf(T.text(SRC + "SleepNight.java")))), dl = unv2(UpdateCheckTest.un142(T.text(SRC + "DayLog.java"))), cv = T.text(SRC + "SleepChartView.java");      // 0.142.0: its DayLog lines out first;      // 0.141.0 SLEEPPOLISH: its lines out first; 0.141.0 BREATHV2: its lines out before that (v2sources checks them); 0.141.0 REVIEWFIX: its lines out before both (rfsources checks them)
         T.eq("SleepNight.java with the BREATHFUSE lines and block taken out and the was-lines restored = 0.140.0 (SHA-256)", SLEEPNIGHT_0140, sha(unfuse(sn)));
         T.eq("DayLog.java with the BREATHFUSE lines taken out and the was-line restored = 0.140.0 (SHA-256)", DAYLOG_0140, sha(unfuse(dl)));
-        T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: renewed on purpose; un144 gives the BREATHV2 15 back)", 16, DayLog.NIGHT_RULE);      // 0.144.0 RULE16: renewed on purpose
+        // was: T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: renewed on purpose; un144 gives the BREATHV2 15 back)", 16, DayLog.NIGHT_RULE);      // 0.144.0 RULE16: renewed on purpose      // 0.149.0 R (was)
+        T.eq("DayLog.NIGHT_RULE 18 (0.150.0 M1: renewed on purpose; un144 gives the BREATHV2 15 back)", 18, DayLog.NIGHT_RULE);      // 0.150.0 M1: renewed on purpose: night rule 18 / rest rule 8 (0.150.0: M1 the sleep-start credit shown as light, N the placement in the stager cache key)
+        // was: T.eq("DayLog.NIGHT_RULE 17 (0.149.0 R: renewed on purpose; un144 gives the BREATHV2 15 back)", 17, DayLog.NIGHT_RULE);      // 0.149.0 R: renewed on purpose: night rule 17 (STAGER2 on strap-only nights + the onset frame)      // 0.150.0 M1 (was)
         T.ok("DayLog: NIGHT_RULE 14 line as asked", dl.contains("    static final int NIGHT_RULE = 14;      // 0.141.0 BREATHFUSE: 14 = night breathing = optical clear windows plus wrist-gravity clear windows where optical is not clear; stored nights rebuilt once\n"));
         T.ok("DayLog: rule 13 kept as a was-line", dl.contains("    // was: NIGHT_RULE = 13;      // 0.138.0 SPLITFIX: 13 = "));
         T.eq("DayLog: one NIGHT_RULE definition", 1, count(dl, "static final int NIGHT_RULE = "));

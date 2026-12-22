@@ -5,6 +5,8 @@ package com.noop.mgecg;
 // on the four nights' timeline. The expected dump night_golden.txt was written by the 166f58f (0.146.1) classes (clone audit_tests at 166f58f) and pinned by SHA-256 below,
 // so a night value can change only on purpose (new dump, new SHA, a night-rule bump named in the build note). Synthetic records only: no health data, no serial.
 
+// FILE VERSION 0.149.0 (21 Dec 2026): (O, R) renewed on purpose: night_golden.txt + GOLDEN_SHA with the two onset-frame fields of SleepNight.Night (firstSleepFrameTs, onsetCreditS) and rule.NIGHT_RULE 17 / rule.REST_RULE 7; no other line moves.      // (after the 0.147.0 header block: Build147Test checks the file starts with it)
+// FILE VERSION 0.150.0 (22 Dec 2026): (M1) renewed on purpose: night_golden.txt + GOLDEN_SHA with rule.NIGHT_RULE 18 / rule.REST_RULE 8; no other line moves (M1 moves no stage of the synthetic nights).
 import java.io.File;
 import java.io.PrintWriter;
 import java.lang.reflect.Field;
@@ -32,7 +34,9 @@ public final class NightGoldenTest {
 
     static final String FILE = "app/src/test/java/com/noop/mgecg/night_golden.txt";
     /** SHA-256 of night_golden.txt as written by the 166f58f classes (0.146.1, night rule 16). Renew only together with the file, on purpose. */
-    static final String GOLDEN_SHA = "2bdd67827b16f7fac23d4f729e13a7888c3f7e1804787a1d5e6c6b192ca13e95";
+    // was: static final String GOLDEN_SHA = "2bdd67827b16f7fac23d4f729e13a7888c3f7e1804787a1d5e6c6b192ca13e95";      // 0.149.0 O (was)
+    static final String GOLDEN_SHA = "6d83874f26d85c75d00ae5be385953f8b3d5bdd5e2419fc6cb27deeecf5b6b39";      // 0.150.0 M1: renewed on purpose (night rule 18): line 1 rule.NIGHT_RULE 17 -> 18 and line 2 rule.REST_RULE 7 -> 8; every other line the same (the synthetic nights' fixed stager gives no sleep-start credit, so M1 moves no stage)
+    // was: static final String GOLDEN_SHA = "44bf816be4280a63a91df470be95eb242a6ac7678b7bda32fe352ec3779fc8d6";      // 0.149.0 O, R: renewed on purpose (night rule 17): line 1 rule.NIGHT_RULE 16 -> 17 and line 2 rule.REST_RULE 6 -> 7 (R) and two new keys per dump, firstSleepFrameTs and onsetCreditS (O: 0 in the frame dumps; in the p60 dumps the frame's first sleep and 0, as the fixed synthetic stager has no posteriors); every other line the same      // 0.150.0 M1 (was)
 
     static final long NAN_BITS = 0x7FC00000L;
 

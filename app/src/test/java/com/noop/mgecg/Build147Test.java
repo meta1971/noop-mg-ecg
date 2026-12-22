@@ -6,6 +6,11 @@ package com.noop.mgecg;
 //   to the strap, write no table and ask no permission (named exemptions only); (5) files that must stay untouched (BLE, decoder of the frames, DayLogActivity, SendGate), no INTERNET;
 //   (6) per-item source guards; (7) the version 0.147.0 / 272 and its history line above 0.146.1's. Synthetic data only.
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (VERSION) renewed on purpose: the every-main-file check also accepts the files 0.148.0 adds (Build148Test.NEW_MAIN).      // (after the earlier headers: an older suite checks the file starts with its own)
+// FILE VERSION 0.148.0 (21 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.148.0 / 273.      // (after the earlier headers: that suite checks its own header starts the file)
+// FILE VERSION 0.149.0 (21 Dec 2026): (VERSION) renewed on purpose: the every-main-file check also accepts the files 0.149.0 adds (Build149Test.NEW_MAIN).      // (after the earlier headers: an older suite checks the file starts with its own)
+// FILE VERSION 0.149.0 (21 Dec 2026): (VERSION) renewed on purpose: an UNTOUCHED file that 0.149.0 edits (DayLog: night rule 17; SleepNight: the onset frame) is compared with its 0.149.0 lines out (UpdateCheckTest.un149); every other one stays a raw byte pin.      // (after the earlier headers: an older suite checks the file starts with its own)
+// FILE VERSION 0.150.0 (22 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.150.0 / 275.      // (after the earlier headers: an older suite checks its own header starts the file)
 import java.nio.charset.StandardCharsets;
 
 public final class Build147Test {
@@ -155,9 +160,12 @@ public final class Build147Test {
         for (String[] e : EXEMPT) T.ok("exemption " + e[0] + " '" + e[1] + "' is still used and has a reason", (tagged(T.text(SRC + e[0])) + noComments(T.text(SRC + e[0]))).contains(e[1]) && e[2].length() > 20);
         // (5) untouched, no INTERNET
         // MERGE (FIX-D G2): the UNTOUCHED check is the 166f58f byte pin (Pin166Test), not only '!contains 0.147.0'
-        for (String f : UNTOUCHED) { String pin = pin166(SRC + f); T.ok(f + ": pinned in Pin166Test and byte-identical to git 166f58f", pin != null && pin.equals(UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(T.repo(SRC + f).toPath())))); }
+        // was: for (String f : UNTOUCHED) { String pin = pin166(SRC + f); T.ok(f + ": pinned in Pin166Test and byte-identical to git 166f58f", pin != null && pin.equals(UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(T.repo(SRC + f).toPath())))); }      // 0.149.0 VERSION (was)
+        for (String f : UNTOUCHED) { String pin = pin166(SRC + f); String tx = T.text(SRC + f); boolean t149 = tx.contains("0.149.0"); T.ok(f + ": pinned in Pin166Test and byte-identical to git 166f58f" + (t149 ? " with its 0.149.0 lines out" : ""), pin != null && pin.equals(t149 ? UpdateCheckTest.sha(UpdateCheckTest.un149(tx).getBytes(StandardCharsets.UTF_8)) : UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(T.repo(SRC + f).toPath())))); }      // 0.149.0 VERSION: DayLog (night rule 17) and SleepNight (the onset frame) change on purpose; with their 0.149.0 lines out they are still the 166f58f bytes
         { java.io.File[] all = T.repo(SRC).listFiles(); int n = 0, miss = 0; StringBuilder w = new StringBuilder();      // MERGE: every main .java file is pinned, strip-checked (BASE_01461) or new (NEW_MAIN)
-          if (all != null) for (java.io.File x : all) if (x.getName().endsWith(".java")) { n++; boolean in = pin166(SRC + x.getName()) != null || java.util.Arrays.asList(NEW_MAIN).contains(x.getName()); for (String[] b : BASE_01461) in |= b[0].equals(x.getName()); if (!in) { miss++; w.append(' ').append(x.getName()); } }
+          // was: if (all != null) for (java.io.File x : all) if (x.getName().endsWith(".java")) { n++; boolean in = pin166(SRC + x.getName()) != null || java.util.Arrays.asList(NEW_MAIN).contains(x.getName()); for (String[] b : BASE_01461) in |= b[0].equals(x.getName()); if (!in) { miss++; w.append(' ').append(x.getName()); } }      // 0.148.0 VERSION (was)
+          // was: if (all != null) for (java.io.File x : all) if (x.getName().endsWith(".java")) { n++; boolean in = pin166(SRC + x.getName()) != null || java.util.Arrays.asList(NEW_MAIN).contains(x.getName()) || java.util.Arrays.asList(Build148Test.NEW_MAIN).contains(x.getName()); for (String[] b : BASE_01461) in |= b[0].equals(x.getName()); if (!in) { miss++; w.append(' ').append(x.getName()); } }      // 0.148.0 VERSION      // 0.149.0 VERSION (was)
+          if (all != null) for (java.io.File x : all) if (x.getName().endsWith(".java")) { n++; boolean in = pin166(SRC + x.getName()) != null || java.util.Arrays.asList(NEW_MAIN).contains(x.getName()) || java.util.Arrays.asList(Build148Test.NEW_MAIN).contains(x.getName()) || java.util.Arrays.asList(Build149Test.NEW_MAIN).contains(x.getName()); for (String[] b : BASE_01461) in |= b[0].equals(x.getName()); if (!in) { miss++; w.append(' ').append(x.getName()); } }      // 0.149.0 VERSION
           T.ok("every main .java file (" + n + ") is pinned at 166f58f, strip-checked or new;" + (miss == 0 ? " none left" : " not covered:" + w), n > 400 && miss == 0); }
         String man = T.text("app/src/main/AndroidManifest.xml");
         T.ok("AndroidManifest: no INTERNET permission, no 0.147.0 line", !man.contains("android.permission.INTERNET") && !man.contains("0.147.0"));
@@ -165,9 +173,15 @@ public final class Build147Test {
         items();
         // (7) version
         String bg = T.text("app/build.gradle");
-        T.ok("version 0.147.0, code 272, four names", bg.contains("versionCode 272") && bg.contains("'0.147.0-pro'") && bg.contains("'0.147.0-pro-B'") && bg.contains("'0.147.0-pro-C'") && bg.contains("'0.147.0-pro-H'"));
+        // was: T.ok("version 0.147.0, code 272, four names", bg.contains("versionCode 272") && bg.contains("'0.147.0-pro'") && bg.contains("'0.147.0-pro-B'") && bg.contains("'0.147.0-pro-C'") && bg.contains("'0.147.0-pro-H'"));      // 0.148.0 VERSION (was)
+        // was: T.ok("version 0.148.0, code 273, four names", bg.contains("versionCode 273") && bg.contains("'0.148.0-pro'") && bg.contains("'0.148.0-pro-B'") && bg.contains("'0.148.0-pro-C'") && bg.contains("'0.148.0-pro-H'"));      // 0.148.0 VERSION: renewed on purpose (0.148.0 / 273)      // 0.149.0 VERSION (was)
+        // was: T.ok("version 0.149.0, code 274, four names", bg.contains("versionCode 274") && bg.contains("'0.149.0-pro'") && bg.contains("'0.149.0-pro-B'") && bg.contains("'0.149.0-pro-C'") && bg.contains("'0.149.0-pro-H'"));      // 0.149.0 VERSION: renewed on purpose (0.149.0 / 274)      // 0.150.0 VERSION (was)
+        T.ok("version 0.150.0, code 275, four names", bg.contains("versionCode 275") && bg.contains("'0.150.0-pro'") && bg.contains("'0.150.0-pro-B'") && bg.contains("'0.150.0-pro-C'") && bg.contains("'0.150.0-pro-H'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)
         { String vn = "", vc = ""; for (String l : bg.split("\n")) { if (l.trim().startsWith("versionName copyH ?")) vn = l; if (l.contains("targetSdk 34; versionCode")) vc = l; }
-          T.ok("defaultConfig: the versionName line holds only 0.147.0 and the versionCode line 272", vn.contains("'0.147.0-pro'") && !vn.contains("0.146.1") && vc.trim().endsWith("versionCode 272")); }
+          // was: T.ok("defaultConfig: the versionName line holds only 0.147.0 and the versionCode line 272", vn.contains("'0.147.0-pro'") && !vn.contains("0.146.1") && vc.trim().endsWith("versionCode 272")); }      // 0.148.0 VERSION (was)
+          // was: T.ok("defaultConfig: the versionName line holds only 0.148.0 and the versionCode line 273", vn.contains("'0.148.0-pro'") && !vn.contains("0.147.0") && vc.trim().endsWith("versionCode 273")); }      // 0.148.0 VERSION: renewed on purpose (0.148.0 / 273)      // 0.149.0 VERSION (was)
+          // was: T.ok("defaultConfig: the versionName line holds only 0.149.0 and the versionCode line 274", vn.contains("'0.149.0-pro'") && !vn.contains("0.148.0") && vc.trim().endsWith("versionCode 274")); }      // 0.149.0 VERSION: renewed on purpose (0.149.0 / 274)      // 0.150.0 VERSION (was)
+          T.ok("defaultConfig: the versionName line holds only 0.150.0 and the versionCode line 275", vn.contains("'0.150.0-pro'") && !vn.contains("0.149.0") && vc.trim().endsWith("versionCode 275")); }      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)
         T.ok("history: the 0.147.0 line first, the 0.146.1 line under it", bg.indexOf("\n// 0.147.0 (versionCode 272): ") > 0 && bg.indexOf("// 0.147.0 (versionCode 272): ") < bg.indexOf("// 0.146.1 (versionCode 271): "));
         System.exit(T.done());
     }

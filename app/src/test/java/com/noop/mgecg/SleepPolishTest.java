@@ -11,9 +11,11 @@ package com.noop.mgecg;
 // every other before-hash stands; (E) the Breathing dialog's night wrist line and Recovery's WATCH carry rule 15's checks (SleepNight.BR_WRIST_CHECK / BR_NIGHT_CHECK) in place of
 // 83 % / 95 %; (F) the chart is checked against rule 15's optical f^2 windows (written here) in place of 0.140.0's breathing(). Nothing else changed.
 // FILE VERSION 0.141.0 (15 Dec 2026): NEW. The 0.141.0 SLEEPPOLISH items of the 15 Dec sleep audit (owner: 'Sleep analysis is so important in our apk'): (A) the settle wording,
+// FILE VERSION 0.149.0 (21 Dec 2026): (R) renewed on purpose: night rule 17 (DayLog.NIGHT_RULE 16 -> 17: STAGER2 on strap-only nights + the sleep-onset frame); REST_RULE 6 unchanged.      // (after the earlier headers)
 // (B) Rest's first / last 3 h HRV by the night value's rule, (C) Recovery v2's HR settling at weight 0, (D) breathing's own quality rule, (E) the night breathing source words,
 // (F) the chart's breathing from asleep seconds only, (G) the candidate night-HRV line on the Night HRV check card; and the sources (every change tagged: stripping the tagged lines
 // and blocks and restoring the was-lines gives each file as it was before this build, byte for byte).
+// FILE VERSION 0.150.0 (22 Dec 2026): (M1) renewed on purpose: night rule 18 / rest rule 8 (DayLog.NIGHT_RULE, RhythmData.REST_RULE: M1 the sleep-start credit shown as light, N the placement in the stager cache key); the old lines kept as was-lines.
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -515,7 +517,9 @@ public final class SleepPolishTest {
             T.eq(f[0] + " unchanged by this build (SHA-256)", f[1], sha(s));
             T.ok(f[0] + ": no SLEEPPOLISH line", !s.contains(TAG));
         }
-        T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: renewed on purpose; SLEEPPOLISH itself changed no night rule)", 16, DayLog.NIGHT_RULE);      // 0.144.0 RULE16: renewed on purpose
+        // was: T.eq("DayLog.NIGHT_RULE 16 (0.144.0 RULE16: renewed on purpose; SLEEPPOLISH itself changed no night rule)", 16, DayLog.NIGHT_RULE);      // 0.144.0 RULE16: renewed on purpose      // 0.149.0 R (was)
+        T.eq("DayLog.NIGHT_RULE 18 (0.150.0 M1: renewed on purpose; SLEEPPOLISH itself changed no night rule)", 18, DayLog.NIGHT_RULE);      // 0.150.0 M1: renewed on purpose: night rule 18 / rest rule 8 (0.150.0: M1 the sleep-start credit shown as light, N the placement in the stager cache key)
+        // was: T.eq("DayLog.NIGHT_RULE 17 (0.149.0 R: renewed on purpose; SLEEPPOLISH itself changed no night rule)", 17, DayLog.NIGHT_RULE);      // 0.149.0 R: renewed on purpose: night rule 17 (STAGER2 on strap-only nights + the onset frame)      // 0.150.0 M1 (was)
         T.ok("DayLog without the BREATHV2 lines: NIGHT_RULE 14, as SLEEPPOLISH left it", NightBreathFuseTest.unv2(UpdateCheckTest.un144(T.text(SRC + "DayLog.java"))).contains("    static final int NIGHT_RULE = 14;      // 0.141.0 BREATHFUSE:"));
         String dl = T.text(SRC + "DayLog.java");
         T.ok("night_stats layout unchanged", dl.contains("CREATE TABLE IF NOT EXISTS night_stats (bed INTEGER PRIMARY KEY, tst_h REAL, hr_low5 REAL, rmssd REAL, skin REAL, br REAL, spo2 INTEGER)"));

@@ -5,6 +5,9 @@ package com.noop.mgecg;
 // audit_tests 4: R18Codec, DayLogService and other FREEZE files had no byte pin and Build147Test's UNTOUCHED check was only '!contains 0.147.0'. A file changed on purpose in a
 // later build leaves this table in that build (renew: run fixD_pins.sh again on that build's tree, read the diff).
 
+// FILE VERSION 0.148.0 (21 Dec 2026): (VERSION) a pinned .java file is compared with its 0.148.0 lines out (UpdateCheckTest.un148: tagged lines dropped, was-lines restored), so a file 0.148.0 edits still has to be the 166f58f file byte for byte once those lines are out; every other file stays a raw byte pin. Build148Test pins each 0.148.0-touched file against 1ab4e28 as well.      // (after the 0.147.0 header: Build147Test checks it starts the file)
+// FILE VERSION 0.149.0 (21 Dec 2026): (VERSION) a pinned .java file that holds a 0.149.0 line is compared with its 0.149.0 and 0.148.0 lines out (UpdateCheckTest.un148, which calls un149 first).      // (after the earlier headers)
+// FILE VERSION 0.150.0 (22 Dec 2026): (VERSION) a pinned .java file that holds a 0.150.0 line is compared with its 0.150.0, 0.149.0 and 0.148.0 lines out (UpdateCheckTest.un148 -> un149 -> un150).      // (after the earlier headers)
 import java.nio.file.Files;
 
 public final class Pin166Test {
@@ -384,7 +387,11 @@ public final class Pin166Test {
             T.ok("listed once: " + p[0], seen.add(p[0]));
             java.io.File f = T.repo(p[0]);
             T.ok("present: " + p[0], f.isFile());
-            if (f.isFile()) T.eq("byte-identical to 166f58f (0.146.1): " + p[0], p[1], UpdateCheckTest.sha(Files.readAllBytes(f.toPath())));
+            // was: if (f.isFile()) T.eq("byte-identical to 166f58f (0.146.1): " + p[0], p[1], UpdateCheckTest.sha(Files.readAllBytes(f.toPath())));      // 0.148.0 VERSION (was)
+            // was: if (f.isFile()) { byte[] b = Files.readAllBytes(f.toPath()); String tx = p[0].endsWith(".java") ? new String(b, java.nio.charset.StandardCharsets.UTF_8) : null; boolean t148 = tx != null && tx.contains("0.148.0");      // 0.148.0 VERSION      // 0.149.0 VERSION (was)
+            // was: if (f.isFile()) { byte[] b = Files.readAllBytes(f.toPath()); String tx = p[0].endsWith(".java") ? new String(b, java.nio.charset.StandardCharsets.UTF_8) : null; boolean t148 = tx != null && (tx.contains("0.148.0") || tx.contains("0.149.0"));      // 0.149.0 VERSION: a file with 0.149.0 lines too (un148 takes them out first)      // 0.150.0 VERSION (was)
+            if (f.isFile()) { byte[] b = Files.readAllBytes(f.toPath()); String tx = p[0].endsWith(".java") ? new String(b, java.nio.charset.StandardCharsets.UTF_8) : null; boolean t148 = tx != null && (tx.contains("0.148.0") || tx.contains("0.149.0") || tx.contains("0.150.0"));      // 0.149.0 VERSION: a file with 0.149.0 lines too (un148 takes them out first)      // 0.150.0 VERSION: and 0.150.0 lines (un148 calls un149, which calls un150 first)
+              T.eq("byte-identical to 166f58f (0.146.1)" + (t148 ? " with its 0.148.0 lines out" : "") + ": " + p[0], p[1], t148 ? UpdateCheckTest.sha(UpdateCheckTest.un148(tx).getBytes(java.nio.charset.StandardCharsets.UTF_8)) : UpdateCheckTest.sha(b)); }      // 0.148.0 VERSION
         }
         System.exit(T.done());
     }
