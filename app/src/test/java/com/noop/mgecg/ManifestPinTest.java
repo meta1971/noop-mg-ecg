@@ -1,10 +1,12 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.147.0 (19 Dec 2026): (FIXD MANIFEST) NEW. audit_tests 5 item 10 / 6 G3: the manifest was checked only for 'no INTERNET'. This pins, read with an XML parser:
+// FILE VERSION 0.151.0 (23 Dec 2026): (MGLAB) renewed on purpose: two components for the self-check (SelfCheckActivity, SelfCheckService in :check), both not exported, no permission; without the marked blocks the file is still 166f58f's.
 // the uses-permission list (names, maxSdkVersion, usesPermissionFlags, in order) = 166f58f's; exactly one declared permission, LEAD_LINK at protectionLevel signature (and its
 // two lines as written); every component with its exported / permission / authorities / grantUriPermissions / foregroundServiceType; the exported set; the queries; and the whole
 // file's SHA-256 (0.147.0 changes nothing in the manifest). E1 (ExportAll) reuses LeadPull over LEAD_LINK, so the signature level and the guards on LeadLinkReceiver / LeadPull
 // must not move. A change to any of these is a FREEZE question: renew on purpose with the diff read.
+// FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) renewed on purpose: one component for the light pages (LightActivity in :light), not exported, no permission; without the marked blocks the file is still 166f58f's.
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -55,6 +57,7 @@ public final class ManifestPinTest {
         "activity .HealthActivity exported=false",
         "activity .LiveFramesActivity exported=false",
         "activity .ReportActivity exported=false",
+        "activity .LightActivity exported=false",      // 0.151.0 LIGHT: renewed on purpose, the light pages
         "activity .StripActivity exported=false",
         "activity .RhythmActivity exported=false",
         "activity .TwelveLeadActivity exported=false",
@@ -67,6 +70,8 @@ public final class ManifestPinTest {
         "activity .TodayActivity exported=false",
         "activity .ActivityActivity exported=false",
         "activity .AladinActivity exported=false",
+        "activity .SelfCheckActivity exported=false",      // 0.151.0 MGLAB: renewed on purpose, the self-check page
+        "service .SelfCheckService exported=false",      // 0.151.0 MGLAB: its run, process :check, not exported, no foreground type
         "receiver .AladinResultReceiver exported=true",
         "receiver .LeadLinkReceiver exported=true permission=com.noop.mgecg.permission.LEAD_LINK",
         "provider .LeadPull authorities=${applicationId}.leadpull exported=true grantUriPermissions=false permission=com.noop.mgecg.permission.LEAD_LINK",
@@ -80,6 +85,18 @@ public final class ManifestPinTest {
         "receiver .DayLogBootReceiver exported=false",
     };
 
+    // 0.151.0 MGLAB begin
+    /** The manifest without its 0.151.0 blocks: '<!-- 0.151.0 TAG begin -->' .. '<!-- 0.151.0 TAG end -->', each alone on its line, both lines included. */
+    static String un151(String t) {
+        StringBuilder o = new StringBuilder(); boolean in = false; String[] ls = t.split("\n", -1);
+        for (int i = 0; i < ls.length; i++) {
+            if (ls[i].matches("\\s*<!-- 0\\.151\\.0 [A-Z0-9]+ begin -->")) in = true;
+            if (!in) { o.append(ls[i]); if (i < ls.length - 1) o.append('\n'); }
+            if (ls[i].matches("\\s*<!-- 0\\.151\\.0 [A-Z0-9]+ end -->")) in = false;
+        }
+        return o.toString();
+    }
+    // 0.151.0 MGLAB end
     static final String[] KEYS = { "authorities", "exported", "grantUriPermissions", "permission", "foregroundServiceType", "maxSdkVersion", "usesPermissionFlags", "protectionLevel" };
 
     static String desc(Element e, boolean tag) {
@@ -98,7 +115,8 @@ public final class ManifestPinTest {
     public static void main(String[] args) throws Exception {
         T.suite("ManifestPinTest");
         String text = T.text(FILE);
-        T.eq("AndroidManifest.xml byte-identical to 166f58f (renew on purpose only)", SHA_166F58F, UpdateCheckTest.sha(text.getBytes(StandardCharsets.UTF_8)));
+        // was: T.eq("AndroidManifest.xml byte-identical to 166f58f (renew on purpose only)", SHA_166F58F, UpdateCheckTest.sha(text.getBytes(StandardCharsets.UTF_8)));      // 0.151.0 MGLAB (was)
+        T.eq("AndroidManifest.xml without its marked 0.151.0 blocks: byte-identical to 166f58f (renew on purpose only)", SHA_166F58F, UpdateCheckTest.sha(un151(text).getBytes(StandardCharsets.UTF_8)));      // 0.151.0 MGLAB: the marked blocks (LIGHT: the light pages)
         DocumentBuilderFactory f = DocumentBuilderFactory.newInstance(); f.setNamespaceAware(true);
         Document d = f.newDocumentBuilder().parse(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
         Element man = d.getDocumentElement();

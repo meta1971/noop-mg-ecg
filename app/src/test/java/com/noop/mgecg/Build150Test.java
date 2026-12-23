@@ -1,6 +1,9 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.150.0 (22 Dec 2026): (V, FREEZE) NEW. The guards of build 0.150.0 (versionCode 275) = 0.149.0 (b149 c524abf, never uploaded) + the five 0.150.0 builders, merged by INTEGRATE150:
+// FILE VERSION 0.151.0 (23 Dec 2026): (MGLAB) the assets list renewed on purpose: af200.mgpack and af200_ref.tsv (the self-check).
+// FILE VERSION 0.151.0 (23 Dec 2026): (VERSION) the version checks read 0.151.0 / 276, renewed on purpose; un151 takes the 0.151.0 edits out first.
+// FILE VERSION 0.151.0 (23 Dec 2026): (BEATS) the assets check allows the new folder light, renewed on purpose.
 //   B150SLEEP (M1 credit shown as light, N placement / cache / fallback fixes, night rule 18, rest rule 8), B150RHYTHM (R1 ShapeGate by reading length,
 //   R2 keep-holding prompt, E1 early beats typed on shape-only grade D, E2 'type unclear'), B150SIX (X1 six-lead QRS edges at KQ 0.06, X2-X5), B150UI (U1-U6), B150TEXT (T reference ranges and wording,
 //   plus the three six-lead texts NORMSECG P2-6 / P2-7 / P2-8 added at the merge), the analysis tag 0.150.0 (V) and
@@ -140,8 +143,10 @@ public final class Build150Test {
         for (String[] f : BASE_149) T.ok(f[0] + ": in the merge map", tagsOf(MAIN_TAGS, f[0]) != null);
         for (String[] f : BASE_149_TESTS) T.ok("test " + f[0] + ": in the merge map", tagsOf(TEST_TAGS, f[0]) != null);
         String bg = T.text("app/build.gradle");
-        { List<String> g = new ArrayList<>(); for (String l : bg.split("\n", -1)) if (!l.startsWith("// 0.150.0 (versionCode 275): ")) g.add(l);
-          String g0 = String.join("\n", g).replace("targetSdk 34; versionCode 275", "targetSdk 34; versionCode 274").replace("'0.150.0-pro", "'0.149.0-pro");
+        // was: { List<String> g = new ArrayList<>(); for (String l : bg.split("\n", -1)) if (!l.startsWith("// 0.150.0 (versionCode 275): ")) g.add(l);      // 0.151.0 VERSION (was)
+        { List<String> g = new ArrayList<>(); for (String l : bg.split("\n", -1)) if (!l.startsWith("// 0.150.0 (versionCode 275): ") && !l.startsWith("// 0.151.0 (versionCode 276): ")) g.add(l);      // 0.151.0 VERSION: renewed on purpose
+          // was: String g0 = String.join("\n", g).replace("targetSdk 34; versionCode 275", "targetSdk 34; versionCode 274").replace("'0.150.0-pro", "'0.149.0-pro");      // 0.151.0 VERSION (was)
+          String g0 = String.join("\n", g).replace("targetSdk 34; versionCode 276", "targetSdk 34; versionCode 274").replace("'0.151.0-pro", "'0.149.0-pro");      // 0.151.0 VERSION: renewed on purpose
           T.eq("build.gradle without the 0.150.0 history line, the version lines put back = git c524abf", GRADLE_0149, sha(g0)); }
         T.eq("golden.txt unchanged (0.150.0 moves no golden value)", GOLDEN_0149, UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(T.repo(TSRC + "golden.txt").toPath())));
         { String ng = T.text(TSRC + "night_golden.txt"); List<String> o = new ArrayList<>(); int moved = 0;
@@ -173,25 +178,33 @@ public final class Build150Test {
         String man = T.text("app/src/main/AndroidManifest.xml");
         T.ok("AndroidManifest: no INTERNET permission, no 0.150.0 line", !man.contains("android.permission.INTERNET") && !man.contains("0.150.0"));
         { java.io.File as = T.repo(Build149Test.ASSET); T.ok("STAGER2's model file unchanged (484,263 B, SHA-256 6d40e33e...)", as.length() == 484263L && Build149Test.ASSET_SHA.equals(UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(as.toPath())))); }
-        { java.io.File[] all = T.repo("app/src/main/assets").listFiles(); int n = all == null ? -1 : all.length; T.ok("assets: only stager2_final.json (" + n + " file(s))", n == 1 && all[0].getName().equals("stager2_final.json")); }
+        // was: { java.io.File[] all = T.repo("app/src/main/assets").listFiles(); int n = all == null ? -1 : all.length; T.ok("assets: only stager2_final.json (" + n + " file(s))", n == 1 && all[0].getName().equals("stager2_final.json")); }      // 0.151.0 LIGHT (was)
+        { java.io.File[] all = T.repo("app/src/main/assets").listFiles(); java.util.Set<String> n = new java.util.TreeSet<>(); if (all != null) for (java.io.File x : all) n.add(x.getName()); T.eq("assets: the sleep model 0.151.0's light pages and self-check pack", "[af200.mgpack, af200_ref.tsv, light, stager2_final.json]", n.toString()); }      // 0.151.0 LIGHT: renewed on purpose, one folder and two files added (LIGHT, MGLAB)
         // (5) the drops
         T.ok("B1 dropped: no stager2b_a.json asset, no Stager2BNight.java, Stager2.java = git c524abf", !T.repo("app/src/main/assets/stager2b_a.json").exists() && !T.repo(SRC + "Stager2BNight.java").exists()
                 && STAGER2_0149.equals(UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(T.repo(SRC + "Stager2.java").toPath()))));
-        T.eq("D1 dropped (coordinator: 2 new AF-like on normal records in one half on ALGOAF's sets): EcgR16Analyzer.java = git c524abf (SHA-256), no Beat150Test", ANALYZER_0149, UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(T.repo(SRC + "EcgR16Analyzer.java").toPath())));
+        // was: T.eq("D1 dropped (coordinator: 2 new AF-like on normal records in one half on ALGOAF's sets): EcgR16Analyzer.java = git c524abf (SHA-256), no Beat150Test", ANALYZER_0149, UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(T.repo(SRC + "EcgR16Analyzer.java").toPath())));      // 0.151.0 HRFIX (was)
+        T.eq("D1 dropped (coordinator: 2 new AF-like on normal records in one half on ALGOAF's sets): EcgR16Analyzer.java = git c524abf (SHA-256), no Beat150Test", ANALYZER_0149, UpdateCheckTest.sha(UpdateCheckTest.un151(T.text(SRC + "EcgR16Analyzer.java")).getBytes(java.nio.charset.StandardCharsets.UTF_8)));      // 0.151.0 HRFIX
         T.ok("D1 dropped: no Beat150Test.java", !T.repo(TSRC + "Beat150Test.java").exists());
         T.eq("D2 dropped: Live500.java = git c524abf (SHA-256)", LIVE500_0149, UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(T.repo(SRC + "Live500.java").toPath())));
         for (String f : NEW_TESTS) T.ok("suite " + f + " present", T.repo(TSRC + f).isFile());
         // (6) the analysis tag
         T.ok("analysis tag (ecg-ver) 0.150.0: early-beat typing E1 / E2 and the six-lead QRS edges X1 (new readings carry it; stored reports are not rewritten); still the 0.116.0 HRV method for Baseline",
-                "0.150.0".equals(EcgReport.BUILD) && Baseline.atLeast(EcgReport.BUILD, "0.116.0") && Baseline.atLeast(EcgReport.BUILD, "0.149.0"));
+                // was: "0.150.0".equals(EcgReport.BUILD) && Baseline.atLeast(EcgReport.BUILD, "0.116.0") && Baseline.atLeast(EcgReport.BUILD, "0.149.0"));      // 0.151.0 HRFIX (was)
+                "0.151.0".equals(EcgReport.BUILD) && Baseline.atLeast(EcgReport.BUILD, "0.116.0") && Baseline.atLeast(EcgReport.BUILD, "0.149.0"));      // 0.151.0 HRFIX: renewed on purpose: the analysis tag 0.151.0 (heart-rate guards)
         // (7) version
-        T.ok("version 0.150.0, code 275, four names", bg.contains("versionCode 275") && bg.contains("'0.150.0-pro'") && bg.contains("'0.150.0-pro-B'") && bg.contains("'0.150.0-pro-C'") && bg.contains("'0.150.0-pro-H'"));
+        // was: T.ok("version 0.150.0, code 275, four names", bg.contains("versionCode 275") && bg.contains("'0.150.0-pro'") && bg.contains("'0.150.0-pro-B'") && bg.contains("'0.150.0-pro-C'") && bg.contains("'0.150.0-pro-H'"));      // 0.151.0 VERSION (was)
+        T.ok("version 0.151.0, code 276, four names", bg.contains("versionCode 276") && bg.contains("'0.151.0-pro'") && bg.contains("'0.151.0-pro-B'") && bg.contains("'0.151.0-pro-C'") && bg.contains("'0.151.0-pro-H'"));      // 0.151.0 VERSION: renewed on purpose
         { String vn = "", vc = ""; for (String l : bg.split("\n")) { if (l.trim().startsWith("versionName copyH ?")) vn = l; if (l.contains("targetSdk 34; versionCode")) vc = l; }
-          T.ok("defaultConfig: the versionName line holds only 0.150.0 and the versionCode line 275", vn.contains("'0.150.0-pro'") && !vn.contains("0.149.0") && vc.trim().endsWith("versionCode 275")); }
+          // was: T.ok("defaultConfig: the versionName line holds only 0.150.0 and the versionCode line 275", vn.contains("'0.150.0-pro'") && !vn.contains("0.149.0") && vc.trim().endsWith("versionCode 275")); }      // 0.151.0 VERSION (was)
+          T.ok("defaultConfig: the versionName line holds only 0.151.0 and the versionCode line 276", vn.contains("'0.151.0-pro'") && !vn.contains("0.150.0") && vc.trim().endsWith("versionCode 276")); }      // 0.151.0 VERSION: renewed on purpose
         String h149 = "// 0.14" + "9.0 (versionCode 274): ";      // (spelt in two parts: Build149Test checks that every test file holding the 0.149.0 tag text is in its tables)
-        T.ok("history: the 0.150.0 line first, the 0.149.0 line under it", bg.indexOf("\n// 0.150.0 (versionCode 275): ") > 0 && bg.indexOf("// 0.150.0 (versionCode 275): ") < bg.indexOf(h149)
-                && bg.indexOf("// 0.150.0 (versionCode 275): ") == bg.indexOf("// 0."));
-        String hl = bg.substring(bg.indexOf("// 0.150.0 (versionCode 275): "), bg.indexOf('\n', bg.indexOf("// 0.150.0 (versionCode 275): ")));
+        // was: T.ok("history: the 0.150.0 line first, the 0.149.0 line under it", bg.indexOf("\n// 0.150.0 (versionCode 275): ") > 0 && bg.indexOf("// 0.150.0 (versionCode 275): ") < bg.indexOf(h149)      // 0.151.0 VERSION (was)
+        T.ok("history: the 0.150.0 line first, the 0.149.0 line under it", bg.indexOf("\n// 0.150.0 (versionCode 275): ") > 0 && bg.indexOf("// 0.150.0 (versionCode 275): ") < bg.indexOf(h149)      // 0.151.0 VERSION: renewed on purpose
+                // was: && bg.indexOf("// 0.150.0 (versionCode 275): ") == bg.indexOf("// 0."));      // 0.151.0 VERSION (was)
+                && bg.indexOf("// 0.150.0 (versionCode 275): ") > bg.indexOf("// 0.151.0 (versionCode 276): ") && bg.indexOf("// 0.151.0 (versionCode 276): ") == bg.indexOf("// 0."));      // 0.151.0 VERSION: renewed on purpose
+        // was: String hl = bg.substring(bg.indexOf("// 0.150.0 (versionCode 275): "), bg.indexOf('\n', bg.indexOf("// 0.150.0 (versionCode 275): ")));      // 0.151.0 VERSION (was)
+        String hl = bg.substring(bg.indexOf("// 0.150.0 (versionCode 275): "), bg.indexOf('\n', bg.indexOf("// 0.150.0 (versionCode 275): ")));      // 0.151.0 VERSION: renewed on purpose
         for (String w : HISTORY_WORDS) T.ok("history line names: " + w, hl.contains(w));
         System.exit(T.done());
     }

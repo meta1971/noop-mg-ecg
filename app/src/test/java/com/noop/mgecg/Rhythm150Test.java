@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.150.0 (22 Dec 2026): (R1, R2, E1, E2) NEW. The guards of the rhythm and early-beat items of build 0.150.0 (agent B150RHYTHM, branch b150r over b149 c524abf):
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) the early-beat tile and tag are a dash on a guarded reading too, renewed on purpose.
 //   (1) un150 unit cases; (2) STRIP-BACK: every file these items touch, main and test, with its 0.150.0 lines out (UpdateCheckTest.un150) = git c524abf byte for byte (SHA-256); (3) FILE VERSION
 //   0.150.0 headers; (4) the tags R1 / R2 / E1 / E2 sit only in the files named here, their lines send nothing to the strap, use no network, write no table, ask no permission, and the ECG analysis
 //   (EcgR16Analyzer: beats, heart rate, HRV, grade inputs) carries none of them; (5) R1: ShapeGate's scaled share rule on synthetic correlations (every length 20-129, every odd count), the live
@@ -171,8 +172,10 @@ public final class Rhythm150Test {
         String erc = Build149Test.noComments(T.text(SRC + "EcgReport.java"));
         T.ok("E1: wired: checkEarly148, the section gate (+ the sentence on D), the word guard; the tile count stays a dash on D (usableReading) and ecg-early stays '-'", erc.contains("r.notHeart == null && (grade(r).letter != 'D' || poorFromShapes150(r))) r.early148 = EarlyType.check(strip.mv, r.rrMs, r.rrTimeS, r.timing.early, r.usableSeconds);")
                 && erc.contains("(g.letter != 'D' || poorFromShapes150(r))) b.append(why(\"Early beats on this reading\", EarlyType.line(r.early148) + (g.letter == 'D' ? EARLY_ON_D150 : \"\")));")
-                && erc.contains("        if (grade(r).letter == 'D' && poorFromShapes150(r)) return d;") && erc.contains("b.append(tile(\"Early beats\", usableReading ? String.valueOf(r.early148 == null ? r.early : r.early - r.early148.notEarly) : \"&ndash;\"")
-                && erc.contains(".append(usableReading ? String.valueOf(r.early) : \"-\").append(\"\\\">\")"));
+                // was: && erc.contains("        if (grade(r).letter == 'D' && poorFromShapes150(r)) return d;") && erc.contains("b.append(tile(\"Early beats\", usableReading ? String.valueOf(r.early148 == null ? r.early : r.early - r.early148.notEarly) : \"&ndash;\"")      // 0.151.0 HRFIX (was)
+                && erc.contains("        if (grade(r).letter == 'D' && poorFromShapes150(r)) return d;") && erc.contains("b.append(tile(\"Early beats\", usableReading && r.hrGuard == null ? String.valueOf(r.early148 == null ? r.early : r.early - r.early148.notEarly) : \"&ndash;\"")      // 0.151.0 HRFIX
+                // was: && erc.contains(".append(usableReading ? String.valueOf(r.early) : \"-\").append(\"\\\">\")"));      // 0.151.0 HRFIX (was)
+                && erc.contains(".append(usableReading && r.hrGuard == null ? String.valueOf(r.early) : \"-\").append(\"\\\">\")"));      // 0.151.0 HRFIX
     }
 
     // ------------------------------------------------------------------ E2

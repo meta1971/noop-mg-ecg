@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.150.0 (22 Dec 2026): (M1, N) NEW. The guards of B150SLEEP's part of build 0.150.0 (on 0.149.0, b149 c524abf): (1) un150 unit cases; (2) STRIP-BACK: every file B150SLEEP
+// FILE VERSION 0.151.0 (23 Dec 2026): (VERSION) the version checks read 0.151.0 / 276, renewed on purpose; un151 takes the 0.151.0 edits out first.
 //   touches, main and test, with its 0.150.0 lines out (UpdateCheckTest.un150) = git c524abf byte for byte (SHA-256); night_golden.txt with rule 17 / 7 put back = c524abf; stager2_final.json unchanged;
 //   (3) FILE VERSION 0.150.0 headers; (4) every 0.150.0 tag is M1, N or VERSION; the 0.150.0 lines send nothing to the strap, use no network, write no table, ask no permission; (5) night rule 18 /
 //   rest rule 8; (6) M1 the sleep-start credit shown as light on synthetic nights (only the stage split moves); B1 DROPPED (it failed its gate: wav2sleep-light epochs shown as REM went up on his
@@ -87,7 +88,8 @@ public final class Sleep150Test {
           T.eq("night_golden.txt with rules 17 / 7 put back = git c524abf (only the two rule lines moved)", NIGHT_GOLDEN_0149, sha(ng.replaceFirst("rule.NIGHT_RULE = 18\nrule.REST_RULE = 8\n", "rule.NIGHT_RULE = 17\nrule.REST_RULE = 7\n"))); }
         T.eq("stager2_final.json unchanged (STAGER2 on strap-only nights)", ASSET_F_SHA, UpdateCheckTest.sha(java.nio.file.Files.readAllBytes(T.repo(ASSET_F).toPath())));
         // INTEGRATE150: the integrator has bumped the version; was: build.gradle holds no 0.150.0 at all
-        { String bg = T.text("app/build.gradle"); int n = 0; for (String l : bg.split("\n")) if (l.contains("0.150.0") && !l.startsWith("// 0.150.0 (versionCode 275): ") && !l.trim().startsWith("versionName copyH ? '0.150.0-pro-H'")) n++;
+        // was: { String bg = T.text("app/build.gradle"); int n = 0; for (String l : bg.split("\n")) if (l.contains("0.150.0") && !l.startsWith("// 0.150.0 (versionCode 275): ") && !l.trim().startsWith("versionName copyH ? '0.150.0-pro-H'")) n++;      // 0.151.0 VERSION (was)
+        { String bg = T.text("app/build.gradle"); int n = 0; for (String l : bg.split("\n")) if (l.contains("0.150.0") && !l.startsWith("// 0.150.0 (versionCode 275): ") && !l.startsWith("// 0.151.0 (versionCode 276): ") && !l.trim().startsWith("versionName copyH ? '0.151.0-pro-H'")) n++;      // 0.151.0 VERSION: renewed on purpose
           T.ok("build.gradle untouched by B150SLEEP (0.150.0 only in the integrator's history line and versionName line; Build150Test strips them back to c524abf)", n == 0); }
         // (3) headers
         for (String[] f : BASE_149) T.ok(f[0] + ": FILE VERSION 0.150.0 header", ("\n" + T.text(SRC + f[0])).contains("\n// FILE VERSION 0.150.0 (22 Dec 2026): ("));

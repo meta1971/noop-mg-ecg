@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.149.0 (21 Dec 2026): (Q) NEW. Wave boundaries (agent ECGDELIN options 1 + 2) on synthetic beats: (1) a P wave after a T-P baseline drift: the 0.148.0 12 % walk
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) the analysis tag EcgReport.BUILD is 0.151.0 (heart-rate guards), renewed on purpose.
 //   (copied here as old12) runs back into the drift, SixWave's slope walk (EcgSegments.fid, report path) stops at the P wave; the live path (s1 false) keeps the 12 % walk; pEdge / pPresent
 //   unchanged. (2) a low T wave followed by the next beat's tall P (RR 640 ms): the 0.148.0 tangent search (copied here as oldTEnd) took the next P's down-slope as the T end; with the
 //   200 ms cap W1Port.n2 and EcgSegments.fid end at the T wave. (3) a tangent that runs more than 120 ms (T on a raised level) is refused (NaN, why named) in W1Port and on the report path
@@ -223,7 +224,8 @@ public final class WaveBounds149Test {
                 && qc.range.contains("Which of the two is closer to a hospital 12-lead ECG is not known") && EcgOpinion.QTC_CHEST147.contains("Which of the two is closer to a hospital 12-lead ECG is not known")
                 && !qc.range.contains("15 to 26") && !EcgOpinion.QTC_CHEST147.contains("15 to 26") && !MetricMeaning.qtcFor(true).range.contains("15 to 26"));
         // was: T.eq("Q4: the analysis tag (ecg-ver) marks the new wave-boundary method", "0.149.0", EcgReport.BUILD);      // 0.150.0 V (was)
-        T.eq("Q4: the analysis tag (ecg-ver) marks the new wave-boundary method (0.149.0; 0.150.0 since E1 / E2 / X1)", "0.150.0", EcgReport.BUILD);      // 0.150.0 V: renewed on purpose: the analysis tag 0.150.0
+        // was: T.eq("Q4: the analysis tag (ecg-ver) marks the new wave-boundary method (0.149.0; 0.150.0 since E1 / E2 / X1)", "0.150.0", EcgReport.BUILD);      // 0.150.0 V: renewed on purpose: the analysis tag 0.150.0      // 0.151.0 HRFIX (was)
+        T.eq("Q4: the analysis tag (ecg-ver) marks the new wave-boundary method (0.149.0; 0.150.0 since E1 / E2 / X1)", "0.151.0", EcgReport.BUILD);      // 0.150.0 V: renewed on purpose: the analysis tag 0.150.0      // 0.151.0 HRFIX: renewed on purpose: the analysis tag 0.151.0 (heart-rate guards)
         T.ok("Q4: still counts as the 0.116.0 HRV method for Baseline", Baseline.atLeast(EcgReport.BUILD, "0.116.0"));
         T.ok("the caps are SixWave.tEnd's own limits (200 ms = 100 samples, 120 ms)", W1Port.TEND_SEARCH_N * W1Port.DT == 200.0 && W1Port.TEND_MAX_EXTRAP_MS == SixWave.MAX_EXTRAP_MS);
 

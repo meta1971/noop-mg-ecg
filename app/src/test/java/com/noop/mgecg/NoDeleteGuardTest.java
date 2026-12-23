@@ -1,6 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (CHEST) NightChestCard's one cache writer named with its reason.
+// FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) four entries for the light pages: their files in the app's cache folder and the note of a failed drawing. No file of his is touched.
+// FILE VERSION 0.151.0 (23 Dec 2026): (MGLAB) MglRun listed: one rename and one temporary file, both of the self-check's own result file.
 // FILE VERSION 0.147.0 (19 Dec 2026): (E1) ExportAll.java listed: one delete, its own failed export-everything zip.
+// FILE VERSION 0.151.0 (23 Dec 2026): (BEATS) LightBeats.java listed: one writer, its own cache of derived numbers.
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +28,8 @@ public final class NoDeleteGuardTest {
 
     /** Every file with '.delete(' in its code (comments and strings left out), how many, and why each is not a loss of his data. */
     static final String[][] ALLOWED = {
+        { "LightBuild.java", "2", "sweep: the page files of earlier openings in the app's own cache folder (cacheDir/light), worked out again at every opening" },      // 0.151.0 LIGHT
+        { "LightGate.java", "1", "drew: its own small note that this phone could not draw a light page" },      // 0.151.0 LIGHT
         { "SafeKeep.java", "8", "only in its six drop* methods: (a) an original after its zip AND the zip's copy in Download/MGbackup/archive read back with the same size and CRC32 and it did not change; (b) its loose copy in Download/MGbackup/files (same check); (c) an app archive zip after every file in it is back and checked (the outside copy stays); (d) own temporary or unfinished files; (e) own unfinished outside copy; (f) weekly zips (MG_weekly_full_ only) older than the newest, after the new one passed KeepRules.weeklyChecked (byte for byte): a newer full zip is a superset (the database keeps every row, files are only added or packed, archive zips are inside it and in Download/MGbackup/archive)" },
         { "XrefData.java", "2", "atomic write of its own cache file xref_cache.bin: the temporary file after a failed write or a failed rename (no data file)" },
         { "ArchiveRead.java", "1", "dropTemp: an export's unpacked copy, an unfinished .part, a new zip that failed its check while every original is still in place" },
@@ -57,6 +63,7 @@ public final class NoDeleteGuardTest {
 
     /** Review S (7): renameTo call sites, and why none renames onto a file of his data that is there. */
     static final String[][] RENAMES = {
+        { "LightBuild.java", "1", "a page file just written in the app's own cache folder, onto its name in a folder made for this opening" },      // 0.151.0 LIGHT
         { "ArchiveRead.java", "3", "onto a name that is not there only (checked first): an unpacked file, a new zip, a report set aside (asideTarget)" },
         { "StorageScreen.java", "4", "restore: a zip file onto a name that is not there (else beside in restored/); an added archive zip onto a name that is not there; the database and each setting renamed over the live one only after the checked snapshot of both" },
         { "BaselineStore.java", "2", "atomic write: its own new version replaces the old one whole" }, { "BpCapture.java", "1", "atomic write: its own new version replaces the old one whole" },
@@ -64,9 +71,11 @@ public final class NoDeleteGuardTest {
         { "LabLink.java", "1", "atomic write of a lab link file" }, { "LeadStore.java", "2", "atomic writes of a lead packet and its index" },
         { "NightHrvCard.java", "2", "atomic write of its own night table" }, { "ReportRebuild.java", "1", "atomic write: the rebuilt report replaces the old one whole" },
         { "XrefData.java", "1", "atomic write of its own cache file" },
+        { "MglRun.java", "1", "the self-check's own result file in files/selfcheck, rewritten whole with the answers it already holds (public recordings, none of his data)" },      // 0.151.0 MGLAB
     };
     /** Review S (7): writers that start a file from empty (FileOutputStream / FileWriter without append, Files.write), and why none empties a file of his data. */
     static final String[][] WRITERS = {
+        { "LightBuild.java", "1", "a page file in the app's own cache folder (derived, worked out again at every opening)" },      // 0.151.0 LIGHT
         { "ActivityStore.java", "1", "exportDay's own CSV in Download/MGactivity before Android 10 (a copy)" },
         { "AfeReadProbe.java", "1", "its probe result file, written whole from the probe (derived)" },
         { "AnrTrace.java", "2", "diagnostics: a copied ANR trace and its text" },
@@ -87,7 +96,9 @@ public final class NoDeleteGuardTest {
         { "InReadingProbe.java", "1", "its probe result file, written whole from the probe (derived)" },
         { "LabLink.java", "1", "atomic write: its temporary file" },
         { "LeadStore.java", "2", "atomic writes: temporary files" },
+        { "LightBeats.java", "1", "its own small cache of worked-out pulse times in the cache folder (derived)" },      // 0.151.0 BEATS
         { "MainActivity.java", "4", "capture code (FROZEN): new dated files (reconstructed waveforms, labrador_snapshot_<stamp>) and the reading's strip picture, drawn again from the reading" },
+        { "NightChestCard.java", "1", "night_chest_<bed>.txt: one night's chest-belt numbers, worked out again from the recording (derived; the recording stays)" },      // 0.151.0 CHEST: renewed on purpose
         { "NightHrvCard.java", "1", "atomic write: its temporary file" },
         { "OpcodeReadProbe.java", "1", "its probe result file, written whole from the probe (derived)" },
         { "OutfitData.java", "1", "the font file in the cache" },
@@ -102,6 +113,7 @@ public final class NoDeleteGuardTest {
         { "SummaryExport.java", "1", "its own export file in Download before Android 10 (a copy)" },
         { "TermuxBridge.java", "2", "hand-off copies in Download, and a new dated aladin_<stamp>.txt result" },
         { "XrefData.java", "1", "atomic write: its cache's temporary file" },
+        { "MglRun.java", "1", "the .part of the self-check's own result file (public recordings, none of his data)" },      // 0.151.0 MGLAB
     };
     /** Review S (7): SQL 'DELETE FROM' in the code's strings, and why none removes his data. */
     static final String[][] SQL_DELETES = {
