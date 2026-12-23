@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) a reading HrGuards stopped says so in amber. (SAFELINE) a reading whose rhythm was not judged is never a green card.
 // FILE VERSION 0.147.0 (19 Dec 2026): (S6) R height clause: rises with hours awake, not contact. (PR) a short PR on the wrist lead alone is not amber: the colour follows your usual and the clause says why (lead I = chest strap, lead III 30-50 ms longer; Reading.wristLead147). (TN) strap, not band.
 // FILE VERSION 0.122.0 (7 Dec 2026): (REV122) the clause gives QTc's offset as 8.3 ms (it said 8, so 'QTc 441 ... compared as 450' read as a wrong sum).
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E, audit AUD-ECG 3): PR, QRS and QTc are compared with the adult range as value + MetricMeaning.leadOffset (lead I reads shorter than a 12-lead;
@@ -84,6 +85,7 @@ final class ReadingSummary {
         double prMs = Double.NaN, qrsMs = Double.NaN, qtcMs = Double.NaN;
         /** Why the intervals were not given, in plain words (e.g. the QT gate), or null. */
         String intervalsWhy;
+        String guard151;      // 0.151.0 HRFIX: HrGuards' words when the beats could not be counted safely; null = none
         boolean female;
         boolean wristLead147 = true;      // 0.147.0 PR: the reading is lead I on the wrist (the usual way; EcgReport sets it from the reading's lead class)
     }
@@ -259,7 +261,8 @@ final class ReadingSummary {
             case AF_LIKE: rl.colour = RED; rs = "beat timing that was irregular in the way it is in atrial fibrillation (this screen reads timing only and cannot say what it is)"; break;
             // was: case MIXED: rl.colour = AMBER; rs = "a mixed rhythm result: the app's beat timing was regular, but the band's own check saw a pattern like atrial fibrillation, so take it again"; break;      // 0.147.0 TN (was)
             case MIXED: rl.colour = AMBER; rs = "a mixed rhythm result: the app's beat timing was regular, but the strap's own check saw a pattern like atrial fibrillation, so take it again"; break;      // 0.147.0 TN: strap, not band
-            default: rl.colour = GREY; rs = "too few clean beats in a row to judge the rhythm"; break;
+            // was: default: rl.colour = GREY; rs = "too few clean beats in a row to judge the rhythm"; break;      // 0.151.0 HRFIX (was)
+            default: rl.colour = r.guard151 != null ? AMBER : GREY; rs = r.guard151 != null ? "a rhythm that was not judged, for the reason given next" : "too few clean beats in a row to judge the rhythm"; break;      // 0.151.0 HRFIX
         }
         rl.clause = rs; rl.text = cap(rs) + ".";
         if (rl.colour == RED) rl.text = "Take the reading again first. " + rl.text + " " + MetricMeaning.get(MetricMeaning.RHYTHM).doctor;
@@ -298,6 +301,7 @@ final class ReadingSummary {
         res.lines.add(hl); res.lines.add(vl); res.lines.add(rhl); res.lines.add(pl); res.lines.add(ql); res.lines.add(tl);
 
         for (Line l : res.lines) if (!COLOUR_EXEMPT.contains(l.id)) res.colour = Math.max(res.colour, l.colour);      // the card colour is the heart's
+        if (r.rhythm == NOT_JUDGED && res.colour == GREEN) res.colour = GREY;      // 0.151.0 SAFELINE: a reading whose rhythm was not judged is never a green card
         Line conf = null; boolean single = false;
         for (Line l : new Line[] { pl, ql, tl, hl }) { if (l.confirmed && conf == null) conf = l; if (l.single) single = true; }      // review: heart rate confirms like the intervals
         res.confirmed = conf != null;
@@ -308,6 +312,7 @@ final class ReadingSummary {
         if (res.confirmed) { res.lead = 0; add(res, confirmedSentence(conf.id.equals(MetricMeaning.QTC) ? mQtc : MetricMeaning.get(conf.id), conf), GREY); }
         else if (res.repeatFirst) { res.lead = 0; add(res, REPEAT_FIRST, GREY); }
         add(res, "A " + q + ", with " + rs + noisy + ".", rl.colour == GREEN ? GREY : rl.colour);      // a regular rhythm does not make this the first heart sentence
+        if (r.guard151 != null) add(res, r.guard151, AMBER);      // 0.151.0 HRFIX
         String hrS = cap(hl.clause) + (hl.adult >= AD_EDGE_LO ? ". " + why(mHr, hl) : "");
         String hrvS = cap(vl.clause) + (vl.own == OWN_NONE && !Double.isNaN(vl.value) ? "; " + mHrv.noRange : "");
         if (res.lead >= 0) add(res, trimDot(hrS) + "; " + lower(hrvS) + ".", Math.max(hl.colour, vl.colour));

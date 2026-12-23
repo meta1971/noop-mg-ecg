@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST) labRun(): the Scale lab's Wire check or Cell steps started from 'Runs to do' on this page's own scale-lab sheet.
+// FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) one line under a result that gives no answer (the result card, the latest reading).
 // FILE VERSION 0.148.0 (21 Dec 2026): (C) the result card adds the cool-down hint (StrapWords.COOL_DOWN) after three failed tries in 15 minutes.
 // FILE VERSION 0.147.0 (19 Dec 2026): (TS) the stand-test card carries 'If you feel dizzy or faint when you stand, sit or lie down at once.'. (T6) the no-verdict line gives the one verdict-time figure (StrapVerdict.VERDICT_TIME: any lead-off sample restarts the count).
 // FILE VERSION 0.147.0 (19 Dec 2026): (S10) the live status line keeps the strap's verdict latched at its verdict record (Live500.verdictCode / verdictHr / verdictMask) after a later contact break (38 of 562 sessions lost contact after the verdict; the line went back to 'analysing'). (S12) the 'Ends when enough' rule does not wait 30 s for an HRV after an unreadable verdict (result 2: its verdict record always holds 65535, 93 of 93).
@@ -201,6 +203,9 @@ final class EcgPage {
         try { if (running) return false; if (sim == null) sim = new SimLabSheet(this, a); return sim.startBattery(st, d, planMs, thisPhonePlays); } catch (Throwable e) { fail("battery start", e); return false; }
     }
     // 0.146.0 GLUE end
+    // 0.151.0 TESTLIST begin
+    void labRun(char m) { try { if (running) return; initTts(); if (sim == null) sim = new SimLabSheet(this, a); sim.run151(m); } catch (Throwable e) { fail("scale lab run", e); } }
+    // 0.151.0 TESTLIST end
     void simCue(String s) { try { if (cueView == null) return; cuePill.setVisibility(View.VISIBLE); fitLines(cueView, s, 15f, cueLines); cueView.setText(s); } catch (Throwable ignored) { } }
     /** 0.127.0: the held-level run's cue: the first line (READ 5 in 3 s) about twice the size of the second. */
     void simCueBig(String big, String small) {
@@ -1246,12 +1251,14 @@ final class EcgPage {
             latestFile = r.file; latestStart = ProReportMaker.unixOf(r.file);
             lastHr = "-".equals(r.hr) ? "" : r.hr;
             if (mode != REST) return;
-            stTitle.setText("Latest reading  \u00b7  " + r.dateText); stSub.setText(r.summary());
+            // was: stTitle.setText("Latest reading  \u00b7  " + r.dateText); stSub.setText(r.summary());      // 0.151.0 SAFELINE (was)
+            final String nc = SafeWords151.under(r.rhythm); final String sum = r.summary() + (nc.isEmpty() ? "" : "\n" + nc); stTitle.setText("Latest reading  \u00b7  " + r.dateText); stSub.setText(sum);      // 0.151.0 SAFELINE
             try {      // 0.117.0 (F2 / F3): the report's own summary colour and first heart sentence (reports from 0.117.0 on)
                 String[] lm = MeaningBridge.latest(NewLookActivity.readHead(r.file, 12000));
                 if (lm != null && lm.length >= 2 && lm[1] != null && !lm[1].isEmpty()) {
                     int dc = "green".equals(lm[0]) ? GREEN : "amber".equals(lm[0]) ? GOLD : "red".equals(lm[0]) ? ROSE : MUT;
-                    android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(r.summary()).append("\n");
+                    // was: android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(r.summary()).append("\n");      // 0.151.0 SAFELINE (was)
+                    android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(sum).append("\n");      // 0.151.0 SAFELINE
                     int s0 = sb.length(); sb.append("\u25cf  "); sb.setSpan(new android.text.style.ForegroundColorSpan(dc), s0, sb.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     sb.append(lm[1]); stSub.setText(sb);
                 }
@@ -1876,6 +1883,7 @@ final class EcgPage {
             if (resF) { String why = StrapDecode.verdictWhy(vc, ls.verdictMask); if (!why.isEmpty()) t.append(t.length() > 0 ? "\n" : "").append(why); }      // 0.109.0 (X7-7a): result 2 explained in words (Simple mode: Labels.strapCheck says it)
             { String pc = Labels.poorContact(Live500.offSec, (int) Math.round(dur)); if (pc != null) t.append(t.length() > 0 ? "\n" : "").append(pc); }      // 0.117.0: fingers off for 10 % or more of the reading
             if ((vc == 2 || vc == 0) && StrapWords.coolDownNow(a, startSec, true)) t.append(t.length() > 0 ? "\n" : "").append(StrapWords.COOL_DOWN);      // 0.148.0 C: W11 cool-down after three failed tries in 15 min (from the saved history, read only)
+            { String nc = SafeWords151.underStrap(vc); if (!nc.isEmpty()) t.append(t.length() > 0 ? "\n" : "").append(nc); }      // 0.151.0 SAFELINE
             if (Live500.WEAK_CONTACT_LINE && Live500.contactWeak()) { int[] wc = Live500.weakContact(); t.append(t.length() > 0 ? "\n" : "").append(String.format(Locale.UK, "Contact weak in %d of %d s: press the fingertip flat on the sensor and keep it still (the strap's own quality drops in half of such seconds).", wc[1], wc[0])); }      // 0.109.0 (X7-11, X12 I6)
             String line1 = t.toString();
             stTitle.setText(verdict); stTitle.setTextColor(INK); stSub.setText(line1); stSub.setVisibility(line1.isEmpty() ? View.GONE : View.VISIBLE);

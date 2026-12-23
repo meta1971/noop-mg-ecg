@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) a reading HrGuards stopped gives no rate or gap from its beat marks.
 // FILE VERSION 0.117.0 (6 Dec 2026): caliper text: the scale tag is ScaleSetting.SCALE_TAG ("scale measured ±5 %", 0.114.0) in place of the stale "scale provisional". Text only.
 // FILE VERSION 0.101.0 (29 Nov 2026, later): a second row of tools: Caliper (two draggable lines: time, rate and the QT-style gap in ms, in mV and mm at the paper scale), Edit beats (tap to relabel or delete a beat, add a missed one; saved beside the report as <report>.beats, the raw and the report are untouched) and Edited HRV (the HRV of the beats as you left them, beside the automatic one), plus a 'PDF page' pill (ReadingPdf: the one-page report).
 // FILE VERSION 0.101.0 (29 Nov 2026): three tool buttons under the span chips: Gain (the live graph's setting: auto, 5, 10, 20, 40 mm/mV), Low-pass (off, 30, 20 Hz, run forward and backward so an R wave stays under its beat mark) and Speed (shows the paper speed in mm/s of the window on screen; a tap sets 25, then 50). A corner label reads the speed and gain as drawn. Display only: the stored trace is already 0.67 to 40 Hz and nothing is saved or analysed from these.
@@ -150,6 +151,7 @@ public class StripActivity extends Activity {
                 } catch (Throwable t) { err = UxKit.research(StripActivity.this) ? "Could not read the stored samples: " + t.getClass().getSimpleName() : "The stored samples could not be read; the report itself is safe."; }
                 final EcgR16Analyzer.Strip ss = s; final String ee = err;
                 final String editText = BeatEdits.read(editFile);
+                { String h151 = OwnBeat.readHead(report, 16000); view.noRate151 = h151 != null && OwnRange.meta(h151, "ecg-guard") != null; }      // 0.151.0 HRFIX
                 byte[] kk = null, mm = null; List<StripSegments.Win> ww = null;
                 try {
                     if (ss != null) {
@@ -556,6 +558,7 @@ public class StripActivity extends Activity {
         private EcgR16Analyzer.Strip s;
         private StripViewport vp;
         private int sel = -1;
+        volatile boolean noRate151;      // 0.151.0 HRFIX: the report shows no heart rate for this reading
         private double start0;
         private boolean flipped;
         private double[] shown;              // 0.101.0: the trace as drawn (s.mv, or s.mv through the display low-pass)
@@ -677,9 +680,11 @@ public class StripActivity extends Activity {
             double a = vp.t0, b = vp.t0 + vp.span;
             double[] st = StripViewport.stats(bt, FS, a, b);
             StringBuilder sb = new StringBuilder(StripViewport.clock(a) + " to " + StripViewport.clock(b) + "  ·  " + String.format(Locale.UK, "%.1f s", vp.span) + "  ·  " + (int) st[0] + (st[0] == 1 ? " beat" : " beats"));
-            if (!Double.isNaN(st[1])) sb.append(String.format(Locale.UK, "  ·  about %.0f bpm from the gaps (median gap %.0f ms)", st[1], st[2]));
+            // was: if (!Double.isNaN(st[1])) sb.append(String.format(Locale.UK, "  ·  about %.0f bpm from the gaps (median gap %.0f ms)", st[1], st[2]));      // 0.151.0 HRFIX (was)
+            if (noRate151) sb.append("  ·  rate not shown, see the report"); else if (!Double.isNaN(st[1])) sb.append(String.format(Locale.UK, "  ·  about %.0f bpm from the gaps (median gap %.0f ms)", st[1], st[2]));      // 0.151.0 HRFIX
             if (sel >= 0 && sel < bt.length) {
-                double rr = StripViewport.rrBefore(bt, sel, FS);
+                // was: double rr = StripViewport.rrBefore(bt, sel, FS);      // 0.151.0 HRFIX (was)
+                double rr = noRate151 ? Double.NaN : StripViewport.rrBefore(bt, sel, FS);      // 0.151.0 HRFIX
                 sb.append("\nBeat at ").append(StripViewport.clock(bt[sel] / FS)).append(btl[sel] == BeatEdits.N ? "" : " (" + BeatEdits.WORD[btl[sel]] + ")").append(Double.isNaN(rr) ? ": no usable gap before it" : String.format(Locale.UK, ": gap before it %.0f ms (%.0f bpm)", rr, 60000.0 / rr));
             }
             if (tapNote != null) sb.append("\n").append(tapNote);

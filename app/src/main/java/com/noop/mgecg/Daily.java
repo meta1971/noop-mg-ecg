@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (GUESS) tick() also runs GuessStore.tick (the sealed guess) on its thread.
 // FILE VERSION 0.128.0 (10 Dec 2026): the morning summary opens the Recovery page (the daily sphere; extra NavRules.EXTRA_RING); the strap-battery note opens Today as before. Request codes and flags unchanged.
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): the recovery line counts the nights Recovery v2 needs (TodayModel.recoveryNeeds).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-N1, AUD-TRENDS F9) the morning summary waits for the final wake: the night's end (its last 10-min sleep run) and then 20 minutes of
@@ -48,6 +49,7 @@ final class Daily {
                 try { morning(app); } catch (Throwable ignored) { }
                 try { battery(app); } catch (Throwable ignored) { }
                 try { AlertWatch.tick(app); } catch (Throwable ignored) { }      // 0.56.0: Heart Watch (night signs, heart rate at rest)
+                try { GuessStore.tick(app); } catch (Throwable ignored) { }      // 0.151.0 GUESS: seals the evening guess after 18:00, opens it in the morning
             }
         }, "daily").start();
     }

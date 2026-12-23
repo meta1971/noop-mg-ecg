@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.151.0 (23 Dec 2026): (H10MEMFIX) the H10 MEMORY BACKUP button also says what happened to a recording the belt could not hand over (recNote; read only). No Bluetooth line changed.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H: the strap logger button is hidden and toggleLogger() says 'This copy records the Polar H10 only.' (copyhaudit fix); the POLAR H10 section (START / STOP, accelerometer, memory backup) is untouched. A no-op in A, B and C.
 
 // 0.137.0 ACC begin (file header). The 0.137.0 change is insertions only: every line tagged '0.137.0 ACC' after '//' and every block between the begin / end lines (H10AccTest strips them and gets 0.135.0's file back byte for byte).
@@ -389,6 +390,7 @@ public class DayLogActivity extends Activity {
         h10Mode.setText(PolarH10.readingsOnlyPref(this) ? "H10 ECG FILES: ONLY DURING READINGS, R-R all day (tap for always)" : "H10 ECG FILES: ALWAYS, about 390 MB a day (tap for readings only)");
         h10Acc.setText(PolarH10.accPref(this) ? "H10 ACCELEROMETER: ON, x/y/z at 25 Hz beside the ECG files, about 4 MB an hour (tap for off; from the next START)" : "H10 ACCELEROMETER: OFF (tap for on; from the next START)");      // 0.137.0 ACC
         h10Rec.setText(PolarH10.recPref(this) ? "H10 MEMORY BACKUP: ON (fills gaps when the phone is away): the H10 records R-R to its own memory, fetched after a gap of 60 s or more and at STOP (tap for off; from the next START)" : "H10 MEMORY BACKUP: OFF (fills gaps when the phone is away; tap for on; from the next START)");      // 0.139.0 H10REC
+        { String n151 = PolarH10.recNote(this); if (!n151.isEmpty()) h10Rec.append("\n\n" + n151); }      // 0.151.0 H10MEMFIX: what happened to a recording the belt could not hand over, in plain words
         h10Preview.setText(prev ? "STOP PREVIEW" : (PolarH10.wanted ? "(recording)" : "H10 LIVE PREVIEW (nothing is saved)"));
         h10Preview.setEnabled(!(PolarH10.wanted && PolarH10.recordToFile));
         String hs = PolarH10.status();
@@ -1315,6 +1317,7 @@ final class PolarH10 {
     // while no new START came (!wanted) and the duty is still its own (recNeedFinish).
     static volatile boolean recOn = true;                  // the setting 'H10 memory backup' (prefs h10 / rec, default ON)
     static boolean recPref(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("rec", true); }
+    static String recNote(Context c) { try { String n = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(H10Rec.K_NOTE, ""); return n == null ? "" : n; } catch (Throwable t) { return ""; } }      // 0.151.0 H10MEMFIX
     static void setRec(Context c, boolean v) { c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("rec", v).apply(); recOn = v; }
     private static boolean recSession = false;             // the setting at START and a recording (not a preview): false = the 0.138.0 recorder exactly
     private static boolean recBegun = false;               // H10Rec.begin was called on this link

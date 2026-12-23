@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST) 'B   Cell steps' shows a big timer to the next switch with a buzz, a beep and a voice 5 s before it and at it, on the run's own clock (CellCue); run151() is the door of 'Runs to do' to Wire check and Cell steps. Switch times, length and analysis are unchanged.
 // FILE VERSION 0.146.0 (18 Dec 2026): (BATTERY) the ECG research battery: its row at the top of the chooser (copy A only; B / C / H none), battery readings (mode BatteryRunner.MODE 'K': startBattery, tick, finished hand over to BatteryRunner), the design played through playDirect from EcgDesigns (48 kHz, lead trim), C5: AudioTrack.getTimestamp polled every 100 ms while playDirect plays a reading (exact play stamps and the strap-clock mapping for BatteryScore), and the WAV fallback for battery readings when this phone has no wired / USB output (saved to Download/sim, the cue says play it on the rig phone). The D-G runs keep their behaviour.
 // FILE VERSION 0.127.0 (9 Dec 2026, review fixes L2): 'Use this K' is offered only when SimLadder.useBlock(result) allows it: never on a rail rung reading (note
 //   cellstep_rung; evidence for the gain only); the weekend runs' tick gets the reading's start (ScaleRunsSheet keeps it at the first tick).
@@ -191,6 +192,7 @@ final class SimLabSheet {
             int[] at = { 60, 120, 180, 240, 300, 360, 420 }; String[] what = { "switch ON", "switch OFF", "switch ON", "switch OFF", "switch ON", "switch OFF", "STOP" };
             String next = "STOP"; int nt = 420; for (int i = 0; i < at.length; i++) if (s < at[i]) { next = what[i]; nt = at[i]; break; }
             p.simCue(String.format(Locale.UK, "%d:%02d  ·  next: %s at %d:%02d  ·  keep still (the R2 meter reading in each minute is optional)", s / 60, s % 60, next, nt / 60, nt % 60));
+            CellCue.tick(p, a, s, readingStartMs);      // 0.151.0 TESTLIST: the big timer takes the line's place
         } else p.simCue(String.format(Locale.UK, "Floor: no source  ·  %d:%02d of 3:00", s / 60, s % 60));
         return elMs >= planMs;
     }
@@ -449,6 +451,10 @@ final class SimLabSheet {
         } }, "sim-rhythm-wav").start();
     }
 
+    // 0.151.0 TESTLIST begin
+    /** 'Runs to do': 'W' = Wire check, 'B' = Cell steps, started exactly as their rows start them. */
+    void run151(char m) { if (m == 'W') startWiring(); else if (m == 'B') start('B', 425_000L); }
+    // 0.151.0 TESTLIST end
     private void startWiring() {
         if (p.isRunning()) { a.toast("A reading is running."); return; }
         playGen++; if (mode == 'M') stopAudio();

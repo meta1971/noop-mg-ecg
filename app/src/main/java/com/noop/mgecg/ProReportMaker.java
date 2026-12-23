@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (H10AUTO) make: a lead run whose H10 was started by the run itself gets no extra H10 page (note lead_h10_auto), as when the switch was off for a run. One line.
+// FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) page 1 carries the safety line, or the warning of HrGuards (ecg-guard in the report head).
 // FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D1: page 1 of the Pro PDF gets the two labelled rhythm checks (RhythmStatement.twoChecks149 of the same statement).
 // FILE VERSION 0.148.0 (21 Dec 2026): (B) FIX ROUND S6 (REVIEW148C SHOULD-6): the history fallback of statementFor (reports without the ecg-strap meta) takes byte 27 first (StrapVerdict.categoryHr148), as the live screen, log and history do.
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP, review fix S 6) findH10 / findH10All also find H10 ECG files the nightly archive packed (H10Validation.packedH10*: unpacked, checked, into the cache).
@@ -95,10 +97,12 @@ final class ProReportMaker {
                     else {
                         try { r.tag = ReadingTag.forReading(dir, r.t0); ReadingFrames.Sets stored = ReadingFrames.collect(dir, r.t0 - 600, r.t0 + r.seconds); r.pat = ProDetect.pat(r, stored.r20); r.ex = ProDetect.exercise(r, stored.r18); r.opt = ProDetect.optics(stored.r20, r.t0, r.t0 + r.seconds); r.bcg = ProDetect.bcg(r, stored.r21); r.gates = ProDetect.gates(stored.r18, r.t0, r.t0 + r.seconds); } catch (Throwable ignored) { r.pat = null; }
                         H10Compare.Result h = null; File hf = findH10(dir, r.t0, r.seconds);
+                        if (hf != null && LeadH10Auto.noPage(dir, unixOf(html))) hf = null;      // 0.151.0 H10AUTO
                         if (hf != null) { try { h = H10Compare.compare(r, H10Compare.read(hf)); } catch (Throwable ignored) { h = null; } }
                         ProPdf.Info info = new ProPdf.Info(); info.when = PdfLayout.whenLocal((long) r.t0, TimeZone.getDefault()); info.fileName = html.getName();      // 0.117.0: local time and zone
                         try { info.lead = PdfLayout.leadShort(OnePage.position(dir, unixOf(html))); } catch (Throwable ignored) { }
                         try { info.rhythm = RhythmStatement.oneLine(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr)); } catch (Throwable ignored) { info.rhythm = ""; }
+                        try { info.safe151 = safe151(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr)); } catch (Throwable ignored) { info.safe151 = ""; }      // 0.151.0 SAFELINE
                         try { info.checks149 = RhythmStatement.twoChecks149(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr)); } catch (Throwable ignored) { info.checks149 = null; }      // 0.149.0 P: P1 (DOCREPORT D1): the two labelled checks for page 1
                         info.note = ProAnalysis.methodNote(r) + " Source files: " + bin.getName() + (hf != null ? ", " + hf.getName() : "") + ". App build " + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName + ".";
                         ProPdfAndroid pen = new ProPdfAndroid(); ProPdf.render(pen, r, h, info);
@@ -156,6 +160,14 @@ final class ProReportMaker {
         return RhythmStatement.of(inputFor(head, hist, code, mask, hr));
     }
 
+    // 0.151.0 SAFELINE begin
+    /** Page 1's first line: the guard's warning (this PDF measures the beats itself), or 'not an all-clear' when the rhythm was not judged; "" otherwise. */
+    static String safe151(RhythmStatement.Statement s) {
+        if (s == null || s.in149 == null) return "";
+        if (s.in149.guard151 != null) return SafeWords151.PDF_GUARD + s.in149.guard151;
+        return SafeWords151.open(s.in149.appWord) || s.kind == RhythmStatement.NOT_JUDGED ? "Rhythm: " + (SafeWords151.open(s.in149.appWord) ? s.in149.appWord : "Not judged") + ". " + SafeWords151.NOT_CLEAR : "";
+    }
+    // 0.151.0 SAFELINE end
     /** Pure: the statement's input from a report head and the history values {code, mask, hr, usable s, total s, intervals} (-1 = none); code / mask / hr: the fallback verdict. */
     static RhythmStatement.Input inputFor(String head, int[] hist, int code, int mask, int hr) {
         RhythmStatement.Input in = new RhythmStatement.Input();
@@ -164,6 +176,7 @@ final class ProReportMaker {
         in.appWord = w == null || w.equals("-") ? null : w;
         in.grade = g != null && g.length() > 0 && "ABCD".indexOf(g.charAt(0)) >= 0 ? g.charAt(0) : '-';
         try { in.appHr = hrm == null ? Double.NaN : Double.parseDouble(hrm); } catch (NumberFormatException e) { in.appHr = Double.NaN; }
+        HrGuards.into(in, OwnRange.meta(h, "ecg-guard"));      // 0.151.0 HRFIX
         int[] meta = parseStrap(st);
         if (meta != null) { in.strapCode = meta[0]; in.strapMask = meta[1]; in.strapHr = meta[2]; }
         else if (hist != null && hist[0] >= 0) { in.strapCode = hist[0]; in.strapMask = hist[1]; in.strapHr = hist[2]; }

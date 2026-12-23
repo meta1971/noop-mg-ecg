@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) the stored-reading result and the history say when HrGuards stopped a reading. (SAFELINE) SafeWords151.card.
+// FILE VERSION 0.151.0 (23 Dec 2026): (MGLAB) busy151: what the self-check waits for (flags read only; no command, no BLE change).
 // FILE VERSION 0.149.0 (21 Dec 2026): (W) onCreate notes a cold start from the launcher icon (ACTION_MAIN + CATEGORY_LAUNCHER, no saved state, not from Recents, not the link host, not a call for the old screens) for Today's opening screen (HealthActivity.Opening.noteLaunch: one line, in memory only; nothing stored, no strap, link or ECG change).
 // FILE VERSION 0.149.0 (21 Dec 2026): (X) X2a: GATT_DISCONNECTED carries the drop's status (disconnectLine149; a key line); X2b: PROCESS_EXIT lines for every exit not logged yet (ProcExit.takePending149), also those the service or the 15-min alarm read first.
 // FILE VERSION 0.148.0 (21 Dec 2026): (H) the stored analysis logs R6_EARLY (research only, never shown) when a MAX30001-style rebuild finds >= 2 extra beats in 6.1-30.3 s (R6Early).
@@ -4315,6 +4317,7 @@ public class MainActivity extends NewLookActivity {
                 if (stored.shapeBlocked) r.put("shapeBlocked", true);
                 if (stored.blockedUneven) r.put("blockedUneven", true);              // 0.84.0
                 if (stored.notHeart != null) r.put("notHeart", stored.notHeart);      // 0.80.0
+                if (stored.hrGuard != null) r.put("hrGuard", stored.hrGuard);      // 0.151.0 HRFIX
                 if (stored.sqi != null && stored.sqi.valid) {      // 0.109.0 (X7b-4, B2 5a): X12 signal quality of the reading (notes / history only)
                     r.put("sqi", stored.sqi.sqi); r.put("sqi_hr_trust", stored.sqi.hrTrust); r.put("sqi_rmssd_trust", stored.sqi.rmssdTrust);
                     if (stored.sqi.qtTrust != null) r.put("sqi_qt_trust", stored.sqi.qtTrust);
@@ -4382,6 +4385,8 @@ public class MainActivity extends NewLookActivity {
             org.json.JSONObject r = e.optJSONObject("stored");
             if (r == null) {
                 b.append("<br><small>Stored 500 Hz: not analysed</small>");
+            } else if (r.has("hrGuard") && r.optInt("afState") != AfScreen.AF_LIKE) {      // 0.151.0 HRFIX
+                b.append("<br><small>Stored 500 Hz: rhythm not judged, heart rate not shown. ").append(r.optString("hrGuard")).append(" ").append(SafeWords151.NOT_CLEAR).append("</small>");      // 0.151.0 HRFIX
             } else if (r.optInt("afState") == AfScreen.AF_LIKE) {
                 b.append("<br><small>Stored 500 Hz: <font color='#FF5555'>AF-like pattern</font> (research screen)</small>");
             } else if (r.optInt("afState") == AfScreen.IRREGULAR) {
@@ -11168,6 +11173,19 @@ public class MainActivity extends NewLookActivity {
         return StrapRestart.inFlight(now) ? 5 : 0;
     }
 
+    // 0.151.0 MGLAB begin
+    /** What this copy is doing with the strap that the self-check must not run beside, in plain words, "" = nothing. Reads flags only, sends nothing; any thread. */
+    static String busy151(long now) {
+        if (LeadRun.active() || LeadRun.armPending(now)) return "a lead run is running";
+        MainActivity m = instance != null ? instance : headless;
+        if (m != null) {
+            if (m.ecgSessionRunning) return "an ECG reading is running";
+            if (m.pullAckActive || (m.pendingEcgStoredAnalysis && m.gatt != null)) return "the strap's data is coming in";
+        }
+        if (AfeReadProbe.active() || OpcodeReadProbe.active() || InReadingProbe.active() || StrapConfigScan.active() || WindowProbe.active()) return "a strap check is running";
+        return "";
+    }
+    // 0.151.0 MGLAB end
     /**
      * 0.115.0: one user-confirmed strap restart (Health > You > Research and tests > RESEARCH > "Restart strap"): REBOOT_STRAP 29 with an
      * empty body, the NOOP app's Restart frame (StrapRestart). Returns 0 = queued, else restartBlockedWhy's code; the queued send checks again
@@ -14246,6 +14264,7 @@ public class MainActivity extends NewLookActivity {
         mineAux.addAll(r18Between(startUnix - 15, stopUnix + 30));      // 0.109.0 (X7-8): R18 for the strap card (analysis thread only)
         logRaw("STORED_ECG_ANALYSIS start=" + startUnix + " stop=" + stopUnix + " records=" + mine.size() + " aux=" + mineAux.size() + (clearAll ? " final" : " segment"));
         EcgReport.appCtx = getApplicationContext();                    // 0.39.0: strap beat-analysis block and settling switch
+        ActivityBefore151.install(this);      // 0.151.0 ACTIVE
         new Thread(() -> {
             EcgR16Analyzer.Result r0;      // 0.109.0 round 4 (X7e-1, R1 S1): nothing in this thread may end the app or lose the history entry
             try { r0 = EcgR16Analyzer.analyse(mine); } catch (Throwable t) { r0 = null; logRaw("R16_ANALYSIS_FAILED " + t); }
@@ -14283,7 +14302,8 @@ public class MainActivity extends NewLookActivity {
             }
             String html0;
             try {
-                html0 = r.toHtml() + (r.recordsIn == 0 ?
+                // was: html0 = r.toHtml() + (r.recordsIn == 0 ?      // 0.151.0 SAFELINE (was)
+                html0 = SafeWords151.card(r) + (r.recordsIn == 0 ?      // 0.151.0 SAFELINE
                         "<br><small>No stored ECG records were dated inside this session. " +
                                 "If the strap clock was wrong, this will be empty.</small>" : "");
             } catch (Throwable t) {      // 0.109.0 round 4 (X7e-1): the entry is already saved; say so instead of ending the app

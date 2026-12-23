@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) a rhythm word that gives no answer says so.
 // FILE VERSION 0.131.0 (11 Dec 2026): NEW. The pure rules of the ECG bar: the slim bar under the page title on every screen of the main app after a reading ends
 // ("ECG 18:32 · report being made…", then "ECG 18:32 · 66 bpm · Regular"), one tap opens the Readings page at that reading (ReadingsActivity, extra EXTRA_LAND_MS).
 // Display only: nothing here reads or writes a file, a preference or the strap. The reading's end time is NewLookActivity.lastReadingEndMs (in memory, as before).
@@ -52,7 +53,8 @@ final class EcgBar {
         StringBuilder b = new StringBuilder("ECG ").append(clock(whenMs, tz));
         if (state == PENDING) return b.append(" · report being made…").toString();
         if (hr != null && !"-".equals(hr) && !hr.trim().isEmpty()) b.append(" · ").append(hr.trim()).append(" bpm");
-        if (rhythm != null && !"-".equals(rhythm) && !rhythm.trim().isEmpty()) b.append(" · ").append(rhythm.trim());
+        // was: if (rhythm != null && !"-".equals(rhythm) && !rhythm.trim().isEmpty()) b.append(" · ").append(rhythm.trim());      // 0.151.0 SAFELINE (was)
+        if (rhythm != null && !"-".equals(rhythm) && !rhythm.trim().isEmpty()) b.append(" · ").append(SafeWords151.row(rhythm.trim()));      // 0.151.0 SAFELINE
         return b.toString();
     }
 

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRHOLD) a grade D heart rate is grey and says it may be wrong. (SAFELINE, QTRULE, QTNOTE) the words of SafeWords151.
 // FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D1 / D3 / D4: the rhythm box prints the two labelled checks (the strap's own result, MG Heart's own beat-timing check) at the normal text size; the footer names the real app version with the analysis method tag (was EcgReport.BUILD alone, 0.117.0); the ST at J + 60 row gives way to 'ST segment: not shown' with why.
 // FILE VERSION 0.150.0 (22 Dec 2026): (T) (agent NORMSECG P3-10) the QTcF row names its source (Luo 2004, Vandenberk 2016; was an unsourced '22,000 healthy people'). Text only.
 // FILE VERSION 0.148.0 (21 Dec 2026): (J) FIX ROUND S1 (REVIEW148C SHOULD-1): the one-page PDF checks the early beats as the report does (EcgReport.checkEarly148): the same rhythm word, the count less the beats ruled out, and the types in the row.
@@ -37,6 +38,7 @@ final class OnePage {
         String earlyHow148;      // 0.148.0 J: FIX ROUND S1 (REVIEW148C SHOULD-1): the row's 'how far to trust it' when the early beats were checked on the trace (null = not checked)
         char grade = 'D'; String gradeWord = "", reliability = "", noiseLine = "", rhythmWord = "", rhythmCaption = "";
         double hr = Double.NaN, rmssd = Double.NaN;
+        boolean hrDoubt151;      // 0.151.0 HRHOLD: a grade D heart rate: grey, with SafeWords151.HR_DOUBT
         double[] mv = new double[0]; byte[] quality = new byte[0]; int[] beats = new int[0]; double winStartS;       // strip window actually drawn
         EcgIntervals.Result q; EcgSegments.Result seg;
         double[] todayGrid; OwnBeat.Hist hist; String usualSay = "", qtSay = "";
@@ -76,6 +78,7 @@ final class OnePage {
         EcgReport.checkEarly148(res, strip);      // 0.148.0 J: FIX ROUND S1 (REVIEW148C SHOULD-1): the early beats checked as in the report, before the rhythm word is made
         d.position = position; d.inverted = res.inverted; d.poleUndoneHz = EcgIntervals.STRAP_HP_FC_HZ; d.device = "WHOOP MG, " + PdfLayout.leadShort(position);
         d.rhythm = RhythmStatement.of(DoctorPage.rhythmInput(res, strip));
+        d.hrDoubt151 = EcgReport.grade(res).letter == 'D';      // 0.151.0 HRHOLD
         EcgReport.Grade g = EcgReport.grade(res); d.grade = g.letter; d.gradeWord = g.word; d.reliability = plain(EcgReport.reliabilityLine(g, res));
         d.seconds = res.secondStates.length > 0 ? res.secondStates.length : res.recordsIn; d.usableSeconds = res.usableSeconds; d.early = res.early; d.hr = EcgReport.reportHr(res); d.rmssd = EcgReport.hrvShown(res) ? res.rmssd : Double.NaN;      /* 0.122.0 (B122E): the report's HRV gate */
         d.early = EcgReport.earlyCount148(res); if (res.early148 != null && res.early148.flagged > 0) d.earlyHow148 = "counted by timing, then c" + EcgReport.earlyCaption148(res.early148).substring(1);      // 0.148.0 J: FIX ROUND S1 (REVIEW148C SHOULD-1): the report's count and types
@@ -136,6 +139,10 @@ final class OnePage {
     /** 0.117.0: the strip row on the page: pulse zone from the margin, 10 s of trace, 3 mV tall, 0 mV 19 mm below its top. */
     static PdfLayout.Row stripRow() { return PdfLayout.rowAt(M, 84, 10, 3.0, 1.9); }
 
+    // 0.151.0 HRFIX begin
+    /** HrGuards stopped this reading: no gaps between beats on the strip and no averaged beat, they would give the hidden rate away. */
+    static boolean guarded151(Data d) { return d.rhythm != null && d.rhythm.in149 != null && d.rhythm.in149.guard151 != null; }
+    // 0.151.0 HRFIX end
     private static void strip(ProPdf.Pen p, Data d) {
         PdfLayout.Row r = stripRow(); double y = r.y0, secs = 10;
         String cap = "ECG STRIP  |  " + PdfLayout.stripCaption(d.winStartS, d.winStartS + secs, PdfLayout.stripBandText() + PdfLayout.strapPoleText(d.poleUndoneHz), PdfLayout.leadLabel(d.position, d.inverted));
@@ -148,13 +155,16 @@ final class OnePage {
         for (int pk : d.beats) {
             if (pk < a || pk >= b || Double.isNaN(d.mv[pk])) continue;
             double px = r.x0 + (pk - a) * sx; p.dot(px, Math.min(r.y0 + r.hPt - 2, Math.max(top + 2, base - d.mv[pk] * sy - 5)), 1.5, RED, -1);
-            if (last >= 0) p.text(String.valueOf(Math.round((pk - last) * 2.0)), (px + (r.x0 + (last - a) * sx)) / 2, y + 8, 6.3, BLUE, false, 1);
+            // was: if (last >= 0) p.text(String.valueOf(Math.round((pk - last) * 2.0)), (px + (r.x0 + (last - a) * sx)) / 2, y + 8, 6.3, BLUE, false, 1);      // 0.151.0 HRFIX (was)
+            if (last >= 0 && !guarded151(d)) p.text(String.valueOf(Math.round((pk - last) * 2.0)), (px + (r.x0 + (last - a) * sx)) / 2, y + 8, 6.3, BLUE, false, 1);      // 0.151.0 HRFIX
             last = pk;
         }
         double bx = r.x0 + r.wPt + 6; double cx = (bx + W - M) / 2;
-        p.text(Double.isNaN(d.hr) ? "-" : String.valueOf(Math.round(d.hr)), cx, y + 34, 24, INK, true, 1); p.text("bpm", cx, y + 46, 8, GREY, false, 1);
+        // was: p.text(Double.isNaN(d.hr) ? "-" : String.valueOf(Math.round(d.hr)), cx, y + 34, 24, INK, true, 1); p.text("bpm", cx, y + 46, 8, GREY, false, 1);      // 0.151.0 HRHOLD (was)
+        p.text(Double.isNaN(d.hr) ? "-" : String.valueOf(Math.round(d.hr)), cx, y + 34, 24, d.hrDoubt151 ? GREY : INK, true, 1); p.text(d.hrDoubt151 && !Double.isNaN(d.hr) ? "bpm, may be wrong" : "bpm", cx, y + 46, d.hrDoubt151 ? 6.5 : 8, GREY, false, 1);      // 0.151.0 HRHOLD
         p.text(Double.isNaN(d.rmssd) ? "-" : String.valueOf(Math.round(d.rmssd)), cx, y + 68, 14, INK, true, 1); p.text("ms RMSSD", cx, y + 79, 6.8, GREY, false, 1);
-        p.text(String.format(Locale.UK, "%.0f-%.0f s of the recording%s; numbers over the trace are the gaps between beats in ms; the pulse at the start is 1 mV for 200 ms.", d.winStartS, d.winStartS + 10,
+        // was: p.text(String.format(Locale.UK, "%.0f-%.0f s of the recording%s; numbers over the trace are the gaps between beats in ms; the pulse at the start is 1 mV for 200 ms.", d.winStartS, d.winStartS + 10,      // 0.151.0 HRFIX (was)
+        p.text(String.format(Locale.UK, "%.0f-%.0f s of the recording%s; " + (guarded151(d) ? "the gaps between beats are not shown" : "numbers over the trace are the gaps between beats in ms") + "; the pulse at the start is 1 mV for 200 ms.", d.winStartS, d.winStartS + 10,      // 0.151.0 HRFIX
                 d.irregularWindow ? ", the most uneven stretch of the reading" : ""), M, y + r.hPt + 9, 6.5, GREY, false, 0);
     }
 
@@ -163,7 +173,8 @@ final class OnePage {
     private static void beatPanel(ProPdf.Pen p, Data d) {
         double x = M, y = 194, w = 372, h = 196;
         p.text("YOUR AVERAGED BEAT  (millivolts against milliseconds from the R peak)", x, y, 7.5, GREY, true, 0);
-        if (d.q == null || d.q.avg == null) { p.text("No averaged beat on this reading.", x + 6, y + 30, 9, GREY, false, 0); return; }
+        // was: if (d.q == null || d.q.avg == null) { p.text("No averaged beat on this reading.", x + 6, y + 30, 9, GREY, false, 0); return; }      // 0.151.0 HRFIX (was)
+        if (d.q == null || d.q.avg == null || guarded151(d)) { p.text("No averaged beat on this reading.", x + 6, y + 30, 9, GREY, false, 0); return; }      // 0.151.0 HRFIX
         double[] avg = d.q.avg; int PRE = EcgIntervals.PRE; double step = 1000.0 / EcgIntervals.FS;
         double lo = 1e18, hi = -1e18; for (double v : avg) if (!Double.isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
         if (d.hist != null && d.hist.usual != null) for (double v : d.hist.usual) if (!Double.isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
@@ -213,7 +224,8 @@ final class OnePage {
         java.util.ArrayList<String[]> r = new java.util.ArrayList<String[]>(); EcgIntervals.Result q = d.q; EcgSegments.Result s = d.seg; boolean sv = s != null && s.valid;
         String h10 = d.h10 == null ? "no H10 on this reading; in one earlier 79 s check every beat matched a chest-strap beat within 6 ms (79 of 79)"
                 : String.format(Locale.UK, "this reading vs the H10: %d of %d beats found, extra %d, gap error %.1f ms (SD)", d.h10.nPaired, d.h10.nH10Clean, d.h10.extra(), d.h10.rrSdMs);
-        r.add(new String[] { "Heart rate", Double.isNaN(d.hr) ? "-" : f0(d.hr) + " bpm", h10 });
+        // was: r.add(new String[] { "Heart rate", Double.isNaN(d.hr) ? "-" : f0(d.hr) + " bpm", h10 });      // 0.151.0 HRHOLD (was)
+        r.add(new String[] { "Heart rate", Double.isNaN(d.hr) ? "-" : f0(d.hr) + " bpm", d.hrDoubt151 && !Double.isNaN(d.hr) ? SafeWords151.HR_DOUBT : h10 });      // 0.151.0 HRHOLD
         r.add(new String[] { "RMSSD (beat-to-beat)", Double.isNaN(d.rmssd) ? "-" : f0(d.rmssd) + " ms", "varies with rest, breathing and time of day; use your own range" });
         // was: r.add(new String[] { "Early beats", String.valueOf(d.early), "counted by the timing and shape screen; not checked" });      // 0.148.0 J (was)
         r.add(new String[] { "Early beats", String.valueOf(d.early), d.earlyHow148 != null ? d.earlyHow148 : "counted by the timing and shape screen; not checked" });      // 0.148.0 J: FIX ROUND S1 (REVIEW148C SHOULD-1): the types when checked
@@ -221,7 +233,8 @@ final class OnePage {
         r.add(new String[] { "QRS duration", sv && s.qrsOk ? f0(s.qrsMs) + " ±" + f0(s.qrsHwMs) + " ms" : "not reliable", "checked vs 104 annotated ECGs: typical error 8 ms" });
         boolean qok = EcgReport.qtReliable(q);      // 0.109.0 (X7-3): the report's QT gate (status OK and accepted by the averaged-beat table)
         // was: r.add(new String[] { "QT interval", qok ? f0(q.qtMs) + " ±" + f0(q.halfWidthMs()) + " ms" : "not reliable", "checked vs 104 annotated ECGs: typical error 12 ms; ± is the spread of 300 resamples" });      // 0.149.0 Q (was)
-        r.add(new String[] { "QT interval", qok ? f0(q.qtMs) + " ±" + f0(q.halfWidthMs()) + " ms" : "not reliable", "checked vs 104 annotated ECGs: median error about 11 ms, about 1 in 10 readings more than 50 ms off; ± is the spread of 300 resamples" });      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)
+        // was: r.add(new String[] { "QT interval", qok ? f0(q.qtMs) + " ±" + f0(q.halfWidthMs()) + " ms" : "not reliable", "checked vs 104 annotated ECGs: median error about 11 ms, about 1 in 10 readings more than 50 ms off; ± is the spread of 300 resamples" });      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)      // 0.151.0 QTRULE (was)
+        r.add(new String[] { "QT interval", qok ? f0(q.qtMs) + " ±" + f0(q.halfWidthMs()) + " ms" : "not reliable", qok ? "checked vs 104 annotated ECGs: median error about 11 ms, about 1 in 10 readings more than 50 ms off; ± is the spread of 300 resamples" : SafeWords151.QT_MISSING + " " + SafeWords151.QT_ADVICE });      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)      // 0.151.0 QTRULE
         // was: r.add(new String[] { "QTc Fridericia", qok ? f0(q.qtcFMs) + " ms" : "-", "best across heart rates (22,000 healthy people); 51 healthy adults here: median 400, middle half 390 to 412" });      // 0.150.0 T (was)
         r.add(new String[] { "QTc Fridericia", qok ? f0(q.qtcFMs) + " ms" : "-", "Fridericia corrects for heart rate better than Bazett (Luo 2004, 10,303 normal ECGs; Vandenberk 2016); 51 healthy adults here: median 400, middle half 390 to 412" });      // 0.150.0 T: P3-10
         r.add(new String[] { "R wave height", sv ? String.format(Locale.UK, "%.2f mV", s.rUv / 1000.0) : "-", d.scaleVerified ? "not checked; depends on the lead and on contact" : "not checked; also rests on the strap's own scale (" + d.scale + " µV/count, " + PdfLayout.scaleShort(false) + ")" });      // 0.119.0 (S2)
@@ -255,7 +268,8 @@ final class OnePage {
             double yr = ProPdf.para(p, d.rhythm.headline, x2 + 6, y + 24, bw - 12, 9.5, 11, col, true);
             yr = ProPdf.para(p, "Confidence " + d.rhythm.confidence + (d.rhythm.confidenceWhy.isEmpty() ? "" : " (" + d.rhythm.confidenceWhy + ")") + ".", x2 + 6, yr + 0.5, bw - 12, 6.8, 8.1, INK, false);
             // was: ProPdf.para(p, d.rhythm.sources, x2 + 6, yr + 1, bw - 12, 6.6, 7.9, GREY, false);      // 0.149.0 P (was)
-            { String[] two = RhythmStatement.twoChecks149(d.rhythm); yr = ProPdf.para(p, two[0], x2 + 6, yr + 1, bw - 12, 6.8, 8.1, INK, false); ProPdf.para(p, two[1], x2 + 6, yr + 0.5, bw - 12, 6.8, 8.1, INK, false); }      // 0.149.0 P: P1 (DOCREPORT D1): the two checks, each labelled, at the normal text size
+            // was: { String[] two = RhythmStatement.twoChecks149(d.rhythm); yr = ProPdf.para(p, two[0], x2 + 6, yr + 1, bw - 12, 6.8, 8.1, INK, false); ProPdf.para(p, two[1], x2 + 6, yr + 0.5, bw - 12, 6.8, 8.1, INK, false); }      // 0.149.0 P: P1 (DOCREPORT D1): the two checks, each labelled, at the normal text size      // 0.151.0 SAFELINE (was)
+            if (SafeWords151.open(d.rhythmWord) || d.rhythm.kind == RhythmStatement.NOT_JUDGED) yr = ProPdf.para(p, SafeWords151.NOT_CLEAR, x2 + 6, yr + 0.5, bw - 12, 6.8, 8.1, INK, true); { String[] two = RhythmStatement.twoChecks149(d.rhythm); yr = ProPdf.para(p, two[0], x2 + 6, yr + 1, bw - 12, 6.8, 8.1, INK, false); yr = ProPdf.para(p, two[1], x2 + 6, yr + 0.5, bw - 12, 6.8, 8.1, INK, false); if (d.rhythm.in149 != null && d.rhythm.in149.guard151 != null) ProPdf.para(p, d.rhythm.in149.guard151, x2 + 6, yr + 0.5, bw - 12, 6.8, 8.1, INK, false); }      // 0.149.0 P: P1 (DOCREPORT D1): the two checks, each labelled, at the normal text size      // 0.151.0 SAFELINE
         } else {
             p.text(d.rhythmWord, x2 + 6, y + 24, 11, INK, true, 0);
             ProPdf.para(p, d.rhythmCaption, x2 + 6, y + 36, bw - 12, 6.8, 8.1, INK, false);
@@ -263,7 +277,8 @@ final class OnePage {
         double x3 = x2 + bw + gap; box(p, x3, y, bw, h, d.h10 != null ? "AGAINST YOUR HISTORY AND THE H10" : "AGAINST YOUR OWN HISTORY");
         String us = d.usualSay; int cut = us.indexOf(" A different electrode"); if (cut > 0) us = us.substring(0, cut);
         double y3 = ProPdf.para(p, us, x3 + 6, y + 22, bw - 12, 6.8, 8.1, INK, false);
-        if (d.qtSay.length() > 0) y3 = ProPdf.para(p, d.qtSay, x3 + 6, y3 + 1.5, bw - 12, 6.8, 8.1, INK, false);
+        // was: if (d.qtSay.length() > 0) y3 = ProPdf.para(p, d.qtSay, x3 + 6, y3 + 1.5, bw - 12, 6.8, 8.1, INK, false);      // 0.151.0 QTNOTE (was)
+        if (d.qtSay.length() > 0) y3 = ProPdf.para(p, d.qtSay + (d.qtSay.startsWith("Your own QT-RR line (") ? " " + SafeWords151.QT_NOTE : ""), x3 + 6, y3 + 1.5, bw - 12, 6.8, 8.1, INK, false);      // 0.151.0 QTNOTE
         if (d.h10 != null) ProPdf.para(p, String.format(Locale.UK, "H10 worn at the same time: %d of %d beats found, %d extra; clock offset %.1f s.", d.h10.nPaired, d.h10.nH10Clean, d.h10.extra(), d.h10.offsetS), x3 + 6, y3 + 1.5, bw - 12, 6.8, 8.1, INK, false);
     }
 

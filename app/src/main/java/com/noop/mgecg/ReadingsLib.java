@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.148.0 (21 Dec 2026): (L) NEW. The Readings library (his word, 21 Dec 19:44: "we need a better way of the user seeing the saved data in an easy, intuitive way"): the pure
+// FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) line2: a rhythm word that gives no answer says so.
 //   rules behind the Readings page's new parts. (1) his own TEST / LAB FLAG: the reading note 'user_test' (1 = a test or lab run, 0 = mark taken back; the latest wins), written under the
 //   reading's existing notes key (BaselineStore.notesNear's rule, so the reading keeps its other notes) and read by LabMark.whyNotes, so a marked reading leaves every usual range (Baseline),
 //   the Trends ECG series (TrendSeries through Reading.labOut), the pooled-beat card and the report card's history exactly as LabMark's own rules do; no table, no column, no new file.
@@ -128,7 +129,8 @@ final class ReadingsLib {
     /** The row's second line: "Regular · strap: Sinus rhythm · 2 early beats" (the rhythm word as the report has it; early beats only when stored). */
     static String line2(ReadingsIndex.Item it) {
         StringBuilder b = new StringBuilder();
-        part(b, s(it.rhythm).isEmpty() ? "rhythm not stored" : it.rhythm);
+        // was: part(b, s(it.rhythm).isEmpty() ? "rhythm not stored" : it.rhythm);      // 0.151.0 SAFELINE (was)
+        part(b, s(it.rhythm).isEmpty() ? "rhythm not stored" : SafeWords151.row(it.rhythm));      // 0.151.0 SAFELINE
         part(b, "strap: " + verdictWord(it.lx.code, it.lx.strapHr));
         if (it.lx.early >= 0) part(b, it.lx.early == 1 ? "1 early beat" : it.lx.early + " early beats");
         return b.toString();

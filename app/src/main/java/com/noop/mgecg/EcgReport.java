@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) the rate of an uneven, AF-like or inconclusive reading is the mean gap without gaps that look like missed beats; a reading HrGuards stopped shows no rate, HRV or QT and says why (KEEPAF: an AF-like word stays). (SAFELINE, HRHOLD, QTRULE, QTNOTE) the words of SafeWords151. Analysis tag 0.151.0.
 // FILE VERSION 0.150.0 (22 Dec 2026): (R2) when the rhythm word is unclassified (Inconclusive or Not judged, not a not-heart reading), the Rhythm card adds one plain line: keep holding for 2 minutes and take another reading (a reading under 2 minutes), or rest and take another reading (keepHolding150; ALGOAF option 3; text only).
 // FILE VERSION 0.150.0 (22 Dec 2026): (E1) early beats are also checked and typed on a grade-D reading whose only fault is the odd-shape rule (poorFromShapes150: grade C or better without it; ALGOECT option 1): the 'Early beats on this reading' section shows the types there; the grade, the tile count (a dash) and the rhythm word stay as before (earlyGate148 skips grade D).
 // FILE VERSION 0.150.0 (22 Dec 2026): (E2) the types caption and the explainer add 'type unclear' (EarlyType.UNCLEAR: a usual QRS with a full pause; 'upper chambers' needs an incomplete pause).
@@ -67,7 +68,8 @@ public final class EcgReport {
     /** 0.101.0: the build that wrote the report (meta ecg-ver); kept with the FILE VERSION lines. */
     // was: static final String BUILD = "0.117.0";      // 0.117.0: words, colours and paper only (no analysis change; ecg-ver 0.117.0 still counts as the 0.116.0 method for Baseline, atLeast 0.116.0). 0.116.0: R / Q / S wide band (ecg-rm), HRV on fractional beat times, level-step seconds out of the averaged beat, strap pole undone on the report strip. 0.109.0: 0.109.0: detector floor, search-back (beat count only), X11 HRV (H1 + H1b) and rhythm rules, W1 QT and T with a method tag, QT gate everywhere, signal-quality card, the strap's verdict explained and trust check. 0.108.0: reports carry the QT gate (QT not reliable when the averaged-beat table rejects it)      // 0.149.0 Q (was)
     // was: static final String BUILD = "0.149.0";      // 0.149.0 Q: new wave-boundary method (P onset by SixWave's slope walk; T-end search ends 200 ms after the T peak, tangents over 120 ms refused: agent ECGDELIN options 1 + 2), so ecg-ver marks readings measured this way (PR moves, median +6 ms on his strap; atLeast 0.116.0 still holds for Baseline's HRV tag); was "0.117.0" (words, colours and paper only)      // 0.150.0 V (was)
-    static final String BUILD = "0.150.0";      // 0.150.0 V: the analysis tag (INTEGRATE150): early-beat typing (E1: types on a reading graded Poor only for odd shapes; E2: 'type unclear') changes what the report says, and the six-lead QRS edges (X1) move, so ecg-ver marks readings measured this way (atLeast 0.116.0 still holds for Baseline's HRV tag); was "0.149.0" (Q wave boundaries)
+    // was: static final String BUILD = "0.150.0";      // 0.150.0 V: the analysis tag (INTEGRATE150): early-beat typing (E1: types on a reading graded Poor only for odd shapes; E2: 'type unclear') changes what the report says, and the six-lead QRS edges (X1) move, so ecg-ver marks readings measured this way (atLeast 0.116.0 still holds for Baseline's HRV tag); was "0.149.0" (Q wave boundaries)      // 0.151.0 HRFIX (was)
+    static final String BUILD = "0.151.0";      // 0.150.0 V: the analysis tag (INTEGRATE150): early-beat typing (E1: types on a reading graded Poor only for odd shapes; E2: 'type unclear') changes what the report says, and the six-lead QRS edges (X1) move, so ecg-ver marks readings measured this way (atLeast 0.116.0 still holds for Baseline's HRV tag); was "0.149.0" (Q wave boundaries)      // 0.151.0 HRFIX
     /** 0.104.0: the cuff line of the heading sits between these two marks, so it can be filled in later (refreshCuff). */
     static final String CUFF_A = "<!--cuff-->", CUFF_B = "<!--/cuff-->";
 
@@ -410,7 +412,8 @@ public final class EcgReport {
                 .append("<meta name=\"ecg-noise\" content=\"").append(nzMeta).append("\">")
                 .append("<meta name=\"ecg-r\" content=\"").append(rMeta).append("\">")
                 .append("<meta name=\"ecg-rm\" content=\"").append(rmMeta).append("\">")      // 0.116.0 (N6): R method tag (wide or 40Hz)
-                .append("<meta name=\"ecg-early\" content=\"").append(usableReading ? String.valueOf(r.early) : "-").append("\">")
+                // was: .append("<meta name=\"ecg-early\" content=\"").append(usableReading ? String.valueOf(r.early) : "-").append("\">")      // 0.151.0 HRFIX (was)
+                .append("<meta name=\"ecg-early\" content=\"").append(usableReading && r.hrGuard == null ? String.valueOf(r.early) : "-").append("\">")      // 0.151.0 HRFIX
                 .append("<meta name=\"ecg-rhythm\" content=\"").append(esc(rtMeta[0].replace("&ndash;", "-"))).append("\">")
                 .append("<meta name=\"ecg-ver\" content=\"").append(BUILD).append("\">")
                 .append("<meta name=\"ecg-uv\" content=\"").append(String.format(Locale.US, "%.5f", ScaleSetting.uv())).append("\">")
@@ -419,6 +422,7 @@ public final class EcgReport {
                 .append("<meta name=\"ecg-rr\" content=\"").append(rrMeta).append("\">")
                 .append("<meta name=\"ecg-beat\" content=\"").append(beatMeta).append("\">")
                 .append(mn.tags)      // 0.117.0 (B1): ecg-pr, ecg-qrs, ecg-qtc, ecg-sum, ecg-sum1, ecg-rs, ecg-strap
+                .append(HrGuards.meta(r))      // 0.151.0 HRFIX: ecg-guard, only when a guard fired
                 .append("<title>ECG report</title><style>").append(CSS).append("</style></head><body><input type=\"radio\" name=\"v\" id=\"vE\" class=\"vr\" checked><input type=\"radio\" name=\"v\" id=\"vR\" class=\"vr\"><main>");
 
         long start = meta.startUnix != 0 ? meta.startUnix : (strip != null ? strip.startUnix : 0);
@@ -451,24 +455,29 @@ public final class EcgReport {
         }
         // was: b.append(rhythmCard(r, usableReading));      // 0.150.0 U1 (was)
         b.append(rhythmCard(r, usableReading, mn.rs));      // 0.150.0 U1: the Rhythm card follows a neutral statement (amber, its words)
-        b.append(rhythmStatementCard(mn.rs));      // 0.117.0 (B1): Rhythm in plain words
+        // was: b.append(rhythmStatementCard(mn.rs));      // 0.117.0 (B1): Rhythm in plain words      // 0.151.0 SAFELINE (was)
+        b.append(rhythmStatementCard(mn.rs)).append(SafeWords151.cannotSeeCard());      // 0.117.0 (B1): Rhythm in plain words      // 0.151.0 SAFELINE
 
         b = fHr;
         // ---- tiles
         double hrShown = reportHr(r);
         boolean showHr = usableReading && !Double.isNaN(hrShown);
         b.append("<div class=\"grid\">");
+        final double dbt = SafeWords151.doubtHr(r); if (!showHr && !Double.isNaN(dbt)) b.append(tile("Heart rate", String.valueOf(Math.round(dbt)), "bpm", "It " + SafeWords151.HR_DOUBT + ".", "var(--muted)")); else      // 0.151.0 HRHOLD
         b.append(tile("Heart rate", showHr ? String.valueOf(Math.round(hrShown)) : "&ndash;", showHr ? "bpm" : "",
-                showHr ? (r.inconclusive ? "From the mean gap of all measured beats." : "From the median gap between the clean beats.") : "Not shown: the reading was not clean enough.", null));      // 0.122.0: says median (was 'Average')
+                // was: showHr ? (r.inconclusive ? "From the mean gap of all measured beats." : "From the median gap between the clean beats.") : "Not shown: the reading was not clean enough.", null));      // 0.122.0: says median (was 'Average')      // 0.151.0 HRFIX (was)
+                showHr ? (hrFromMean(r) ? "From the mean gap of the measured beats, without gaps that look like missed beats." : "From the median gap between the clean beats.") : r.hrGuard != null ? "Not shown: see Rhythm timing." : "Not shown: the reading was not clean enough.", null));      // 0.122.0: says median (was 'Average')      // 0.151.0 HRFIX
         boolean showHrv = showHr && hrvShown(r);      // 0.122.0
         b.append(tile("HRV (RMSSD)", showHrv ? String.valueOf(Math.round(r.rmssd)) : "&ndash;", showHrv ? "ms" : "",
                 showHrv ? "How much the gap between beats varies. Compare with your own past readings, not other people's."
                         : hrvWhyNot(r), null));
         // was: String[] rt = rhythmTile(r);      // 0.150.0 U1 (was)
         String[] rt = neutral150(rhythmTile(r), mn.rs);      // 0.150.0 U1: the 'Rhythm timing' tile follows a neutral statement (amber, its words)
-        b.append(tile("Rhythm timing", rt[0], "", rt[1], rt[2]));
+        // was: b.append(tile("Rhythm timing", rt[0], "", rt[1], rt[2]));      // 0.151.0 SAFELINE (was)
+        b.append(tile("Rhythm timing", rt[0], "", SafeWords151.open(rt[0]) ? rt[1] + " " + SafeWords151.NOT_CLEAR : rt[1], rt[2]));      // 0.151.0 SAFELINE
         // was: b.append(tile("Early beats", usableReading ? String.valueOf(r.early) : "&ndash;", "", "Beats that came sooner than expected.", null));      // 0.148.0 J (was)
-        b.append(tile("Early beats", usableReading ? String.valueOf(r.early148 == null ? r.early : r.early - r.early148.notEarly) : "&ndash;", "", r.early148 == null || r.early148.flagged == 0 || !usableReading || r.notHeart != null ? "Beats that came sooner than expected." : earlyCaption148(r.early148), null));      // 0.148.0 J: beats ruled out on the trace left out of the count; the types as the caption; FIX ROUND F3 (SMOKE148 issue 3): caption only on a heart / usable reading
+        // was: b.append(tile("Early beats", usableReading ? String.valueOf(r.early148 == null ? r.early : r.early - r.early148.notEarly) : "&ndash;", "", r.early148 == null || r.early148.flagged == 0 || !usableReading || r.notHeart != null ? "Beats that came sooner than expected." : earlyCaption148(r.early148), null));      // 0.148.0 J: beats ruled out on the trace left out of the count; the types as the caption; FIX ROUND F3 (SMOKE148 issue 3): caption only on a heart / usable reading      // 0.151.0 HRFIX (was)
+        b.append(tile("Early beats", usableReading && r.hrGuard == null ? String.valueOf(r.early148 == null ? r.early : r.early - r.early148.notEarly) : "&ndash;", "", r.early148 == null || r.early148.flagged == 0 || !usableReading || r.notHeart != null ? "Beats that came sooner than expected." : earlyCaption148(r.early148), null));      // 0.148.0 J: beats ruled out on the trace left out of the count; the types as the caption; FIX ROUND F3 (SMOKE148 issue 3): caption only on a heart / usable reading      // 0.151.0 HRFIX
         b.append("</div>");
 
         b = fQt;
@@ -498,7 +507,8 @@ public final class EcgReport {
                 fRes.append(segmentsCard(r.qt, r));
                 fRes.append(parameterTable(r));
             }
-            if (r.rrMs.length >= 8) {
+            // was: if (r.rrMs.length >= 8) {      // 0.151.0 HRFIX (was)
+            if (r.rrMs.length >= 8 && r.hrGuard == null) {      // 0.151.0 HRFIX
                 String hrc = hrChart(r);
                 if (hrc != null) {
                     b.append("<section class=\"card\"><h2>Heart rate across the reading</h2><p class=\"hint\">Average in 12 second steps.</p>")
@@ -630,6 +640,7 @@ public final class EcgReport {
             if (strip != null) { in.strapCode = strip.strapResult; in.strapMask = strip.strapMask; in.strapHr = strip.strapHr; }
             in.appWord = word; in.grade = g.letter; in.usableS = r.usableSeconds; in.totalS = secs; in.intervals = r.intervals; in.appHr = g.letter == 'D' ? Double.NaN : reportHr(r);
             in.ecgHr148 = r.hr;      // 0.148.0 C: FIX ROUND F5: the over-count sentence uses the log line's heart rate (r.hr)
+            HrGuards.into(in, r);      // 0.151.0 HRFIX
             mn.rs = RhythmStatement.of(in);
         } catch (Throwable ignored) { mn.rs = null; }
         java.io.File dir = reportDir; java.util.Map<String, String> notes = new java.util.HashMap<>(); String posture = "";
@@ -638,6 +649,7 @@ public final class EcgReport {
         boolean female = femaleSetting();      // 0.122.0: one helper (EcgOpinion uses it too)
         try {
             mn.x = MeaningBridge.fromResult(r, g, nzUv, female);
+            mn.x.guard151 = r.hrGuard;      // 0.151.0 HRFIX
             if (mn.rs != null && mn.rs.kind == RhythmStatement.MIXED) mn.x.rhythm = ReadingSummary.MIXED;            // the card never says "regular" where the rhythm card says "mixed"
             // was: else if (mn.rs != null && mn.rs.kind == RhythmStatement.AF_LIKE) mn.x.rhythm = ReadingSummary.AF_LIKE;   // nor less than the rhythm card's "a pattern like AF"      // 0.149.0 P (was)
             else if (mn.rs != null && mn.rs.kind == RhythmStatement.AF_LIKE) mn.x.rhythm = mn.rs.neutral149 ? ReadingSummary.INCONCLUSIVE : ReadingSummary.AF_LIKE;   // nor less than the rhythm card's "a pattern like AF"      // 0.149.0 P: P4 (DOCREPORT D7): MG Heart's AF-like word against the strap's result, or outside 50-150 bpm: the card's neutral 'uneven' words, amber
@@ -660,7 +672,8 @@ public final class EcgReport {
     static String rhythmStatementCard(RhythmStatement.Statement s) {
         if (s == null) return "";
         StringBuilder b = new StringBuilder("<section class=\"card\"><div class=\"row2\"><div class=\"k\">Rhythm in plain words</div><span class=\"pill\">Not a diagnosis</span></div>");
-        b.append("<div class=\"big\">").append(esc(s.headline)).append("</div>");
+        // was: b.append("<div class=\"big\">").append(esc(s.headline)).append("</div>");      // 0.151.0 SAFELINE (was)
+        b.append("<div class=\"big\">").append(esc(s.headline)).append("</div>").append(s.kind == RhythmStatement.NOT_JUDGED || s.kind == RhythmStatement.UNEVEN ? SafeWords151.html("Not judged") : "");      // 0.151.0 SAFELINE
         b.append("<p class=\"cap\">Confidence ").append(esc(s.confidence)).append(s.confidenceWhy.isEmpty() ? "" : " (" + esc(s.confidenceWhy) + ")").append(".</p>");
         if (!s.detail.isEmpty()) b.append("<p class=\"lead\">").append(esc(s.detail)).append("</p>");
         if (!s.sources.isEmpty()) b.append("<p class=\"cap\">").append(esc(s.sources)).append("</p>");
@@ -678,7 +691,8 @@ public final class EcgReport {
         try {
             EcgIntervals.Result q9 = r == null ? null : r.qt;
             if (usableReading && qtReliable(q9) && q9.rrS > 0.3 && q9.rrS < 2.0) { qtMeta = String.valueOf(Math.round(q9.qtMs)); rrMeta = String.valueOf(Math.round(q9.rrS * 1000.0)); qtmMeta = q9.qtMethod; }      // 0.109.0 (X7-3): no ecg-qt / ecg-rr for a QT the table rejected (K7: 5 of 13 stored one; it fed the QT-RR line)
-            if (usableReading && q9 != null && q9.avg != null) beatMeta = OwnBeat.tag(q9.avg, EcgIntervals.PRE, 1000.0 / EcgIntervals.FS);
+            // was: if (usableReading && q9 != null && q9.avg != null) beatMeta = OwnBeat.tag(q9.avg, EcgIntervals.PRE, 1000.0 / EcgIntervals.FS);      // 0.151.0 HRFIX (was)
+            if (usableReading && q9 != null && q9.avg != null && r.hrGuard == null) beatMeta = OwnBeat.tag(q9.avg, EcgIntervals.PRE, 1000.0 / EcgIntervals.FS);      // 0.151.0 HRFIX: a beat averaged on tops that could not be counted safely never enters the usual beat
             if (QTM_EVERY_READING && usableReading && q9 != null)      // 0.109.0 round 3 (X7d, R2 S2): the method tag on every usable reading, also when the QT is not shown, so the T and Tp-Te trend lines do not mix methods
                 qtmMeta = W1Port.METHOD_TAG.equals(q9.qtMethod) || W1Port.METHOD_TAG.equals(q9.tMethod) ? W1Port.METHOD_TAG : W1Port.METHOD_TAG_0108;
         } catch (Throwable ignored) { }
@@ -695,7 +709,8 @@ public final class EcgReport {
 
     /** 0.91.0: the averaged beat as the top card of the report (it used to sit in the Graphs fold). */
     static String heroCard(EcgR16Analyzer.Result r, boolean usable) {
-        if (!usable || r.qt == null || r.qt.avg == null) return "";
+        // was: if (!usable || r.qt == null || r.qt.avg == null) return "";      // 0.151.0 HRFIX (was)
+        if (!usable || r.qt == null || r.qt.avg == null || r.hrGuard != null) return "";      // 0.151.0 HRFIX
         EcgIntervals.Result q = r.qt;
         return "<section class=\"card\"><div class=\"k\">Your average heartbeat</div><p class=\"hint\" style=\"margin-top:4px\">" + q.beatsUsed
                 + " clean beats laid on top of each other and averaged.</p>" + avgChart(q)
@@ -730,6 +745,8 @@ public final class EcgReport {
         StringBuilder b = new StringBuilder("<section class=\"card\"><div class=\"row2\"><div class=\"k\">Rhythm</div><span class=\"pill n\">Beat timing only</span></div><div class=\"big\""
                 + (rt[2] != null ? " style=\"color:" + rt[2] + "\"" : "") + ">" + rt[0] + "</div><p class=\"cap\">" + rt[1] + "</p>");
         { String kh = keepHolding150(r); if (!kh.isEmpty()) b.append("<p class=\"hint\">").append(esc(kh)).append("</p>"); }      // 0.150.0 R2: unclassified -> keep holding / take another reading
+        b.append(SafeWords151.html(rt[0]));      // 0.151.0 SAFELINE
+        if (r.hrGuard != null) return b.append("</section>").toString();      // 0.151.0 HRFIX: no gap plots of beats that could not be counted safely
         b.append("<h3>Time between beats</h3><p class=\"hint\">Each dot is the gap before one heartbeat.</p>").append(tachChart(r, ax)).append("<p class=\"cap\">").append(tachCaption(r)).append("</p>");
         String po = poincare(r, ax);
         if (po != null) b.append("<h3>Steadiness plot</h3><p class=\"hint\">Each dot compares one gap with the next.</p>").append(po)
@@ -739,7 +756,8 @@ public final class EcgReport {
 
     /** 0.91.0: the QT under each strap-filter scenario as one dot per scenario on a shared axis. Shows how far the answer depends on the assumed filter; it is not an error bar. */
     static String qtLadder(EcgIntervals.Result q) {
-        if (q == null || q.scen == null || q.scen.length == 0 || q.avg == null) return "";
+        // was: if (q == null || q.scen == null || q.scen.length == 0 || q.avg == null) return "";      // 0.151.0 QTRULE (was)
+        if (q == null || q.scen == null || q.scen.length == 0 || q.avg == null || HrGuards.noNumber(q)) return "";      // 0.151.0 QTRULE
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
         for (double[] s : q.scen) if (qtUsable(q, s)) { lo = Math.min(lo, s[1]); hi = Math.max(hi, s[1]); }
         if (lo > hi) return "";
@@ -817,15 +835,18 @@ public final class EcgReport {
     // was: static String summaryTiles(EcgR16Analyzer.Result r, boolean usable) {      // 0.150.0 U1 (was)
     static String summaryTiles(EcgR16Analyzer.Result r, boolean usable, RhythmStatement.Statement rs150) {      // 0.150.0 U1: + the rhythm statement (null = none)
         double hr = reportHr(r); boolean showHr = usable && !Double.isNaN(hr);
+        final double dbt = SafeWords151.doubtHr(r);      // 0.151.0 HRHOLD
         boolean showHrv = showHr && hrvShown(r);      // 0.122.0
         // was: String[] rt = rhythmTile(r);      // 0.150.0 U1 (was)
         String[] rt = neutral150(rhythmTile(r), rs150);      // 0.150.0 U1: a neutral statement makes the compact tile amber
         final boolean sq = r.sqi != null && r.sqi.valid;
         return "<div class=\"grid\">"
-                + withNote(ctile("Heart rate", showHr ? String.valueOf(Math.round(hr)) : "&ndash;", showHr ? "bpm" : "", null), sq && showHr ? trustNote(r.sqi.hrTrust) : "")
+                // was: + withNote(ctile("Heart rate", showHr ? String.valueOf(Math.round(hr)) : "&ndash;", showHr ? "bpm" : "", null), sq && showHr ? trustNote(r.sqi.hrTrust) : "")      // 0.151.0 HRHOLD (was)
+                + (Double.isNaN(dbt) || showHr ? withNote(ctile("Heart rate", showHr ? String.valueOf(Math.round(hr)) : "&ndash;", showHr ? "bpm" : "", null), sq && showHr ? trustNote(r.sqi.hrTrust) : "") : withNote(ctile("Heart rate", String.valueOf(Math.round(dbt)), "bpm", "var(--muted)"), SafeWords151.note(SafeWords151.HR_DOUBT)))      // 0.151.0 HRHOLD
                 + withNote(ctile("HRV (RMSSD)", showHrv ? String.valueOf(Math.round(r.rmssd)) : "&ndash;", showHrv ? "ms" : "", null), sq && showHrv ? trustNote(r.sqi.rmssdTrust) : "")
                 + qtTile(r.qt)
-                + ctile("Rhythm timing", rt[0], "", rt[2])
+                // was: + ctile("Rhythm timing", rt[0], "", rt[2])      // 0.151.0 SAFELINE (was)
+                + withNote(ctile("Rhythm timing", rt[0], "", rt[2]), SafeWords151.tileNote(rt[0]))      // 0.151.0 SAFELINE
                 + "</div>";
     }
 
@@ -836,9 +857,11 @@ public final class EcgReport {
         try {
             if (qtReliable(q)) return ctile("QT interval", String.format(Locale.US, "%.0f", q.qtMs), "ms", null);
             if (qtVetoed(q)) return "<div class=\"card ct\"><div class=\"k\">QT interval</div><div class=\"val\" style=\"font-size:18px;line-height:1.25\">QT not reliable</div>"
-                    + "<div style=\"font-size:12px;color:var(--muted);margin-top:4px\">about " + Math.round(q.qtMs) + " ms</div></div>";
+                    // was: + "<div style=\"font-size:12px;color:var(--muted);margin-top:4px\">about " + Math.round(q.qtMs) + " ms</div></div>";      // 0.151.0 QTRULE (was)
+                    + (HrGuards.noNumber(q) ? "" : "<div style=\"font-size:12px;color:var(--muted);margin-top:4px\">about " + Math.round(q.qtMs) + " ms</div>") + SafeWords151.note("It " + SafeWords151.QT_MISSING) + "</div>";      // 0.151.0 QTRULE
         } catch (Throwable ignored) { }
-        return ctile("QT interval", "&ndash;", "", null);
+        // was: return ctile("QT interval", "&ndash;", "", null);      // 0.151.0 QTRULE (was)
+        return withNote(ctile("QT interval", "&ndash;", "", null), SafeWords151.note("It " + SafeWords151.QT_MISSING));      // 0.151.0 QTRULE
     }
 
     /** 0.107.0: the headline QT may be shown as a number: EcgIntervals OK and, when the averaged-beat table was measured (seg valid), its qtOk too. */
@@ -909,7 +932,8 @@ public final class EcgReport {
 
     /** 0.122.0: why the HRV tile is empty, in plain words. */
     static String hrvWhyNot(EcgR16Analyzer.Result r) {
-        if (r == null || Double.isNaN(r.rmssd) || r.inconclusive) return "Not shown: uneven timing makes this number unreliable.";
+        // was: if (r == null || Double.isNaN(r.rmssd) || r.inconclusive) return "Not shown: uneven timing makes this number unreliable.";      // 0.151.0 HRFIX (was)
+        if (r == null || Double.isNaN(r.rmssd) || r.inconclusive) return r != null && r.hrGuard != null ? "Not shown: see Rhythm timing." : "Not shown: uneven timing makes this number unreliable.";      // 0.151.0 HRFIX
         String w = rhythmTile(r)[0];
         if (r.nn != null && r.nn.afRegime) return "Not shown: the beat timing looked AF-like, and HRV is measured only on a regular rhythm (Regular or Early beats).";
         if (!("Regular".equals(w) || "Early beats".equals(w))) return "Not shown: HRV is measured only on a regular rhythm (Regular or Early beats), and this reading's rhythm was " + w.toLowerCase(Locale.UK) + ".";
@@ -917,16 +941,47 @@ public final class EcgReport {
     }
 
     static double reportHr(EcgR16Analyzer.Result r) {
+        if (r.hrGuard != null) return Double.NaN;      // 0.151.0 HRFIX
         if (r.notHeart != null) return Double.NaN;      // 0.109.0 (X7-17, V1): a record the app itself calls not a heartbeat shows no heart rate (was a number on 13-14 of 34 such LAB records)
-        if (!r.inconclusive && !Double.isNaN(r.hr)) return r.hr;
-        double sum = 0;
+        // was: if (!r.inconclusive && !Double.isNaN(r.hr)) return r.hr;      // 0.151.0 HRFIX (was)
+        if (!hrFromMean(r)) return r.hr;      // 0.151.0 HRFIX
+        // was: double sum = 0;      // 0.151.0 HRFIX (was)
+        double[] g = new double[r.rrMs.length];      // 0.151.0 HRFIX
         int n = 0;
         for (int i = 0; i < r.rrMs.length; i++) {
-            if (!r.rrBad[i] && r.rrMs[i] >= 300 && r.rrMs[i] <= 2000) { sum += r.rrMs[i]; n++; }
+            // was: if (!r.rrBad[i] && r.rrMs[i] >= 300 && r.rrMs[i] <= 2000) { sum += r.rrMs[i]; n++; }      // 0.151.0 HRFIX (was)
+            if (!r.rrBad[i] && r.rrMs[i] >= 300 && r.rrMs[i] <= 2000) g[n++] = r.rrMs[i];      // 0.151.0 HRFIX
+        }
+        // was: return n >= 10 ? 60000.0 / (sum / n) : Double.NaN;      // 0.151.0 HRFIX (was)
+        return meanRate(Arrays.copyOf(g, n));      // 0.151.0 HRFIX
+    }
+
+    // 0.151.0 HRFIX begin
+    /** True when the shown rate comes from the mean gap: an uneven reading (r.inconclusive), no clean median, or the word AF-like or Inconclusive (the middle gap reads high in AF). */
+    static boolean hrFromMean(EcgR16Analyzer.Result r) {
+        if (r.inconclusive || Double.isNaN(r.hr)) return true;
+        String w = rhythmTile(r)[0];
+        return w.startsWith("AF-like") || w.startsWith("Inconclusive");
+    }
+    /** A gap within this of 2 or 3 times the middle of its neighbours (up to MISS_SIDE each side) is taken as one or two missed beats and left out of the mean. */
+    static final double MISS_TOL = 0.15;
+    static final int MISS_SIDE = 5;
+    /** 60000 / the mean of the gaps (ms) without those that look like missed beats; NaN when fewer than 10 are left. Pure. */
+    static double meanRate(double[] g) {
+        if (g.length < 10) return Double.NaN;
+        double sum = 0;
+        int n = 0;
+        for (int i = 0; i < g.length; i++) {
+            int a = Math.max(0, i - MISS_SIDE), b = Math.min(g.length, i + 1 + MISS_SIDE), k = 0;
+            double[] nb = new double[b - a - 1];
+            for (int j = a; j < b; j++) if (j != i) nb[k++] = g[j];
+            double q = g[i] / EcgR16Analyzer.medianOf(nb);
+            if (Math.abs(q - 2) <= MISS_TOL || Math.abs(q - 3) <= MISS_TOL) continue;
+            sum += g[i]; n++;
         }
         return n >= 10 ? 60000.0 / (sum / n) : Double.NaN;
     }
-
+    // 0.151.0 HRFIX end
     static String qualitySentence(EcgR16Analyzer.Result r, Grade g, int secs, Meta meta) {
         if (r.noiseFraction > 0.10 && r.usableSeconds > 0) {
             // was: return "The band had a signal for " + r.usableSeconds + " of " + Math.max(secs, r.usableSeconds) + " seconds, but "      // 0.147.0 TN (was)
@@ -946,7 +1001,8 @@ public final class EcgReport {
             return "We could not get a reliable reading this time. " + (r.usableSeconds == 0 || r.intervals < 10
                     ? "There were too few clean seconds in a row."
                     : "The signal was too noisy to tell heartbeats apart.")
-                    + " Rest your forearm on a table, hold steady contact with both fingers for at least a minute, and try again.";
+                    // was: + " Rest your forearm on a table, hold steady contact with both fingers for at least a minute, and try again.";      // 0.151.0 HRFIX (was)
+                    + " Rest your forearm on a table, hold steady contact with both fingers for at least a minute, and try again." + (r.hrGuard != null ? " " + r.hrGuard : "");      // 0.151.0 HRFIX
         }
         StringBuilder s = new StringBuilder();
         double hrNow = reportHr(r);
@@ -956,7 +1012,9 @@ public final class EcgReport {
         boolean irregular = r.afState == AfScreen.IRREGULAR || r.afState == AfScreen.AF_LIKE
                 || (r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR);
         boolean regular = !irregular && r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.REGULAR;
-        if (irregular) {
+        // was: if (irregular) {      // 0.151.0 HRFIX (was)
+        if (r.hrGuard != null && r.afKept151 == null) s.append(r.hrGuard);      // 0.151.0 HRFIX
+        else if (irregular) {      // 0.151.0 HRFIX
             s.append("The reading was inconclusive: the timing between your beats, or the P waves before them, were not clearly regular. Early beats, movement or poor contact can cause this, so repeat the reading. ");
             if (r.afState == AfScreen.AF_LIKE || (r.rhythm != null && r.rhythm.strong)) {
                 s.append("The pattern can also be seen with atrial fibrillation; this research screen cannot tell the difference. ");
@@ -969,6 +1027,7 @@ public final class EcgReport {
                     : r.shapeBlocked ? "The signal was not clean enough to judge the rhythm (" + r.shapeOdd + " of the last " + r.shapeBeats + " beats had an odd shape)."
                     : "There were not enough clean beats in a row to judge the rhythm.");
         }
+        if (r.afKept151 != null) s.append(" ").append(r.hrGuard);      // 0.151.0 KEEPAF
         if (g.letter == 'C') s.append(" Only part of this reading was clean, so treat the numbers as a guide and try again with a longer, stiller hold.");
         return esc(s.toString());
     }
@@ -977,6 +1036,7 @@ public final class EcgReport {
     static String[] rhythmTile(EcgR16Analyzer.Result r) {
         if (!EcgR16Analyzer.USE_X11_RULES) return rhythmTile0108(r);
         if (r.notHeart != null) return new String[]{"Not judged", r.notHeart, null};      // 0.80.0: test tones and beats too small to be a heart
+        if (r.hrGuard != null) return r.afKept151 != null ? r.afKept151 : new String[]{"Not judged", r.hrGuard, "var(--amber)"};      // 0.151.0 HRFIX
         if (SHAPE_WORD_0108 && r.shapeBlocked) return word0108(r);      // 0.109.0 (X7b-1): a shape-blocked reading never gets an R1 word
         if (R1_NEEDS_TIMING && (r.rhythm == null || (r.rhythm.verdict != EcgRhythm.Verdict.REGULAR && r.rhythm.verdict != EcgRhythm.Verdict.IRREGULAR))) return word0108(r);      // 0.109.0 (X7b-1)
         RhythmRule.Decision d = rhythmDecision(r);      // 0.109.0 (X7-14, X11 R1 registered, B1 RhythmRule): steps 2 / 7 / 8 give the 0.108 words; 3 (Early beats), 5, 6 are new
@@ -1010,7 +1070,8 @@ public final class EcgReport {
         int[] b = NnFilter.boundsFromTimes(r.rrMs, r.rrTimeS);
         RhythmRule.Timing t0 = r.timing != null ? r.timing : RhythmRule.timing(r.rrMs, r.rrBad, b), t = new RhythmRule.Timing();
         t.early = t0.early; t.earlyCount = r.early148.checked(); t.unevenCount = t0.unevenCount; t.unevenOf = t0.unevenOf; t.unevenShare = t0.unevenShare; t.uneven = t0.uneven;
-        return RhythmRule.decide(r.notHeart != null, r.afState == AfScreen.AF_LIKE || (r.rhythm != null && r.rhythm.strong),
+        // was: return RhythmRule.decide(r.notHeart != null, r.afState == AfScreen.AF_LIKE || (r.rhythm != null && r.rhythm.strong),      // 0.151.0 HRFIX (was)
+        return RhythmRule.decide(r.notHeart != null || (r.hrGuard != null && r.afKept151 == null), r.afState == AfScreen.AF_LIKE || (r.rhythm != null && r.rhythm.strong),      // 0.151.0 HRFIX
                 r.afState == AfScreen.IRREGULAR || (r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR),
                 r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.REGULAR, r.shapeBlocked, r.blockedUneven, r.intervals, t, EcgR16Analyzer.X11_R1D);
     }
@@ -1039,7 +1100,8 @@ public final class EcgReport {
         if (r.rhythmWord != null) return r.rhythmWord;
         int[] b = NnFilter.boundsFromTimes(r.rrMs, r.rrTimeS);
         RhythmRule.Timing t = r.timing != null ? r.timing : RhythmRule.timing(r.rrMs, r.rrBad, b);
-        return RhythmRule.decide(r.notHeart != null, r.afState == AfScreen.AF_LIKE || (r.rhythm != null && r.rhythm.strong),
+        // was: return RhythmRule.decide(r.notHeart != null, r.afState == AfScreen.AF_LIKE || (r.rhythm != null && r.rhythm.strong),      // 0.151.0 HRFIX (was)
+        return RhythmRule.decide(r.notHeart != null || (r.hrGuard != null && r.afKept151 == null), r.afState == AfScreen.AF_LIKE || (r.rhythm != null && r.rhythm.strong),      // 0.151.0 HRFIX
                 r.afState == AfScreen.IRREGULAR || (r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR),
                 r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.REGULAR, r.shapeBlocked, r.blockedUneven, r.intervals, t, EcgR16Analyzer.X11_R1D);
     }
@@ -1047,6 +1109,7 @@ public final class EcgReport {
     /** The 0.108 rhythm word (EcgR16Analyzer.USE_X11_RULES false). */
     static String[] rhythmTile0108(EcgR16Analyzer.Result r) {
         if (r.notHeart != null) return new String[]{"Not judged", r.notHeart, null};      // 0.80.0: test tones and beats too small to be a heart
+        if (r.hrGuard != null) return r.afKept151 != null ? r.afKept151 : new String[]{"Not judged", r.hrGuard, "var(--amber)"};      // 0.151.0 HRFIX
         boolean irregular = r.afState == AfScreen.IRREGULAR || r.afState == AfScreen.AF_LIKE
                 || (r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR);
         if (irregular) {
@@ -1150,7 +1213,8 @@ public final class EcgReport {
      *  again. Text and logic only: no analysis, threshold or acquisition change. "" = no prompt. Never throws. */
     static String keepHolding150(EcgR16Analyzer.Result r) {
         try {
-            if (r == null || r.notHeart != null) return "";
+            // was: if (r == null || r.notHeart != null) return "";      // 0.151.0 HRFIX (was)
+            if (r == null || r.notHeart != null || r.hrGuard != null) return "";      // 0.151.0 HRFIX
             String w = rhythmTile(r)[0];
             if (!"Inconclusive".equals(w) && !"Not judged".equals(w)) return "";
             int secs = Math.max(r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn, r.usableSeconds);
@@ -1171,7 +1235,8 @@ public final class EcgReport {
                 "The grade says how much of the recording could be trusted, not how healthy your heart is. It compares the seconds that were clean enough to measure with the seconds recorded, and counts heartbeats whose shape was distorted by movement or poor contact.",
                 "A: at least 80% clean and under 3% distorted beats. B: 60% and 6%. C: 30% or 25 seconds. D: anything less, or too noisy to tell beats apart."));
         b.append(why("Heart rate" + (Double.isNaN(hr) ? "" : " (" + Math.round(hr) + " bpm)"),
-                "Counted from the gaps between R peaks, the tall spikes of each beat, in the clean stretches: 60,000 divided by the median gap (the middle one, so a single missed or extra beat does not move it). When the reading was too uneven to pick clean beats, the mean of every plausible gap is used instead.",
+                // was: "Counted from the gaps between R peaks, the tall spikes of each beat, in the clean stretches: 60,000 divided by the median gap (the middle one, so a single missed or extra beat does not move it). When the reading was too uneven to pick clean beats, the mean of every plausible gap is used instead.",      // 0.151.0 HRFIX (was)
+                "Counted from the gaps between R peaks, the tall spikes of each beat, in the clean stretches: 60,000 divided by the median gap (the middle one, so a single missed or extra beat does not move it). When the reading was uneven, AF-like or inconclusive, the mean gap is used instead, without gaps that look like missed beats (two or three times the gaps around them).",      // 0.151.0 HRFIX
                 // was: "The usual adult resting range is 60 to 100 beats a minute. Fit people are often in the 40s and 50s. Recent activity, caffeine, stress, heat, illness, dehydration and standing up all raise it. Compare with your own readings taken in the same way."));      // 0.150.0 T (was)
                 "The usual adult resting range is 50 to 100 beats a minute (older texts say 60 to 100). Fit people are often in the 40s and 50s. Recent activity, caffeine, stress, heat, illness, dehydration and standing up all raise it. Compare with your own readings taken in the same way."));      // 0.150.0 T: P1-2
         b.append(why("HRV, RMSSD" + (!hrvShown(r) ? "" : " (" + Math.round(r.rmssd) + " ms)"),
@@ -1407,10 +1472,13 @@ public final class EcgReport {
         boolean veto = false;
         try { veto = qtVetoed(q); } catch (Throwable ignored) { }
         if (veto) {      // 0.107.0 (decode log 568.2): the averaged-beat table did not accept this QT, so the headline does not show it as a number
-            b.append("<div class=\"big\">QT not reliable</div><p class=\"cap\" style=\"margin-top:4px\">about ").append(Math.round(q.qtMs)).append(" ms on the average beat")
-                    .append(Double.isNaN(q.ciLoMs) ? "" : String.format(Locale.US, " (95%% range %.0f&ndash;%.0f ms)", q.ciLoMs, q.ciHiMs)).append("</p>")
+            // was: b.append("<div class=\"big\">QT not reliable</div><p class=\"cap\" style=\"margin-top:4px\">about ").append(Math.round(q.qtMs)).append(" ms on the average beat")      // 0.151.0 QTRULE (was)
+            b.append("<div class=\"big\">QT not reliable</div><p class=\"cap\" style=\"margin-top:4px\">").append(HrGuards.noNumber(q) ? "" : "about " + Math.round(q.qtMs) + " ms on the average beat")      // 0.151.0 QTRULE
+                    // was: .append(Double.isNaN(q.ciLoMs) ? "" : String.format(Locale.US, " (95%% range %.0f&ndash;%.0f ms)", q.ciLoMs, q.ciHiMs)).append("</p>")      // 0.151.0 QTRULE (was)
+                    .append(HrGuards.noNumber(q) || Double.isNaN(q.ciLoMs) ? "" : String.format(Locale.US, " (95%% range %.0f&ndash;%.0f ms)", q.ciLoMs, q.ciHiMs)).append("</p>")      // 0.151.0 QTRULE
                     .append("<p>The waves-and-segments table (Research) did not accept this QT: ").append(qtVetoWhy(q.seg))
-                    .append(". The corrected QT is not shown either. Measure again sitting still with a steady hold.</p>")
+                    // was: .append(". The corrected QT is not shown either. Measure again sitting still with a steady hold.</p>")      // 0.151.0 QTRULE (was)
+                    .append(". The corrected QT is not shown either. It ").append(SafeWords151.QT_MISSING).append(" ").append(SafeWords151.QT_ADVICE).append("</p>")      // 0.151.0 QTRULE
                     .append("<p class=\"cap\">Single lead from wrist to finger and not checked against a 12-lead ECG. Not a diagnosis.</p>");
         } else if (q != null && q.status == EcgIntervals.Status.OK) {
             b.append("<div class=\"big\">").append(String.format(Locale.US, "%.0f", q.qtMs)).append(" <small>ms</small></div><p>This reading: 95% range ")
@@ -1419,13 +1487,15 @@ public final class EcgReport {
                     .append(" averaged beats. ").append(asRecordedSentence(q)).append("</p>");
             String few = ReadingRules.fewBeatsNote(q.beatsUsed), btw = ReadingRules.betweenReadings();
             if (!few.isEmpty()) b.append("<p class=\"cap\"><b>").append(esc(few)).append("</b></p>");
-            if (!btw.isEmpty()) b.append("<p class=\"cap\">").append(esc(btw)).append("</p>");
+            // was: if (!btw.isEmpty()) b.append("<p class=\"cap\">").append(esc(btw)).append("</p>");      // 0.151.0 QTNOTE (was)
+            if (!btw.isEmpty()) b.append("<p class=\"cap\">").append(esc(btw)).append(" ").append(SafeWords151.QT_NOTE).append("</p>");      // 0.151.0 QTNOTE
             b.append("<p class=\"cap\">Single lead from wrist to finger and not checked against a 12-lead ECG. Smartwatch QT studies differ from a 12-lead by up to about 60 ms. Not a diagnosis.</p>");
         } else {
             String why = q == null ? "It needs about 40 clean beats and a clear T wave."
                     : "It needs about 40 clean beats and a clear T wave. " + esc(q.reason.isEmpty() ? "" : "This time: " + q.reason + ".");
             boolean banded = okBands(bands) >= 2;
-            b.append("<div class=\"big\">").append(banded ? "See the heart-rate bands below" : "Not measured this time").append("</div><p>").append(why)
+            // was: b.append("<div class=\"big\">").append(banded ? "See the heart-rate bands below" : "Not measured this time").append("</div><p>").append(why)      // 0.151.0 QTRULE (was)
+            b.append("<div class=\"big\">").append(banded ? "See the heart-rate bands below" : "Not measured this time").append("</div><p>").append(banded ? "" : "It " + SafeWords151.QT_MISSING + " " + SafeWords151.QT_ADVICE + " ").append(why)      // 0.151.0 QTRULE
                     .append(banded ? " Your heart rate changed during the recording, so one average would blur the T wave. It was measured in separate heart-rate bands instead."
                             : (bands != null && !bands.isEmpty() ? " Your heart rate changed during the recording and the beats were measured in separate rate bands, but the T wave was too small or too noisy in each band to place its end. A small T wave is normal soon after exercise. Measure again at rest." : ""))
                     .append(!banded && q != null && q.avg != null ? " A preview is shown on the average heartbeat below." : "").append("</p>");
@@ -1529,7 +1599,8 @@ public final class EcgReport {
             pts.append(f(x)).append(',').append(f(y)).append(' ');
         }
         b.append("<polyline points=\"").append(pts).append("\" class=\"trace thick\"></polyline>");
-        if (!Double.isNaN(q.qtMs)) {
+        // was: if (!Double.isNaN(q.qtMs)) {      // 0.151.0 QTRULE (was)
+        if (!Double.isNaN(q.qtMs) && !HrGuards.noNumber(q)) {      // 0.151.0 QTRULE
             double xq = (q.qrsOnsetMs - t0) / (t1 - t0) * W, xt = (q.tEndMs - t0) / (t1 - t0) * W, yb = bottom + 30;
             b.append(line(xq, yb, xt, yb, "qt")).append(line(xq, yb - 6, xq, yb + 6, "qt")).append(line(xt, yb - 6, xt, yb + 6, "qt"));
             String lab = q.status == EcgIntervals.Status.OK ? (qtVetoed(q) ? "QT not reliable, about " : "QT about ") : "QT preview about ";      // 0.107.0: same gate as the tile
@@ -1618,7 +1689,8 @@ public final class EcgReport {
         b.append(prow("QRS area (net)", f0(s.qrsAreaUvMs) + " &micro;V&middot;ms", "not checked"));
         b.append("<p class=\"hint\"><b>Intervals</b></p>");
         double[] rr = rrStats(res);
-        b.append(prow("RR interval", String.format(Locale.US, "%.0f ms (%.0f per minute)", s.rrMs, s.hrBpm), "in one 79 s check every beat matched a chest-strap beat within 6 ms (79 of 79)"));
+        // was: b.append(prow("RR interval", String.format(Locale.US, "%.0f ms (%.0f per minute)", s.rrMs, s.hrBpm), "in one 79 s check every beat matched a chest-strap beat within 6 ms (79 of 79)"));      // 0.151.0 HRFIX (was)
+        b.append(prow("RR interval", res.hrGuard != null ? "not shown" : String.format(Locale.US, "%.0f ms (%.0f per minute)", s.rrMs, s.hrBpm), "in one 79 s check every beat matched a chest-strap beat within 6 ms (79 of 79)"));      // 0.151.0 HRFIX
         b.append(prow("PP interval", s.pBlocksTotal > 0 && !Double.isNaN(s.ppDiffMs)
                         ? String.format(Locale.US, "estimated: same as RR, mean %.0f ms, expected to differ from RR by about &plusmn;%.0f ms", s.rrMs, Math.max(1.0, s.ppDiffMs))
                         : String.format(Locale.US, "estimated: same as RR, mean %.0f ms", s.rrMs),
@@ -1657,8 +1729,10 @@ public final class EcgReport {
                 "flattest 40 ms between the T or U wave and the next P wave; not checked"));
         b.append(prow("TP segment duration", s.prOk && !Double.isNaN(s.tpDurMs) ? f0(s.tpDurMs) + " ms" : "n/a", "needs a clear P wave to find the next beat's start"));
         b.append("<p class=\"hint\"><b>Rate and variability</b></p>");
-        b.append(prow("Heart rate", String.format(Locale.US, "%.0f per minute", Double.isNaN(reportHr(res)) ? s.hrBpm : reportHr(res)),      // 0.109.0 (X7-10, X3 I5): = the headline
-                rr == null ? "" : String.format(Locale.US, "lowest %.0f, highest %.0f over %d beats", rr[3], rr[4], (int) rr[5])));
+        // was: b.append(prow("Heart rate", String.format(Locale.US, "%.0f per minute", Double.isNaN(reportHr(res)) ? s.hrBpm : reportHr(res)),      // 0.109.0 (X7-10, X3 I5): = the headline      // 0.151.0 HRFIX (was)
+        b.append(prow("Heart rate", res.hrGuard != null ? "not shown" : String.format(Locale.US, "%.0f per minute", Double.isNaN(reportHr(res)) ? s.hrBpm : reportHr(res)),      // 0.109.0 (X7-10, X3 I5): = the headline      // 0.151.0 HRFIX
+                // was: rr == null ? "" : String.format(Locale.US, "lowest %.0f, highest %.0f over %d beats", rr[3], rr[4], (int) rr[5])));      // 0.151.0 HRFIX (was)
+                res.hrGuard != null ? "see Rhythm timing" : rr == null ? "" : String.format(Locale.US, "lowest %.0f, highest %.0f over %d beats", rr[3], rr[4], (int) rr[5])));      // 0.151.0 HRFIX
         b.append(prow("HRV: RMSSD", hrvShown(res) ? f0(res.rmssd) + " ms" : "not shown", hrvShown(res) ? strapHrvCheck(res.rmssd) : hrvWhyNot(res).replace("Not shown: ", "")));      // 0.109.0 (X7-9); 0.122.0: hrvShown
         if (rr != null && sdnnShown(res)) {      // 0.122.0: SDNN / pNN50 from 60 clean gaps over 60 s, regular rhythm only
             b.append(prow("HRV: SDNN", f0(rr[1]) + " ms", "over the whole reading, so it reflects slow changes as well"));
@@ -1735,7 +1809,8 @@ public final class EcgReport {
         b.append("</table>");
         // ---- intervals
         b.append("<table class=\"bt\"><tr><th>Times, milliseconds</th><th></th><th></th></tr>");
-        b.append(bt("RR", f0(s.rrMs), "79 of 79 within 6 ms of a chest strap"));
+        // was: b.append(bt("RR", f0(s.rrMs), "79 of 79 within 6 ms of a chest strap"));      // 0.151.0 HRFIX (was)
+        b.append(bt("RR", res != null && res.hrGuard != null ? "not shown" : f0(s.rrMs), "79 of 79 within 6 ms of a chest strap"));      // 0.151.0 HRFIX
         // was: b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms"));      // 0.147.0 T2 (was)
         b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms " + PR_WRIST_NOTE));      // 0.147.0 T2
         b.append(bt("QRS", s.qrsOk ? f0(s.qrsMs) + " &plusmn;" + f0(s.qrsHwMs) : no, "typical error 8 ms"));
@@ -1747,10 +1822,13 @@ public final class EcgReport {
         if (s.qtOk) b.append(bt("T peak to T end", f0(s.tpeMs), "typical error 11 ms"));
         b.append("</table>");
         // ---- mean values
-        double[] rr = res == null ? null : rrStats(res);
+        // was: double[] rr = res == null ? null : rrStats(res);      // 0.151.0 HRFIX (was)
+        double[] rr = res == null || res.hrGuard != null ? null : rrStats(res);      // 0.151.0 HRFIX
         b.append("<table class=\"bt\"><tr><th>Whole reading</th><th></th><th></th></tr>");
-        double hr = res == null || Double.isNaN(reportHr(res)) ? s.hrBpm : reportHr(res);      // 0.109.0 (X7-10, X3 I5): the headline's heart rate (was res.hr, the median, also when the headline used the mean)
-        b.append(bt("Heart rate per minute: " + (res != null && !res.inconclusive && !Double.isNaN(res.hr) ? "median" : "mean") + " / lowest / highest", f0(hr) + (rr == null ? "" : " / " + f0(rr[3]) + " / " + f0(rr[4])), rr == null ? "" : (int) rr[5] + " beats"));      // 0.122.0: the headline rate is 60000 / median clean gap
+        // was: double hr = res == null || Double.isNaN(reportHr(res)) ? s.hrBpm : reportHr(res);      // 0.109.0 (X7-10, X3 I5): the headline's heart rate (was res.hr, the median, also when the headline used the mean)      // 0.151.0 HRFIX (was)
+        double hr = res != null && res.hrGuard != null ? Double.NaN : res == null || Double.isNaN(reportHr(res)) ? s.hrBpm : reportHr(res);      // 0.109.0 (X7-10, X3 I5): the headline's heart rate (was res.hr, the median, also when the headline used the mean)      // 0.151.0 HRFIX
+        // was: b.append(bt("Heart rate per minute: " + (res != null && !res.inconclusive && !Double.isNaN(res.hr) ? "median" : "mean") + " / lowest / highest", f0(hr) + (rr == null ? "" : " / " + f0(rr[3]) + " / " + f0(rr[4])), rr == null ? "" : (int) rr[5] + " beats"));      // 0.122.0: the headline rate is 60000 / median clean gap      // 0.151.0 HRFIX (was)
+        b.append(bt("Heart rate per minute: " + (res != null && !hrFromMean(res) ? "median" : "mean") + " / lowest / highest", f0(hr) + (rr == null ? "" : " / " + f0(rr[3]) + " / " + f0(rr[4])), rr == null ? "" : (int) rr[5] + " beats"));      // 0.122.0: the headline rate is 60000 / median clean gap      // 0.151.0 HRFIX
         if (res != null && hrvShown(res)) b.append(bt("HRV RMSSD, ms", f0(res.rmssd), strapHrvCheck(res.rmssd)));      // 0.109.0 (X7-9); 0.122.0: hrvShown
         if (rr != null && res != null && sdnnShown(res)) b.append(bt("HRV SDNN, ms / pNN50, %", f0(rr[1]) + " / " + (Double.isNaN(rr[2]) ? "n/a" : String.format(Locale.US, "%.1f", rr[2])), ""));
         b.append(bt("Beats in the average", String.valueOf(s.beats), "noise of the average " + String.format(Locale.US, "%.1f", s.noiseUv) + " &micro;V"));

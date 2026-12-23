@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) the statement knows when HrGuards stopped the reading. (HRHOLD, SAFELINE, QTRULE) the words of SafeWords151 under the heart rate, the rhythm and the QTcF.
 // FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D1 / D3: under the measurement cells, RHYTHM: TWO SEPARATE CHECKS (the strap's own result with its words, heart rate and code; MG Heart's own beat-timing check; the summary; what each rests on; what was not tested); the footer names the app version and the analysis method tag.
 // FILE VERSION 0.150.0 (22 Dec 2026): (T) (agent NORMSECG P3-10) the QTcF line says what has and has not been compared (this strap not against a same-time 12-lead; the method on public 12-lead records). Text only.
 // FILE VERSION 0.148.0 (21 Dec 2026): (J) FIX ROUND S1 (REVIEW148C SHOULD-1): the doctor page's rhythm statement checks the early beats as the report does (EcgReport.checkEarly148), so its rhythm word matches the report's; FIX ROUND F5: it passes r.hr for the over-count sentence.
@@ -162,6 +163,7 @@ final class DoctorPage {
         if (r != null) {
             EcgReport.checkEarly148(r, s);      // 0.148.0 J: FIX ROUND S1 (REVIEW148C SHOULD-1): the early beats checked as in the report, before the rhythm word
             in.ecgHr148 = r.hr;      // 0.148.0 C: FIX ROUND F5: the over-count sentence uses the log line's heart rate (r.hr)
+            HrGuards.into(in, r);      // 0.151.0 HRFIX
             in.appWord = OnePage.plain(EcgReport.rhythmTile(r)[0]); in.grade = EcgReport.grade(r).letter; in.usableS = r.usableSeconds;
             in.totalS = Math.max(r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn, r.usableSeconds); in.intervals = r.intervals; in.appHr = EcgReport.reportHr(r);
         }
@@ -182,13 +184,17 @@ final class DoctorPage {
                 .append(when.isEmpty() ? "" : ". " + EcgReport.esc(when)).append(".<br>").append(EcgReport.esc(PdfLayout.PRINT_100)).append(": the 1 mV pulse is then 10 mm tall.</p>");
         b.append("<div class=\"dpn\"><span>Name:</span><span>Date of birth:</span></div>");
         double hr = EcgReport.reportHr(r);
+        final double dbt = SafeWords151.doubtHr(r); final String word = OnePage.plain(EcgReport.rhythmTile(r)[0]);      // 0.151.0 HRHOLD
         EcgIntervals.Result q = r.qt;
         boolean qtOk = EcgReport.qtReliable(q) && !Double.isNaN(q.qtcFMs);      // 0.109.0 (X7-3): the report's QT gate
         int secs = r.secondStates.length > 0 ? r.secondStates.length : r.recordsIn;
-        b.append("<div class=\"dps\"><div>Heart rate<br><b>").append(usable && !Double.isNaN(hr) ? Math.round(hr) + " bpm" : "not measured").append("</b></div>")
-                .append("<div>Rhythm, beat timing only<br><b>").append(EcgReport.esc(rs.headline)).append("</b><br>Confidence ").append(EcgReport.esc(rs.confidence)).append("</div>")
+        // was: b.append("<div class=\"dps\"><div>Heart rate<br><b>").append(usable && !Double.isNaN(hr) ? Math.round(hr) + " bpm" : "not measured").append("</b></div>")      // 0.151.0 HRHOLD (was)
+        b.append("<div class=\"dps\"><div>Heart rate<br><b>").append(usable && !Double.isNaN(hr) ? Math.round(hr) + " bpm" : !Double.isNaN(dbt) ? "<span style=\"color:#777;font-weight:400\">about " + Math.round(dbt) + " bpm</span>" : r.hrGuard != null ? "not shown" : "not measured").append("</b>").append(!usable && !Double.isNaN(dbt) ? "<br>" + SafeWords151.HR_DOUBT : "").append("</div>")      // 0.151.0 HRHOLD
+                // was: .append("<div>Rhythm, beat timing only<br><b>").append(EcgReport.esc(rs.headline)).append("</b><br>Confidence ").append(EcgReport.esc(rs.confidence)).append("</div>")      // 0.151.0 SAFELINE (was)
+                .append("<div>Rhythm, beat timing only<br><b>").append(EcgReport.esc(rs.headline)).append("</b><br>Confidence ").append(EcgReport.esc(rs.confidence)).append(SafeWords151.open(word) || rs.kind == RhythmStatement.NOT_JUDGED ? "<br>" + SafeWords151.NOT_CLEAR : "").append("</div>")      // 0.151.0 SAFELINE
                 .append("<div>Reading quality<br><b>").append(g.word).append("</b> (").append(r.usableSeconds).append(" of ").append(Math.max(secs, r.usableSeconds)).append(" s clean)</div>")
-                .append("<div>QTcF, Fridericia<br><b>").append(qtOk && usable ? String.format(Locale.US, "%.0f ms", q.qtcFMs) : EcgReport.qtVetoed(q) && usable ? "not reliable" : "not measured").append("</b> experimental</div></div>");
+                // was: .append("<div>QTcF, Fridericia<br><b>").append(qtOk && usable ? String.format(Locale.US, "%.0f ms", q.qtcFMs) : EcgReport.qtVetoed(q) && usable ? "not reliable" : "not measured").append("</b> experimental</div></div>");      // 0.151.0 QTRULE (was)
+                .append("<div>QTcF, Fridericia<br><b>").append(qtOk && usable ? String.format(Locale.US, "%.0f ms", q.qtcFMs) : EcgReport.qtVetoed(q) && usable ? "not reliable" : "not measured").append("</b> experimental").append(qtOk && usable ? "" : "<br>It " + SafeWords151.QT_MISSING).append("</div></div>");      // 0.151.0 QTRULE
         { String[] two = RhythmStatement.twoChecks149(rs.in149 != null ? rs : RhythmStatement.of(rhythmInput(r, strip)));      // 0.149.0 P: P1 (DOCREPORT D1): the two checks, each labelled
           b.append("<p class=\"dpl\"><b>RHYTHM: TWO SEPARATE CHECKS</b><br>").append(EcgReport.esc(two[0])).append(" ").append(EcgReport.esc(RhythmStatement.STRAP_NOTE149)).append("<br>").append(EcgReport.esc(two[1])).append(" ").append(EcgReport.esc(RhythmStatement.APP_NOTE149))      // 0.149.0 P
                   .append("<br>").append(EcgReport.esc(two[2])).append("<br><small>").append(EcgReport.esc(RhythmStatement.NOT_TESTED149)).append("</small></p>"); }      // 0.149.0 P

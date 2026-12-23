@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) a rhythm word that gives no answer says so.
 // FILE VERSION 0.42.0 (5 Nov 2026): home-screen widget: latest reading (HR, HRV, grade, rhythm), this week's days and streak, and a "Take an ECG" button.
 // Reads only the saved report files (their meta tags and names); the layout is res/layout/ecg_widget.xml, found by name so no generated R class is needed.
 
@@ -55,7 +56,8 @@ public class EcgWidget extends AppWidgetProvider {
                 l1 = (hr == null || hr.equals("-") ? "HR -" : hr + " bpm") + (hrv == null || hrv.equals("-") || hrv.isEmpty() ? "" : "  \u00b7  HRV " + hrv + " ms") + (gr == null ? "" : "  \u00b7  grade " + gr);
                 long ago = (System.currentTimeMillis() / 1000L - best) / 60L;
                 String when = ago < 60 ? ago + " min ago" : ago < 48 * 60 ? (ago / 60) + " h ago" : (ago / 1440) + " days ago";
-                l2 = (rh == null || rh.isEmpty() ? "" : rh + "  \u00b7  ") + new SimpleDateFormat("EEE d MMM HH:mm", Locale.UK).format(new Date(best * 1000L)) + "  (" + when + ")";
+                // was: l2 = (rh == null || rh.isEmpty() ? "" : rh + "  \u00b7  ") + new SimpleDateFormat("EEE d MMM HH:mm", Locale.UK).format(new Date(best * 1000L)) + "  (" + when + ")";      // 0.151.0 SAFELINE (was)
+                l2 = (rh == null || rh.isEmpty() ? "" : SafeWords151.row(rh) + "  \u00b7  ") + new SimpleDateFormat("EEE d MMM HH:mm", Locale.UK).format(new Date(best * 1000L)) + "  (" + when + ")";      // 0.151.0 SAFELINE
             }
         } catch (Throwable ignored) { }
         v.setTextViewText(id(c, "ecg_w_l1", "id"), l1); v.setTextViewText(id(c, "ecg_w_l2", "id"), l2); v.setTextViewText(id(c, "ecg_w_l3", "id"), l3);

@@ -1,4 +1,6 @@
 package com.noop.mgecg;
+// FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) one line: 'See it in light' under the title (LightGate). Nothing else changes.
+// FILE VERSION 0.151.0 (23 Dec 2026): (GUESS) the sealed guess line under the night cards (GuessPage.link).
 // FILE VERSION 0.148.0 (21 Dec 2026): (K) FIX ROUND ring text (coordinator's decision): 'Two or more at once is the stronger sign.' under the big Trends ring's count line (TrendChange.RING_TWO); display only, the ring's rule unchanged.
 // FILE VERSION 0.148.0 (21 Dec 2026): (K) WHAT CHANGED at the top, noise-aware and in plain words (TrendChange: the last 7 days' mean vs the 30 days before, and the last 30 vs the 60 before, in units of each measure's own wobble; |z| >= 2 named, ranked, with common causes; the rest 'steady'); the range chips under it; each card a 7-night line, a long-term line, 'what it is' and 'how much to trust it'; the detail a HOW MUCH TO TRUST THIS card; a ring note; 'Early beats' explained. Display only.
 // FILE VERSION 0.148.0 (21 Dec 2026): (E) a 'HOW YOU FELT (MORNINGS)' card under the Recovery card (MorningFeel.trendLines: dots 1-5 per rated morning with that night's recovery; read off the main thread).
@@ -190,6 +192,7 @@ final class TrendsScreen {
         TextView close = HeartGraph.pill(a, "Close", 0x1AFFFFFF, INK);
         close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dlg.dismiss(); } });
         top.addView(close); col.addView(top);
+        try { View lv = LightGate.button(a, d, "trends"); if (lv != null) col.addView(lv, HeartGraph.lp(a, -1, Math.round(dp(a, 48)), 4)); } catch (Throwable ignored) { }      // 0.151.0 LIGHT: 'See it in light'
         final TrendsRing.BigView[] ringV = { null }; final TextView[] ringTxt = { null };
         final LinearLayout[] meanV = { null };      // MEANING 0.129.0: the 'what the numbers mean' card under the ring card
         if (ring) {      // 0.110.0: the Trends ring at full width, its measures named round it
@@ -292,6 +295,7 @@ final class TrendsScreen {
                 if (!s.ecg && "Recovery".equals(s.name) && feel148[0] != null && !feel148[0].isEmpty()) { try { nightsBox.addView(feelCard148(a, feel148[0]), HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable ignored) { } }      // 0.148.0 E: the morning feel beside recovery
             }
             if (!anyN) { TextView t = HeartGraph.label(a, "No nights in this period yet.", 13, MUT, 400); nightsBox.addView(t); }
+            try { View gl = GuessPage.link(a); if (gl != null) nightsBox.addView(gl, HeartGraph.lp(a, -1, -2, 10)); } catch (Throwable ignored) { }      // 0.151.0 GUESS: the way back to the sealed guess page
             if (ecgHolder[0] != null) { ecgStatus.setVisibility(anyE ? View.GONE : View.VISIBLE); if (!anyE) ecgStatus.setText("No graded ECG readings in this period yet. Take one (Table tag, Auto-stop) to start your ECG trends."); }
             try {      // 0.108.0: BLOOD PRESSURE AND YOUR ECG (null model = still loading)
                 if (bpErr[0]) { bpBox.removeAllViews(); bpBox.addView(HeartGraph.label(a, "Could not draw the blood pressure section.", 12, MUT, 400)); }

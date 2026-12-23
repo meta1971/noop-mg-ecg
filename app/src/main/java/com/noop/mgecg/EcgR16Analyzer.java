@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) the search-back keeps a beat only when it is as sharp as its neighbours; HrGuards checks the finished result (hrGuard: no rate, HRV or QT; afKept151: an AF-like word stays). (HRHOLD) no HRV on the ECG screen unless the report shows it. (QTRULE, QTNOTE) the QT words.
 // FILE VERSION 0.148.0 (21 Dec 2026): (J) Result.early148 (EarlyType: the early beats checked and typed; display and the rhythm word only, Result.early unchanged).
 // FILE VERSION 0.148.0 (21 Dec 2026): (F) Result.hrMove2m148 (display only: the QT-lag note).
 // FILE VERSION 0.145.0 (17 Dec 2026): (ECG) OVERNIGHT 4 (agent beatbench, P2; agent corpus: SHIP): AfScreen's AF-like is confirmed only when the timing model calls the rhythm IRREGULAR and also reaches AF_CONFIRM_P 0.50 (or its strict 'strong' cutoff); else the reading reads Inconclusive (uneven), as 0.82.0 did without the timing model's IRREGULAR. PhysioNet held-out halves: sinus false AF-like 22 -> 10, AF windows kept 233 -> 232 of 302; his 386 heart readings: 0 changes in any field; 1 lab / replay reading AF-like -> Inconclusive, whose RMSSD regime then switches (95.7 -> 84.4 ms, a side effect of the unconfirmed path).
@@ -103,6 +104,7 @@ public final class EcgR16Analyzer {
 
     /** The most recent analyse() result, so strip() (called right after it on the same data) can write the report. */
     static volatile Result lastResult;
+    private static final ThreadLocal<java.lang.ref.WeakReference<Result>> OWN151 = new ThreadLocal<>();      // 0.151.0 LIGHT: the last analysis made on this thread
 
     public static final class Result {
         public int recordsIn, usableSeconds, intervals, excluded, early, rhythmOut;
@@ -160,6 +162,14 @@ public final class EcgR16Analyzer {
         public AfScreen.Outcome af;
         /** 0.80.0: set when the record is not a heartbeat (a 10 Hz test tone, or a beat too small to be one): the reason in plain words. The rhythm is then not judged. */
         public String notHeart;
+        // 0.151.0 HRFIX begin
+        /** Set when HrGuards found the beat count unsafe: the reason in plain words. No rate, HRV or QT is shown then. */
+        public String hrGuard;
+        /** KEEPAF: the AF-like word, sentence and colour kept when a guard hides the rate of such a reading; null = no word kept. */
+        String[] afKept151;
+        /** The rate the guard hid (not shown; it only decides whether AF is judged at this rate, RhythmStatement). */
+        Double bandHr151;
+        // 0.151.0 HRFIX end
         /** 0.80.0: 10 Hz line of the record, counts (90th percentile of the one-second values). */
         public double tone10Counts = Double.NaN;
         /** 0.80.0: median over the full seconds of the peak-to-peak of the record after a 100 ms moving average is removed and a 20 ms average applied (50 Hz cancels), uV. A heartbeat gives its R-to-S height here. */
@@ -268,7 +278,8 @@ public final class EcgR16Analyzer {
                         .append(", so no heart rate or rhythm verdict. Hold still with firm, steady " +
                                 "finger contact and try again.").append(rhythmHtml()).append(qtHtml()).append(sqiHtml()).toString();
             }
-            b.append("Heart rate <b>").append(num0(hr)).append("</b> bpm &middot; HRV (RMSSD) <b>").append(num0(rmssd)).append("</b> ms<br>");      // 0.109.0 round 4 (X7e-4, R1 N11): a dash, never "NaN", on not-heart records
+            // was: b.append("Heart rate <b>").append(num0(hr)).append("</b> bpm &middot; HRV (RMSSD) <b>").append(num0(rmssd)).append("</b> ms<br>");      // 0.109.0 round 4 (X7e-4, R1 N11): a dash, never "NaN", on not-heart records      // 0.151.0 HRHOLD (was)
+            b.append("Heart rate <b>").append(num0(hr)).append("</b> bpm &middot; HRV (RMSSD) ").append(EcgReport.hrvShown(this) ? "<b>" + num0(rmssd) + "</b> ms<br>" : "not shown<br>");      // 0.109.0 round 4 (X7e-4, R1 N11): a dash, never "NaN", on not-heart records      // 0.151.0 HRHOLD
             if (afState == AfScreen.AF_LIKE) {
                 b.append(afLikeHtml());
             } else if (afState == AfScreen.IRREGULAR) {
@@ -341,7 +352,8 @@ public final class EcgR16Analyzer {
             if (qt == null) return "";
             StringBuilder s = new StringBuilder("<br><small><b>QT (experimental):</b> ");
             if (EcgReport.qtVetoed(qt)) {      // 0.109.0 (X7-3): the report's QT gate on the ECG screen too
-                s.append("not reliable (about ").append(Math.round(qt.qtMs)).append(" ms on the average beat; ").append(EcgReport.qtVetoWhyText(qt.seg))
+                // was: s.append("not reliable (about ").append(Math.round(qt.qtMs)).append(" ms on the average beat; ").append(EcgReport.qtVetoWhyText(qt.seg))      // 0.151.0 QTRULE (was)
+                s.append(HrGuards.noNumber(qt) ? "not reliable (" : "not reliable (about " + Math.round(qt.qtMs) + " ms on the average beat; ").append(EcgReport.qtVetoWhyText(qt.seg))      // 0.151.0 QTRULE
                         .append("). No corrected QT is given for this reading.</small>");
             } else if (qt.status == EcgIntervals.Status.OK) {
                 s.append(String.format(Locale.UK,
@@ -349,12 +361,14 @@ public final class EcgR16Analyzer {
                         qt.qtMs, qt.ciLoMs, qt.ciHiMs, qt.qtcFMs, qt.beatsUsed, qt.tAmpUv));
                 String few = ReadingRules.fewBeatsNote(qt.beatsUsed), btw = ReadingRules.betweenReadings();
                 if (!few.isEmpty()) s.append("<br><b>").append(few).append("</b>");
-                if (!btw.isEmpty()) s.append("<br>").append(btw);
+                // was: if (!btw.isEmpty()) s.append("<br>").append(btw);      // 0.151.0 QTNOTE (was)
+                if (!btw.isEmpty()) s.append("<br>").append(btw).append(" ").append(SafeWords151.QT_NOTE);      // 0.151.0 QTNOTE
                 s.append("<br>Wrist-to-finger single lead, not checked against a 12-lead ECG. Smartwatch QTc studies " +
                         "differ from 12-lead by up to about 60 ms. Not a diagnosis.</small>");
             } else {
                 s.append("not measured (").append(qt.reason.isEmpty() ? "not enough clean data" : qt.reason)
-                        .append("). It needs about 40 clean beats and a clear T wave.</small>");
+                        // was: .append("). It needs about 40 clean beats and a clear T wave.</small>");      // 0.151.0 QTRULE (was)
+                        .append("). It ").append(SafeWords151.QT_MISSING).append(" It needs " + EcgIntervals.MIN_BEATS + " clean beats and a clear T wave. ").append(SafeWords151.QT_ADVICE).append("</small>");      // 0.151.0 QTRULE
             }
             return s.toString() + segmentsHtml();
         }
@@ -789,7 +803,9 @@ public final class EcgR16Analyzer {
             try { sqiQtGate(res); } catch (RuntimeException ignored) { }
         }
         if (settle) { res.settleDroppedS = all.size() - records.size(); res.recordsIn = all.size(); }      // recordsIn stays the full count so strip() still matches it
+        try { HrGuards.apply(res, all); } catch (Throwable e) { HrGuards.failed(e, all.size()); }      // 0.151.0 HRFIX
         lastResult = res;
+        OWN151.set(new java.lang.ref.WeakReference<Result>(res));      // 0.151.0 LIGHT
         return res;
     }
 
@@ -947,7 +963,8 @@ public final class EcgR16Analyzer {
             boolean inv = lo > hi;
             if (inv) for (int i = 0; i < n; i++) y[i] = -y[i];
             final List<Integer> pkMorph = pk;      // 0.109.0 round 3 (X7d): the run's beats before the search-back, for the averaged-beat windows (SB_COUNT_ONLY)
-            if (sb && v109) pk = searchBackRun(y, pk);      // 0.109.0 (X7b-4, R-X12-10): gated by the whole reading's hidden share (SQI); never fires on his heart (X12 max 0.097)
+            // was: if (sb && v109) pk = searchBackRun(y, pk);      // 0.109.0 (X7b-4, R-X12-10): gated by the whole reading's hidden share (SQI); never fires on his heart (X12 max 0.097)      // 0.151.0 HRFIX (was)
+            if (sb && v109) pk = SHARP_SEARCH_BACK > 0 ? sharpOnly(x, pk, searchBackRun(y, pk)) : searchBackRun(y, pk);      // 0.109.0 (X7b-4, R-X12-10): gated by the whole reading's hidden share (SQI); never fires on his heart (X12 max 0.097)      // 0.151.0 HRFIX
             int h = 50;
             List<Integer> ok = new ArrayList<>();
             for (int p : pk) if (p - h >= 0 && p + h < n) ok.add(p);
@@ -1287,6 +1304,45 @@ public final class EcgR16Analyzer {
         return out;
     }
 
+    // 0.151.0 HRFIX begin
+    /** A beat added by the search-back stays only when its 8-25 Hz energy is at least this share of the smaller found neighbour's. Without it tall T waves were counted
+     *  (MUSIC P0009: 95 to 155 shown for about 75, grade A). 0 = the search-back as before. */
+    static final double SHARP_SEARCH_BACK = 0.2;
+    /** 8-25 Hz energy: second-order high- and low-pass run forward and back, squared, 30-sample mean. */
+    static double[] sharpEnergy(double[] x) {
+        double[][] hp = coeffs(false, 8), lp = coeffs(true, 25);
+        double[] z = biquad(biquad(x, hp[0], hp[1]), lp[0], lp[1]);
+        z = reverse(z);
+        z = reverse(biquad(biquad(z, hp[0], hp[1]), lp[0], lp[1]));
+        int n = z.length;
+        double[] c = new double[n + 1], o = new double[n];
+        for (int i = 0; i < n; i++) c[i + 1] = c[i] + z[i] * z[i];
+        for (int i = 0; i < n; i++) o[i] = (c[Math.min(n, i + 15)] - c[Math.max(0, i - 15)]) / 30;
+        return o;
+    }
+    /** Highest value of v within h samples of p. */
+    static double top(double[] v, int p, int h) {
+        double m = 0;
+        for (int i = Math.max(0, p - h); i <= Math.min(v.length - 1, p + h); i++) m = Math.max(m, v[i]);
+        return m;
+    }
+    /** all = found plus the search-back's additions, both in time order: the additions that are not sharp are taken out again. */
+    static List<Integer> sharpOnly(double[] x, List<Integer> found, List<Integer> all) {
+        if (all.size() == found.size()) return all;
+        double[] q = sharpEnergy(x);
+        java.util.Set<Integer> f = new java.util.HashSet<>(found);
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < all.size(); i++) {
+            int p = all.get(i);
+            if (f.contains(p) || i == 0 || i == all.size() - 1) { out.add(p); continue; }
+            int a = i - 1, b = i + 1;
+            while (a > 0 && !f.contains(all.get(a))) a--;
+            while (b < all.size() - 1 && !f.contains(all.get(b))) b++;
+            if (top(q, p, 25) >= SHARP_SEARCH_BACK * Math.min(top(q, all.get(a), 25), top(q, all.get(b), 25))) out.add(p);
+        }
+        return out;
+    }
+    // 0.151.0 HRFIX end
     /** 10 s segment QTs for the SQI QT trust (B2 1d): GOOD beats of gated segments, averaged by EcgIntervals as shipped (so they follow its QT method). */
     static double[] sqiSegmentQt(SignalQuality.Reading rd, SignalQuality.Result q) {
         if (rd == null || q == null || !q.valid || q.nSeg == 0) return null;
@@ -1694,6 +1750,7 @@ public final class EcgR16Analyzer {
         s.startUnix = u32(recs.get(0), 15) & 0xffffffffL;
         s.firstSeq = first;
         Result analysed = lastResult;
+        { java.lang.ref.WeakReference<Result> w = OWN151.get(); Result own = w == null ? null : w.get(); if (own != null && own.recordsIn == records.size() && EcgAux.sameReading(own, s)) analysed = own; }      // 0.151.0 LIGHT: this thread's own analysis of this reading: the light pages analyse another one at any time, and the report of a new reading must not be lost to that
         if (publish && analysed != null && analysed.recordsIn == records.size() && (!EcgAux.SAME_READING_ONLY || EcgAux.sameReading(analysed, s))) { PooledSegments.addReading(EcgReport.appCtx, s); EcgReport.saveReportFile(analysed, s); }   // 0.40.0: pool the beats; 0.109.0 (R3 N4): only when lastResult is this reading (same first record), not another reading with the same record count
         return s;
     }

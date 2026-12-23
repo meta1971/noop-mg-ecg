@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (H10AUTO, RUNCHECK) three calls and nothing else: a run armed in copy A may start the H10 (LeadH10Auto, from the switch it keeps for him; the switch itself is still off for the run in every copy), the reading's begin and tick keep a run-to-run record and the breath-hold cue (RunCheckLog). Timing, checks, packet and stop rules are unchanged.
 // FILE VERSION 0.146.0 (18 Dec 2026): (LEADFIX) firedWithin(now, ms): true for ms after the TRI-GO / lead-run start fired here (LeadRun.fired comes right before the START press, before begin()), so MainActivity's reading-wait guard sees the press as the shared start and never makes it wait. Nothing else changes.
 // FILE VERSION 0.136.0 (12 Dec 2026, H10): begin() in copy A (the copy that runs the Polar H10) notes the H10's state at the run's start: lead_h10_recording (yes | no), lead_h10_status
 // (H10Control.status, one line; its commas become ';' as in every note), lead_h10_file (the h10_ecg file being written, or none); worked out and written on a thread of its own (lead-h10),
@@ -159,6 +160,7 @@ final class LeadRun {
                 ReadingNotes.put(d, ss, "lead_armed", armAt > 0L ? "1" : "0"); ReadingNotes.put(d, ss, "lead_arm_ms", String.valueOf(armedMs)); ReadingNotes.put(d, ss, "lead_straps", TriGo.straps(lr));
                 if (isHome(a)) ReadingNotes.put(d, ss, "lead_launch", launched.isEmpty() ? "none" : launched);
             } catch (Throwable ignored) { }
+            RunCheckLog.begin(a, d, ss, lr, triAt, letter, isHome(a));      // 0.151.0 RUNCHECK
             if (!CopyB.B) {      // 0.136.0 (H10): the Polar H10's state at the run's start, in copy A; off the main thread (it may list the files folder once)
                 try {
                     final android.content.Context hc = a.getApplicationContext(); final String hRun = lr;
@@ -219,6 +221,7 @@ final class LeadRun {
                     LeadLink.sendStatus(a, home, run, triAt, lostNow ? "contact_lost" : "recording", contact ? 1 : 0, live ? Live500.openRun : 0, Live500.cleanBeats(), (int) Math.max(0L, el / 1000L), -1, (int) (contactMs / 1000L));      // 0.108.0: + contact_s
                 }
             } catch (Throwable ignored) { }
+            cue = RunCheckLog.tick(a, page, now, el, cue);      // 0.151.0 RUNCHECK: the breath-hold line above the cue, only in a run started for it
             page.simCue(cue);
             if (CONTACT_TIMED) {                                                       // 0.108.0: the run's length WITH contact is in, or a first minute without any contact
                 try {
@@ -437,6 +440,7 @@ final class LeadRun {
             if (!pos.isEmpty()) a.positionTag = pos;
             a.leadSettingsChanged();
             LeadLink.log(a, "LEAD_SETTINGS forced=" + (ch.length() == 0 ? "none" : ch.substring(1)) + " run=" + lr + " copy=" + me + " pos=" + (pos.isEmpty() ? "unchanged" : pos.replace(' ', '_')));
+            LeadH10Auto.armed(a, lr, armAt);      // 0.151.0 H10AUTO: copy A only, after the switch is kept; never delays the start
         } catch (Throwable ignored) { }
     }
 

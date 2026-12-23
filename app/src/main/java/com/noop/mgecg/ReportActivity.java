@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (TAGAFTER) the tag chips After exercise / Sitting / Lying / Standing under Share PDF.
 // FILE VERSION 0.128.0 (10 Dec 2026, STAGED, not delivered): report actions = one main button (Share PDF) + a full-width list (his pick B); helpers mainButton, listRow, Chevron; SendFlow keeps the label 'Send data (zip)'.
 // FILE VERSION 0.117.0 (6 Dec 2026): report buttons in two rows (plan117 F5): Share PDF (ReadingPdf.make(a, report, true): the one-page PDF through Android's share sheet), Doctor page, Strip; Full PDF report (was Pro PDF), Print (was Save PDF), Send data (zip; Research mode only). 48 dp targets, role Button; plain print failure text in Simple mode.
 // FILE VERSION 0.43.0 (6 Nov 2026): the "Full pull" pill is now ONE "Send" (SendFlow: Preparing... N s, then Send), Save PDF opens every fold first. 0.19.2 (27 Oct 2026): shows one saved ECG report in a WebView, in its OWN PROCESS (":report" in the manifest).
@@ -95,6 +96,7 @@ public class ReportActivity extends Activity {
         final String path = getIntent() == null ? null : getIntent().getStringExtra("path");
         String html = path == null ? null : readAll(new File(path));
         reportPath = path; try { loadedMtime = path == null ? 0L : new File(path).lastModified(); } catch (Throwable ignored) { }
+        ActivityBefore151.install(this);      // 0.151.0 ACTIVE: this process makes PDFs with its own analysis
         if (html == null) {
             Toast.makeText(this, "Could not read that report.", Toast.LENGTH_LONG).show();
             finish();
@@ -138,6 +140,7 @@ public class ReportActivity extends Activity {
         TextView share = mainButton("Share PDF");                           // the one-page PDF (ReadingPdf) to any app: Android's share sheet
         share.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { ReadingPdf.make(ReportActivity.this, repFile, true); } });
         acts.addView(share, listLp(false));
+        acts.addView(TagChips151.row(this, repFile.getParentFile(), ProReportMaker.unixOf(repFile), null), listLp(true));      // 0.151.0 TAGAFTER
         final TextView docBtn = listRow("Doctor page");                    // 0.91.0: the one-page printout (hidden section of the report); Print then prints it
         docBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { toggleDoctor(docBtn); } });
         acts.addView(docBtn, listLp(true));

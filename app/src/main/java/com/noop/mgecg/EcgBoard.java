@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) a reading HrGuards stopped gives no beat count, gaps, beat marks or average beat to the cards: they would show the hidden rate.
 // FILE VERSION 0.148.0 (21 Dec 2026): (B) the strap's category from a history row is shown re-derived from code + byte 27 (MainActivity.historyCategory148).
 // FILE VERSION 0.97.0 (28 Nov 2026): NEW. The ECG pieces of mockup boards 16 to 19, built on the data the app already keeps for a saved reading: a light copy of one reading (Lite: a 10 s stretch of the strip,
 // the beat gaps, the average beat, the report's own words from its meta tags, the strap's own verdict from the ECG history), the strip view with R-R labels and the quality ribbon, the beat disc (one dot per beat),
@@ -126,6 +127,7 @@ final class EcgBoard {
             for (int b : s.beats) if (b >= w0 && b < w0 + wl) wb[nb++] = b - w0;
             l.winBeats = Arrays.copyOf(wb, nb);
             int[] cnt = new int[1]; l.avg = avgBeat(s.mv, s.quality, s.beats, AVG_PRE, AVG_POST, 150, cnt); l.avgN = cnt[0];
+            if (OwnRange.meta(head == null ? "" : head, "ecg-guard") != null) { l.g = null; l.seqMs = new double[0]; l.seqEarly = new boolean[0]; l.winBeats = new int[0]; l.avg = new float[0]; l.avgN = 0; s.beats = new int[0]; }      // 0.151.0 HRFIX: the strip stays, nothing on it can be counted
             if (keepFull) l.s = s;
         } catch (Throwable t) { l.err = "Could not read the stored samples: " + t.getClass().getSimpleName(); }
         return l;

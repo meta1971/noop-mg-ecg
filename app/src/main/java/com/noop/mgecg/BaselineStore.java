@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (TAGAFTER) a tag set after the reading is used, and a changed tags file moves the stored readings to their new class without reading the reports again.
 // FILE VERSION 0.122.0 (7 Dec 2026, B122E): META also keeps ecg-rhythm (the HRV usual takes Regular and Early beats readings only) and ecg-hrvn (NN pairs behind ecg-hrv), and the text
 //   'Heartbeats found N in clean stretches' (hbeats: an older report's upper bound of its NN pairs); with
 //   Baseline.VERSION B4 in the header the store is made again once from the reports.
@@ -47,6 +48,7 @@ final class BaselineStore {
     }
 
     private static final Object LOCK = new Object();
+    private static String tagsSeen = "";      // 0.151.0 TAGAFTER: under LOCK: the tags file the postures were last taken from
     private static TreeMap<Long, Entry> entries;          // under LOCK: the store as last read or built
     private static File entriesDir; private static long storeMtime = -1;
     private static volatile List<Baseline.Reading> built = Collections.emptyList(); private static String builtKey = "";      // review: volatile, read without the lock on the main thread
@@ -94,6 +96,14 @@ final class BaselineStore {
                 if (n == null) { if (e != null) { entries.remove(t); changed = true; } continue; }      // a late tail or an unreadable file is not a reading
                 entries.put(t, n); changed = true;
             }
+            // 0.151.0 TAGAFTER begin
+            File tf = new File(dir, "reading_tags.csv"); String tk = dir + "|" + tf.lastModified() + "|" + tf.length();
+            if (!tk.equals(tagsSeen) && tf.exists() && tf.length() <= 2000000) {      // a tag was set or changed since: the stored readings follow, no report is read again
+                if (tags == null) tags = loadTags(dir);
+                for (Entry e : entries.values()) { String p = clean(tagNear(tags, e.ts)); if (!p.equals(e.posture == null ? "" : clean(e.posture))) { e.posture = p; changed = true; } }
+            }
+            tagsSeen = tk;
+            // 0.151.0 TAGAFTER end
             if (changed) { writeStore(store, entries); storeMtime = store.lastModified(); }
             File nf = new File(dir, "reading_notes.csv");
             String key = Baseline.VERSION + "|" + entries.size() + "|" + (entries.isEmpty() ? 0 : entries.lastKey()) + "|" + storeMtime + "|" + nf.lastModified() + "|" + nf.length()
@@ -178,7 +188,8 @@ final class BaselineStore {
 
     static String tagNear(Map<Long, String> tags, long ts) {
         String best = ""; double bd = 1e9;
-        for (Map.Entry<Long, String> e : tags.entrySet()) { double d = e.getKey() - ts; if (d >= -90 && d <= 30 && Math.abs(d) < bd) { bd = Math.abs(d); best = e.getValue(); } }
+        // was: for (Map.Entry<Long, String> e : tags.entrySet()) { double d = e.getKey() - ts; if (d >= -90 && d <= 30 && Math.abs(d) < bd) { bd = Math.abs(d); best = e.getValue(); } }      // 0.151.0 TAGAFTER (was)
+        for (Map.Entry<Long, String> e : tags.entrySet()) { double d = e.getKey() - ts; if (ReadingTag.isSet(e.getValue())) { if (Math.abs(d) <= 2) { bd = -1; best = ReadingTag.plain(e.getValue()); } continue; } if (d >= -90 && d <= 30 && Math.abs(d) < bd) { bd = Math.abs(d); best = e.getValue(); } }      // 0.151.0 TAGAFTER
         return best;
     }
 
@@ -223,5 +234,6 @@ final class BaselineStore {
     }
 
     /** For tests: forget what is held in memory (the file stays). */
-    static void forget() { synchronized (LOCK) { entries = null; entriesDir = null; storeMtime = -1; built = Collections.emptyList(); builtKey = ""; } }
+    // was: static void forget() { synchronized (LOCK) { entries = null; entriesDir = null; storeMtime = -1; built = Collections.emptyList(); builtKey = ""; } }      // 0.151.0 TAGAFTER (was)
+    static void forget() { synchronized (LOCK) { tagsSeen = ""; entries = null; entriesDir = null; storeMtime = -1; built = Collections.emptyList(); builtKey = ""; } }      // 0.151.0 TAGAFTER
 }

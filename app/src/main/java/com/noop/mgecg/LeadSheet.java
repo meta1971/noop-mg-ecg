@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (RUNCHECK, TILTWORD) the result card says how the run compares with the one before it (RunCheckLog.ofKey) and offers a repeat when a strap moved or something was missing; a Bridge card's posture word no longer says failed (RunsToDo.postureShown; the notes keep passed / failed / not_checked).
 // FILE VERSION 0.150.0 (22 Dec 2026): (X3) YOUR EARLIER <run> RUNS opens with his own spread band (LeadHistory.band / bandLine over his 20 newest earlier runs of the code; median +- 2 SD of the axis, T axis and QRS-T angle; at least 8 runs) and whether this run lies inside it; each row adds its T axis and angle (LeadHistory.rowHead). (X5) load() puts the sex set in the app (HrProfile.male) into SixWave.SEX for the QRS-T angle's reference words. Display only.
 // FILE VERSION 0.144.0 (17 Dec 2026): (COMBINED) COMBINED ECG on a lead run's result card (copy A only; his words 17 Dec 17:52 'When I take an ECG reading with multiple devices, provide a combined amalgamated ECG waveform graph'): load() hands every strap with 10 or more clean beats (its beat times and windows, its lead from SixLead.leadOf, the Bridge's own lead names) and, when the H10 match worked, the H10 rows on the anchor's clock to LeadCombined (combinedInto, worker thread); drawCombined shows the stacked graph (every device on one clock, 5 s with the same two buttons as the H10 strip), the combined trace (and lead II derived when a lead-I and a lead-III strap ran), the averaged beats and the lines; log LEAD_COMBINED once per result. Section hidden with fewer than two such straps. Display only: nothing stored. Every other part of the card is unchanged.
 // FILE VERSION 0.143.0 (16 Dec 2026): STRAPS WITH THE H10 on a lead run's result card (copy A only; six-lead joins and Bridge runs): load() cuts copy A's H10 rows of the run window (H10Slice) and lays the
@@ -255,11 +256,13 @@ final class LeadSheet {
         Loaded l = new Loaded();
         try { if (app != null) SixWave.SEX = HrProfile.male(app) ? 1 : 2; } catch (Throwable ignored) { }      // 0.150.0 X5: the sex set in the app, for the QRS-T angle's reference words (before any card line is made)
         l.all = LeadStore.all(dir);      // 0.108.0: read once
+        final List<LeadPacket> hist = RunCheckLog.history(app, l.all);      // 0.151.0 RUNCHECK: right-ankle and breath-hold runs are no ordinary repeats; also sets strap C's true lead in run 3 of the ankle pair
         l.have = LeadStore.keyOf(l.all, key);
         for (LeadPacket p : l.have) if (p.letter.equals(me)) l.own = true;
         if (l.have.isEmpty()) return l;
         LeadPacket[] arr = l.have.toArray(new LeadPacket[0]);
-        l.contact = LeadHistory.contact(HandLeads.nonFloor(arr), l.all);      // 0.119.0: a floor packet (no beats) has no R spread; the same array for every other run
+        // was: l.contact = LeadHistory.contact(HandLeads.nonFloor(arr), l.all);      // 0.119.0: a floor packet (no beats) has no R spread; the same array for every other run      // 0.151.0 RUNCHECK (was)
+        l.contact = LeadHistory.contact(HandLeads.nonFloor(arr), hist);      // 0.119.0: a floor packet (no beats) has no R spread; the same array for every other run      // 0.151.0 RUNCHECK
         String run0 = l.have.get(0).run;
         if (l.have.size() >= 2 && TriGo.sameLead(run0)) {      // 0.114.0: run L8, every strap on lead I: the gain match, not the six-lead join
             l.ps = arr;
@@ -289,6 +292,7 @@ final class LeadSheet {
                     }
                 } catch (Throwable ignored) { }
             }
+            for (int i = 0; i < 3; i++) post[i] = RunsToDo.postureShown(post[i]);      // 0.151.0 TILTWORD
             String live = ""; try { live = app == null ? "" : H10Control.status(app); } catch (Throwable e) { live = ""; }
             String h10 = LeadBridge.h10Line(CopyB.B || mine == null ? "" : mine.get("lead_h10_status"), live);      // review L (low L3): copy A's note at the run's start before the status now
             l.lines = LeadBridge.lines(l.bridge, post, h10, ScaleSetting.tag());
@@ -313,8 +317,10 @@ final class LeadSheet {
             if (d != null) { l.div = d; l.rc = SixLead.join(l.ps, d); l.linesC = LeadText.resultLines(l.ps, l.rc, true); l.gains = stored; }
             else l.gainsNote = "Stored strap gains (" + LeadGains.line(stored) + ") do not cover every strap of this run.";
         }
-        l.rows = LeadHistory.earlier(l.all, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.MAX_ROWS, stored);
-        try { if (l.r != null && l.r.leads != null && l.r.leads.containsKey("II")) l.band150 = LeadHistory.bandLine(LeadHistory.band(LeadHistory.earlier(l.all, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.BAND_RUNS, null), l.have.get(0).run), l.r); } catch (Throwable ignored) { }      // 0.150.0 X3: six-lead runs only
+        // was: l.rows = LeadHistory.earlier(l.all, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.MAX_ROWS, stored);      // 0.151.0 RUNCHECK (was)
+        l.rows = LeadHistory.earlier(hist, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.MAX_ROWS, stored);      // 0.151.0 RUNCHECK
+        // was: try { if (l.r != null && l.r.leads != null && l.r.leads.containsKey("II")) l.band150 = LeadHistory.bandLine(LeadHistory.band(LeadHistory.earlier(l.all, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.BAND_RUNS, null), l.have.get(0).run), l.r); } catch (Throwable ignored) { }      // 0.150.0 X3: six-lead runs only      // 0.151.0 RUNCHECK (was)
+        try { if (l.r != null && l.r.leads != null && l.r.leads.containsKey("II")) l.band150 = LeadHistory.bandLine(LeadHistory.band(LeadHistory.earlier(hist, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.BAND_RUNS, null), l.have.get(0).run), l.r); } catch (Throwable ignored) { }      // 0.150.0 X3: six-lead runs only      // 0.151.0 RUNCHECK
         if (TriGo.isBridgeRun(run0)) { try { l.lbHint = LeadNext.lbHint(LeadNext.lbTonight(l.all, System.currentTimeMillis())); } catch (Throwable ignored) { } }      // 0.136.0: the evening's next run, not the seated pick
         else try { if (LeadStore.waiting(run0, l.have).isEmpty()) l.next = LeadNext.pick(LeadNext.summarise(l.all), System.currentTimeMillis(), java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX)
         if (!CopyB.B && ext != null && l.ps != null && l.ps.length >= 2 && (l.r != null || l.bridge != null)) { try { h10Into(l, key, ext); } catch (Throwable ignored) { } }      // 0.143.0: the straps with copy A's H10
@@ -673,6 +679,24 @@ final class LeadSheet {
                 col.addView(c, lp(a, -1, -2, 6));
             }
         }
+        // 0.151.0 RUNCHECK begin
+        if (!CopyB.B && !CopyB.H) {
+            String[] ck = null; try { ck = RunCheckLog.ofKey(a, key); } catch (Throwable ignored) { }
+            if (ck != null) {
+                LinearLayout c = card(a);
+                TextView cap = t(a, "AGAINST THE RUN BEFORE", 11, MUT, 400); cap.setLetterSpacing(0.12f); c.addView(cap);
+                c.addView(t(a, ck[0], 13.5f, INK, 500), lp(a, -1, -2, 6));
+                final String code = first.run;
+                if ("1".equals(ck[1]) && RunsToDo.stepIds().contains(ck[2])) c.addView(t(a, "To repeat it, start it again from Runs to do.", 12.5f, GOLD, 500), lp(a, -1, -2, 6));
+                else if ("1".equals(ck[1])) {
+                    TextView go = button(a, "Repeat " + LeadNext.shortCode(code) + "  ›", false);
+                    go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LeadPage.wantCode = code; LeadPage.fromResult(a); } });
+                    LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, dp(a, 42)); gl.topMargin = dp(a, 10); c.addView(go, gl);
+                }
+                col.addView(c, lp(a, -1, -2, 12));
+            }
+        }
+        // 0.151.0 RUNCHECK end
         if (l.next != null && !l.next.code.isEmpty() && !CopyB.B) {      // 0.123.0 (LEADUX): every packet is in: the most useful next run, and the set's next run
             LinearLayout c = card(a);
             TextView cap = t(a, "NEXT RUN", 11, TEAL, 600); cap.setLetterSpacing(0.12f); c.addView(cap);

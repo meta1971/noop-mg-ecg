@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (RECVFIX) the token is checked before anything else, on the text path and on the result path.
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -18,6 +19,7 @@ public class AladinResultReceiver extends BroadcastReceiver {
     static final String CHANNEL = "aladin";
 
     @Override public void onReceive(Context c, Intent in) {
+        if (c == null || in == null || !tokenOk(in.getStringExtra("token"), TermuxBridge.token(c))) return;      // 0.151.0 RECVFIX: checked first, on every path (the 'result' path took any app's report)
         String folder = in.getStringExtra("folder");
         String sent = in.getStringExtra("text");
         if (sent != null) {
@@ -58,6 +60,8 @@ public class AladinResultReceiver extends BroadcastReceiver {
         notify(c, ok, text);
     }
 
+    /** 0.151.0 RECVFIX: only a sender that knows this app's own token is heard. Pure. */      // 0.151.0 RECVFIX
+    static boolean tokenOk(String got, String own) { return got != null && own != null && own.length() >= 16 && got.equals(own); }      // 0.151.0 RECVFIX
     /** Progress lines use carriage returns; keep only what is left on the line after the last one. */
     static String cleanProgress(String s) {
         List<String> keep = new ArrayList<String>();

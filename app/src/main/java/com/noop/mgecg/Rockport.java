@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (WALKDIST) the walked distance comes from WalkDist (a walk with stops lost its distance).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the age comes from and goes to the one profile (HrProfile, year of birth).
 // FILE VERSION 0.36.0 (1 Nov 2026): Rockport one-mile walk test (Kline 1987): VO2 max from walk time, heart rate at the end, age, sex and weight.
 // 0.36.0: GPS marks the mile at 1,609 m and ends the test by itself; the timer, heart rate and distance are saved second by second in rockport_<unix>.csv; a live pace warning (slower than 16 minutes a mile
@@ -76,9 +77,11 @@ final class Rockport {
     private static final class Walk implements LocationListener {
         final long t0 = System.currentTimeMillis(); final List<int[]> hr = new ArrayList<int[]>(); final List<double[]> dist = new ArrayList<double[]>();
         double meters = 0; Location last; boolean gps; double tMile = Double.NaN; double hrMile = Double.NaN; boolean done;
+        final WalkDist wd = new WalkDist();      // 0.151.0 WALKDIST
         @Override public void onLocationChanged(Location l) {
             if (done || l == null || l.getAccuracy() > 25f) return; gps = true;
-            if (last != null) { double d = last.distanceTo(l), dt = Math.max(0.5, (l.getTime() - last.getTime()) / 1000.0); if (d >= 2.0 && d / dt <= 5.0 && d / dt >= 0.4) meters += d; else if (d < 2.0 || d / dt < 0.4) { return; } }
+            // was: if (last != null) { double d = last.distanceTo(l), dt = Math.max(0.5, (l.getTime() - last.getTime()) / 1000.0); if (d >= 2.0 && d / dt <= 5.0 && d / dt >= 0.4) meters += d; else if (d < 2.0 || d / dt < 0.4) { return; } }      // 0.151.0 WALKDIST (was)
+            wd.add(l.getLatitude(), l.getLongitude(), l.getTime() / 1000.0); meters = wd.meters();      // 0.151.0 WALKDIST: 5-fix mean, steps of 10 m from the last kept point, leaps over 8 m/s left out (the old rule kept 0 of 1,216 m on a walk with stops)
             last = l;
         }
         @Override public void onProviderEnabled(String p) { }

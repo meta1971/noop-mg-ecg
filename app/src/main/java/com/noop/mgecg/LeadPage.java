@@ -27,6 +27,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST, COMPARE, RUNCHECK, TILTWORD) the row 'Runs to do' at the top of the card and of the page, 'Compare runs' on the page; one line under the contact line: before the start the run before it and the H10, in the run the breath-hold cue, then the comparison with the run before (RunCheckLog); a strap outside its tilt limit in a run that recorded well says 'Recorded fine. Ankle was tilted N degrees: compare with care.', and the set goes on; the word 'failed' is gone from the page and the voice. Verdicts, notes and stored values are unchanged.
 // FILE VERSION 0.136.0 (12 Dec 2026, part L): the row "4-device evening (procedure)" above the chips (LeadEveningPage; its line says the next step), a chip group LYING DOWN · 3 STRAPS + H10 with the Bridge
 //   runs LBV1 .. LBV6 (pictures, rows, checklist "LIE LIKE THIS", the evening's next-run hint LeadNext.lbHint under the run's why), startFromProcedure (the procedure's Start buttons: pick the run here and start
 //   it with this page's own Start), eveningWanted (the Bridge result card's way back: the procedure opens over this page), flying(). The spoken run name says the chest site ("L B, chest V2"). Nothing else
@@ -155,6 +156,7 @@ final class LeadPage {
             final TextView[] w = new TextView[3], dt = new TextView[3];
             final TextView next, why;
             if (isA) {
+                c.addView(RunsToDoPage.row(a, p), lp(a, -1, -2, 10));      // 0.151.0 TESTLIST
                 c.addView(t(a, "3-lead and 6-lead runs, one screen", 18, INK, 400), lp(a, -1, -2, 8));
                 LinearLayout band = hrow(a);
                 for (int i = 0; i < 3; i++) {
@@ -238,8 +240,33 @@ final class LeadPage {
         final Map<String, double[]> post = new HashMap<>();      // each strap's posture { state, tilt, ref } (PostureCheck, seconds 16 to 26)
         PostureCheck.Verdict ownP; String postFail = "";      // this copy's own verdict (kept after its reading ends); the first failed strap's words
         WeakReference<NewLookActivity> a; WeakReference<EcgPage> p;
+        String tilt151 = "";      // 0.151.0 TILTWORD: the sentence of a run that recorded well with a tilted strap
     }
     static Flight fl;
+    // 0.151.0 TESTLIST begin
+    /** The step id of the run with this shared start when it was started from a list or a procedure ("" = none). */
+    static String procStepAt(long triAt) { Flight f = fl; return f == null || triAt <= 0L || f.triAt != triAt || f.procStep == null ? "" : f.procStep; }
+    /** A Start whose cuff question was closed never became a shared start: it is let go, so it does not block every Start for 10 minutes. */
+    static void letGo151(NewLookActivity a) { Flight f = fl; if (f != null && f.phase == TAPPED && a != null && a.leadTriAt() <= 0L) fl = null; }
+    /** Closes the page (its flight, if any, goes on). */
+    static void close() { Page pg = cur; if (pg != null && pg.d.isShowing()) pg.d.dismiss(); }
+    /** A result card's Repeat: the page opens with this run picked. */
+    static String wantCode = "";
+    private static void wanted151(EcgPage p, NewLookActivity a) { String k = wantCode; wantCode = ""; Page pg = cur; if (!k.isEmpty() && fl == null && pg != null) pg.pick(k); RunsToDoPage.openIfWanted(p, a); }
+    // 0.151.0 TESTLIST end
+    // 0.151.0 TILTWORD begin
+    /** The finished run's tilt sentence when every strap recorded well and tilt is all that was outside its limit; "" = none. Pure words in RunsToDo. */
+    private static String tiltOf(Flight f) {
+        int n = f.letters.length(); int[] st = new int[n], cs = new int[n]; String w = "";
+        for (int i = 0; i < n; i++) {
+            String l = String.valueOf(f.letters.charAt(i)); LeadLive.Row r = f.rows.get(l); double[] pp = f.post.get(l); if (r == null) return "";
+            st[i] = r.state; cs[i] = r.contactS; int s = pp == null ? PostureCheck.PENDING : (int) pp[0];
+            if (s == PostureCheck.MOVING) return "";
+            if (s == PostureCheck.TILT && w.isEmpty()) w = RunsToDo.tiltDone(PostureCheck.siteOf(f.run, l), pp[1]);
+        }
+        return RunsToDo.recordedWell(st, cs, TriGo.STOP_S) ? w : "";
+    }
+    // 0.151.0 TILTWORD end
     static String lastFailRun = "", lastFail = "";      // the newest run whose posture check failed, and why (the page offers it again)
     static List<String> setRuns; static int setIdx; static String setPrev = ""; static int placeSpokenIdx = -1;
 
@@ -294,7 +321,8 @@ final class LeadPage {
                         f.rows.put(l, r); st[i] = r.state; cs[i] = r.contactS;
                         double[] pp = LeadLive.postureOf(in); f.post.put(l, pp);
                         String site = PostureCheck.siteOf(f.run, l); ps[i] = site.isEmpty() ? -2 : (int) pp[0]; ph[i] = PostureCheck.msgFor(l, site, ps[i], pp[1], pp[2]);
-                        if (PostureCheck.hard(ps[i]) && ps[i] != PostureCheck.NO_DATA && f.postFail.isEmpty()) f.postFail = ph[i];
+                        // was: if (PostureCheck.hard(ps[i]) && ps[i] != PostureCheck.NO_DATA && f.postFail.isEmpty()) f.postFail = ph[i];      // 0.151.0 TILTWORD (was)
+                        if (f.phase == RUN && PostureCheck.hard(ps[i]) && ps[i] != PostureCheck.NO_DATA && f.postFail.isEmpty()) f.postFail = ph[i];      // 0.151.0 TILTWORD
                         if (r.state != LeadLive.DONE && r.state != LeadLive.DROPPED && r.state != LeadLive.OFF) allEnd = false;
                     }
                     if (f.phase == RUN) {
@@ -321,7 +349,9 @@ final class LeadPage {
     /** The run is over in every strap: the set moves on, unless a strap failed its posture check (then the same run is offered again). */
     private static void runEnded(Flight f) {
         List<String> s = setRuns;
-        if (!f.postFail.isEmpty()) { lastFailRun = f.code; lastFail = f.postFail; say(f, "The posture check failed. Run " + spoken(f.run) + " again, or skip it.", false); }
+        String tw = f.postFail.isEmpty() ? "" : tiltOf(f); if (!tw.isEmpty()) { f.postFail = ""; f.tilt151 = tw; say(f, tw, false); }      // 0.151.0 TILTWORD
+        // was: if (!f.postFail.isEmpty()) { lastFailRun = f.code; lastFail = f.postFail; say(f, "The posture check failed. Run " + spoken(f.run) + " again, or skip it.", false); }      // 0.151.0 TILTWORD (was)
+        if (!f.postFail.isEmpty()) { lastFailRun = f.code; lastFail = f.postFail; say(f, "A strap moved or was tilted. Run " + spoken(f.run) + " again, or skip it.", false); }      // 0.151.0 TILTWORD
         else { lastFailRun = ""; lastFail = ""; }
         if (f.postFail.isEmpty() && s != null && setIdx < s.size() && matches(s.get(setIdx), f.run)) { setPrev = s.get(setIdx); setIdx++; if (setIdx >= s.size()) { say(f, "That was the last run of your set.", false); setRuns = null; } }
         Page pg = cur; if (pg != null && pg.d.isShowing()) { String sn = setNext(); if (!sn.isEmpty()) pg.pick(sn); }
@@ -356,13 +386,15 @@ final class LeadPage {
     static void open(EcgPage p, NewLookActivity a) {
         try {
             Page old = cur;
-            if (old != null && old.d.isShowing() && old.a == a) { old.refreshAll(); eveningIfWanted(p, a); return; }
+            // was: if (old != null && old.d.isShowing() && old.a == a) { old.refreshAll(); eveningIfWanted(p, a); return; }      // 0.151.0 TESTLIST (was)
+            if (old != null && old.d.isShowing() && old.a == a) { old.refreshAll(); eveningIfWanted(p, a); wanted151(p, a); return; }      // 0.151.0 TESTLIST
             final Page pg = new Page(a, p);
             cur = pg;
             pg.d.show();
             gather(a.getApplicationContext(), true, PAGE_FILL);
             schedule(50L);
             eveningIfWanted(p, a);
+            wanted151(p, a);      // 0.151.0 TESTLIST
         } catch (Throwable e) { a.toast(UxKit.research(a) ? "Could not open the lead runs: " + e : "The lead runs page could not open; the rest works."); }
     }
 
@@ -378,11 +410,13 @@ final class LeadPage {
         try { LeadEveningPage.open(p, a); } catch (Throwable ignored) { }
     }
     /** True while a run started from this page is tapped, armed or recording (or its last 20 s after the end). */
-    static boolean flying() { return fl != null; }
+    // was: static boolean flying() { return fl != null; }      // 0.151.0 TESTLIST (was)
+    static boolean flying() { Flight f = fl; if (f != null) letGo151(f.a.get()); return fl != null; }      // 0.151.0 TESTLIST
     /** The procedure's Start: the page (opened if needed) picks the run and starts it with its own Start (startTap: the same checks, EcgPage.leadStart, the flight, the voice). Review L: the new flight
      *  carries the procedure's step id, so the step's time is stamped only when the start is armed (tick); true = startTap took the start (a flight for this run exists now). */
     static boolean startFromProcedure(EcgPage p, NewLookActivity a, String code, String stepId) {
         try {
+            letGo151(a);      // 0.151.0 TESTLIST
             if (fl != null) { a.toast("A run is on: start the next one when it has ended."); return false; }
             open(p, a);
             Page pg = cur;
@@ -413,6 +447,7 @@ final class LeadPage {
         final TextView[] cw = new TextView[3], cd = new TextView[3];
         TextView nextLine, nextWhy, setLine, runCode, runTitle, runBadge, runWhy, runNeed, posture, howText, howBtn, moveHead, moveText, contactHead, voicePill, startBtn, startSub, setBtn, pickBtn;
         TextView eveLine;      // 0.136.0: the procedure row's line
+        TextView line151;      // 0.151.0 RUNCHECK: the run before, the H10, the breath-hold cue
         LinearLayout setBox, moveBox, rowsBox, diagRow, setEnd, sitBox;
         LeadDiagram body, clasp;
         final Map<String, TextView> chips = new HashMap<>();
@@ -482,6 +517,10 @@ final class LeadPage {
             setBox.addView(setEnd, lp(a, -1, -2, 8));
             nc.addView(setBox);
             col.addView(nc, lp(a, -1, -2, 12));
+            // 0.151.0 COMPARE begin
+            col.addView(RunsToDoPage.row(a, p), lp(a, -1, -2, 12));
+            col.addView(RunUi.button(a, "Compare runs  ›", false, new Runnable() { @Override public void run() { LeadComparePage.open(a); } }), lp(a, -1, -2, 8));
+            // 0.151.0 COMPARE end
             // 0.136.0: the 4-device evening (the procedure)
             LinearLayout ev = glass(a, 18, 14); LinearLayout er = hrow(a);
             LinearLayout et = new LinearLayout(a); et.setOrientation(LinearLayout.VERTICAL);
@@ -523,6 +562,7 @@ final class LeadPage {
             sitBox = new LinearLayout(a); sitBox.setOrientation(LinearLayout.VERTICAL); rc.addView(sitBox, lp(a, -1, -2, 12));
             rc.addView(caps(a, "STRAPS  ·  LIVE CONTACT FROM EACH COPY", MUT), lp(a, -2, -2, 14));
             contactHead = t(a, "", 12.5f, INK, 500); rc.addView(contactHead, lp(a, -1, -2, 6));
+            line151 = t(a, "", 13.5f, GOLD, 600); line151.setVisibility(View.GONE); rc.addView(line151, lp(a, -1, -2, 6));      // 0.151.0 RUNCHECK
             rowsBox = new LinearLayout(a); rowsBox.setOrientation(LinearLayout.VERTICAL); rc.addView(rowsBox, lp(a, -1, -2, 4));
             howBtn = t(a, "How to sit, in full  ▾", 12.5f, BLUE, 500); howBtn.setPadding(0, dp(a, 12), 0, dp(a, 4));
             howText = t(a, "", 12, MUT, 400); howText.setVisibility(View.GONE);
@@ -698,6 +738,10 @@ final class LeadPage {
                 long now = System.currentTimeMillis();
                 for (int i = 0; i < 3; i++) { String[] r = readyOf(a, TriGo.LETTERS[i]); cw[i].setText(r[0]); cw[i].setTextColor("1".equals(r[2]) ? INK : GOLD); cd[i].setText(r[1]); }
                 Flight f = fl; boolean mine = f != null && (f.phase >= ARMED ? matches(code, f.run) : f.code.equals(code));
+                // 0.151.0 RUNCHECK begin
+                String l151 = f == null || !mine || f.phase < ARMED ? "" : RunCheckLog.pageLine(a, f.phase == ARMED, f.triAt);
+                line151.setText(l151); line151.setVisibility(l151.isEmpty() ? View.GONE : View.VISIBLE);
+                // 0.151.0 RUNCHECK end
                 boolean flying = f != null && mine && f.phase >= ARMED;      // while its run is armed or records, the page keeps to the pictures and the rows
                 runWhy.setVisibility(flying ? View.GONE : View.VISIBLE); sitBox.setVisibility(flying || sitBox.getChildCount() == 0 ? View.GONE : View.VISIBLE); runNeed.setVisibility(flying || runNeed.getText().length() == 0 ? View.GONE : View.VISIBLE);
                 if (flying) moveBox.setVisibility(View.GONE);      // the moves were shown (and spoken) before the Start
@@ -714,14 +758,19 @@ final class LeadPage {
                     contactHead.setText(done ? "Run complete: the result opens by itself when every packet is in (and the Full pulls are made)." : "Recording: each strap stops by itself at " + TriGo.lenText(TriGo.STOP_S) + " of contact (4 minutes at most).");
                     contactHead.setTextColor(done ? TEAL : INK);
                     for (String l : rowView.keySet()) { LeadLive.Row r = f.rows.get(l); if (r != null) paintRow(l, r.state, LeadLive.word(r.state), LeadLive.detail(r)); paintPosture(l, f.run, now - f.triAt, f.post.get(l), r != null && r.state == LeadLive.OLD); }
-                    if (done && !f.postFail.isEmpty()) { contactHead.setText("Posture check failed: " + f.postFail + ". The run's notes say so; run it again when the posture is right."); contactHead.setTextColor(ROSE); }
-                    startBtn.setText(done ? (f.postFail.isEmpty() ? "Run complete" : "Run complete: posture failed") : "Recording…"); startBtn.setBackground(round(a, 0x24FFFFFF, 29, 0)); startBtn.setTextColor(INK);
+                    // was: if (done && !f.postFail.isEmpty()) { contactHead.setText("Posture check failed: " + f.postFail + ". The run's notes say so; run it again when the posture is right."); contactHead.setTextColor(ROSE); }      // 0.151.0 TILTWORD (was)
+                    if (done && !f.postFail.isEmpty()) { contactHead.setText("Look at the posture: " + f.postFail + ". Run it again when it is right, or go on and compare with care."); contactHead.setTextColor(ROSE); }      // 0.151.0 TILTWORD
+                    if (done && !f.tilt151.isEmpty()) { contactHead.setText(f.tilt151); contactHead.setTextColor(GOLD); }      // 0.151.0 TILTWORD
+                    // was: startBtn.setText(done ? (f.postFail.isEmpty() ? "Run complete" : "Run complete: posture failed") : "Recording…"); startBtn.setBackground(round(a, 0x24FFFFFF, 29, 0)); startBtn.setTextColor(INK);      // 0.151.0 TILTWORD (was)
+                    startBtn.setText(done ? (f.postFail.isEmpty() ? "Run complete" : "Run complete: look at the posture") : "Recording…"); startBtn.setBackground(round(a, 0x24FFFFFF, 29, 0)); startBtn.setTextColor(INK);      // 0.151.0 TILTWORD
                     startSub.setText(done ? "Next: see MOST USEFUL NEXT above." : "Hands still. The page speaks when contact comes or goes.");
                 } else {
                     boolean twelve = "12".equals(code);
                     boolean again = !twelve && code.equals(lastFailRun) && !lastFail.isEmpty();
-                    contactHead.setText(twelve ? "The 12-lead session has its own screen." : again ? "Last time the posture check failed: " + lastFail + ". Start runs it again." : "Before the start: each copy's strap. Live contact (lead-on and beats) shows from the shared start.");
-                    contactHead.setTextColor(again ? ROSE : INK);
+                    // was: contactHead.setText(twelve ? "The 12-lead session has its own screen." : again ? "Last time the posture check failed: " + lastFail + ". Start runs it again." : "Before the start: each copy's strap. Live contact (lead-on and beats) shows from the shared start.");      // 0.151.0 TILTWORD (was)
+                    contactHead.setText(twelve ? "The 12-lead session has its own screen." : again ? "Last time: " + lastFail + ". Start runs it again." : "Before the start: each copy's strap. Live contact (lead-on and beats) shows from the shared start.");      // 0.151.0 TILTWORD
+                    // was: contactHead.setTextColor(again ? ROSE : INK);      // 0.151.0 TILTWORD (was)
+                    contactHead.setTextColor(again ? GOLD : INK);      // 0.151.0 TILTWORD
                     for (String l : rowView.keySet()) { String[] r = readyOf(a, l); paintRow(l, "1".equals(r[2]) ? LeadLive.CONTACT : LeadLive.WAITING, r[0], r[1]); paintPosture(l, code, 0L, null, false); }
                     String sn = setNext();
                     startBtn.setText(twelve ? "Open the 12-lead session" : "Start " + LeadNext.shortCode(code) + " on " + TriGo.names(straps) + (sn.equals(code) ? "  (" + (setIdx + 1) + " of " + setRuns.size() + ")" : ""));
@@ -736,6 +785,7 @@ final class LeadPage {
             v[0].setVisibility(p == null ? View.GONE : View.VISIBLE);
             if (p == null) return;
             ((TextView) v[1]).setText(p[0]); ((TextView) v[1]).setTextColor("0".equals(p[2]) ? HealthViews.GREEN : "3".equals(p[2]) ? ROSE : GOLD);
+            if (pp != null && (int) pp[0] == PostureCheck.TILT) ((TextView) v[1]).setTextColor(GOLD);      // 0.151.0 TILTWORD: a tilt is a note, not a fault
             ((TextView) v[2]).setText(p[1]);
         }
         private String ready(String l) { String[] r = readyOf(a, l); return r[0] + (r[1].isEmpty() ? "" : " · " + r[1]); }

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (H10MEMFIX) an old recording that cannot be read whole no longer blocks the memory backup: the bytes that came are kept on the phone (h10_mem_raw_<name>.bin, H10MemRaw), and at START such a recording (its fetch ran past its listed size into filler, or all its listed bytes came and it failed the same way on 2 connections) is removed with the existing remove request and a new one starts; the belt is told to stop sending first (the existing interrupt frame) and a reply that begins with left-over frames is asked again; note151 says it in plain words. A failed link never counts.
 // FILE VERSION 0.147.0 (19 Dec 2026): (H1) NAMED for this build (19 Dec H10MEM failure, audit_stable M5 + M6): (1) every reconnect of a recording session asks the recording status (before, a reconnect under 60 s assumed the H10 recorded on; 19 Dec it had ended its recording at a 3-s link loss, and STOP found 60 B); the existing branch 'the H10 stopped this session's recording by itself' then fetches it and starts a new one; under 60 s nothing is fetched while it records (unchanged). The first link after a START (also after a process start) already asked it. (2) a GET that receives more than its file's listed size plus one frame fails ('reply longer than the file'); the first 3 MORE frames of a GET, the frame-timeout line and the STOP-limit line now say frames / bytes received. Nothing else changed (DayLogActivity untouched). (H1FIX, REVIEW) the GET size rule only for a recording that has ended (STOP, or stopped by itself), not for the mid-recording fetch (REVIEW-FREEZE F6: the file may grow); the listed sizes cleared at each new listing (REVIEW-CODE NIT-16).
 // FILE VERSION 0.139.0 (14 Dec 2026, H10 memory backup): NEW, the owner's go-ahead of 14 Dec 10:56. THE PROBLEM: he cannot keep the phone on him at work, and the H10 sends its ECG,
 // accelerometer and R-R live only, so whatever it measures while the phone is out of range is lost. THE FIX: the H10 can record ONE exercise (R-R intervals, or heart rate every 1 s)
@@ -67,6 +68,7 @@ final class H10Rec {
     /** Recorder: begin this long after the ECG stream came up, once the accelerometer is not mid-setup (at most READY_MAX_MS). */
     static final long READY_MS = 4000L, READY_MAX_MS = 20000L;
     static final String K_ID = "rec_id", K_START = "rec_start_ms", K_KIND = "rec_kind";
+    static final String K_FAIL = "rec_fail", K_NOTE = "rec_note";      // 0.151.0 H10MEMFIX: the last failed fetch (H10MemRaw.key), the plain words for the H10 card
     /** review 139: an exercise read as 0 samples is removed only when it is no bigger than this (an empty one: interval + empty R-R list = 7 bytes). */
     static final int EMPTY_MAX = 64;
 
@@ -129,6 +131,7 @@ final class H10Rec {
     void start(long now) {
         reset();
         state = WAIT;
+        if (H10MemRaw.cleared(nz(port.get(K_NOTE)))) put151(K_NOTE, "");      // 0.151.0 H10MEMFIX: said for one session
         log("ON (setting 'H10 memory backup'): after the ECG is up the H10 records R-R to its own memory; fetched after a gap of " + (GAP_MS / 1000) + " s or more and at STOP");
     }
 
@@ -147,6 +150,7 @@ final class H10Rec {
     void begin(long now, boolean hasService, int attMtu, long gap, boolean bonded) {
         if (state == OFF || state == NOSUP || state == REFUSED || state == FOREIGN || state == DONE || stopActive) return;
         mtu = attMtu; gapMs = gap; link = false; cccdStage = 0; cccdBusy = 0;
+        againN151 = 0;      // 0.151.0 H10MEMFIX
         if (state == PAIR && !bonded) { log("not tried on this link: the H10 is still not paired with the phone"); return; }
         if (!hasService) { give(NOSUP, "the H10 has no file service (0xFEEE)"); return; }
         // was: if (state == REC && gap >= 0L && !fetchAfterGap(gap)) { log("back after " + (gap / 1000) + " s without live data: nothing to fetch (under " + (GAP_MS / 1000) + " s); the H10 records on"); return; }      // 0.147.0 H1 (was)
@@ -189,11 +193,13 @@ final class H10Rec {
     /** A notification of the file service (the request characteristic: response frames; device-to-host: logged, not used). */
     void onNotify(UUID ch, byte[] v, long now) {
         if (H10Psftp.D2H.equals(ch)) { if (d2h++ < 3) log("device-to-host notification (not used): " + H10Psftp.hex(v, 24)); return; }
+        if (clr151) clrLast151 = now;      // 0.151.0 H10MEMFIX: the belt is still sending
         if (rx == null) { if (strays++ < 3) log("frame with no request waiting (dropped): " + H10Psftp.hex(v, 16)); return; }
         int r = rx.feed(v);
         // was: if (r == H10Psftp.Rx.MORE) { txDeadline = now + FRAME_MS; return; }      // 0.147.0 H1 (was)
         if (r == H10Psftp.Rx.MORE) { txDeadline = now + FRAME_MS; more147(v); if (tooLong147()) txFail(200, "reply longer than the file (" + rx.size() + " bytes in " + rx.frames + " frames for a file listed at " + listed147() + " bytes)", now); return; }      // 0.147.0 H1: a GET may not run past its listed size + one frame (audit_stable M6)
         if (r == H10Psftp.Rx.DONE) { txDone(now); return; }
+        if (again151(v, now)) return;      // 0.151.0 H10MEMFIX: a reply that begins with a left-over frame of an earlier fetch: asked again
         if (rx.interrupt && !writeOpen) { if (port.write(H10Psftp.INTERRUPT.clone(), true)) { writeOpen = true; writeAt = now; log("interrupt frame sent (a response frame was lost)"); } }
         txFail(rx.error, rx.why, now);
     }
@@ -204,7 +210,9 @@ final class H10Rec {
         if (writeOpen && now - writeAt > WRITE_MS) { writeOpen = false; if (txFrames != null) { txFail(200, "a write did not call back in " + (WRITE_MS / 1000) + " s", now); return; } }
         if (cccdOpen && now - cccdAt > WRITE_MS) { cccdOpen = false; cccdWant = null; failSeq("the notification switch did not call back in " + (WRITE_MS / 1000) + " s"); return; }
         // was: if (stopActive && now > stopDeadline) { abortTx(); finishStop("not finished in " + (STOP_MS / 1000) + " s: what is on the H10 stays there; the next START fetches it"); return; }      // 0.147.0 H1 (was)
+        if (stopActive && now > stopDeadline) partial151("the STOP limit");      // 0.151.0 H10MEMFIX
         if (stopActive && now > stopDeadline) { String got = rxInfo147(); abortTx(); finishStop("not finished in " + (STOP_MS / 1000) + " s" + got + ": what is on the H10 stays there; the next START fetches it"); return; }      // 0.147.0 H1: the STOP-limit line says what the running step had received (audit_stable M6)
+        if (clr151) { clear151(now); return; }      // 0.151.0 H10MEMFIX
         if (stopActive && !stopSeqStarted && phase == 0 && txFrames == null && !cccdOpen && now >= stopNotBefore) { startStopSeq(now); return; }
         if (state == SETUP && !cccdOpen && !link) { setup(now); return; }
         if (txFrames != null && !writeOpen && txAt < txFrames.size()) { pump(now); return; }
@@ -214,6 +222,7 @@ final class H10Rec {
 
     /** The link closed (reconnect, STOP, failure). True when a STOP sequence was cut off by it (the recorder then closes as before). */
     boolean linkGone(long now) {
+        partial151("the link closed");      // 0.151.0 H10MEMFIX: what had come is kept (a closed link never counts against the recording)
         boolean wasBusy = txFrames != null || cccdOpen || state == SETUP || state == BUSY;
         abortTx(); writeOpen = false; cccdWant = null; cccdOpen = false; cccdStage = 0; cccdBusy = 0; link = false;
         mtu = H10Psftp.ATT_MTU_DEFAULT;      // review 139: the next link's MTU is not known until begin(); a STOP before it sends 20-byte frames (safe on any link)
@@ -317,6 +326,7 @@ final class H10Rec {
             afterList(now); return;
         }
         if (step == ST_GET) {
+            if (foundAt < found.size() && known151(found.get(foundAt), now)) return;      // 0.151.0 H10MEMFIX: known from an earlier connection to run on past its size, raw copy on the phone: not fetched again
             if (foundAt < found.size()) { request(H10Psftp.OP_GET, found.get(foundAt), "fetch " + found.get(foundAt), now); return; }
             afterFetches(now); return;
         }
@@ -324,6 +334,7 @@ final class H10Rec {
 
     private void txDone(long now) {
         byte[] b = rx.bytes(); String what = txWhat; int frames = rx.frames;
+        last151 = b; lastWhy151 = "";      // 0.151.0 H10MEMFIX
         endTx();
         try { onResult(true, 0, b, what, frames, now); }
         catch (H10Psftp.PbError e) { onResult(false, H10Psftp.E_INVALID_CONTENT, b, what + " (unreadable reply: " + e.getMessage() + ")", frames, now); }
@@ -331,6 +342,7 @@ final class H10Rec {
 
     private void txFail(int err, String w, long now) {
         String what = txWhat; int frames = rx == null ? 0 : rx.frames;
+        last151 = rx == null ? new byte[0] : rx.bytes(); lastWhy151 = w;      // 0.151.0 H10MEMFIX
         endTx();
         log("error: " + what + ": " + w);
         onResult(false, err, null, what, frames, now);
@@ -345,11 +357,13 @@ final class H10Rec {
                     failSeq("status query: " + H10Psftp.errName(err)); return;
                 }
                 status = H10Psftp.parseStatus(b);
+                ended151 = !status.on;      // 0.151.0 H10MEMFIX: only a recording that has ended may be removed
                 log("status: recording " + (status.on ? "ON" : "off") + (status.id.isEmpty() ? "" : ", exercise " + status.id) + (b.length == 0 ? " (empty reply)" : ""));
                 decideAfterStatus(now); return;
             }
             case ST_STOPREC: {
                 stopAckMs = now;
+                if (ok) ended151 = true;      // 0.151.0 H10MEMFIX
                 if (ok) log("recording stopped" + (sessionId != null ? " (" + sessionId + ")" : ""));
                 else log("stop recording answered " + H10Psftp.errName(err) + ": listing the files anyway");
                 step = ST_LIST; dirs.clear(); dirs.add("/"); found.clear(); foundAt = 0;
@@ -381,6 +395,7 @@ final class H10Rec {
             }
             case ST_REMOVE: {
                 String path = found.get(foundAt);
+                if (raw151) { removed151(ok || err == H10Psftp.E_NO_SUCH_FILE, err, path, now); return; }      // 0.151.0 H10MEMFIX
                 if (ok) {
                     lastRemoved = true; log("removed " + path + " from the H10 (fetched and checked first)");
                     if (oursKnown && port.get(K_ID) != null && !port.get(K_ID).isEmpty()) port.put(K_ID, "");
@@ -469,6 +484,7 @@ final class H10Rec {
     }
 
     private void fetchFailed(String path, int err, long now) {
+        if (heal151(path, H10MemRaw.kind(err, lastWhy151), now)) return;      // 0.151.0 H10MEMFIX
         if (phase == PH_MID) {
             log("the H10 refused the fetch of " + path + " while it records (" + H10Psftp.errName(err) + "): deferred to STOP");
             endSeq(); state = REC; afterSeq(now); return;
@@ -511,10 +527,12 @@ final class H10Rec {
             lastNote = "not removed: " + w;
             log("error: " + w + ": the exercise is NOT removed from the H10");
             // review 139: START must not start a new recording over an old exercise that is not safely on the phone (the H10 holds one exercise), as for a failed fetch
+            if (sv.ok && heal151(path, "format", now)) return;      // 0.151.0 H10MEMFIX
             if (phase == PH_ENSURE) { failSeq("the old exercise " + path + " is not saved on the phone; no new recording is started over it"); return; }
             foundAt++; step = ST_GET; advance(now); return;
         }
         lastFile = sv.file;
+        if (phase != PH_MID) { put151(K_FAIL, ""); if (!H10MemRaw.cleared(nz(port.get(K_NOTE)))) put151(K_NOTE, ""); }      // 0.151.0 H10MEMFIX: read whole and saved: nothing to say any more
         log(v.length == 0 ? "the exercise holds no samples: no file written" : "written " + sv.file + ": " + sv.appended + " new lines, " + sv.rows + " lines read back = " + v.length + " samples" + (startKnown ? "" : " (start unknown: first column = ms from the start)"));
         boolean removeOk = phase != PH_MID && mayRemoveNow() && ours && sv.rows == v.length;
         if (!removeOk) {
@@ -561,7 +579,8 @@ final class H10Rec {
         if (stopActive) finishStop(w);
     }
 
-    private void endSeq() { phase = 0; step = 0; startAfter = false; mayRemove = false; dirs.clear(); found.clear(); foundAt = 0; status = null; }
+    // was: private void endSeq() { phase = 0; step = 0; startAfter = false; mayRemove = false; dirs.clear(); found.clear(); foundAt = 0; status = null; }      // 0.151.0 H10MEMFIX (was)
+    private void endSeq() { phase = 0; step = 0; startAfter = false; mayRemove = false; dirs.clear(); found.clear(); foundAt = 0; status = null; clr151 = false; raw151 = false; ended151 = false; }      // 0.151.0 H10MEMFIX
 
     // ------------------------------------------------------------------ one transaction at a time
 
@@ -570,6 +589,7 @@ final class H10Rec {
 
     private void send(byte[] msg, String what, long now) {
         txFrames = H10Psftp.frames(msg, H10Psftp.frameSize(mtu)); txAt = 0; txBusy = 0; rx = new H10Psftp.Rx(); txWhat = what; txDeadline = now + FRAME_MS;
+        msg151 = msg;      // 0.151.0 H10MEMFIX
         log("TX " + what + ": " + H10Psftp.hex(msg, 40) + " (" + txFrames.size() + " frame" + (txFrames.size() == 1 ? "" : "s") + ")");
         pump(now);
     }
@@ -595,6 +615,115 @@ final class H10Rec {
     /** " (fetch x: n frames, m bytes received)" for the running transaction, "" when none. */
     private String rxInfo147() { return rx == null ? "" : " (" + txWhat + ": " + rx.frames + " frames, " + rx.size() + " bytes received)"; }
     // 0.147.0 H1 end
+    // 0.151.0 H10MEMFIX begin
+    /** The belt is quiet when nothing came for QUIET_MS; it gets CLEAR_MS at most to become quiet. */
+    static final long QUIET_MS = 1500L, CLEAR_MS = 10000L;
+    /** A reply that begins with left-over frames is asked again at most this often in one sequence of a link. */
+    static final int AGAIN_MAX = 2;
+    private byte[] last151 = new byte[0]; private String lastWhy151 = "";      // what the last transaction received, and why it failed
+    private boolean ended151 = false;             // the H10 said it is not recording (status off, or the stop accepted)
+    private boolean raw151 = false;               // the running REMOVE is for a recording only its raw copy is kept of
+    private int rawBytes151 = 0;
+    private boolean clr151 = false, clrSent151 = false; private long clrAt151 = 0L, clrLast151 = 0L; private int againN151 = 0;
+    private byte[] clrMsg151 = null; private String clrWhat151 = "";
+
+    private void put151(String k, String v) { if (!nz(port.get(k)).equals(v)) port.put(k, v); }
+
+    /** A GET cut short by the link or the STOP limit: its bytes are kept, nothing is counted. */
+    private void partial151(String why) {
+        if (rx == null || step != ST_GET || foundAt >= found.size() || rx.size() == 0) return;
+        keep151(found.get(foundAt), rx.bytes(), why);
+    }
+    /** The raw copy on the phone, with its log line. */
+    private H10MemRaw.Saved keep151(String path, byte[] b, String why) {
+        H10MemRaw.Saved r = H10MemRaw.save(port.dir(), H10MemRaw.exerciseName(path), b);
+        log(r.ok ? "raw copy of " + path + " (" + why + "): " + b.length + " bytes in " + r.file + (r.had ? " (already there)" : ", size and content checked") : "no raw copy of " + path + " (" + why + "): " + r.why);
+        return r;
+    }
+
+    /** A fetch of an ended recording failed, or gave a format this app does not read: the bytes are kept in a file of their own; at START a recording that can never be fetched whole
+     *  (H10MemRaw.mayClear) is then removed so that a new one can start. True = the removal has begun; false = the caller goes on as before (the recording stays on the H10). */
+    private boolean heal151(String path, String kind, long now) {
+        byte[] b = last151; last151 = new byte[0]; long size = listed147(); boolean past = "long".equals(kind);
+        if (past && !H10MemRaw.filler(b, size)) kind = "more";      // what came past the listed size is not filler: it could be beats, so the recording is never removed for it
+        H10MemRaw.Saved r = keep151(path, b, kind);
+        boolean told = "format".equals(kind) || "unreadable".equals(kind);      // a whole reply: nothing more is coming
+        if (past && !writeOpen && port.write(H10Psftp.INTERRUPT.clone(), true)) { writeOpen = true; writeAt = now; told = true; log("interrupt frame sent (the H10 sends more than the file)"); }
+        if (phase == PH_MID) return false;
+        String name = H10MemRaw.exerciseName(path), key = H10MemRaw.key(name, kind, b.length), prev = nz(port.get(K_FAIL));
+        put151(K_FAIL, H10MemRaw.fault(kind) ? key : "");
+        String when = when151(name);
+        boolean ours = oursKnown && found.size() == 1;
+        if (phase == PH_ENSURE && mayRemove && startAfter && !stopActive && H10MemRaw.mayClear(ours, ended151, r.ok, b.length, size, kind, prev, key)) {
+            log("the recording cannot be fetched whole (" + kind + ("long".equals(kind) ? "" : ", the same on 2 connections") + "): its raw copy is on the phone; it is removed from the H10, then a new one starts");
+            put151(K_NOTE, H10MemRaw.noteKept(when, b.length));
+            step = ST_REMOVE; raw151 = true; rawBytes151 = b.length;
+            startClear151(H10Psftp.requestMsg(H10Psftp.op(H10Psftp.OP_REMOVE, path)), "remove " + path, told, now);
+            return true;
+        }
+        put151(K_NOTE, H10MemRaw.noteKept(when, r.ok ? b.length : 0));
+        return false;
+    }
+
+    /** A recording whose fetch ran past its listed size on an earlier connection, still listed no bigger than the raw copy on the phone, is removed without a new fetch (the belt may
+     *  go on sending until the link closes). The same conditions as heal151. */
+    private boolean known151(String path, long now) {
+        if (phase != PH_ENSURE || !mayRemove || !startAfter || stopActive || !ended151 || !oursKnown || found.size() != 1) return false;
+        String name = H10MemRaw.exerciseName(path); int n = H10MemRaw.longBytes(nz(port.get(K_FAIL)), name); long size = listed147();
+        if (n <= 0 || size < 0L || size > n || !H10MemRaw.held(port.dir(), name, n)) return false;
+        log("the fetch of " + path + " ran past its size before; its raw copy (" + n + " bytes) is on the phone: it is removed from the H10, then a new one starts");
+        step = ST_REMOVE; raw151 = true; rawBytes151 = n;
+        request(H10Psftp.OP_REMOVE, path, "remove " + path, now);
+        return true;
+    }
+
+    /** The H10 answered the removal of a recording whose raw copy is on the phone. */
+    private void removed151(boolean ok, int err, String path, long now) {
+        raw151 = false;
+        String when = when151(H10MemRaw.exerciseName(path));
+        if (!ok) {
+            put151(K_NOTE, H10MemRaw.noteRefused(when, rawBytes151));
+            failSeq(path + " not removed: " + H10Psftp.errName(err) + " (its raw copy is on the phone); no new recording is started over it"); return;
+        }
+        lastRemoved = true; put151(K_NOTE, H10MemRaw.noteCleared(when, rawBytes151)); put151(K_FAIL, ""); put151(K_ID, "");
+        log("removed " + path + " from the H10 (it could not be read whole; raw copy kept)");
+        foundAt++; step = ST_GET; advance(now);
+    }
+
+    /** "19 Dec 13:03" from an id 'MGH<s>', else "". */
+    private String when151(String name) {
+        long sec = idSecond(name); if (sec <= 0L) return "";
+        SimpleDateFormat f = new SimpleDateFormat("d MMM HH:mm", Locale.UK); f.setTimeZone(tz != null ? tz : TimeZone.getDefault()); return f.format(new Date(sec * 1000L));
+    }
+
+    /** The first frame of a reply is not a first frame (23 Dec: a left-over frame of the fetch before, 3 min and one connection later): the belt is cleared and the same request goes
+     *  out again, at most AGAIN_MAX times on a link. Status, listing, fetch and remove can be asked twice without harm; stop and start are not repeated. */
+    private boolean again151(byte[] v, long now) {
+        H10Psftp.Frame f = H10Psftp.parseFrame(v);
+        if (f == null || rx == null || rx.frames != 1 || rx.error != H10Psftp.E_LOST_FRAME && rx.error != 200 || (f.seq == 0 && f.next == 0) || againN151 >= AGAIN_MAX || msg151 == null) return false;
+        if (step != ST_STATUS && step != ST_LIST && step != ST_GET && step != ST_REMOVE) return false;
+        againN151++;
+        byte[] m = msg151; String what = txWhat;
+        log("a left-over frame came before the reply (sequence " + f.seq + "): the belt is cleared and " + what + " is asked again");
+        endTx(); startClear151(m, what, false, now);
+        return true;
+    }
+    private byte[] msg151 = null;      // the message of the running transaction
+
+    /** Tell the H10 to stop sending (the interrupt frame), wait until it is quiet, then send this message. */
+    private void startClear151(byte[] msg, String what, boolean told, long now) { clr151 = true; clrSent151 = told; clrAt151 = now; clrLast151 = now; clrMsg151 = msg; clrWhat151 = what; state = BUSY; clear151(now); }
+    private void clear151(long now) {
+        if (!clrSent151 && !writeOpen && now - clrAt151 < CLEAR_MS) {
+            if (port.write(H10Psftp.INTERRUPT.clone(), true)) { clrSent151 = true; writeOpen = true; writeAt = now; clrLast151 = now; log("interrupt frame sent (the belt is asked to stop sending)"); }
+            return;
+        }
+        if (writeOpen) return;
+        if (now - clrLast151 < QUIET_MS && now - clrAt151 < CLEAR_MS) return;
+        if (now - clrLast151 < QUIET_MS) { failSeq("the H10 did not stop sending in " + (CLEAR_MS / 1000) + " s"); return; }
+        clr151 = false; byte[] m = clrMsg151; String what = clrWhat151; clrMsg151 = null;
+        send(m, what, now);
+    }
+    // 0.151.0 H10MEMFIX end
     private void endTx() { txFrames = null; rx = null; txAt = 0; txBusy = 0; txWhat = ""; }
     private void abortTx() { endTx(); }
 

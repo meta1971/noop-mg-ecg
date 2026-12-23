@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (RECVFIX) a report path handed in from outside is opened only when it lies in this app's own folder.
+// FILE VERSION 0.151.0 (23 Dec 2026): (H10AUTO) triGo: a run copy A only watches (L2) also follows the H10 switch (LeadH10Auto.armed). One line.
+// FILE VERSION 0.151.0 (23 Dec 2026): (ACTIVE) ActivityBefore151 is set where the report context is.
 // FILE VERSION 0.147.0 (19 Dec 2026): (S10) the live strap-check line keeps the strap's verdict as latched at its verdict record after a later contact break (EcgPage.liveVerdict147, as the ECG page); before a verdict it reads as before.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H never launches another copy (triForward returns at once; copyhaudit fix). A no-op in A, B and C.
 // FILE VERSION 0.144.0 (17 Dec 2026): (HRTEXT) the live strap-check line passes the ECG's own heart rate to StrapVerdict.describe (adds '; strap HR byte N vs ECG M bpm' when more than 5 bpm apart). Text only.
@@ -145,6 +148,7 @@ public class NewLookActivity extends Activity {
         EcgScenario.load(this);                                        // 0.79.0
         EcgReport.reportDir = getExternalFilesDir(null);
         EcgReport.appCtx = getApplicationContext();                    // 0.39.0
+        ActivityBefore151.install(this);      // 0.151.0 ACTIVE
         try { EcgReminder.schedule(getApplicationContext()); EcgWidget.refreshAll(getApplicationContext()); publishShortcuts(); } catch (Throwable ignored) { }      // 0.42.0
         try { LeadLink.attach(this); LeadRun.restoreIfStale(this); } catch (Throwable ignored) { }      // 0.107.0: a lead run's settings still held 10 minutes after it was armed go back (crash, force stop)
         try {
@@ -271,6 +275,7 @@ public class NewLookActivity extends Activity {
         }
         final String rp = in.getStringExtra("open_report");
         if (rp != null || in.getBooleanExtra("start_ecg", false)) { pendingReport = null; pendingEcg = false; }   // one path handles it, not two
+        if (rp != null && !OwnFile.inside(new File(rp), getExternalFilesDir(null), getFilesDir())) { in.removeExtra("open_report"); toast("Could not read that report."); return; }      // 0.151.0 RECVFIX: this screen can be opened by other apps: only a report in this app's own folder is shown
         if (rp != null) {
             in.removeExtra("open_report");
             ui.postDelayed(() -> openReport(new File(rp)), 700);
@@ -360,6 +365,7 @@ public class NewLookActivity extends Activity {
             triLog("TRI_GO_TAP at_ms=" + at + " copy=" + TriGo.suffix(self) + " chain=" + chain + " run=" + triLead);
             triLog("TRI_GO_PLAN at_ms=" + at + " run=" + (triLead.isEmpty() ? "-" : triLead) + " straps=" + (straps.isEmpty() ? "all" : straps) + " launch=" + (launch.isEmpty() ? "none" : launch) + " observe=" + (observe ? 1 : 0) + " missing=" + (missing.isEmpty() ? "none" : missing));
             if (!triLead.isEmpty() && !observe) LeadRun.forceSettings(this, triLead);      // 0.107.0: the run's own settings for its 2 minutes
+            if (!triLead.isEmpty() && observe) LeadH10Auto.armed(this, triLead, at);      // 0.151.0 H10AUTO
             String r = TriGo.base(triLead);
             if (triLead.isEmpty()) toast(chain.isEmpty() ? "TRI-GO: no other copy is installed; this strap only." : "TRI-GO: opening the other copies; all start together at the time shown.");
             else if (observe) toast("Run " + r + ": opening " + TriGo.names(launch) + ". " + TriGo.names(triLetters) + " start together at the time shown; this copy (" + me + ") does not record and shows the result.");
@@ -1718,7 +1724,8 @@ public class NewLookActivity extends Activity {
         latestFile = r.file;
         homeLatestTitle.setText("LATEST READING  \u00b7  TAP TO OPEN");
         homeLatestBody.setTextSize(17);
-        homeLatestBody.setText(r.dateText + "\n" + r.summary());
+        // was: homeLatestBody.setText(r.dateText + "\n" + r.summary());      // 0.151.0 SAFELINE (was)
+        homeLatestBody.setText(r.dateText + "\n" + r.summary() + (SafeWords151.open(r.rhythm) ? "\n" + SafeWords151.NOT_CLEAR : ""));      // 0.151.0 SAFELINE
         try {
             if (homeSendBtn != null) { homeSendBtn.setVisibility(View.VISIBLE); SendFlow.attach(this, homeSendBtn, ProReportMaker.unixOf(r.file), r.file); }
             if (homeSendAll != null) {
@@ -1770,7 +1777,8 @@ public class NewLookActivity extends Activity {
             mid.setOrientation(LinearLayout.VERTICAL);
             mid.setPadding(dp(14), 0, dp(8), 0);
             mid.addView(tv(r.dateText, 16, TEXT, true), new LinearLayout.LayoutParams(-2, -2));
-            mid.addView(tv(r.summary(), 13, MUTED, false), new LinearLayout.LayoutParams(-2, -2));
+            // was: mid.addView(tv(r.summary(), 13, MUTED, false), new LinearLayout.LayoutParams(-2, -2));      // 0.151.0 SAFELINE (was)
+            mid.addView(tv(r.summary() + (SafeWords151.open(r.rhythm) ? "\n" + SafeWords151.NOT_CLEAR : ""), 13, MUTED, false), new LinearLayout.LayoutParams(-2, -2));      // 0.151.0 SAFELINE
             try { LeadSheet.tagRow(this, mid, ProReportMaker.unixOf(r.file)); } catch (Throwable ignored) { }      // 0.104.0: a lead run's row opens its result card
             row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
             Button sb = pillButton("Send", 0x22FFFFFF, TEXT);      // 0.43.0: ONE Send per reading

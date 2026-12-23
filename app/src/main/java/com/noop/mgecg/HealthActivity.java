@@ -1,5 +1,11 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) a rhythm word that gives no answer says 'not an all-clear' in every row that shows it; 'Last ECG' is the newest reading, also when it has no heart rate. (ACTIVE) the activity check is installed here too.
+// FILE VERSION 0.151.0 (23 Dec 2026): (CHEST) the Rest page's card 'BREATHING AND POSITION, CHEST BELT' (NightChestCard.add, one line); it needs an hour or more of H10 chest acceleration.
+// FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST, FINDALL) You > Research and tests: the row 'Runs to do' (RunsToDoPage); the FIND box finds every settings row, opens its group, scrolls to the row and frames it for 2 s (FindRows).
+// FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) one line each on Today, Rest, the Recovery page and the ECG page ('See it in light', LightGate) and the 'Light views' switch in Display. Nothing else changes.
+// FILE VERSION 0.151.0 (23 Dec 2026): (MGLAB) You > Research and tests: the Self-check rows after the self-test (SelfCheckActivity.addRow).
+// FILE VERSION 0.151.0 (23 Dec 2026): (GUESS) Today: the sealed guess card under the morning feel card, 04:00 to noon until opened (GuessPage, GuessStore).
 // FILE VERSION 0.150.0 (22 Dec 2026): (U4) REVIEW149 NIT-1: two comments no longer say the opening screen shows once per process (since f2c8345 it shows on every launcher cold start). Comments only.
 // FILE VERSION 0.149.0 (21 Dec 2026): (U) on a night without the chest strap (STAGER2) the sleep detail says, under the stages, where the stages and the sleep start come from (Stager2Night.userLine), the stage card's note is STAGER2's (with the dataset credits) instead of V3's, and the Research rows add the minutes the onset frame credited. Display only.
 // FILE VERSION 0.148.0 (21 Dec 2026): (K) FIX ROUND ring text (coordinator's decision): under the Today rings, 'Trends ring: two or more at once is the stronger sign.' (TrendChange.RING_TWO); display only, the ring's rule unchanged.
@@ -208,6 +214,7 @@ public class HealthActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         UxKit.initMode(this);                    // 0.117.0 (F4): Simple / Research decided once, before anything else writes the ECG settings
+        ActivityBefore151.install(this);      // 0.151.0 ACTIVE: this process analyses readings (PDF, light pages) also when no ECG page was opened
         StartupClock.healthStart();              // 0.67.0
         AnrTrace.startWatchdog(this);            // 0.113.0: main-thread stall watchdog (once per process, main process only)
         FrameMonitor.captureTo(getExternalFilesDir(null));          // 0.25.0: raw copies of undecoded frames
@@ -435,6 +442,7 @@ public class HealthActivity extends Activity {
             private void runLoad() {
                 HealthModel.Data d = null;
                 try { d = HealthModel.load(app, mh, g); } catch (Throwable ignored) { }
+                try { GuessStore.onLoad(app, d); } catch (Throwable ignored) { }      // 0.151.0 GUESS: on this load thread, with the nights just worked out
                 try {
                     ActivityStore.DayData ad = ActivityStore.glanceDay(app);
                     if (ad != null && ad.r != null && ad.r.bouts != null) actBouts = new ArrayList<ActivityDetector.Bout>(ad.r.bouts);
@@ -736,6 +744,7 @@ public class HealthActivity extends Activity {
         c.addView(uxToggle("Brighter secondary text", "contrast"), lp(-1, dpi(52), 0));
         c.addView(uxToggle("Bigger tap targets", "big_taps"), lp(-1, dpi(52), 0));
         c.addView(toggleRow("Opening screen", up, Opening.KEY, true), lp(-1, dpi(52), 0));      // 0.149.0 W: on by default (prefs ux, key opening); off = Today opens straight away
+        c.addView(toggleRow(LightGate.label(this), up, LightGate.KEY, true), lp(-1, dpi(52), 0));      // 0.151.0 LIGHT: on by default; off hides 'See it in light', off and on tries again after a failure
         // was: TextView n = tv("Text size applies to Today, Heart, ECG list, Rest, You and the wellbeing page. The live ECG reading screen keeps its own sizes.", 11, MUT, 400);      // 0.149.0 W (was)
         TextView n = tv("Text size applies to Today, Heart, ECG list, Rest, You and the wellbeing page. The live ECG reading screen keeps its own sizes. " + Opening.NOTE, 11, MUT, 400);      // 0.149.0 W: one sentence on the opening screen
         n.setLineSpacing(0, 1.2f);
@@ -1085,7 +1094,8 @@ public class HealthActivity extends Activity {
     static String lastEcgLine(String hr, String rhythm, long unix, long nowUnix) {
         StringBuilder b = new StringBuilder("Last ECG");
         if (hr != null && !"-".equals(hr) && !hr.trim().isEmpty()) b.append(" \u00b7 ").append(hr.trim()).append(" bpm");
-        if (rhythm != null && !"-".equals(rhythm) && !rhythm.trim().isEmpty()) b.append(" \u00b7 ").append(rhythm.trim());
+        // was: if (rhythm != null && !"-".equals(rhythm) && !rhythm.trim().isEmpty()) b.append(" \u00b7 ").append(rhythm.trim());      // 0.151.0 SAFELINE (was)
+        if (rhythm != null && !"-".equals(rhythm) && !rhythm.trim().isEmpty()) b.append(" \u00b7 ").append(SafeWords151.row(rhythm.trim()));      // 0.151.0 SAFELINE
         if (unix > 0) b.append(" \u00b7 ").append(agoWords(nowUnix - unix));
         return b.append(" \u203a").toString();
     }
@@ -1603,7 +1613,8 @@ public class HealthActivity extends Activity {
         int k = 0;
         if (d != null) for (HealthModel.Reading r : d.readings) {
             String sum = null; try { if (r.file != null) sum = OwnRange.meta(NewLookActivity.readHead(r.file, 12000), "ecg-sum"); } catch (Throwable ignored) { }      // 0.117.0 (F2 / F3): the summary colour of the report, when it has one
-            kv(p, r.when, ("-".equals(r.hr) ? "" : r.hr + " bpm") + ("-".equals(r.hrv) ? "" : "  \u00b7  HRV " + r.hrv + " ms") + ("-".equals(r.rhythm) ? "" : "  \u00b7  " + r.rhythm) + ("-".equals(r.grade) ? "" : "  \u00b7  grade " + r.grade) + sumWord(sum));
+            // was: kv(p, r.when, ("-".equals(r.hr) ? "" : r.hr + " bpm") + ("-".equals(r.hrv) ? "" : "  \u00b7  HRV " + r.hrv + " ms") + ("-".equals(r.rhythm) ? "" : "  \u00b7  " + r.rhythm) + ("-".equals(r.grade) ? "" : "  \u00b7  grade " + r.grade) + sumWord(sum));      // 0.151.0 SAFELINE (was)
+            kv(p, r.when, ("-".equals(r.hr) ? "" : r.hr + " bpm") + ("-".equals(r.hrv) ? "" : "  \u00b7  HRV " + r.hrv + " ms") + ("-".equals(r.rhythm) ? "" : "  \u00b7  " + SafeWords151.row(r.rhythm)) + ("-".equals(r.grade) ? "" : "  \u00b7  grade " + r.grade) + sumWord(sum));      // 0.151.0 SAFELINE
             if (++k >= 5) break;
         }
         if (k == 0) note(p, "No reading saved yet.");
@@ -1869,6 +1880,7 @@ public class HealthActivity extends Activity {
         col.addView(head("How it is worked out", RING_NAMES[i], null));
         final HealthModel.Data d = data;
         if (d == null || d.day == null) { col.addView(tv("Reading your records\u2026", 14, MUT, 400), lp(-2, -2, 16)); return wrap(col); }
+        try { View lv = i == 0 ? LightGate.button(this, d, "recovery") : null; if (lv != null) col.addView(lv, lp(-1, dpi(48), 4)); } catch (Throwable ignored) { }      // 0.151.0 LIGHT: the Recovery page
         LinearLayout top = card(12);      // 0.131.0: card padding 18 -> 12 dp so the big ring can be 12 dp wider (his 11 Dec 18:25 word: a slightly bigger ring on its page); 0.96.0: the page opens with the ring at full width; 0.99.0: the score is the thin arc, every dot inside is one real unit of your own data (RingUnits)
         int ow = Math.min(getResources().getDisplayMetrics().widthPixels - dpi(60), dpi(352));      // 0.131.0: was - 72 / 340 (321 dp on a 393 dp phone, now 333)
         RingUnits.Units un = null;
@@ -2660,6 +2672,7 @@ public class HealthActivity extends Activity {
         ringHint.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(ringHint, lp(-1, -2, 0));
         TextView ringTwo148 = tv("Trends ring: " + TrendChange.RING_TWO.substring(0, 1).toLowerCase(Locale.UK) + TrendChange.RING_TWO.substring(1), 11, MUT, 400); ringTwo148.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(ringTwo148, lp(-1, -2, 0));      // 0.148.0 K: FIX ROUND ring text (coordinator): display only, the ring's rule unchanged
+        try { View lv = LightGate.card(this, d); if (lv != null) col.addView(lv, lp(-1, dpi(48), 8)); } catch (Throwable ignored) { }      // 0.151.0 LIGHT: the slim card 'See it in light' under the rings
         col.addView(syncStrip(day), lp(-1, -2, 10));              // 0.20.0: when it last synced and a Sync now button; 0.99.0: directly under the rings, with Full pull beside it
         try { View sl = sleepCard(d, n, day); if (sl != null) col.addView(sl, lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.99.0: how long you slept, under the sync row
         try { col.addView(quickRow(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.117.0 (F5): Start ECG and the last reading, one tap each; 0.131.0: moved from under the greeting to directly under the 'You slept' card (his 11 Dec 18:25 word; under the sync row when there is no night yet)
@@ -2672,6 +2685,7 @@ public class HealthActivity extends Activity {
         try { col.addView(bpCard(), lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.98.0: blood pressure, a cuff log
         if (slot != 1) col.addView(wellbeingCard(slot), lp(-1, -2, 12));                // 0.58.0: the Morning brief card (0.61.0: "This evening" after 18:00, below the rings in the daytime), opens the wellbeing page
         try { if (MorningFeel.due(System.currentTimeMillis(), MorningFeel.lastNotedMs(this), MorningFeel.dismissedMs(this), java.util.TimeZone.getDefault())) col.addView(feelCard148(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.148.0 E: 'How do you feel?' 1-5, optional, once a morning (prefs only on this thread)
+        try { View gc = GuessPage.card(this); if (gc != null) col.addView(gc, lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.151.0 GUESS: the sealed guess, mornings only, until opened
         TextView ringHint2 = tv("Active is your moving time all day, not workouts. Fatigue is an estimate of what has built up over days. Heart Watch flags anything unusual for you.", 11, MUT, 400);      // 0.99.0: the longer explanation moved down from under the rings
         ringHint2.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(ringHint2, lp(-1, -2, 4));
@@ -2828,9 +2842,11 @@ public class HealthActivity extends Activity {
         String ecgTitle = "No ECG reading yet", ecgSub = "Start one from the ECG tab";
         if (!d.readings.isEmpty()) {
             HealthModel.Reading r = d.readings.get(0);
-            for (HealthModel.Reading q : d.readings) if (!"-".equals(q.hr)) { r = q; break; }
+            // was: for (HealthModel.Reading q : d.readings) if (!"-".equals(q.hr)) { r = q; break; }      // 0.151.0 SAFELINE (was)
+                  // 0.151.0 SAFELINE: the newest reading, not the newest with a heart rate: a reading without one is not passed over
             ecgTitle = "Last ECG \u00b7 " + r.when;
-            ecgSub = ("-".equals(r.hr) ? "" : "HR " + r.hr + " bpm") + ("-".equals(r.rhythm) ? "" : (("-".equals(r.hr) ? "" : " \u00b7 ") + r.rhythm));
+            // was: ecgSub = ("-".equals(r.hr) ? "" : "HR " + r.hr + " bpm") + ("-".equals(r.rhythm) ? "" : (("-".equals(r.hr) ? "" : " \u00b7 ") + r.rhythm));      // 0.151.0 SAFELINE (was)
+            ecgSub = ("-".equals(r.hr) ? "" : "HR " + r.hr + " bpm") + ("-".equals(r.rhythm) ? "" : (("-".equals(r.hr) ? "" : " \u00b7 ") + SafeWords151.row(r.rhythm)));      // 0.151.0 SAFELINE
             if (ecgSub.isEmpty()) ecgSub = "Open to see why";
         }
         col.addView(rowCard(ecgTitle, ecgSub, new View.OnClickListener() { @Override public void onClick(View v) { go(2); } }), lp(-1, -2, 16));
@@ -3226,6 +3242,7 @@ public class HealthActivity extends Activity {
             }
         } catch (Throwable ignored) { }
         if (n == 0) col.addView(tv("Two fingers on the clasp, forearm on a table. A free reading runs about two and a half minutes: enough for a rhythm check.", 14, INK, 400), lp(-2, -2, 14));
+        try { View lv = n > 0 && d.readings.get(0).file != null ? LightGate.button(this, d, "ecg") : null; if (lv != null) col.addView(lv, lp(-1, dpi(48), 4)); } catch (Throwable ignored) { }      // 0.151.0 LIGHT: the newest reading
         try { if (n > 0 && d.readings.get(0).file != null) ecgBoardBlock(col, d.readings.get(0)); } catch (Throwable ignored) { }      // 0.97.0: board 17 (the three small rings of heart rate, HRV and grade are the tiles now)
         try {                                                              // the latest reading: the status card with Send, (0.97.0: the three rings are the tiles of the board above it)
             if (n > 0 && d.readings.get(0).file != null) {
@@ -3236,7 +3253,8 @@ public class HealthActivity extends Activity {
                 StringBuilder sub = new StringBuilder();
                 if (!"-".equals(r0.hr)) sub.append("HR ").append(r0.hr).append(" bpm");
                 if (!"-".equals(r0.hrv)) sub.append(sub.length() > 0 ? " \u00b7 " : "").append("HRV ").append(r0.hrv).append(" ms");
-                if (!"-".equals(r0.rhythm)) sub.append(sub.length() > 0 ? " \u00b7 " : "").append(r0.rhythm);
+                // was: if (!"-".equals(r0.rhythm)) sub.append(sub.length() > 0 ? " \u00b7 " : "").append(r0.rhythm);      // 0.151.0 SAFELINE (was)
+                if (!"-".equals(r0.rhythm)) sub.append(sub.length() > 0 ? " \u00b7 " : "").append(SafeWords151.row(r0.rhythm));      // 0.151.0 SAFELINE
                 left.addView(tv(sub.length() == 0 ? "Tap to open the report" : sub.toString(), 11, MUT, 400), lp(-2, -2, 2));
                 row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView share = HeartGraph.pill(this, "Share PDF", 0x1A2FA8F0, BLUE);      // 0.117.0 (F5): the one-page PDF to any app, one tap
@@ -3373,7 +3391,8 @@ public class HealthActivity extends Activity {
 
     private static String rhythmLine(String w) {
         if (w == null || "-".equals(w) || w.isEmpty()) return "No rhythm word in this report";
-        return "Regular".equals(w) ? "Regular timing" : w;
+        // was: return "Regular".equals(w) ? "Regular timing" : w;      // 0.151.0 SAFELINE (was)
+        return "Regular".equals(w) ? "Regular timing" : SafeWords151.row(w);      // 0.151.0 SAFELINE
     }
 
     /** The ECG card at the top of Today (boards 16 and 19): the newest reading as a beat disc, its numbers, a 10 s stretch of its strip, and Start / Open. Always there: with no reading it offers the first one. */
@@ -3422,14 +3441,16 @@ public class HealthActivity extends Activity {
             @Override public void got(EcgBoard.Lite l) {
                 if (isFinishing()) return;
                 if (!l.ok()) { dynCap.setText(l.err == null ? "Nothing to draw." : (UxKit.research(HealthActivity.this) ? l.err : "The strip could not be drawn; the report itself is safe.")); dynCap.setMinLines(1); dynStrip.setVisibility(View.GONE); dynLeg.setVisibility(View.GONE); return; }
-                if (l.g != null) beatsTv.setText(l.g.beats + " beats, " + (l.g.earlyCount == 0 ? "none early" : l.g.earlyCount + " early"));
+                // was: if (l.g != null) beatsTv.setText(l.g.beats + " beats, " + (l.g.earlyCount == 0 ? "none early" : l.g.earlyCount + " early"));      // 0.151.0 SAFELINE (was)
+                if (l.g != null) beatsTv.setText(l.g.beats + " beats, " + (l.g.earlyCount == 0 ? "none marked early" : l.g.earlyCount + " early"));      // 0.151.0 SAFELINE
                 cleanTv.setText(EcgBoard.fmtMs(l.cleanS) + " of " + EcgBoard.fmtMs(l.totalS) + " s clean");
                 // was: if (l.seqMs.length >= 5) discBox.addView(new EcgBoard.BeatDiscView(HealthActivity.this, l.seqMs, l.seqEarly), new LinearLayout.LayoutParams(-1, -1));      // 0.144.0 ECGRING (was)
                 View ecgRing = null; try { ecgRing = EcgRing.view(HealthActivity.this, l.seqMs, l.seqEarly, l.avg); } catch (Throwable ignored) { }      // 0.144.0 ECGRING: this reading's own ECG round the ring (the beat disc when it cannot be drawn)
                 if (ecgRing != null) discBox.addView(ecgRing, new LinearLayout.LayoutParams(-1, -1)); else if (l.seqMs.length >= 5) discBox.addView(new EcgBoard.BeatDiscView(HealthActivity.this, l.seqMs, l.seqEarly), new LinearLayout.LayoutParams(-1, -1));      // 0.144.0 ECGRING
                 boolean anyEarly = false; for (boolean e : l.seqEarly) if (e) anyEarly = true;
                 // was: dynCap.setText("One dot is one beat, the first at the centre. A bigger dot is a longer gap, so breathing shows as rings. Grey outlines were not measured." + (anyEarly ? " A white ring is an early beat." : ""));      // 0.144.0 ECGRING (was)
-                dynCap.setText(ecgRing != null ? EcgRing.caption(EcgRing.layout(l.seqMs, l.seqEarly, EcgRing.MAX_PER_TURN), anyEarly) : "One dot is one beat, the first at the centre. A bigger dot is a longer gap, so breathing shows as rings. Grey outlines were not measured." + (anyEarly ? " A white ring is an early beat." : ""));      // 0.144.0 ECGRING: the ring's own short caption
+                // was: dynCap.setText(ecgRing != null ? EcgRing.caption(EcgRing.layout(l.seqMs, l.seqEarly, EcgRing.MAX_PER_TURN), anyEarly) : "One dot is one beat, the first at the centre. A bigger dot is a longer gap, so breathing shows as rings. Grey outlines were not measured." + (anyEarly ? " A white ring is an early beat." : ""));      // 0.144.0 ECGRING: the ring's own short caption      // 0.151.0 HRFIX (was)
+                dynCap.setText(l.g == null ? "The beats of this reading could not be counted safely, so none are marked. Open the reading for the reason." : ecgRing != null ? EcgRing.caption(EcgRing.layout(l.seqMs, l.seqEarly, EcgRing.MAX_PER_TURN), anyEarly) : "One dot is one beat, the first at the centre. A bigger dot is a longer gap, so breathing shows as rings. Grey outlines were not measured." + (anyEarly ? " A white ring is an early beat." : ""));      // 0.144.0 ECGRING: the ring's own short caption      // 0.151.0 HRFIX
                 EcgBoard.StripView sv = new EcgBoard.StripView(HealthActivity.this, false, 0, 170);
                 sv.setData(l.winMv, l.winQ, l.winBeats, l.winStart, 0);
                 sv.onTap = new Runnable() { @Override public void run() { openWide(r0.file); } };
@@ -3604,7 +3625,8 @@ public class HealthActivity extends Activity {
                 stripBox.addView(links, lp(-1, -2, 10));
                 // six tiles
                 tilesBox.removeAllViews();
-                String early = l.g == null ? "" : (l.g.earlyCount == 0 ? "none early" : l.g.earlyCount + " early");
+                // was: String early = l.g == null ? "" : (l.g.earlyCount == 0 ? "none early" : l.g.earlyCount + " early");      // 0.151.0 SAFELINE (was)
+                String early = l.g == null ? "" : (l.g.earlyCount == 0 ? "none marked early" : l.g.earlyCount + " early");      // 0.151.0 SAFELINE
                 int pct = l.totalS > 0 ? (int) Math.round(100.0 * l.cleanS / l.totalS) : 0;
                 String rv = "-".equals(l.rUv) ? null : String.format(Locale.US, "%.2f", Double.parseDouble(l.rUv) / 1000.0);
                 tilesBox.addView(tilePair(tileBox("HEART RATE", "-".equals(l.hr) ? "—" : l.hr, "bpm", "the report's figure", MUT), tileBox("BEATS", l.g == null ? "—" : String.valueOf(l.g.beats), "", early, MUT)), lp(-1, -2, 12));
@@ -3625,7 +3647,8 @@ public class HealthActivity extends Activity {
                 s2.addView(tv(rhythmLine(l.rhythm), 16, INK, 600), lp(-2, -2, 6));
                 pr.addView(s1, new LinearLayout.LayoutParams(0, -2, 1f)); pr.addView(s2, new LinearLayout.LayoutParams(0, -2, 1f));
                 oc.addView(pr, lp(-1, -2, 12));
-                if (l.strapCode >= 0) oc.addView(tv(EcgBoard.agree(EcgBoard.strapClass(l.strapCode, l.strapCat), EcgBoard.appClass(l.rhythm)), 13, GREEN, 600), lp(-2, -2, 12));
+                // was: if (l.strapCode >= 0) oc.addView(tv(EcgBoard.agree(EcgBoard.strapClass(l.strapCode, l.strapCat), EcgBoard.appClass(l.rhythm)), 13, GREEN, 600), lp(-2, -2, 12));      // 0.151.0 SAFELINE (was)
+                if (l.strapCode >= 0) oc.addView(tv(EcgBoard.agree(EcgBoard.strapClass(l.strapCode, l.strapCat), EcgBoard.appClass(l.rhythm)), 13, EcgBoard.appClass(l.rhythm) == 0 || EcgBoard.strapClass(l.strapCode, l.strapCat) != EcgBoard.appClass(l.rhythm) ? MUT : GREEN, 600), lp(-2, -2, 12));      // 0.151.0 SAFELINE: green only when the two checks agree
                 oc.addView(tv("Both read beat timing only. Neither is a diagnosis.", 11.5f, MUT, 400), lp(-2, -2, 8));
                 opBox.addView(oc, lp(-1, -2, 12));
                 // the average beat
@@ -3753,7 +3776,8 @@ public class HealthActivity extends Activity {
         } catch (Throwable ignored) { }
         LinearLayout c = card(16);
         c.addView(caps("LATEST ECG AGAINST YOUR USUAL"));
-        c.addView(tv(r0.when + ("-".equals(r0.rhythm) || r0.rhythm == null ? "" : "  \u00b7  " + r0.rhythm), 14, INK, 600), lp(-2, -2, 6));
+        // was: c.addView(tv(r0.when + ("-".equals(r0.rhythm) || r0.rhythm == null ? "" : "  \u00b7  " + r0.rhythm), 14, INK, 600), lp(-2, -2, 6));      // 0.151.0 SAFELINE (was)
+        c.addView(tv(r0.when + ("-".equals(r0.rhythm) || r0.rhythm == null ? "" : "  \u00b7  " + SafeWords151.row(r0.rhythm)), 14, INK, 600), lp(-2, -2, 6));      // 0.151.0 SAFELINE
         if (rH.ok()) rangeRow(c, "Heart rate", UxLogic.num(hr) + " bpm", UxLogic.num(rH.lo) + " to " + UxLogic.num(rH.hi), rH, hr, "readings");
         if (rV.ok()) rangeRow(c, "HRV (RMSSD)", UxLogic.num(hv) + " ms", UxLogic.num(rV.lo) + " to " + UxLogic.num(rV.hi), rV, hv, "readings");
         if (rQ.ok()) rangeRow(c, "QT", UxLogic.num(qtNow) + " ms", UxLogic.num(rQ.lo) + " to " + UxLogic.num(rQ.hi), rQ, qtNow, "readings");
@@ -3829,7 +3853,8 @@ public class HealthActivity extends Activity {
                 StringBuilder sub = new StringBuilder();
                 if (!"-".equals(r.hr)) sub.append("HR ").append(r.hr).append(" bpm");
                 if (!"-".equals(r.hrv)) sub.append(sub.length() > 0 ? " \u00b7 " : "").append("HRV ").append(r.hrv).append(" ms");
-                if (!"-".equals(r.rhythm)) sub.append(sub.length() > 0 ? " \u00b7 " : "").append(r.rhythm);
+                // was: if (!"-".equals(r.rhythm)) sub.append(sub.length() > 0 ? " \u00b7 " : "").append(r.rhythm);      // 0.151.0 SAFELINE (was)
+                if (!"-".equals(r.rhythm)) sub.append(sub.length() > 0 ? " \u00b7 " : "").append(SafeWords151.row(r.rhythm));      // 0.151.0 SAFELINE
                 TextView s = tv(sub.length() == 0 ? "Open to see why" : sub.toString(), 12.5f, MUT, 400);
                 s.setPadding(0, dpi(4), 0, 0);
                 c.addView(s);
@@ -3991,6 +4016,7 @@ public class HealthActivity extends Activity {
         double goal = goal();
         col.addView(head(latest ? "Last night" : dayName(n.bedTs), "Rest", chip(hhmm(n.bedTs) + " to " + hhmm(n.endTs), 0)));
         col.addView(restNav(all, n.bedTs), lp(-1, -2, 14));
+        try { View lv = latest ? LightGate.button(this, d, "night") : null; if (lv != null) col.addView(lv, lp(-1, dpi(48), 4)); } catch (Throwable ignored) { }      // 0.151.0 LIGHT: the latest night only
         View rangeC = null;
         try {                                                                  // 0.61.0: this night against the earlier ones (up to 30 before it)
             int k = nightIdx(all, n.bedTs);
@@ -4193,6 +4219,7 @@ public class HealthActivity extends Activity {
             expandable("r_spo2", so, new Filler() { @Override public void fill(LinearLayout p) { fillSpo2Panel(p); } });
             col.addView(so, lp(-1, -2, 12));
         }
+        try { NightChestCard.add(this, col, n); } catch (Throwable ignored) { }      // 0.151.0 CHEST: 'BREATHING AND POSITION, CHEST BELT', only on nights with an hour or more of H10 chest acceleration
         if (UxKit.research(this)) NightPerfusion.add(this, col, n.bedTs, n.endTs);      // 0.122.0 (B122-N2): 'Pulse-wave snapshots: N · perfusion vs usual' + chart, only with 3 runs or more
         try { NightCpc.add(this, col, n.bedTs, n.endTs); } catch (Throwable ignored) { }      // 0.145.0 REM: 'HEART-BREATHING COUPLING · H10 · RESEARCH' (SleepCpc), only on nights with 2 h or more of H10 ECG
         // ---- this week: average sleep, sleep debt and bedtime spread
@@ -4491,6 +4518,7 @@ public class HealthActivity extends Activity {
                     .setNegativeButton("Cancel", null).show();
         } }), lp(-1, dpi(48), 10));
         TextView rn = tv("Sends one command, REBOOT_STRAP (29), only after you confirm. Refused while a reading or lead run, a pull, a probe or a settings scan runs. The app log keeps STRAP_RESTART lines: the strap's answer, when the link dropped and when it came back.", 11.5f, MUT, 400); rn.setLineSpacing(0, 1.2f); gR.body.addView(rn, lp(-1, -2, 6));
+        gR.body.addView(RunsToDoPage.row(this, null), lp(-1, -2, 14));      // 0.151.0 TESTLIST
         // >>> 0.124.0 (stability item 3): the one-tap self-test, in both modes. Read-only; SelfTest.runAndRecord writes one SELFTEST line to the app log. The You tab is rebuilt at every load,
         //   so the card shows the saved text of the last run when it is built and takes its button state from SelfTest.running (review F1).
         {
@@ -4528,6 +4556,7 @@ public class HealthActivity extends Activity {
             stNote.setLineSpacing(0, 1.2f); gR.body.addView(stNote, lp(-1, -2, 6));
         }
         // <<< 0.124.0
+        SelfCheckActivity.addRow(this, gR.body);      // 0.151.0 MGLAB: 'Self-check', in both modes
         if (res) {      // 0.117.0: every other row of Research and tests is a research row
         followNote(gR.body, "The strap settings and AFE readers below are buttons, not settings: they work in every copy.");      // 0.108.0
         gR.body.addView(toggleRow("Show the packet counters on the screen", ctl, "ecg_packets_open"), lp(-1, dpi(52), 6));
@@ -4843,6 +4872,7 @@ public class HealthActivity extends Activity {
                 if (!ok) continue; final int k = i;
                 res.addView(pillButton(lab[i], 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { try { go[k].run(); } catch (Throwable ignored) { } } }), lp(-1, dpi(48), 6)); shown++;
             }
+            if (any) shown += findRows151(q.getText().toString(), lab, res);      // 0.151.0 FINDALL
             if (any && shown == 0) res.addView(tv("Nothing matches. Try one word.", 12, MUT, 400));
         } };
         q.addTextChangedListener(new android.text.TextWatcher() { @Override public void beforeTextChanged(CharSequence s, int a, int b, int d) { } @Override public void onTextChanged(CharSequence s, int a, int b, int d) { refresh.run(); } @Override public void afterTextChanged(android.text.Editable e) { } });
@@ -4850,6 +4880,44 @@ public class HealthActivity extends Activity {
         return c;
     }
 
+    // 0.151.0 FINDALL begin
+    /** The settings rows that match, as buttons under the page results (8 at most, names before notes). Returns how many were added. */
+    private int findRows151(final String query, String[] pages, LinearLayout res) {
+        int n = 0;
+        try {
+            final ArrayList<FindRows.Hit> all = new ArrayList<>();
+            for (int i = 0; i < navGs.size(); i++) if (navGs.get(i).card.getParent() != null) FindRows.collect(navGs.get(i).body, i, all);
+            View page = lastScroll == null || lastScroll.getChildCount() == 0 ? null : lastScroll.getChildAt(0);
+            if (page instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) page).getChildCount(); i++) {
+                View c = ((ViewGroup) page).getChildAt(i); boolean skip = c == res.getParent() || c == ((View) res.getParent()).getParent();
+                for (NavG g : navGs) if (g.card == c) skip = true;
+                if (!skip) FindRows.collect(c, -1, all);
+            }
+            if (UxKit.research(this)) for (String m : FindRows.MORE) { FindRows.Hit h = new FindRows.Hit(); h.label = m; h.group = -2; all.add(h); }
+            for (String m : FindRows.ON_ECG) { FindRows.Hit h = new FindRows.Hit(); h.label = m; h.group = -3; all.add(h); }
+            java.util.HashSet<String> seen = new java.util.HashSet<>(java.util.Arrays.asList(pages)); seen.add("Open all"); seen.add("Close all");
+            for (int rank = 0; rank < 2; rank++) for (final FindRows.Hit h : all) {
+                if (n >= 8 || !FindRows.hit(query, h.label, h.words) || FindRows.rank(query, h.label) != rank || !seen.add(h.label)) continue;
+                res.addView(pillButton(h.label, 0x1AFFFFFF, INK, new View.OnClickListener() { @Override public void onClick(View v) { try { goRow151(h); } catch (Throwable ignored) { } } }), lp(-1, dpi(48), 6)); n++;
+            }
+        } catch (Throwable ignored) { }
+        return n;
+    }
+    private void goRow151(FindRows.Hit h) {
+        if (h.group == -3) { new AlertDialog.Builder(this).setTitle(h.label).setMessage(FindRows.ON_ECG_HOW).setPositiveButton("OK", null).show(); return; }
+        try { android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE); if (im != null && getCurrentFocus() != null) im.hideSoftInputFromWindow(getCurrentFocus().getWindowToken(), 0); } catch (Throwable ignored) { }
+        View row = h.row; NavG g = h.group >= 0 && h.group < navGs.size() ? navGs.get(h.group) : null;
+        if (h.group == -2) {
+            for (NavG x : navGs) if ("research".equals(x.key)) g = x;
+            if (g == null) return;
+            View bar = FindRows.bar(g.body, "RESEARCH"); if (bar != null) bar.performClick();
+            row = FindRows.byLabel(g.body, h.label);
+        }
+        if (g != null && !g.open) setNav(g, true);
+        if (row == null) { android.widget.Toast.makeText(this, "That row is not in this copy.", android.widget.Toast.LENGTH_SHORT).show(); return; }
+        FindRows.show(lastScroll, row);
+    }
+    // 0.151.0 FINDALL end
     private View avatar(final float frac) {
         final String letter = name().isEmpty() ? "A" : name().substring(0, 1).toUpperCase(Locale.UK);
         return new View(this) {

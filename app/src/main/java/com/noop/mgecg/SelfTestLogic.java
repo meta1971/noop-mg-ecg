@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (REBUILDFLAG) cutRebuild: a night rebuild whose done line never came.
 // FILE VERSION 0.149.0 (21 Dec 2026): (X) X1 (STABLE21 P5): rebuildBusy / waitRebuild / deferLine: the automatic update self-test waits while a night rebuild is under way or still due (the 18 Dec WARN ran mid-rebuild), at most a set time, and logs why (SELFTEST_AUTO_DEFER). Pure.
 // FILE VERSION 0.146.0 (18 Dec 2026): (F2C, F2A) exits(..., installMs): process exits within 120 s of the app's install / update time (PackageInfo.lastUpdateTime) or with reason 15 / 16 (package changed / updated) are not counted ('N install exits skipped'); the 5-argument form is unchanged. rebuildAutoLine: the line of the self-test that runs once after a night rebuild. Pure.
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST, REBUILDLOG) autoDue / autoLine / detailLines (the self-test runs itself once per update and says why; a warned or failed row goes to the key log lines) and nightRebuildLine. Pure.
@@ -245,6 +246,21 @@ final class SelfTestLogic {
     static boolean rebuildBusy(int storedRule, int nightRule, String rebuildLast) {
         return storedRule < nightRule || (rebuildLast != null && rebuildLast.startsWith("NIGHT_REBUILD start"));
     }
+    // 0.151.0 SIDEPROC begin
+    /** The light pages (:light) and the self-check (:check) have processes of their own that Android closes once they are left: that is no end of the app. A crash there still counts. */
+    static boolean sideExit(String process, int reason) {
+        return process != null && (process.endsWith(":light") || process.endsWith(":check")) && !(reason == R_CRASH || reason == R_CRASH_NATIVE || reason == R_ANR || reason == R_INIT_FAIL);
+    }
+    // 0.151.0 SIDEPROC end
+    // 0.151.0 REBUILDFLAG begin
+    /** 0.151.0: the last rebuild line is a 'start' whose 'done' never came (the app was closed during it): the rule it came from, or -1. Asked only where no rebuild can be running
+     *  (inside DayLog's night lock). "NIGHT_REBUILD start rule=17->18" -> 17. */
+    static int cutRebuild(String rebuildLast) {
+        if (rebuildLast == null || !rebuildLast.startsWith("NIGHT_REBUILD start")) return -1;
+        int a = rebuildLast.indexOf("rule="), b = rebuildLast.indexOf("->", a + 1);
+        try { return a > 0 && b > a ? Math.max(0, Integer.parseInt(rebuildLast.substring(a + 5, b).trim())) : 0; } catch (NumberFormatException e) { return 0; }
+    }
+    // 0.151.0 REBUILDFLAG end
     /** Is the rebuild still busy? (read again at each poll) */
     interface Busy { boolean busy(); }
     /** Sleep ms; false when interrupted. */

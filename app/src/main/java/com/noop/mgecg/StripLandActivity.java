@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) 'none marked early'.
 // FILE VERSION 0.97.0 (28 Nov 2026): NEW. The landscape strip of a SAVED reading (mockup board 18): the strip across the screen with the gap before each beat, the strap's quality ribbon under it, drag to move
 // along the reading, tap for the gap under the finger, and the numbers of the reading on the right. It reads the stored samples like the Strip and Rhythm screens and changes nothing. The live graph is untouched
 // (LiveFullActivity keeps the live landscape view).
@@ -78,7 +79,8 @@ public class StripLandActivity extends Activity {
         hc.addView(row("R–R", l.g != null && l.g.n >= 3 ? EcgBoard.fmtMs(l.g.med) + " ms" : "–"));
         hc.addView(row("Clean", EcgBoard.fmtMs(l.cleanS) + " of " + EcgBoard.fmtMs(l.totalS) + " s"));
         hc.addView(row("HRV", "-".equals(l.hrv) ? "–" : l.hrv + " ms"));
-        hc.addView(row("Beats", l.g == null ? "–" : (l.g.beats + (l.g.earlyCount == 0 ? ", none early" : ", " + l.g.earlyCount + " early"))));
+        // was: hc.addView(row("Beats", l.g == null ? "–" : (l.g.beats + (l.g.earlyCount == 0 ? ", none early" : ", " + l.g.earlyCount + " early"))));      // 0.151.0 SAFELINE (was)
+        hc.addView(row("Beats", l.g == null ? "–" : (l.g.beats + (l.g.earlyCount == 0 ? ", none marked early" : ", " + l.g.earlyCount + " early"))));      // 0.151.0 SAFELINE
         if (!Double.isNaN(l.qtMs)) { TextView qv = row("QT (experimental)", EcgBoard.fmtMs(l.qtMs) + " ms"); qv.setTextColor(GOLD); hc.addView(qv); }
         right.addView(hc, new LinearLayout.LayoutParams(-1, -2));
         TextView open = text("Open report", 15, 0xFF05131E, 600); open.setGravity(Gravity.CENTER); open.setBackground(round(GOLD, 24));

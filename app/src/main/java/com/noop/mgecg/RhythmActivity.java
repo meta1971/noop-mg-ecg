@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) a reading HrGuards stopped shows no gaps, median gap or plots here, only the reason. (SAFELINE) one line under Not judged and Inconclusive.
+// FILE VERSION 0.151.0 (23 Dec 2026): (MGLAB) a line beside Confidence opens the Self-check page.
 // FILE VERSION 0.117.0 (6 Dec 2026): B3 (plan117 F8): a "Rhythm in plain words" card at the top: RhythmStatement's headline, "Confidence high (clean signal and both checks agree)", what it rests on
 // (the app's beat timing and the band's own check), the tips and the safety line, and a tap line "What this means" that opens MetricMeaning's rhythm rows (Explain.asText). The band's verdict comes
 // from the report's ecg-strap meta, else the ECG history entry (old reports: code and mask from ecg_history_json), else the stored strip; read on the worker thread. Text size follows UxKit.scaled.
@@ -93,6 +95,7 @@ public class RhythmActivity extends Activity {
                 } catch (Throwable t) { err = "Could not read the stored samples: " + t.getClass().getSimpleName(); }
                 RhythmLogic.Gaps g = null;
                 try { if (s != null) g = RhythmLogic.of(s.beats, 500.0); } catch (Throwable t) { g = null; err = "Could not read the beat timing."; }
+                { String gw = HrGuards.textOf(OwnRange.meta(head == null ? "" : head, "ecg-guard")); if (gw != null) { g = null; err = "The beats could not be counted safely, so no gaps are shown. " + gw; } }      // 0.151.0 HRFIX
                 RhythmStatement.Statement st = null;      // 0.117.0: the rhythm in plain words (metas, then the history entry, then the stored strip's verdict)
                 try { st = ProReportMaker.statementFor(RhythmActivity.this, report, s != null ? s.strapResult : -1, s != null ? s.strapMask : -1, s != null ? s.strapHr : -1); } catch (Throwable t) { st = null; }
                 final RhythmLogic.Gaps gg = g; final String ee = err, hh = head; final RhythmStatement.Statement sst = st;
@@ -108,6 +111,7 @@ public class RhythmActivity extends Activity {
         String col = st.colour();
         c.addView(text(st.headline, 22, col.equals("red") ? HealthViews.ROSE : col.equals("green") ? HealthViews.GREEN : col.equals("amber") ? GOLD : INK, 600), lp(-2, 4));
         c.addView(text("Confidence " + st.confidence + (st.confidenceWhy.isEmpty() ? "" : " (" + st.confidenceWhy + ")"), 13, INK, 400), lp(-2, 6));
+        c.addView(SelfCheckActivity.link(this), lp(-1, 6));      // 0.151.0 MGLAB: how the app did on public recordings, beside 'Confidence'
         c.addView(text(st.sources, 12, MUT, 400), lp(-2, 6));
         if (!st.detail.isEmpty()) c.addView(text(st.detail, 12, MUT, 400), lp(-2, 6));
         for (String tip : st.tips) c.addView(text("\u2022  " + tip, 12, INK, 400), lp(-2, 6));
@@ -135,6 +139,7 @@ public class RhythmActivity extends Activity {
         LinearLayout c = card();
         c.addView(caps("THE REPORT SAYS"));
         c.addView(text(haveWord ? word : "No rhythm word in this report", 30, INK, 600), lp(-2, 4));
+        if (SafeWords151.open(word)) c.addView(text(SafeWords151.NOT_CLEAR, 13, INK, 600), lp(-2, 4));      // 0.151.0 SAFELINE
         c.addView(text(RhythmLogic.line(g), 13, MUT, 400), lp(-2, 6));
         LinearLayout stats = new LinearLayout(this);
         stats.setOrientation(LinearLayout.HORIZONTAL);
@@ -151,7 +156,8 @@ public class RhythmActivity extends Activity {
             LinearLayout t = card();
             t.addView(caps("TIME BETWEEN BEATS"));
             t.addView(new GapPlot(this, g), lp(-1, 8, 190));
-            t.addView(text("Each point is the gap before one marked beat. The dashed line is the median. " + (g.earlyCount == 0 ? "Early beats would show as a gold triangle; there are none." : "Early beats are the gold triangles.")
+            // was: t.addView(text("Each point is the gap before one marked beat. The dashed line is the median. " + (g.earlyCount == 0 ? "Early beats would show as a gold triangle; there are none." : "Early beats are the gold triangles.")      // 0.151.0 SAFELINE (was)
+            t.addView(text("Each point is the gap before one marked beat. The dashed line is the median. " + (g.earlyCount == 0 ? "Early beats would show as a gold triangle; none were marked." : "Early beats are the gold triangles.")      // 0.151.0 SAFELINE
                     + " " + RhythmLogic.rangeLine(g), 12, MUT, 400), lp(-2, 8));
             body.addView(t, lp(-1, 12));
             LinearLayout q = card();

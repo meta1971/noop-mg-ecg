@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) a record HrGuards stopped is never "Regular rhythm" on the strap's word alone; its reason is the detail. (KEEPAF) the AF-rate band uses the hidden rate.
 // FILE VERSION 0.150.0 (22 Dec 2026): (U2) REVIEW149 SHOULD-1: twoChecks149 prints 'MG Heart's own beat-timing check: not judged on this reading.' for the word 'Not judged' (no 'N beat gaps judged' count). (U4) REVIEW149 NIT-3: the neutral AF line says '51 to 150 bpm', as its rule; NIT-9: oneLine's javadoc back above oneLine. Text only.
 // FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D7 / D1: when MG Heart's own AF-like check disagrees with the strap's classified result, or comes at a heart rate outside 50-150 bpm, the headline is neutral and amber, not red (neutral149; the kind, and so every count, unchanged); the strap's own possible AFib keeps its words and red; twoChecks149: the two labelled rhythm lines for the clinician pages.
 // FILE VERSION 0.148.0 (21 Dec 2026): (C) the AF-like / mixed detail adds WHOOP's 'talk to your doctor' line only when the strap itself says possible AFib (S_AF); when the strap's HR byte reads more than 10 bpm above our ECG's (result 4 / 5) one sentence says it probably over-counted and what our analysis reads (FIX ROUND F5).
@@ -69,6 +70,8 @@ final class RhythmStatement {
         int intervals = -1;              // clean beat gaps the timing judged (Result.intervals)
         double appHr = Double.NaN;       // EcgReport.reportHr(r)
         double ecgHr148 = Double.NaN;    // 0.148.0 C: FIX ROUND F5: r.hr, the heart rate ECG_STRAP_OVERCOUNT compares with byte 27 (NaN = not known: no over-count sentence)
+        String guard151;                 // 0.151.0 HRFIX: HrGuards' words when the beats could not be counted safely; null = none
+        double bandHr151 = Double.NaN;   // 0.151.0 KEEPAF: the rate the guard hid, only for 'is AF judged at this rate'; never shown
     }
 
     static final class Statement {
@@ -159,6 +162,7 @@ final class RhythmStatement {
         else if (ac == A_EARLY) s.kind = sc == S_AF ? MIXED : EARLY_BEATS;
         else if (ac == A_UNEVEN) s.kind = sc == S_AF ? AF_LIKE : UNEVEN;
         else s.kind = sc == S_AF ? AF_LIKE : sc == S_REGULAR ? REGULAR : NOT_JUDGED;
+        if (in.guard151 != null && s.kind == REGULAR) s.kind = NOT_JUDGED;      // 0.151.0 HRFIX: never "Regular rhythm" from the strap alone on such a record
         // ---- rate
         if (!Double.isNaN(in.appHr) && in.appHr > 0) {
             if (in.appHr >= 100) s.rate = "fast heart rate (about " + Math.round(in.appHr) + " bpm)";
@@ -212,7 +216,8 @@ final class RhythmStatement {
         // 0.149.0 P begin
         s.in149 = in;
         if (s.kind == AF_LIKE && ac == A_AF && sc != S_AF) {      // DOCREPORT D7: MG Heart's research word, not the strap's
-            boolean outBand = !Double.isNaN(in.appHr) && in.appHr > 0 && (in.appHr >= 151 || in.appHr <= 50);
+            // was: boolean outBand = !Double.isNaN(in.appHr) && in.appHr > 0 && (in.appHr >= 151 || in.appHr <= 50);      // 0.151.0 KEEPAF (was)
+            double bh = Double.isNaN(in.appHr) ? in.bandHr151 : in.appHr; boolean outBand = !Double.isNaN(bh) && bh > 0 && (bh >= 151 || bh <= 50);      // 0.151.0 KEEPAF
             boolean disagree = sc == S_REGULAR || sc == S_FAST || sc == S_SLOW;
             String strapSaid = sc == S_REGULAR ? "sinus rhythm" : strapWords(sc, s.strapAfNotAssessed);
             if (outBand) {
@@ -225,6 +230,7 @@ final class RhythmStatement {
             }
         }
         // 0.149.0 P end
+        if (in.guard151 != null) s.detail = s.kind == NOT_JUDGED ? in.guard151 : s.detail + " " + in.guard151;      // 0.151.0 HRFIX
         if (sc == S_AF) s.detail += " " + StrapWords.DOCTOR_AF;      // 0.148.0 C: W10, the IFU's line only when the strap itself says possible AFib (result 4 in its AF band)
         { String oc = StrapWords.overCountSay(in.strapCode, in.strapHr, in.ecgHr148, in.appWord); if (oc != null) s.detail += " " + oc; }      // 0.148.0 C: FIX ROUND F5 (coordinator): when ECG_STRAP_OVERCOUNT fires (same HR as the log line, r.hr), what our ECG read (the doctor line stays)
         confidence(s, in, sc, ac);

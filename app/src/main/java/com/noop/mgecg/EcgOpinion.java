@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) no heart-rate trend and the reason when HrGuards stopped the reading. (SAFELINE, QTRULE) words.
 // FILE VERSION 0.149.0 (21 Dec 2026): (Q) QTC_CHEST147 reworded: the strap / chest-strap QT gap depends on how the T-wave end is measured (agent ECGDELIN G: about 35 ms with the app's tangent, 2-10 ms with NeuroKit2 prominence) and which device is closer to a 12-lead is not known (was: the strap reads 15 to 26 ms longer).
 // FILE VERSION 0.150.0 (22 Dec 2026): (T) heart-rate words 'usual 50 to 100' (2018 ACC/AHA/HRS bradycardia guideline, added to the sources with Rijnbeek 2014, which QTC_REF now cites); the QTc item's short side says 390 ms and how common it is in healthy men (agent NORMSECG P1-2, P1-4); HRV_REF and the source note: 19 to 75 ms are study averages (Nunan 2010) and the age fall is Voss 2015's (NORMSBODY N5 applied to the same claim; Voss added to the sources). Text only: levels, limits and branches unchanged.
 // FILE VERSION 0.148.0 (21 Dec 2026): (F) the QTc item adds a QT-lag note when the strap's heart rate moved more than 10 bpm in the 2 minutes before the reading (hrMove148, Malik 2008); the single-lead band text (MetricMeaning.QTC_BAND_TEXT) stays on the QTc range only, once per report (FIX ROUND F4); the words at or above the limit follow the 25 ms band (FIX ROUND S4).
@@ -112,7 +113,8 @@ public final class EcgOpinion {
                 || (r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR);
         boolean regular = !irregular && r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.REGULAR;
 
-        trend(r, o);
+        // was: trend(r, o);      // 0.151.0 HRFIX (was)
+        if (r.hrGuard == null) trend(r, o);      // 0.151.0 HRFIX
 
         // ---- heart rate
         double hr = EcgReport.reportHr(r);
@@ -163,7 +165,8 @@ public final class EcgOpinion {
                     "The beat-to-beat timing was steady" + d + ". That is the pattern of a normal sinus rhythm, but timing alone cannot confirm it: it says nothing about the shape of the beats, and a short recording can miss a rhythm that comes and goes."));
             sum.append(sum.length() > 0 ? ", " : "").append("steady beat timing");
         } else {
-            o.items.add(new Item("Rhythm timing", r.shapeBlocked && r.blockedUneven ? "inconclusive" : "not judged", LIMITED,
+            // was: o.items.add(new Item("Rhythm timing", r.shapeBlocked && r.blockedUneven ? "inconclusive" : "not judged", LIMITED,      // 0.151.0 HRFIX (was)
+            if (r.hrGuard != null) o.items.add(new Item("Rhythm timing", "not judged", NOTE, r.hrGuard)); else o.items.add(new Item("Rhythm timing", r.shapeBlocked && r.blockedUneven ? "inconclusive" : "not judged", LIMITED,      // 0.151.0 HRFIX
                     r.shapeBlocked && r.blockedUneven ? "The beat gaps were uneven and " + r.shapeOdd + " of the last " + r.shapeBeats + " beats had an odd shape. Movement or poor contact can cause both, and so can early beats or an irregular rhythm, so no rhythm word is given. A stiller hold with steady finger contact is the next step."
                     : r.shapeBlocked ? "The signal was not clean enough to judge the rhythm: " + r.shapeOdd + " of the last " + r.shapeBeats + " beats had an odd shape. A stiller hold with steady finger contact usually fixes that."
                     : "There were not enough clean beats in a row to judge the rhythm. A longer, stiller hold usually fixes that."));
@@ -174,7 +177,8 @@ public final class EcgOpinion {
             o.items.add(new Item("Early beats", String.valueOf(r.early), NOTE,
                     "Beats that came clearly sooner than the pattern. Occasional early beats are very common in healthy people and are usually harmless; they become worth a conversation if they are frequent, you feel them as skipped beats, or they come with symptoms."));
         } else {
-            o.items.add(new Item("Early beats", "0", OK, "No beats arrived clearly early in the clean stretches."));
+            // was: o.items.add(new Item("Early beats", "0", OK, "No beats arrived clearly early in the clean stretches."));      // 0.151.0 SAFELINE (was)
+            o.items.add(new Item("Early beats", "0", r.hrGuard != null ? LIMITED : OK, "None were counted in the clean stretches. Some can be missed."));      // 0.151.0 SAFELINE
         }
 
         // ---- HRV
@@ -247,7 +251,8 @@ public final class EcgOpinion {
                     "The averaged-beat table did not accept this reading's QT (" + EcgReport.qtVetoWhyText(q.seg) + "), so no corrected QT is given or compared with the limits. A stiller, longer hold usually gives a measurable T wave."));
         } else if (q != null) {
             o.items.add(new Item("Corrected QT (Fridericia)", "not measured", LIMITED, q.reason.isEmpty()
-                    ? "Not enough clean beats or a clear T wave." : "Not measured: " + q.reason + "."));
+                    // was: ? "Not enough clean beats or a clear T wave." : "Not measured: " + q.reason + "."));      // 0.151.0 QTRULE (was)
+                    ? "It " + SafeWords151.QT_MISSING + " It needs clean beats and a clear T wave." : "It " + SafeWords151.QT_MISSING + " Why: " + q.reason + "."));      // 0.151.0 QTRULE
         }
 
         // ---- signal quality

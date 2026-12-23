@@ -61,7 +61,8 @@ final class EcgExport {
                 || (n.startsWith("realtime_ecg_bin_") && n.endsWith(".bin"))
                 || (n.startsWith("reconstructed_waveform_") && n.endsWith(".csv"))
                 || (n.startsWith("unknown_frames_") && n.endsWith(".hex"))
-                || (n.startsWith("h10_") && (n.endsWith(".csv") || n.endsWith(".txt")));
+                // was: || (n.startsWith("h10_") && (n.endsWith(".csv") || n.endsWith(".txt")));      // 0.151.0 H10MEMFIX (was)
+                || (n.startsWith("h10_") && (n.endsWith(".csv") || n.endsWith(".txt") || n.startsWith(H10MemRaw.PREFIX)));      // 0.151.0 H10MEMFIX: and the raw copies of the belt's recordings
     }
 
     /** days = 0 exports everything, otherwise only files changed in the last `days` days. */

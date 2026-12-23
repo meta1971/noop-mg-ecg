@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (RECVFIX) the RUN_COMMAND pending intent carries the token AladinResultReceiver now checks on every path.
 // FILE VERSION 0.129.0 (10 Dec 2026, review fix S2 R1): pending() only LISTS raw history the nightly archive packed (Packed: name, size and write time from the zip's
 //   index; nothing is unpacked: it runs on the main thread every 2 s); export() streams each packed one from its zip into Download/ecg (size and CRC32 checked at its
 //   end, no copy in the cache), up to KeepRules.exportBudget of the free space; the rest are left for the next export and named in its result.
@@ -291,6 +292,7 @@ public final class TermuxBridge {
         i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
         Intent res = new Intent(c, AladinResultReceiver.class);
         res.putExtra("folder", folder);
+        res.putExtra("token", token(c));      // 0.151.0 RECVFIX: the receiver hears only this token; Termux adds its result beside it (Intent.fillIn keeps the extras already here)
         // Termux fills the result into this intent, so the PendingIntent must be mutable (FLAG_MUTABLE = 1 << 25, API 31+)
         PendingIntent pi = PendingIntent.getBroadcast(c, (int) (System.currentTimeMillis() & 0x7fff), res, PendingIntent.FLAG_ONE_SHOT | 0x02000000);
         i.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pi);

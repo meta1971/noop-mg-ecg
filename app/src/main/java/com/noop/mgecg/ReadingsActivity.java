@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (TAGAFTER) the press-and-hold sheet has the tag chips After exercise / Sitting / Lying / Standing.
 // FILE VERSION 0.148.0 (21 Dec 2026): (L) the Readings library (his word, 21 Dec 19:44): the compact row (time, duration, type and TEST badges, tag; rhythm, the strap's verdict, early beats; QTcF, R, cuff, position; the app's test suggestion in gold), status chips Real readings / Tests & lab / Suggested tests and, when they differ, position / strap verdict / strap chips (ReadingsLib.More, the grid and the list follow them); the lead-run readings of one sitting on ONE session card with every strap's packet and the H10 under each run; press and hold: Mark as test or lab run / Take the mark off (note user_test: out of every usual and the Trends series, LabMark.whyNotes) and, in Research mode, Share this reading (page + data zip); 'Send day' and 'Send these' (Research) = one zip of the readings with a manifest (RunsZip). The ECG bar's NEW badge and gold outline (0.131.0) work on session rows too. Nothing measured or judged here.
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) Delete on a reading is now "Take off the list": the report moves into files/removed (SafeKeep.setAside), kept and backed up; nothing is deleted.
 // FILE VERSION 0.123.0 (7 Dec 2026, READUX): NEW. The Readings page (his pick of mock-ups B1 + B2, 7 Dec 20:38), opened from the ECG tab's 'All readings' card (and the older
@@ -504,12 +505,14 @@ public class ReadingsActivity extends Activity {
                 box.addView(send, lp(-1, Math.max(dpi(48), tapMin()), 8));
             }
             if (!it.leadKey.isEmpty()) box.addView(sheetBtn("Lead run " + it.code + ": result", VIOLET, new Runnable() { @Override public void run() { d.dismiss(); LeadSheet.openResult(ReadingsActivity.this, it.leadKey); } }), lp(-1, Math.max(dpi(48), tapMin()), 8));
+            box.addView(TagChips151.row(this, getExternalFilesDir(null), it.ts, new Runnable() { @Override public void run() { if (!isFinishing() && !isDestroyed()) reload(); } }), lp(-1, -2, 12));      // 0.151.0 TAGAFTER
             actions148(box, it, d);      // 0.148.0 L: Share this reading (Research), the test mark and why
             box.addView(sheetBtn("Delete this report", ROSE, new Runnable() { @Override public void run() { d.dismiss(); askDelete(it); } }), lp(-1, Math.max(dpi(48), tapMin()), 8));
             TextView done = tv("Close", 15, MUT, 600); done.setGravity(Gravity.CENTER); done.setPadding(0, dpi(12), 0, dpi(4));
             done.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
             box.addView(done, lp(-1, -2, 6));
-            d.setContentView(box);
+            // was: d.setContentView(box);      // 0.151.0 TAGAFTER (was)
+            ScrollView all = new ScrollView(this); all.addView(box); d.setContentView(all);      // 0.151.0 TAGAFTER
             if (d.getWindow() != null) { d.getWindow().setBackgroundDrawable(new ColorDrawable(0)); d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.9f), ViewGroup.LayoutParams.WRAP_CONTENT); }
             d.show();
         } catch (Throwable t) { open(it.file); }

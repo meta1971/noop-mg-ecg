@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.0 (23 Dec 2026): (SIDEPROC) the process-exit row leaves out Android closing the light pages' or the self-check's own process.
+// FILE VERSION 0.151.0 (23 Dec 2026): (REBUILDFLAG) the update self-test finishes a night rebuild that a restart cut off instead of waiting 15 minutes for a done line that never comes.
 // FILE VERSION 0.149.0 (21 Dec 2026): (X) X1 (STABLE21 P5): the automatic update self-test does not run while a night rebuild is under way or still due: it waits for the rebuild's done line (polls every 15 s, at most 15 min), then 30 s more and any test already running, and logs why (SELFTEST_AUTO_DEFER wait / resume / gave_up).
 // FILE VERSION 0.146.0 (18 Dec 2026): (F2A, F2C) autoAfterRebuild: after a night rebuild finished (DayLog's NIGHT_REBUILD done line) the self-test runs once by itself on its own daemon thread, 5 s later (log: SELFTEST_AUTO why=rebuild, the SELFTEST line, SELFTEST_ROW lines); the process-exit row passes the app's install / update time (PackageInfo.lastUpdateTime), so exits caused by an update are skipped (SelfTestLogic.exits).
 // FILE VERSION 0.142.0 (16 Dec 2026): (AUTOTEST) autoRunIfDue: the first process of each new versionCode runs the test by itself on its own daemon thread, 60 s after the start, once; the result is kept as after a tap (the You tab shows it) and the log gets SELFTEST_AUTO, the SELFTEST line and a SELFTEST_ROW line for each row that warned or failed.
@@ -91,7 +93,8 @@ final class SelfTest {
             if (api >= 30) {
                 ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
                 List<ApplicationExitInfo> l = am == null ? null : am.getHistoricalProcessExitReasons(c.getPackageName(), 0, 30);
-                if (l != null) { rs = new int[l.size()]; tm = new long[l.size()]; for (ApplicationExitInfo e : l) { rs[n] = e.getReason(); tm[n] = e.getTimestamp(); n++; } }
+                // was: if (l != null) { rs = new int[l.size()]; tm = new long[l.size()]; for (ApplicationExitInfo e : l) { rs[n] = e.getReason(); tm[n] = e.getTimestamp(); n++; } }      // 0.151.0 SIDEPROC (was)
+                if (l != null) { rs = new int[l.size()]; tm = new long[l.size()]; for (ApplicationExitInfo e : l) { if (SelfTestLogic.sideExit(e.getProcessName(), e.getReason())) continue; rs[n] = e.getReason(); tm[n] = e.getTimestamp(); n++; } }      // 0.151.0 SIDEPROC
             }
             // was: rows.add(SelfTestLogic.exits(api, rs, tm, n, nowMs));      // 0.146.0 F2C (was)
             long inst = 0L; try { inst = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime; } catch (Throwable ignored) { }      // 0.146.0 F2C: the install / update time (0 = unknown)
@@ -181,6 +184,7 @@ final class SelfTest {
                     if (SelfTestLogic.rebuildBusy(dm.getInt("night_rule", 0), DayLog.NIGHT_RULE, dm.getString("rebuild_last", ""))) {      // X1 (STABLE21 P5): not during a night rebuild
                         final SharedPreferences dmx = dm;
                         try { MainActivity.appLog(SelfTestLogic.deferLine("wait", dm.getInt("night_rule", 0), DayLog.NIGHT_RULE, dm.getString("rebuild_last", ""), AUTO_DELAY_MS / 1000L)); } catch (Throwable ignored) { }
+                        if (SelfTestLogic.cutRebuild(dm.getString("rebuild_last", "")) >= 0) DayLog.nightStats(c);      // 0.151.0 REBUILDFLAG: a rebuild cut off by a restart is finished here (this thread, before the wait); one that is running is only waited for (its lock)
                         SelfTestLogic.Nap nap = new SelfTestLogic.Nap() { @Override public boolean nap(long ms) { try { Thread.sleep(ms); return true; } catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; } } };
                         long w = SelfTestLogic.waitRebuild(new SelfTestLogic.Busy() { @Override public boolean busy() { return SelfTestLogic.rebuildBusy(dmx.getInt("night_rule", 0), DayLog.NIGHT_RULE, dmx.getString("rebuild_last", "")); } }, nap, AUTO_REBUILD_POLL_MS, AUTO_REBUILD_MAX_MS);
                         if (w < 0) return;      // interrupted: not marked done, the next start runs it
