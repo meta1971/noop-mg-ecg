@@ -121,6 +121,17 @@
             android:screenOrientation="portrait"
             android:exported="false" />
 
+        <!-- 0.151.0 LIGHT begin -->
+        <!-- the light pages (assets/light) in their own process, as the report viewer: a WebView update ends the process that holds one, never the logger's; no new permission -->
+        <activity
+            android:name=".LightActivity"
+            android:label="${appLabel}"
+            android:process=":light"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:exported="false" />
+        <!-- 0.151.0 LIGHT end -->
         <!-- 0.44.0: landscape full screen of the live 500 Hz graph; no new permission -->
         <activity
             android:name=".StripActivity"
@@ -214,6 +225,19 @@
             android:screenOrientation="portrait"
             android:exported="false" />
 
+        <!-- 0.151.0 MGLAB begin -->
+        <!-- the self-check on 200 public recordings: its page, and the run in its own process (it shares no memory with the logger); not exported, no new permission -->
+        <activity
+            android:name=".SelfCheckActivity"
+            android:label="Self-check"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:exported="false" />
+        <service
+            android:name=".SelfCheckService"
+            android:process=":check"
+            android:exported="false" />
+        <!-- 0.151.0 MGLAB end -->
         <receiver
             android:name=".AladinResultReceiver"
             android:exported="true" />
