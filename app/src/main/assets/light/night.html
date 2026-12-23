@@ -1,0 +1,112 @@
+<!DOCTYPE html><!-- FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) Night ridge; every number comes from window.MG (LightData) --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Night ridge</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}
+*{box-sizing:border-box;margin:0}html{background:#07090C}body{background:#07090C;color:#F2F6FA;font-family:Outfit,sans-serif;max-width:430px;margin:0 auto;position:relative;overflow-x:hidden;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+.m{color:#98A5B3}h1{font-size:min(27px,6.8vw);white-space:nowrap;overflow:hidden;font-weight:300;line-height:1.16;letter-spacing:-.01em}
+#top{position:absolute;z-index:3;top:14px;left:20px;right:20px;pointer-events:none}#top h1{margin-right:0}#top p{font-size:14px;margin-bottom:6px;line-height:20px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+#i{position:absolute;z-index:4;top:12px;right:12px;width:44px;height:44px;display:grid;place-items:center}#i span{width:28px;height:28px;border:1px solid #3A4653;border-radius:50%;display:grid;place-items:center;font-size:14px;color:#C6D0DA}
+canvas{display:block;width:100%;touch-action:pan-y;outline:0}
+.lb{position:absolute;left:0;top:0;font-size:13px;line-height:16px;white-space:nowrap;color:#A9B6C3;pointer-events:none;will-change:transform;opacity:0}
+#sheet{position:fixed;inset:0;z-index:9;background:#0008;opacity:0;pointer-events:none;transition:opacity .25s;display:flex;align-items:flex-end;justify-content:center}#sheet.on{opacity:1;pointer-events:auto}
+#sheet>div{width:100%;max-width:430px;max-height:86vh;overflow:auto;background:#10151B;border-top:1px solid #2A3440;border-radius:22px 22px 0 0;padding:22px 20px 28px;transform:translateY(24px);transition:transform .25s}#sheet.on>div{transform:none}
+#sheet h2{font-size:20px;font-weight:400;margin-bottom:14px}#sheet dl{display:grid;grid-template-columns:92px 1fr;gap:10px 12px;font-size:14px;line-height:1.4}#sheet dt{color:#F2F6FA}#sheet dd{color:#A9B6C3}#x{margin-top:18px;width:100%;height:46px;border:1px solid #2F3A46;border-radius:23px;font-size:15px}
+footer{font-size:13px;color:#7F8C9A;padding:14px 20px 22px}#no{display:none;position:absolute;top:240px;left:20px;right:20px;font-size:15px;color:#A9B6C3}
+
+#w{position:relative;overflow:hidden}#w .lbs{position:absolute;inset:0;pointer-events:none}
+#c{height:704px;height:clamp(468px,calc(100vh - 119px),704px);-webkit-mask-image:linear-gradient(#000 88%,#0000);mask-image:linear-gradient(#000 88%,#0000)}
+#big{position:absolute;z-index:3;left:20px;right:20px;top:84px;pointer-events:none;display:flex;gap:28px}
+#big b{font-weight:200;font-size:64px;line-height:64px;letter-spacing:-.03em}#big u{text-decoration:none;font-size:15px;margin-left:5px;color:#C6D0DA}#big p{font-size:14px;line-height:20px}
+#strip{position:relative;margin-top:-26px;height:76px;cursor:ew-resize}
+#ax{display:flex;justify-content:space-between;font-size:13px;padding:4px 20px 0}
+.lb{text-shadow:0 0 6px #07090C,0 0 3px #07090C}
+#mid{white-space:pre}#mid.on{color:#F2F6FA}#ax,footer{position:relative}footer{padding-top:10px}</style><body>
+<div id="top"><p class="m" id="tt"></p><h1 id="h1"></h1></div><button id="i" aria-label="How to read this"><span>i</span></button>
+<div id="big"><div><b id="n1"></b><u>ms</u><p class="m" id="s1"></p></div></div>
+<div id="w"><canvas id="c" tabindex="0" role="img" aria-label="Your night as a ridge running away from you. Height is heart rate, width is HRV."></canvas><div class="lbs"></div></div><p id="no">This phone could not draw it.</p>
+<canvas id="strip" aria-hidden="true"></canvas><div id="ax" class="m"><span id="a0"></span><span id="mid"></span><span id="a1"></span></div>
+<footer id="ft"></footer>
+<div id="sheet"><div><h2>How to read it</h2><dl id="dl"></dl><button id="x">Close</button></div></div>
+<!--MG--><script src="x.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{
+// own GPU meshes drawn inside glow.js's HDR pass (static buffers, so a phone only moves the camera)
+function Kit(g){const gl=g.gl;
+ const mul=(a,b)=>{const r=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++)for(let k=0;k<4;k++)r[i*4+j]+=a[k*4+j]*b[i*4+k];return r};
+ const mat=c=>{const{w:W,h:H}=g.size(),q=Object.assign({yaw:0,pitch:0,dist:4,fov:35,x:0,y:0,tx:0,ty:0,tz:0},c),f=1/Math.tan(q.fov*Math.PI/360),n=.05,z=100,cy=Math.cos(q.yaw),sy=Math.sin(q.yaw),cp=Math.cos(q.pitch),sp=Math.sin(q.pitch);
+  const P=[f/(W/H),0,0,0,0,f,0,0,2*q.x/-W,2*q.y/H,-(z+n)/(z-n),-1,0,0,-2*z*n/(z-n),0],Y=[cy,0,-sy,0,0,1,0,0,sy,0,cy,0,0,0,0,1],X=[1,0,0,0,0,cp,sp,0,0,-sp,cp,0,0,0,0,1],T=[1,0,0,0,0,1,0,0,0,0,1,0,-q.tx,-q.ty,-q.tz,1],V=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,-q.dist,1];return mul(P,mul(V,mul(X,mul(Y,T))))};
+ const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,'#version 300 es\nprecision highp float;\n'+s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(x);return x};
+ const mesh=(vs,fs,data,sizes,idx)=>{const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,vs));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw gl.getProgramInfoLog(p);
+  const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name;u[n]=gl.getUniformLocation(p,n)}
+  const va=gl.createVertexArray(),st=sizes.reduce((a,b)=>a+b);gl.bindVertexArray(va);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);let o=0;sizes.forEach((s,i)=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,s,gl.FLOAT,false,st*4,o*4);o+=s});
+  if(idx){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(idx),gl.STATIC_DRAW)}gl.bindVertexArray(null);const n=idx?idx.length:data.length/st;
+  return(M,un={},mode='solid')=>{gl.useProgram(p);gl.bindVertexArray(va);gl.uniformMatrix4fv(u.m,false,M);for(const k in un)if(u[k]){const v=un[k];Array.isArray(v)?gl['uniform'+v.length+'f'](u[k],...v):gl.uniform1f(u[k],v)}
+   gl.enable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);const s=mode==='solid';gl.blendFunc(gl.ONE,mode==='add'||mode==='pts'?gl.ONE:gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(s);
+   mode==='pts'?gl.drawArrays(gl.POINTS,0,n):gl.drawElements(gl.TRIANGLES,n,gl.UNSIGNED_INT,0);gl.depthMask(false);gl.bindVertexArray(null)}};
+ return{mat,mesh}}
+// data: hr / rv null = no value in those 5 minutes (drawn faint, joined straight), mv = share of seconds the wrist moved, sway -1 deep .. 0 light .. 1 REM, us = your usual at that clock hour
+const $=s=>document.querySelector(s),N=MG.hr.length,fill=a=>{const o=a.slice(),i0=o.findIndex(x=>x!=null);for(let i=0;i<N;i++)if(o[i]==null){let j=i;while(j<N&&o[j]==null)j++;const l=i?o[i-1]:o[j],r=j<N?o[j]:l;for(let k=i;k<j;k++)o[k]=l+(r-l)*(k-i+1)/(j-i+1)}return o};
+const HR=fill(MG.hr),RV=fill(MG.rv),MV=MG.mv,OK=MG.hr.map((h,i)=>h!=null&&MG.rv[i]!=null?1:0),US=MG.us?fill(MG.us):null,U_RV=MG.usRv,HAS=!!US&&U_RV!=null;
+$('#tt').textContent=MG.title;$('#h1').textContent=MG.head;$('#ft').textContent=MG.foot;$('#a0').textContent=MGX.clock(0);$('#a1').textContent=MG.end;MGX.sheet($('#dl'));MGX.fit($('#h1'),18);document.fonts.ready.then(()=>MGX.fit($('#h1'),18));
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t,sm=x=>{x=cl(x);return x*x*(3-2*x)};
+const at=(A,q)=>{q=cl(q,0,N-1);const i=Math.min(N-2,Math.floor(q)),f=q-i,a=A[Math.max(0,i-1)],b=A[i],c=A[i+1],d=A[Math.min(N-1,i+2)];// monotone cubic: passes through every value, never overshoots
+ const m=(x,y,z)=>{const p=y-x,r=z-y;return p*r<=0?0:2*p*r/(p+r)},u=m(a,b,c),v=m(b,c,d),f2=f*f,f3=f2*f;return b*(2*f3-3*f2+1)+u*(f3-2*f2+f)+c*(-2*f3+3*f2)+v*(f3-f2)};
+const clock=MGX.clock;
+const pos=min=>MG.st[cl(Math.floor(min/5),0,N-1)];
+$('#i').onclick=()=>$('#sheet').classList.add('on');$('#sheet').onclick=e=>{if(e.target.id==='sheet'||e.target.id==='x')$('#sheet').classList.remove('on')};
+
+const g=Glow($('#c'),{bloom:.75,exposure:1.12,maxDpr:2,bg:[.0009,.0012,.0019]});
+if(!g){$('#no').style.display='block'}else{
+const K=Kit(g),hx=Glow.hex,TEAL=hx('#4EE3CB'),BLUE=[.015,.27,.92],GOLD=hx('#F2B35B'),R=Glow.rnd(7);
+const L=cl(N/96*11,5,13.5),top=Math.max(...HR,...(US||[])),low=Math.min(...HR,...(US||[]))-6,KY=Math.min(.062,1.55/(top-low)),srt=RV.slice().sort((a,b)=>a-b),KS=Math.min(.0135,.62/srt[Math.floor((N-1)*.95)]),Z=q=>-q/(N-1)*L,Y=h=>(h-low)*KY,S=v=>.02+v*KS;
+const side=m=>.46*MG.sway[cl(Math.floor(m/5),0,N-1)],CX=[];
+for(let i=0;i<=N*4;i++){let s=0,w=0;for(let k=-24;k<=24;k++){const e=Math.exp(-k*k/110);s+=e*side(cl(i/(N*4)*N*5+k,0,N*5-1));w+=e}CX.push(s/w)}
+const cx=q=>{const f=cl(q/(N-1))*N*4,i=Math.min(N*4-1,f|0);return mix(CX[i],CX[i+1],f-i)};
+// surface
+const NR=(N-1)*3+1,NC=101,V=[],I=[],P=(q,u)=>{const o=(u*.35+u*u*u*.65)*3.4,s=S(at(RV,q));return[cx(q)+o,Y(at(HR,q))*Math.exp(-o*o/2/s/s),Z(q),o/s]};
+for(let r=0;r<NR;r++)for(let c=0;c<NC;c++){const q=r/3,u=c/(NC-1)*2-1,p=P(q,u),a=P(q,u+.004),b=P(q,u-.004),e=P(Math.min(N-1,q+.12),u),f=P(Math.max(0,q-.12),u),A=[a[0]-b[0],a[1]-b[1],0],B=[e[0]-f[0],e[1]-f[1],e[2]-f[2]];let n=[A[1]*B[2]-A[2]*B[1],A[2]*B[0]-A[0]*B[2],A[0]*B[1]-A[1]*B[0]];if(n[1]<0)n=n.map(x=>-x);const l=Math.hypot(...n);
+ V.push(p[0],p[1],p[2],n[0]/l,n[1]/l,n[2]/l,q,p[3],US?Y(at(US,q)+3):99,cl(at(OK,q)));if(r<NR-1&&c<NC-1){const k=r*NC+c;I.push(k,k+1,k+NC,k+1,k+NC+1,k+NC)}}
+const land=K.mesh(`layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec4 d;uniform mat4 m;uniform float rise,nn;out vec3 w,k;out vec4 e;out float dep;void main(){vec3 a=p;float r=smoothstep(0.,1.,rise*1.5-d.x/nn*.5);a.y*=r;gl_Position=m*vec4(a,1.);dep=gl_Position.w;w=a;k=n;e=d;}`,
+`in vec3 w,k;in vec4 e;in float dep;uniform vec3 c,au;uniform float nr,sel,pulse,sc;out vec4 f;
+void main(){float fw=fwidth(e.x),q=abs(fract(e.x-.5)-.5);float ln=1.-smoothstep(.55*fw,1.35*fw,q);ln=mix(ln,.42,smoothstep(.22,.6,fw));
+float g=exp(-e.y*e.y*.5),hot=smoothstep(e.z-.02,e.z+.05,w.y);vec3 col=mix(c,au,hot);vec3 N=normalize(k);
+float side=max(0.,dot(N,normalize(vec3(-.75,.35,.35)))),rim=pow(1.-abs(N.y),1.5);
+float fade=1./(1.+max(0.,dep-nr)*.055),edge=1.-smoothstep(1.5,3.2,abs(w.x));
+vec3 o=hot*au*.035+col*(side*side*.10+rim*.035)*(.25+g)+col*ln*(.035+1.05*pow(g,1.25))*(.45+.8*side+.3*rim)*fade*mix(.12,1.,e.w);
+float s=abs(e.x-sel);o+=vec3(.9,1.,1.)*(1.-smoothstep(fw*.7,fw*1.7,s))*(.10+g*1.8)*sc;
+o*=1.+pulse*exp(-pow((e.x-sel)/2.5,2.));f=vec4(o*edge+vec3(.0009,.0012,.0019),1.);}`,V,[3,3,4],I);
+// one speck for every three beats
+const SP=[];for(let i=0;i<N;i++){if(!OK[i])continue;const n=Math.round(HR[i]*5/3);for(let k=0;k<n;k++){const q=cl(i+R()-.5,0,N-1),s=S(at(RV,q)),z=Math.sqrt(-2*Math.log(1-R()*.985))*Math.cos(6.283*R()),x=z*s;SP.push(cx(q)+x,Y(at(HR,q))*Math.exp(-z*z/2)+.012+R()*R()*.10,Z(q),R(),R())}}
+const dust=K.mesh(`layout(location=0)in vec3 p;layout(location=1)in vec2 r;uniform mat4 m;uniform float t,d,rise,nr,fz;out float a;void main(){vec3 q=p;q.y+=.03*sin(t*.5+r.x*40.);gl_Position=m*vec4(q,1.);float z=gl_Position.w;float big=step(.985,r.y);gl_PointSize=clamp(d*fz*mix(1.5,4.2,big)/z,.8*d,14.*d);a=mix(.55,1.5,big)*(.55+.45*sin(t*.9+r.x*60.))*smoothstep(.3,1.1,z)*smoothstep(.7,1.,rise)/(1.+max(0.,z-nr)*.06);}`,
+`in float a;uniform vec3 c;out vec4 f;void main(){float r=length(gl_PointCoord-.5)*2.;f=vec4(c*a*exp(-r*r*4.5)*(1.-smoothstep(.8,1.,r)),0.);}`,SP,[3,2]);
+const arch=(q,me)=>{const a=[],s=S(me?at(RV,q):U_RV),hh=Y(me?at(HR,q):at(US,q));for(let i=-44;i<=44;i++){const o=i/44*3.1*s;a.push([cx(q)+o,hh*Math.exp(-o*o/2/s/s),Z(q)])}return a};
+const hours=[];if(HAS)for(let k=0;k<N-3;k++){const c=clock(k);if(+c.slice(3)<5&&+c.slice(0,2)%2===1&&k>4)hours.push({q:k,m:k,a:arch(k),el:null})}
+const box=$('.lbs');const lab=(t,c)=>{const e=document.createElement('div');e.className='lb';e.textContent=t;if(c)e.style.color=c;box.append(e);return e};
+hours.forEach(h=>h.el=lab(clock(h.m).slice(0,2)+':00'));const ups=MG.up.map(([a,b])=>({q:Math.min(N-1,(a+b)/2),a,b,el:lab('Awake '+clock(a),'#F2B35B')}));
+const pk=(s,x,y)=>{let b=-1,bv=0;for(let i=Math.floor(N*x);i<N*y;i++){const v=CX[i*4]*s;if(v>bv+.01){bv=v;b=i}}return bv>.17?b:-1},QR=pk(1,.12,.8),QD=pk(-1,.12,.8);const lr=lab('REM'),ll=lab('Deep'),lu=lab('Your usual','#5BBDF6');const UQ=Math.min(23,N*.25);const crest=[],cc=[];for(let i=0;i<NR;i++){const q=i/3;crest.push([cx(q),Y(at(HR,q)),Z(q)])}
+let sel=-1,tq=0,cur=0,view=0,tv=0,t0=null,vel=0;
+const draw=t=>{if(t0===null)t0=t;const rise=still?1:cl((t-t0)/1.2),e=1-Math.pow(1-rise,3);cur+=(tq-cur)*(still?1:.16);view+=(tv-view)*(still?1:.09);const v=sm(view),sway=still?0:Math.sin(t*.22)*.035;
+ const C={yaw:mix(-.24,-.16,v)+sway,pitch:mix(.60,.56,v),dist:mix(13.4*mix(.72,1,cl(L/11)),6.4+3.6*Math.pow(1-cur/(N-1),1.5),v),fov:mix(28,34,v),tx:mix(.0,cx(cur)*.6,v),ty:mix(.2,.35,v),tz:mix(-4.6*L/11,Z(cur)-.5,v),y:mix(98,136,v)};
+ g.cam(C);const M=K.mat(C),ph=(t)%1,beat=still?0:Glow.beat(ph);
+ const nr=C.dist-3.2;land(M,{nr,c:TEAL,au:GOLD,nn:N-1,sel:sel<0?-9:cur,pulse:0,sc:0,rise:e});
+ dust(M,{c:[TEAL[0]+.25,TEAL[1],TEAL[2]],t:still?0:t,d:g.size().dpr,rise,nr,fz:C.dist},'pts');
+ const run=(t*.12%1.15)*N;for(let i=0;i<NR;i++){const q=i/3,h=US&&at(HR,q)>at(US,q)+3,c=h?GOLD:TEAL,p=still?0:Math.exp(-(((q-run)/3)**2))*1.6;cc[i]=[c[0]+.12,c[1]+.08,c[2]+.08,(1.1+p)*cl(rise*1.6-q/N*.6)*mix(.15,1,cl(at(OK,q)))]}
+ const cp=Math.cos(C.pitch),eye=[C.tx-Math.sin(C.yaw)*cp*C.dist,C.ty+Math.sin(C.pitch)*C.dist,C.tz+Math.cos(C.yaw)*cp*C.dist],lift=(a,k=.006)=>a.map(p=>p.map((x,i)=>x+(eye[i]-x)*k));g.line(lift(crest),{w:.9,cols:cc,soft:.25});
+ for(const h of hours){const o=1-.65*v;g.line(lift(h.a,.25),{w:.62,col:BLUE,a:.30*e*o,soft:.1});g.line(lift(h.a),{w:.95,col:BLUE,a:1.15*e*o,soft:.12})}
+ if(v>.02){if(HAS)g.line(lift(arch(cur),.12),{w:.8,col:BLUE,a:2*v,soft:.12});g.line(lift(arch(cur,1),.13),{w:.75,col:[.85,1,1],a:1.5*v,soft:.1})}
+ for(const u of ups){const x=cx(u.q),z=Z(u.q);g.line([[x,Y(at(HR,u.q)),z],[x,1.35,z]],{w:1,cols:[[...GOLD,1.8*e],[...GOLD,.25*e]],soft:.2})}
+ const{w,h}=g.size(),put=(el,p,dx,dy,on)=>{const s=g.project(p),ok=on&&s[2]>1&&s[0]>4&&s[0]<w-10&&s[1]>100&&s[1]<h-6;el.style.opacity=ok?1:0;el.style.transform=`translate(${Math.min(w-20-el.offsetWidth,s[0]+dx).toFixed(1)}px,${(s[1]+dy).toFixed(1)}px)`};
+ hours.forEach((h,i)=>put(h.el,[1.0,0,Z(h.q)],0,-8,rise>.9&&h.q>N*.2&&!(HAS&&v<.3&&Math.abs(g.project([1.0,0,Z(h.q)])[1]-g.project([cx(UQ)+3.1*S(U_RV),0,Z(UQ)])[1])<26)));if(HAS)put(lu,[cx(UQ)+3.1*S(U_RV),0,Z(UQ)],6,2,rise>.9&&v<.3);if(QR>=0)put(lr,[cx(QR),Y(HR[QR]),Z(QR)],16,-6,rise>.9&&v<.5);if(QD>=0)put(ll,[cx(QD),Y(HR[QD]),Z(QD)],-58,10,rise>.9&&v<.5);let ly=1e9;ups.forEach(u=>{const y=g.project([cx(u.q),1.35,Z(u.q)])[1],ok=y<ly-17;if(ok)ly=y;put(u.el,[cx(u.q),1.35,Z(u.q)],6,-6,rise>.9&&ok)});
+};
+g.frame(draw);
+// strip
+const sc=$('#strip'),x2=sc.getContext('2d');const strip=()=>{const d=Math.min(2,devicePixelRatio||1),w=sc.clientWidth,h=76;sc.width=w*d;sc.height=h*d;x2.scale(d,d);const p=20,W=w-40,bw=W/N,b=62;
+ for(let i=0;i<N;i++){const x=p+i*bw,v=Math.min(1,Math.sqrt(MV[i]/55)),on=i===sel;x2.fillStyle=on?'#fff':MV[i]>0?'#4EE3CB':'#22303A';x2.globalAlpha=on?1:MV[i]>0?.35+.65*v:1;const hh=Math.max(1,v*48);x2.fillRect(x+.6,b-hh,bw-1.2,hh)}x2.globalAlpha=1;
+ if(sel>=0){x2.fillStyle='#fff';x2.fillRect(p+(sel+.5)*bw-.5,6,1,60)}};strip();addEventListener('resize',strip);
+const show=()=>{if(sel<0){$('#n1').textContent=MG.big;$('#s1').textContent=MG.bigSub;$('#mid').textContent=MV.some(v=>v>0)?'Wrist movement, drag to fly':'Drag to fly'}else{$('#n1').textContent=MG.rv[sel]==null?'–':Math.round(RV[sel]);$('#s1').textContent='HRV in these 5 minutes';$('#mid').textContent=`${clock(sel)}   ${MG.hr[sel]==null?'no rate':Math.round(HR[sel])+' bpm'}   ${pos(sel*5+2)}`}$('#mid').className=sel<0?'':'on';strip()};
+let st=null,idle;const go=q=>{sel=Math.round(cl(q,0,N-1));tq=sel;if(tv===0)cur=tq;tv=1;show();clearTimeout(idle);idle=setTimeout(home,15000)},home=()=>{tv=0;sel=-1;show()};
+const C=$('#c');C.onpointerdown=e=>{st={x:e.clientX,q:sel<0?0:sel};C.setPointerCapture(e.pointerId)};C.onpointermove=e=>{if(st&&Math.abs(e.clientX-st.x)>4)go(st.q+(e.clientX-st.x)/C.clientWidth*N*.9)};C.onpointerup=C.onpointercancel=()=>st=null;C.ondblclick=home;
+sc.onpointerdown=e=>{sc.setPointerCapture(e.pointerId);const f=e=>go((e.offsetX-20)/(sc.clientWidth-40)*N-.5);f(e);sc.onpointermove=f};sc.onpointerup=sc.onpointercancel=()=>sc.onpointermove=null;
+C.onkeydown=e=>{const k={ArrowRight:1,ArrowLeft:-1}[e.key];if(k)go((sel<0?-1:sel)+k)};
+window.__go=go;show()}
+});
+</script></body></html>

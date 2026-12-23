@@ -1,0 +1,118 @@
+<!DOCTYPE html><!-- FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) The night that opens; every number comes from window.MG (LightData) -->
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Recovery, the night that opens</title>
+<style>
+@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html{background:#07090c}body{max-width:430px;margin:0 auto;color:#f2f6fa;font:400 14px/1.4 Outfit,sans-serif;position:relative;overflow-x:hidden;font-variant-numeric:tabular-nums}
+header{display:flex;justify-content:space-between;align-items:center;padding:8px 20px 0;height:46px;color:#93a0ae;font-size:15px}
+#i{width:44px;height:44px;margin-right:-10px;border:0;background:none;color:#c7d1db;font:500 15px Outfit;display:grid;place-items:center}
+#i span{width:26px;height:26px;border:1px solid #3b4652;border-radius:50%;display:grid;place-items:center}
+h1{font-weight:300;font-size:27px;line-height:1.2;letter-spacing:-.01em;padding:2px 20px 0;min-height:68px;position:relative;z-index:1;pointer-events:none}
+#hero{--s:1;position:relative;height:524px;height:clamp(424px,calc(100vh - 230px),540px);margin-top:-26px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
+canvas{width:100%;height:100%;display:block}
+#n{position:absolute;inset:0;text-align:center;pointer-events:none}
+#n em{position:absolute;left:0;right:0;top:calc(50% + 21px);font-style:normal;font-size:14px;color:#e6eef2;text-shadow:0 0 6px #04100c,0 0 3px #04100c}
+#n b{position:absolute;left:0;right:0;top:calc(50% - 66px);font-weight:200;font-size:88px;line-height:88px;letter-spacing:-.035em;text-shadow:0 0 18px rgba(4,12,10,.9),0 0 4px rgba(4,12,10,.8)}
+.t{position:absolute;padding:1px 8px;border-radius:9px;font-size:13px;color:#c3ccd6;transform:translate(-50%,-50%);white-space:nowrap;pointer-events:none;text-shadow:0 0 6px #07090c,0 0 3px #07090c}
+#n{transition:opacity .35s}.op #n{opacity:0}
+.bd{position:absolute;left:20px;right:20px;display:flex;justify-content:space-between;align-items:baseline;opacity:0;transition:opacity .45s;pointer-events:none;color:#c3ccd6;font-size:15px}.op .bd{opacity:1;transition-delay:.75s}
+.bd b{font-weight:300;font-size:30px;line-height:1;letter-spacing:-.01em;color:#f2f6fa}.bd small{font-size:14px;margin-left:4px;color:#aab5c0}
+#hb{top:calc(26px + 26px*var(--s))}#vb{top:calc(26px + 250px*var(--s))}.bd span+span{opacity:0;transition:opacity .2s}.sc .bd span+span{opacity:1}#tm{position:absolute;top:26px;font-size:15px;transform:translateX(-50%);opacity:0;color:#f2f6fa;pointer-events:none}
+#op{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);height:44px;padding:0 24px;border-radius:22px;border:1px solid #333e4a;background:rgba(12,16,21,.8);color:#e9eff5;font:400 15px Outfit;cursor:pointer}
+#op:focus-visible{outline:2px solid #2fa8f0;outline-offset:2px}
+#row{display:grid;grid-template-columns:repeat(3,1fr);margin:0 20px;border-top:1px solid #1b222a}
+#row .f{all:unset;padding:13px 0 12px;position:relative;transition:opacity .3s}
+#row .f::before{content:"";position:absolute;top:-1px;left:0;width:28px;height:2px;background:var(--c);transition:width .35s}
+#row .f.on::before{width:calc(100% - 14px)}
+#row .k{color:#93a0ae;font-size:13px}#row .v{font-size:25px;font-weight:300;letter-spacing:-.01em;line-height:1.25}#row .v small{font-size:14px;color:#aab5c0;margin-left:3px;letter-spacing:0;font-weight:400}#row .d{font-size:13px;color:#c9d2db}
+#row .f:focus-visible,#i:focus-visible,#x:focus-visible{outline:2px solid #2fa8f0;outline-offset:2px}
+footer{padding:8px 20px 22px;color:#76828e;font-size:13px}
+#sh{position:fixed;left:0;right:0;bottom:0;max-width:430px;margin:auto;background:#11161c;border-top:1px solid #27303a;border-radius:22px 22px 0 0;padding:22px 20px 30px;transform:translateY(105%);visibility:hidden;transition:transform .35s cubic-bezier(.2,.8,.2,1),visibility .35s;z-index:5;font-size:15px;line-height:1.45;color:#c5ced8;max-height:86vh;overflow:auto}
+#sh.o{transform:none;visibility:visible}#sh h2{font-weight:400;font-size:20px;color:#f2f6fa;margin-bottom:12px}#sh p{margin-bottom:10px}#sh b{font-weight:500;color:#f2f6fa}
+#sh dl{display:grid;grid-template-columns:92px 1fr;gap:10px 12px;font-size:14.5px;line-height:1.4}#sh dt{color:#f2f6fa}#sh dd{margin:0;color:#a9b6c3}
+#x{all:unset;cursor:pointer;position:absolute;right:10px;top:12px;width:44px;height:44px;text-align:center;line-height:44px;font-size:22px;color:#aab5c0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><span>Recovery</span><button id="i" aria-label="How to read this"><span>i</span></button></header>
+<h1 id="h1"></h1>
+<div id="hero"><canvas id="c" role="img" aria-label="Recovery inside two crowns: heart rate above, HRV below, five minutes a blade."></canvas>
+<div id="n"><b id="big"></b><em id="sub"></em></div>
+<div class="bd" id="hb"><span>Heart rate</span><span><b id="hv"></b><small>bpm</small></span></div>
+<div class="bd" id="vb"><span>HRV</span><span><b id="vv"></b><small>ms</small></span></div>
+<span id="tm"></span><div id="lab"></div><button id="op" aria-expanded="false">Open the night</button></div>
+<div id="row"></div>
+<footer id="ft"></footer>
+<section id="sh" role="dialog" aria-label="How to read this"><button id="x" aria-label="Close">×</button><h2>How to read it</h2>
+<dl id="dl"></dl></section>
+<!--MG--><script src="x.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{
+// data: hr / hv null = no value (no blade), dim = moving or no pulse lock, us = your usual heart rate at that clock hour, usv = your usual HRV of a night
+const HR=MG.hr,HV=MG.hv,US=MG.us,UV=MG.usv,DIM=MG.dim;
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches,$=s=>document.querySelector(s),N=HR.length,D2=Math.PI/180,LO=Math.max(0,MG.big-MG.swing),HI=Math.min(100,MG.big+MG.swing),has=(k,i)=>(k?HV:HR)[i]!=null&&(k||US[i]!=null),df=(k,i)=>has(k,i)?(k?HV[i]-UV:HR[i]-US[i]):0,mx=k=>Math.max(1,...HR.map((_,i)=>Math.abs(df(k,i)))),SK=[Math.min(1,14/mx(0)),Math.min(1,38/mx(1))];
+$('#h1').textContent=MG.head;$('#big').textContent=MG.big;$('#sub').textContent=MG.sub;$('#ft').textContent=MG.foot;MGX.sheet($('#dl'));
+$('#row').innerHTML=MG.rows.map(r=>`<button tabindex="-1" style="--c:${r[4]}"><div class="k">${r[0]}</div><div class="v">${r[1]}<small>${r[2]}</small></div><div class="d">${r[3]}</div></button>`).join('').replace(/button/g,'div').replace(/ tabindex="-1"/g,' class="f"');
+$('#i').onclick=()=>$('#sh').classList.add('o');$('#x').onclick=()=>$('#sh').classList.remove('o');
+const hrs=[];for(let k=3;k<N-3;k++){const c=MGX.clock(k);if(+c.slice(3)<5&&+c.slice(0,2)%2===0){const e=document.createElement('span');e.className='t';e.textContent=c.slice(0,2)+':00';$('#lab').append(e);hrs.push({e,s:(k+.5)/N-.5})}}
+const uls=[['your usual',0],['usual '+Math.round(UV),1]].map(([t,k])=>{const e=document.createElement('span');e.className='t';e.textContent=t;$('#lab').append(e);return{e,k}});
+const g=Glow($('#c'),{bloom:.5,exposure:1.05,maxDpr:2,bg:[.0013,.0019,.0028]});
+if(!g){$('#hero').innerHTML='<p style="padding:200px 20px;text-align:center">This phone could not draw it.</p>'}else{
+const rn=Glow.rnd(7),DIST=6,RC=.80,GA=Glow.hex('#4EE3CB'),GB=Glow.hex('#5CE5A0'),RO=Glow.hex('#FF7F98'),VI=Glow.hex('#9088FA'),mix=(a,b,u)=>a+(b-a)*u,cl=x=>Math.min(1,Math.max(0,x)),ss=x=>{x=cl(x);return x*x*x*(x*(6*x-15)+10)},ez=x=>1-Math.pow(1-cl(x),3);
+// one grain = two heartbeats
+const gr=[];for(let i=0;i<N;i++){const n=Math.round((HR[i]||0)*2.5*96/N);for(let j=0;j<n;j++){let x,y,z,s,l;for(;;){l=rn()<.6;const q=2*rn()-1,a=rn()*6.2832,rr=l?RC*(.985-.03*rn()):RC*Math.cbrt(rn())*.97,m=Math.sqrt(1-q*q);x=m*Math.cos(a)*rr;y=q*rr;z=m*Math.sin(a)*rr;s=(y/RC+1)*50;if(rn()<(s<LO?1:s>HI?0:1-(s-LO)/Math.max(1,HI-LO)))break}
+ gr.push({x,y,z,l,b:rn(),c:rn()<.5?GA:GB,k:j&1,i,j:rn()-.5,f:rn(),d:rn()*.35})}}
+const pb=new Float32Array(gr.length*8);
+let u=0,want=0,yaw=.35,vy=0,drag=null,t0=null,last=0,cur=-1,ca=0,phase=0,lw=0;
+const K={};// layout per frame
+const bend=(s,r)=>{const T=K.T;if(T<.002)return[K.L*s,K.zf+r,0,1];const a=T*s,R=K.L/T;return[(R+r)*Math.sin(a),K.zf-R+(R+r)*Math.cos(a),Math.sin(a),Math.cos(a)]};
+g.frame(t=>{if(t0===null)t0=t;const Tm=RM?9:t-t0,{w:W,h:H}=g.size(),dt=Math.min(.05,t-last);last=t;
+ if(RM)u=want;else u+=Math.sign(want-u)*Math.min(Math.abs(want-u),dt/1.35);const e=ss(u),re=ez((Tm-.05)/1.15);
+ const pu=(H/2)/(DIST*1)/1,ppu=Math.min(W,430)*.482/1.62,fov=2*Math.atan((H/2)/ppu/DIST)/D2;
+ if(!drag&&!RM){yaw+=vy*dt;vy*=Math.exp(-dt*2.5)}
+ const sway=RM?0:.10*Math.sin(Tm*.33),yy=Math.atan2(Math.sin(yaw),Math.cos(yaw));if(want==1&&u>0)yaw=yy;
+ const cy=(yy+sway)*(1-e),pit=mix(.27,0,e);g.cam({yaw:cy,pitch:pit,dist:DIST,fov,y:mix(-24,0,e)});
+ const R0=1.42,TH=6.2832*.955;K.T=TH*(1-e);K.L=mix(R0*TH,(W-40)/ppu,e);K.zf=mix(R0,0,e);
+ const sc=(H-88)/436,pxy=p=>(H/2-26-(p-26)*sc)/ppu;if(sc!==K.s){K.s=sc;$('#hero').style.setProperty('--s',sc)}// flat y from css px
+ const yH=mix(.93,pxy(158),e),yV=mix(-.84,pxy(412),e),kH=mix(.047,8.0*sc/ppu,e)*re*SK[0],kV=mix(.0165,3.1*sc/ppu,e)*re*SK[1],th=mix(.05,.004,e);
+ // blades: solid lit slabs
+ const v=[],quad=(a,b,c,d,ca,cb)=>{for(const[p,q]of[[a,ca],[b,ca],[c,cb],[c,cb],[b,ca],[d,cb]])v.push(p[0],p[1],p[2],q[0],q[1],q[2],1)};
+ const hB=mix(.62,.8,e),hw=.36/N,wave=i=>re<1?ez((Tm-.1-i/N*.5)/.7):1,S=Math.sin(cy),Cc=Math.cos(cy);
+ for(let k=0;k<2;k++){const y0=k?yV:yH,kk=k?kV:kH,c=k?VI:RO;
+  for(let i=0;i<N;i++){if(!has(k,i))continue;const s=(i+.5)/N-.5,mv=DIM[i],d=df(k,i)*kk*wave(i),y1=y0+d,o=Math.sign(d)*.012,a=bend(s-hw,-th/2),b=bend(s+hw,-th/2),a2=bend(s-hw,th/2),b2=bend(s+hw,th/2);
+   // facing: + when outer side looks at the viewer
+   const nz=a[2]*S*-1*-1+a[3]*Cc,dep=mix(.42+.58*cl((nz+1)/2),1,e),sel=cur<0?1:(cur==i?1.9:.62),B=(mv?.28:1)*dep*mix(1,sel,ca);
+   const lo=[c[0]*.07*B,c[1]*.07*B,c[2]*.09*B],hi=[c[0]*hB*B,c[1]*hB*B,c[2]*hB*B],lo2=lo.map(x=>x*.55),hi2=hi.map(x=>x*.5),lit=hi.map(x=>x*.8+.02*B);
+   const P=(q,y)=>[q[0],y,q[1]];
+   quad(P(a2,y0),P(b2,y0),P(a2,y1),P(b2,y1),lo,hi);if(e<.98){quad(P(a,y0),P(b,y0),P(a,y1),P(b,y1),lo,hi);quad(P(a,y0),P(a2,y0),P(a,y1),P(a2,y1),lo2,hi2);quad(P(b,y0),P(b2,y0),P(b,y1),P(b2,y1),lo2,hi2);quad(P(a,y1),P(b,y1),P(a2,y1),P(b2,y1),lit,lit)}
+   const f=nz>0?th/2+.004:-th/2-.004,ta=bend(s-hw,f),tb=bend(s+hw,f);const h1=1.5/ppu*Math.sign(d),qb=(mv?.3:1.25)*dep*mix(1,sel,ca),q=[mix(c[0],1,.4)*qb,mix(c[1],1,.4)*qb,mix(c[2],1,.4)*qb];quad(P(ta,y1-h1),P(tb,y1-h1),P(ta,y1),P(tb,y1),q,q)}}
+ g.tris(v,{add:false});
+ // the sphere is solid: it hides the blades behind it
+ if(e<.45){const o=1-ss(e/.45),D=[],cS=Math.cos(cy),sS=Math.sin(cy),cP=Math.cos(pit),sP=Math.sin(pit),w3=(x,y,z)=>[cS*x+sP*sS*y-cP*sS*z,cP*y+sP*z,sS*x-sP*cS*y+cP*cS*z];for(let j=0;j<72;j++)for(const[a,q]of[[0,0],[j,.93],[j+1,.93]])D.push(...w3(q*Math.sin(a/72*6.2832),q*Math.cos(a/72*6.2832),-.8),.0012,.0040,.0032,o);g.tris(D,{add:false})}
+ // usual rails with five-minute / hour ticks
+ for(const y0 of[yH,yV]){const l=[],c=[];for(let j=0;j<=240;j++){const s=j/240-.5,p=bend(s,th/2+.012),nz=p[2]*S+p[3]*Cc;l.push([p[0],y0,p[1]]);c.push([.9,.95,1,mix(.22+.75*cl((nz+1)/2),.8,e)])}g.line(l,{w:1.3,cols:c,soft:.1})}
+ // sphere grains pour into the blades
+ let q=0;for(const p of gr){const w=ss(e*1.35-p.d),k=p.k,d=df(k,p.i)*(k?kV:kH),bb=bend((p.i+.5+p.j*.66)/N-.5,.012),tx=bb[0],ty=(k?yV:yH)+d*Math.sqrt(p.f),tz=bb[1],y=-RC+(p.y+RC)*re;
+  const cs=Math.cos(cy),sn=Math.sin(cy),bulge=Math.sin(w*3.1416)*.25;
+  const X=cs*p.x+sn*p.z,Yv=y,hole=1-.72*Math.exp(-((X/.44)**4)-(((Yv+.03)/.36)**4)),Z=-sn*p.x+cs*p.z,c2=k?VI:RO,mv=!has(k,p.i)?.08:DIM[p.i]?.3:1;
+  const big=p.b>.993,md=p.b>.93,a0=(big?1.2:md?.8:p.l?.85:.42)*hole*(.62+.5*Z/RC),a1=(big?.9:.42)*mv*(cur<0?1:mix(1,cur==p.i?1.6:.5,ca));
+  pb[q++]=mix(p.x,tx,w);pb[q++]=mix(y,ty,w);pb[q++]=mix(p.z,tz,w)+bulge;pb[q++]=big?mix(6,3.4,w):md?2.5:1.35;pb[q++]=mix(p.c[0],c2[0],w);pb[q++]=mix(p.c[1],c2[1],w);pb[q++]=mix(p.c[2],c2[2],w);pb[q++]=mix(a0,a1,w)}
+ g.points(pb);
+ // heart trace: the rim of the sphere, faces you, unrolls into a straight trace
+ const bpm=cur>=0&&HR[cur]?HR[cur]:MG.bpm;phase+=dt*bpm/60;const ph=RM?.4:phase,V=[Math.cos(cy),Math.sin(pit)*Math.sin(cy),-Math.cos(pit)*Math.sin(cy),0,Math.cos(pit),Math.sin(pit),Math.sin(cy),-Math.sin(pit)*Math.cos(cy),Math.cos(pit)*Math.cos(cy)],toW=(x,y,z)=>[V[0]*x+V[1]*y+V[2]*z,V[3]*x+V[4]*y+V[5]*z,V[6]*x+V[7]*y+V[8]*z];
+ const Tt=6.2832*(1-e),Lt=mix(6.2832*.835,(W-40)/ppu,e),yt=mix(.835,pxy(247),e),L=[],LC=[];for(let j=0;j<=1000;j++){const s=j/1000-.5,U=((s*mix(12,8,e)-ph)%1+1)%1,h=mix(.10,.13,e)*Glow.beat(U);let x,y,nx,ny;if(Tt<.002){x=Lt*s;y=yt;nx=0;ny=1}else{const a=Tt*s,R=Lt/Tt;x=R*Math.sin(a);y=yt-R*(1-Math.cos(a));nx=Math.sin(a);ny=Math.cos(a)}L.push(toW(x+nx*h,y+ny*h,mix(.1,.02,e)));LC.push([.45,1,.82,mix((y/RC+1)*50>MG.big?.2:1.35,.85,e)*re])}
+ g.line(L,{w:1.8,cols:LC,soft:.12});g.line(L,{w:12,cols:LC.map(c=>[GA[0],GA[1],GA[2],c[3]*.035]),soft:1});
+ // scrub
+ ca+=((cur>=0?1:0)-ca)*(1-Math.exp(-dt*14));
+ if(cur>=0&&u>.99){const x=K.L*((cur+.5)/N-.5);g.line([[x,pxy(34),.03],[x,pxy(440),.03]],{w:.8,col:[1,1,1],a:.55,soft:.05});for(const k of[0,1])if(has(k,cur))g.points([x,(k?yV:yH)+df(k,cur)*(k?kV:kH),.05,13,1,1,1,2.2])}
+ for(const h of hrs){const b=bend(h.s,.06),nz=b[2]*S+b[3]*Cc,p=g.project([b[0],mix(yV-.27,yV-.40,e),b[1]]);h.e.style.left=p[0]+'px';h.e.style.top=mix(p[1],26+422*K.s,e)+'px';h.e.style.opacity=mix(p[1]>H-74&&Math.abs(p[0]-W/2)<128?0:cl(nz*2.6-.95),1,e)*re}
+ for(const l of uls){const y=l.k?yV:yH,p=g.project([0,y,0]);l.e.style.left=(l.k?W-54:W*.5)+'px';l.e.style.top=(p[1]+(l.k?11:-10))+'px';l.e.style.opacity=cl(e*6-5)}
+});
+const hero=$('#hero'),toggle=()=>{want=1-want;hero.classList.toggle('op',want==1);$('#op').textContent=want?'Close':'Open the night';$('#op').setAttribute('aria-expanded',want==1);pick(-1)};
+const pick=i=>{cur=i;const T=$('#tm');hero.classList.toggle('sc',i>=0);if(i<0){T.textContent='Drag across the night';T.style.left='50%';T.style.opacity=want?.8:0;$('#hv').textContent=$('#vv').textContent='';return}
+ T.textContent=MGX.clock(i);T.style.opacity=1;T.style.left=Math.max(40,Math.min(hero.clientWidth-40,20+(hero.clientWidth-40)*(i+.5)/N))+'px';$('#hv').textContent=HR[i]==null?'–':Math.round(HR[i]);$('#vv').textContent=HV[i]==null?'–':Math.round(HV[i])};
+const at=e=>{const b=hero.getBoundingClientRect();return Math.max(0,Math.min(N-1,Math.floor((e.clientX-b.left-20)/(b.width-40)*N)))};
+$('#op').onclick=toggle;hero.addEventListener('pointerdown',e=>{if(e.target.id=='op')return;drag={x:e.clientX,a:yaw,m:0,l:e.clientX,t:e.timeStamp};vy=0;hero.setPointerCapture(e.pointerId);if(want)pick(at(e))});
+hero.addEventListener('pointermove',e=>{if(!drag)return;drag.m=Math.max(drag.m,Math.abs(e.clientX-drag.x));if(want)pick(at(e));else{yaw=drag.a+(e.clientX-drag.x)*.009;const d=e.timeStamp-drag.t;if(d>0)vy=Math.max(-4,Math.min(4,(e.clientX-drag.l)*.009/d*1000));drag.l=e.clientX;drag.t=e.timeStamp}});
+hero.addEventListener('pointerup',()=>{if(drag&&drag.m<5&&!want)toggle();drag=null});hero.addEventListener('pointercancel',()=>drag=null);
+window.__open=toggle}
+});
+</script></body></html>

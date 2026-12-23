@@ -1,0 +1,100 @@
+<!DOCTYPE html><!-- FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) Six streams; every number comes from window.MG (LightData) --><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>Six streams</title>
+<style>
+@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:#07090c;color:#f2f6fa;font:400 14px/1.35 Outfit,sans-serif;font-variant-numeric:tabular-nums;overflow-x:hidden}
+main{position:relative;width:100%;max-width:430px;margin:auto;min-height:100vh;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.top{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;height:56px;padding:8px 12px 0 20px;color:#8f9aa6;font-size:15px}
+.i{width:44px;height:44px;display:grid;place-items:center}.i b{width:24px;height:24px;border:1px solid #4a545f;border-radius:50%;font:400 14px/22px Outfit;color:#c9d2db}
+h1{position:relative;z-index:2;font-size:clamp(22px,6.35vw,26px);font-weight:300;line-height:1.15;letter-spacing:-.012em;padding:0 20px;white-space:nowrap;overflow:hidden}
+#st{position:relative;height:528px;margin-top:-6px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block}
+.wd{position:absolute;left:0;top:0;font-size:13px;color:#77828d;will-change:transform;transition:color .15s}.wd.on{color:#fff;font-weight:500}
+.mid:before{content:'';position:absolute;z-index:-1;left:50%;top:50%;width:190px;height:150px;transform:translate(-50%,-50%);background:radial-gradient(closest-side,#07090ce0 35%,#07090c00)}.mid{z-index:1;position:absolute;left:0;right:0;top:50%;text-align:center;pointer-events:none;transform:translateY(-50%)}
+#n{font-size:62px;font-weight:200;line-height:1;letter-spacing:-.03em}#u{font-size:13px;color:#aab4be;margin-top:2px}
+.seg{display:flex;margin:0 20px;border-bottom:1px solid #1b2129}.seg button{flex:1;height:44px;font-size:14px;color:#84909b;position:relative;padding:0}.seg [aria-pressed=true]{color:#fff}.seg [aria-pressed=true]:after{content:"";position:absolute;left:18%;right:18%;bottom:-1px;height:2px;border-radius:2px;background:#C06CFF}
+.f{display:grid;grid-template-columns:1fr 1fr 1fr;padding:18px 20px 0}.f div+div{border-left:1px solid #1b2129;padding-left:16px}.f span{display:block;font-size:13px;color:#8f9aa6}.f b{font-size:20px;font-weight:300;white-space:nowrap}
+.f small{font-size:13px;color:#8f9aa6;font-weight:400}
+.ft{padding:18px 20px 22px;font-size:13px;color:#6f7a85}
+#sh{position:fixed;z-index:9;inset:0;background:#000a;opacity:0;pointer-events:none;transition:opacity .25s}#sh.o{opacity:1;pointer-events:auto}#sh>div{position:absolute;left:0;right:0;bottom:0;max-width:430px;max-height:84vh;overflow:auto;margin:auto;background:#10141a;border-top:1px solid #2a323c;border-radius:24px 24px 0 0;padding:24px 20px 28px;transform:translateY(40px);transition:transform .25s}#sh.o>div{transform:none}
+#sh h2{font-size:20px;font-weight:400;margin-bottom:12px}#sh p{font-size:15px;line-height:1.45;color:#b8c1ca;margin-bottom:10px}#sh dl{display:grid;grid-template-columns:92px 1fr;gap:10px 12px;font-size:14.5px;line-height:1.4}#sh dt{color:#fff}#sh dd{margin:0;color:#b8c1ca}#sh button{height:44px;width:100%;border-radius:22px;background:#1d242d;margin-top:6px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+#st{height:548px;height:clamp(404px,calc(100vh - 177px),590px);margin-top:-6px}#c{-webkit-mask-image:linear-gradient(#0000,#000 3%,#000 95%,#0000);mask-image:linear-gradient(#0000,#000 3%,#000 95%,#0000)}
+.row{position:absolute;right:20px;width:84px;transform:translateY(-50%);pointer-events:none}.row span{display:block;font-size:13px;color:#8f9aa6;line-height:1.1;white-space:nowrap}.row b{display:block;font-size:25px;font-weight:300;line-height:1.1;letter-spacing:-.01em}.row.g b,.row.g span{color:#F2B35B}
+.mo{position:absolute;left:0;top:0;font-size:13px;color:#77828d}
+.sw{display:flex;margin:0 20px;height:44px;border-radius:22px;background:#0f141a;border:1px solid #1d242d;padding:3px}.sw button{flex:1;border-radius:19px;font-size:15px;color:#8f9aa6}.sw [aria-pressed=true]{background:#1f2731;color:#fff}.sw #ex[aria-pressed=true]{color:#F2B35B}
+.g2{display:flex;justify-content:space-between;align-items:baseline;padding:16px 20px 0}.g2 b{font-size:34px;font-weight:200;line-height:1}.g2 span{font-size:15px;color:#aab4be}
+.ft{padding:12px 20px 18px}
+</style></head><body><main>
+<div class="top"><span>Trends</span><button class="i" id="ib" aria-label="How to read this"><b>i</b></button></div>
+<h1 id="h"></h1>
+<div id="st" role="slider" tabindex="0" aria-label="Week" aria-valuemin="0" aria-valuemax="11"><canvas id="c"></canvas><div id="msg"></div></div>
+<div class="g2"><div><b id="cn"></b> <span>inside your usual</span></div><span id="wk"></span></div>
+<div class="ft" id="ft"></div>
+</main>
+<div id="sh" aria-hidden="true"><div role="dialog" aria-label="How to read this"><h2>How to read the streams</h2>
+<dl id="dl"></dl>
+<button id="cl">Close</button></div></div>
+<!--MG--><script src="x.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{
+// data: ser[j] = {n name, ecg, wk:[{t text, y place in the stream, lim edge at that week, out}|null], b:[[the 30 days before, same scale]|null]}; w 0 = oldest .. 11 = latest
+const $=i=>document.getElementById(i);
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches,W=MG.weeks.length,R=Glow.rnd(11);
+$('h').textContent=MG.head;$('ft').textContent=MG.foot;MGX.sheet($('dl'));MGX.fit($('h'),17);document.fonts.ready.then(()=>MGX.fit($('h'),17));$('st').setAttribute('aria-valuemax',W-1);
+const S=MG.ser.map(s=>{const first=s.wk.findIndex(o=>o),y=[],lim=[];for(let w=0;w<W;w++){const o=s.wk[w];if(o){const e=Math.max(2.1,o.lim+.4);y.push(Math.max(-e,Math.min(e,o.y)));lim.push(o.lim);continue}let a=w,b=w;while(a>=0&&!s.wk[a])a--;while(b<W&&!s.wk[b])b++;const A=s.wk[a]||s.wk[b],B=s.wk[b]||s.wk[a],u=a<0||b>=W?0:(w-a)/(b-a);y.push(A?A.y+(B.y-A.y)*u:0);lim.push(A?A.lim+(B.lim-A.lim)*u:1)}return{wk:s.wk,b:s.b,y,lim,first,ecg:s.ecg}});
+let cur=W-1,goal=W-1,pos=W-1;
+const yy=(j,w)=>S[j].y[w];
+const g=Glow($('c'),{bloom:.62,exposure:1.12,maxDpr:2,bg:[.00115,.00165,.0024]}),H=Glow.hex,BL=H('#2FA8F0'),TE=H('#4EE3CB'),GO=H('#F2B35B'),WH=[.93,.97,1];
+// layout in css px on the near plane, then into the scene. Far end is 1/3 the size of the near end
+const DI=4,FAR=.30;let ROW=75,HALF=29;const size=()=>{const h=$('st').clientHeight;ROW=h/7.3;HALF=ROW*.387};size();let U=1,XR=0,XL=0,ZF=-DI*(1/FAR-1),VY=0;
+const P3=(w,yPx,j,o=0)=>{const u=w/(W-1);return[(XL+(XR-XL)*u+o)*U,((2.5-j)*ROW+yPx-VY)*U,ZF*(1-u)]};
+// tube frame: the horizontal direction square to the stream, so a hoop at any week is a true circle in space
+const hoop=(w,j,rad,k,off=0)=>{const dx=(XR-XL)*U,dz=-ZF,l=Math.hypot(dx,dz),q=P3(w,rad*Math.cos(k),j),e=rad*Math.sin(k)*U;q[0]+=e*dz/l;q[2]-=e*dx/l;return q};
+const sm=(a,b,u)=>a+(b-a)*(1-Math.cos(u*Math.PI))/2;
+const at=(j,w)=>{const a=Math.min(W-2,Math.max(S[j].first,Math.floor(w))),u=w-a;return sm(yy(j,a),yy(j,a+1),u)},lim=(j,w)=>{const a=Math.min(W-2,Math.max(S[j].first,Math.floor(w))),u=w-a;return sm(S[j].lim[a],S[j].lim[a+1],u)},gap=(j,w)=>!S[j].wk[Math.floor(w)]||!S[j].wk[Math.min(W-1,Math.ceil(w))];
+// specks: every one is the mean of as many nights as that week had, drawn from the 30 days before it
+const deal=(b,n)=>{const p=b.slice();let t=0;n=Math.min(n,p.length);for(let i=0;i<n;i++){const k=i+(R()*(p.length-i)|0);[p[i],p[k]]=[p[k],p[i]];t+=p[i]}return t/n};
+const NP=3400,du=S.map((s,j)=>{const o=[];if(s.first<0||s.first>W-2)return o;for(let i=0;i<NP;i++){const w=s.first+Math.pow(R(),.72)*(W-1-s.first),a=Math.min(W-2,Math.floor(w)),b=R()<w-a?a+1:a;if(!s.wk[b]||!s.b[b])continue;o.push([w,deal(s.b[b],s.wk[b].n),deal(s.b[b],s.wk[b].n),R(),R()*6.283])}return o});
+const buf=new Float32Array(NP*8);let t0=null;
+function draw(t){if(t0==null)t0=t;const el=RM?9:t-t0,re=1-Math.pow(1-Math.min(1,el/1.15),3);
+ pos+=(goal-pos)*(RM?1:.16);if(Math.abs(goal-pos)<.003)pos=goal;
+ const{w,h}=g.size(),fov=40;size();U=2*DI*Math.tan(fov*Math.PI/360)/h;XR=w/2-20-84-18-HALF;XL=(-w/2-14)/FAR;VY=70;
+ const sw=RM?0:Math.sin(t*.3)*.012,sp=RM?0:Math.cos(t*.23)*.01;
+ g.cam({yaw:sw,pitch:sp,dist:DI,fov,y:-VY-4});
+ const p=pos*re,hx=p;
+ const fog=w=>.05+.95*Math.pow(w/(W-1),1.5),aft=w=>w>p+.02?.22:1;
+ S.forEach((s,j)=>{const C=s.ecg?TE:BL;if(s.first===W-1){const L=[];for(let k=0;k<=40;k++)L.push(hoop(W-1,j,s.lim[W-1]*HALF,k/40*6.2832));g.line(L,{w:1.3,col:C.map(c=>c*.8+.2),a:1.25*re*aft(W-1),soft:0})}if(s.first<0||s.first>W-2)return;let n=0;
+  // the glass tube: brighter where it turns away from the eye, as real glass is
+  const G=[],SD=14,SG=20,l0=Math.hypot((XR-XL)*U,ZF),nx=-ZF/l0,nz=-(XR-XL)*U/l0;let pv=null;
+  for(let i=0;i<=SG;i++){const ww=s.first+(W-1-s.first)*i/SG,l=lim(j,ww)*HALF,a=fog(ww)*aft(ww)*re,cr=[];for(let k=0;k<=SD;k++){const th=k/SD*6.2832,q=hoop(ww,j,l,th),v0=-q[0],v1=-q[1],v2=DI-q[2],vl=Math.hypot(v0,v1,v2),fc=Math.abs((nx*Math.sin(th)*v0+Math.cos(th)*v1+nz*Math.sin(th)*v2)/vl);cr.push([q[0],q[1],q[2],a*(.004+.15*Math.pow(1-fc,9)+.075*Math.max(0,Math.cos(th-.55))**14)])}
+   if(pv)for(let k=0;k<SD;k++)for(const q of[pv[k],cr[k],pv[k+1],cr[k],cr[k+1],pv[k+1]])G.push(q[0],q[1],q[2],...C,q[3]);pv=cr}
+  g.tris(G);
+  for(const[th,al]of[[0,.95],[Math.PI,.95],[Math.PI/2,.2],[-Math.PI/2,.2]]){const L=[],D=[];for(let i=0;i<=44;i++){const ww=s.first+(W-1-s.first)*i/44;L.push(hoop(ww,j,lim(j,ww)*HALF,th));D.push([...C,al*fog(ww)*aft(ww)*re])}g.line(L,{w:.9,cols:D,soft:0})}
+  for(let w=s.first;w<W;w++){const L=[],near=w===W-1;for(let k=0;k<=40;k++)L.push(hoop(w,j,s.lim[w]*HALF,k/40*6.2832));g.line(L,{w:near?1.3:.7,col:near?C.map(c=>c*.8+.2):C,a:(near?1.25:.42)*(s.wk[w]?1:.3)*fog(w)*aft(w)*re,soft:0})}
+  for(const d of du[j]){const ww=d[0],a=fog(ww)*aft(ww)*re,rr=Math.hypot(d[1],d[2]),q=hoop(ww,j,rr*HALF,Math.atan2(d[2],d[1]));const big=d[3]>.985,tw=RM?1:.7+.3*Math.sin(t*1.2+d[4]);buf[n++]=q[0];buf[n++]=q[1];buf[n++]=q[2];buf[n++]=big?4.8:d[3]>.86?2.6:1.6;buf[n++]=C[0];buf[n++]=C[1];buf[n++]=C[2];buf[n++]=(big?1.8*tw:1.25)*a}
+  g.points(buf.subarray(0,n))});
+ // comets
+ const heads=[];S.forEach((s,j)=>{if(s.first<0||p<s.first)return;const L=[],C=[],w0=[],w1=[],e=Math.max(p,s.first+.001),n=90,B=[];const gold=ww=>Math.max(0,Math.min(1,(Math.abs(at(j,ww))-lim(j,ww)+.06)/.12)),mixc=k=>WH.map((c,i)=>c+(GO[i]-c)*k);
+  for(let i=0;i<=n;i++){const ww=s.first+(e-s.first)*i/n,u=ww/(W-1),k=ww/p||0,c=mixc(gold(ww));L.push(P3(ww,at(j,ww)*HALF,j));C.push([...c,(.28+1.5*Math.pow(k,3))*fog(ww)*re*(gap(j,ww)?.12:1)]);w0.push(1.1+.75*Math.pow(k,4));w1.push(4+8*Math.pow(k,4))}
+  g.line(L,{ws:w1,cols:C.map(c=>[c[0]*.45+(s.ecg?TE:BL)[0]*.55,c[1]*.45+(s.ecg?TE:BL)[1]*.55,c[2]*.45+(s.ecg?TE:BL)[2]*.55,c[3]*.10]),soft:1});g.line(L,{ws:w0,cols:C,soft:.1});
+  for(let w=s.first;w<=Math.floor(p+.001);w++){if(!s.wk[w])continue;const c=mixc(gold(w)),q=P3(w,yy(j,w)*HALF,j);B.push(...q,6.5,...c,1.5*fog(w)*re)}
+  if(gap(j,e)&&e>=W-1){g.points(B);return}const c=mixc(gold(e)),q=P3(e,at(j,e)*HALF,j);B.push(...q,15,...c,3*re,...q,40,...(gold(e)>.5?GO:s.ecg?TE:BL),.13*re);g.points(B);heads.push(q)});
+ // the plane of the week in view
+ {const a=P3(p,HALF+18,0),b=P3(p,-HALF-16,5);g.line([a,b],{w:.8,col:[.6,.75,.9],a:.2*re,soft:0})}
+ // month marks under the lowest stream
+ {const L=.5;MG.marks.forEach(([ww,m],i)=>{const a=P3(ww,-HALF-14,5),b=P3(ww,-HALF-22,5);const q=g.project(P3(ww,-HALF-36,5));if(q[0]>=20)g.line([a,b],{w:1,col:[.6,.75,.9],a:.7*re,soft:0});mo[i].style.transform=`translate(${q[0].toFixed(1)}px,${q[1].toFixed(1)}px) translate(-50%,-50%)`;mo[i].style.opacity=q[0]<20||ww<0?0:1})}
+ const yh=h/2-4;rows.forEach((r,j)=>{r.style.top=(yh+(j-2.5)*ROW).toFixed(1)+'px'});
+}
+const rows=MG.ser.map(k=>{const e=document.createElement('div');e.className='row';e.innerHTML='<span></span><b></b>';e.firstChild.textContent=k.n;$('st').appendChild(e);return e}),mo=MG.marks.map(([ww,m])=>{const e=document.createElement('div');e.className='mo';e.textContent=m;$('st').appendChild(e);return e});
+function text(){let on=0,tot=0;S.forEach((s,j)=>{const o=s.wk[cur];if(o){tot++;on+=o.out?0:1}rows[j].lastChild.textContent=o?o.t:'–';rows[j].classList.toggle('g',!!o&&!!o.out)});
+ $('cn').textContent=on+' of '+tot;$('wk').textContent=MG.weeks[cur];$('st').setAttribute('aria-valuenow',cur);$('st').setAttribute('aria-valuetext','Week '+$('wk').textContent+', '+$('cn').textContent+' inside your usual')}
+
+const st=$('st');let dr=null;st.onpointerdown=e=>{dr={x:e.clientX,g:goal};st.setPointerCapture(e.pointerId)};st.onpointermove=e=>{if(!dr)return;goal=Math.max(0,Math.min(W-1,dr.g+(e.clientX-dr.x)/24));const c=Math.round(goal);if(c!==cur){cur=c;text()}kick()};st.onpointerup=st.onpointercancel=()=>{if(!dr)return;dr=null;goal=cur;kick()};
+st.onkeydown=e=>{const s={ArrowLeft:-1,ArrowRight:1}[e.key];if(s){e.preventDefault();cur=goal=Math.max(0,Math.min(W-1,cur+s));text();kick()}};
+const sh=o=>{$('sh').classList.toggle('o',o);$('sh').setAttribute('aria-hidden',!o)};$('ib').onclick=()=>sh(true);$('cl').onclick=()=>sh(false);$('sh').onclick=e=>{if(e.target===$('sh'))sh(false)};
+function kick(){if(RM&&g)g.once(draw)}
+text();if(!g){$('msg').style.cssText='padding:40px 20px';$('msg').textContent='This phone could not draw it.'}else if(RM){g.once(draw);addEventListener('resize',kick)}else g.frame(draw);
+});
+</script></body></html>

@@ -1,0 +1,105 @@
+<!DOCTYPE html><!-- FILE VERSION 0.151.0 (23 Dec 2026): (BEATS) One beat; every number comes from window.MG (LightBeats). Needs x.js, glow.js and font.woff in the same folder --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>One beat</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}
+*{box-sizing:border-box;margin:0}html,body{height:100%}html{background:#07090C}body{background:#07090C;color:#F2F6FA;font-family:Outfit,sans-serif;max-width:430px;margin:0 auto;position:relative;overflow:hidden;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+.m{color:#98A5B3}h1{font-size:min(27px,6.8vw);white-space:nowrap;font-weight:300;line-height:1.16;letter-spacing:-.01em}
+#top{position:absolute;z-index:3;top:14px;left:20px;right:20px;pointer-events:none}#top p{font-size:14px;margin:0 48px 6px 0;line-height:20px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+#i{position:absolute;z-index:4;top:2px;right:8px;width:48px;height:48px;display:grid;place-items:center}#i span{width:28px;height:28px;border:1px solid #3A4653;border-radius:50%;display:grid;place-items:center;font-size:14px;color:#C6D0DA}
+canvas{display:block;width:100%;outline:0}
+.lb{position:absolute;left:0;top:0;font-size:13px;line-height:16px;white-space:nowrap;color:#A9B6C3;pointer-events:none;text-shadow:0 0 6px #07090C,0 0 3px #07090C}
+#sheet{position:fixed;inset:0;z-index:9;background:#0008;opacity:0;pointer-events:none;transition:opacity .25s;display:flex;align-items:flex-end;justify-content:center}#sheet.on{opacity:1;pointer-events:auto}
+#sheet>div{width:100%;max-width:430px;max-height:86vh;overflow:auto;background:#10151B;border-top:1px solid #2A3440;border-radius:22px 22px 0 0;padding:22px 20px 28px;transform:translateY(24px);transition:transform .25s}#sheet.on>div{transform:none}
+#sheet h2{font-size:20px;font-weight:400;margin-bottom:14px}#sheet dl{display:grid;grid-template-columns:92px 1fr;gap:10px 12px;font-size:14px;line-height:1.4}#sheet dt{color:#F2F6FA}#sheet dd{color:#A9B6C3}#x{margin-top:18px;width:100%;height:48px;border:1px solid #2F3A46;border-radius:24px;font-size:15px}
+footer{font-size:13px;line-height:16px;color:#7F8C9A;white-space:nowrap}
+#big{position:absolute;z-index:3;left:20px;top:84px;pointer-events:none}#big b{font-weight:200;font-size:52px;line-height:54px;letter-spacing:-.02em}#big u{text-decoration:none;font-size:15px;margin-left:5px;color:#C6D0DA}#big p{font-size:14px;line-height:20px;max-width:132px}
+#w{position:absolute;inset:0 0 58px}#c{height:100%;touch-action:none;-webkit-mask-image:linear-gradient(#000 94%,#0000);mask-image:linear-gradient(#000 94%,#0000)}#lbs{position:absolute;inset:0;pointer-events:none}.lb b{font-weight:400;font-size:17px;color:#F2F6FA}
+#lo{position:absolute;left:20px;right:20px;bottom:0;height:58px}#lo p{font-size:13px;line-height:18px;white-space:nowrap}#ag{position:absolute;left:12px;z-index:4;height:48px;padding:0 8px;font-size:14px;color:#C6D0DA;opacity:0;pointer-events:none;transition:opacity .4s}#ag.on{opacity:1;pointer-events:auto}#ag span{border:1px solid #3A4653;border-radius:16px;padding:6px 13px}
+</style><body>
+<div id="top"><p class="m" id="tt"></p><h1 id="h1"></h1></div><button id="i" aria-label="How this is made"><span>i</span></button>
+<div id="big"><b id="n1"></b><u id="u1">ms</u><p class="m" id="s1"></p></div>
+<div id="w"><canvas id="c" tabindex="0" role="img" aria-label="One averaged heartbeat, slowed down, drawn on a figure made of light."></canvas><div id="lbs"></div></div><button id="ag"><span>Play again</span></button>
+<div id="lo"><p class="m" id="rg"></p><footer id="ft"></footer></div>
+<div id="sheet"><div><h2>How this is made</h2><dl id="dl"></dl><button id="x">Close</button></div></div>
+<!--MG-->
+<script src="x.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{
+// own GPU parts drawn inside glow.js's light pass: buffers are sent once, a frame moves only the camera and a few numbers
+function Kit(g){const gl=g.gl,sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,'#version 300 es\nprecision highp float;\n'+s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(x));return x};
+ const mul=(a,b)=>{const r=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++)for(let k=0;k<4;k++)r[i*4+j]+=a[k*4+j]*b[i*4+k];return r};
+ const mat=c=>{const{w:W,h:H}=g.size(),q=Object.assign({yaw:0,pitch:0,dist:4,fov:35,x:0,y:0,tx:0,ty:0,tz:0},c),f=1/Math.tan(q.fov*Math.PI/360),n=.05,z=100,cy=Math.cos(q.yaw),sy=Math.sin(q.yaw),cp=Math.cos(q.pitch),sp=Math.sin(q.pitch);
+  return mul([f/(W/H),0,0,0,0,f,0,0,2*q.x/-W,2*q.y/H,-(z+n)/(z-n),-1,0,0,-2*z*n/(z-n),0],mul([1,0,0,0,0,1,0,0,0,0,1,0,0,0,-q.dist,1],mul([1,0,0,0,0,cp,sp,0,0,-sp,cp,0,0,0,0,1],mul([cy,0,-sy,0,0,1,0,0,sy,0,cy,0,0,0,0,1],[1,0,0,0,0,1,0,0,0,0,1,0,-q.tx,-q.ty,-q.tz,1]))))};
+ const buf=d=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW);return b};
+ // part(vs,fs,[[buffer,[sizes],perInstance]..],mode,count,instances) -> draw(matrix,uniforms,'solid'|'add')
+ const part=(vs,fs,bs,mode,n,inst)=>{const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,vs));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const k=gl.getActiveUniform(p,i).name;u[k]=gl.getUniformLocation(p,k)}
+  const va=gl.createVertexArray();gl.bindVertexArray(va);let l=0;for(const[b,z,per]of bs){gl.bindBuffer(gl.ARRAY_BUFFER,b);const st=z.reduce((a,c)=>a+c)*4;let o=0;for(const s of z){gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,s,gl.FLOAT,false,st,o*4);if(per)gl.vertexAttribDivisor(l,1);l++;o+=s}}gl.bindVertexArray(null);
+  return(M,un,how)=>{gl.useProgram(p);gl.bindVertexArray(va);gl.uniformMatrix4fv(u.m,false,M);for(const k in un)if(u[k]){const v=un[k];Array.isArray(v)?gl['uniform'+v.length+'f'](u[k],...v):gl.uniform1f(u[k],v)}
+   gl.enable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.blendFunc(gl.ONE,how==='add'?gl.ONE:gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(how==='solid');
+   inst?gl.drawArraysInstanced(mode,0,n,inst):gl.drawArrays(mode,0,n);gl.depthMask(false);gl.bindVertexArray(null)}};
+ return{mat,buf,part}}
+const $=s=>document.querySelector(s),cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),mix=(a,b,t)=>a+(b-a)*t,sm=x=>{x=cl(x);return x*x*(3-2*x)},still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const sheet=on=>$('#sheet').classList.toggle('on',on);$('#i').onclick=()=>sheet(true);$('#sheet').onclick=e=>{if(e.target.id==='sheet'||e.target.id==='x')sheet(false)};
+const D=window.MG,W=D.wrist,A=D.ankle,hx=Glow.hex,cA=hx('#4FA8FF'),cC=hx('#FF8A3D'),cH=hx('#FFD9A0'),cU=hx('#FF8CA2'),ICE=[.20,.42,.62];
+MGX.sheet($('#dl'));$('#tt').textContent=D.title;$('#h1').textContent=D.head;$('#ft').textContent=D.foot;MGX.fit($('#h1'),18);
+const rgs=[W&&W.rn>1?'wrist '+W.rl+' to '+W.rh:'',A&&A.rn>1?'ankle '+A.rl+' to '+A.rh:''].filter(x=>x);$('#rg').textContent=rgs.length?'All steady readings: '+rgs.join(', ')+' ms':W||A?'Your first steady reading':'No steady pulse time yet, so only the beat is shown';
+const g=Glow($('#c'),{bloom:.95,exposure:1.12,maxDpr:2,bg:[.0008,.0011,.0017]});if(!g)return;const Q=Kit(g),gl=g.gl,R=Glow.rnd(11);
+// the measured curves: the beat (uV at ms from the spike) and each place's averaged pulse (0..1)
+const top=Math.max(...D.y),yAt=t=>{const f=(t-D.from)/D.step,i=Math.floor(f);return i<0||i+1>=D.y.length?0:mix(D.y[i],D.y[i+1],f-i)},wAt=(p,t)=>{const f=(t+100)/10,i=Math.floor(f);return !p||i<0||i+1>=p.w.length?(t<0?null:0):mix(p.w[i],p.w[i+1],f-i)};
+const T0=-190,T1=Math.min(490,Math.max(430,(A?A.ms:0)+190,(W?W.ms:0)+190));let pk=-120;for(let t=-190,b=-1e9;t<=-50;t+=4)if(yAt(t)>b){b=yAt(t);pk=t}
+// ---- the figure: a smooth body made of round parts, 17,000 points pushed onto its skin
+const V=(a,b,c)=>[a,b,c],parts=[];const cap=(a,b,r,s)=>parts.push([a,b,r,s]),ell=(c,r)=>parts.push([c,r]);
+ell(V(0,.86,.005),V(.082,.118,.098));cap(V(0,.76,-.01),V(0,.66,-.01),.046,.055);ell(V(0,.485,0),V(.188,.2,.112));ell(V(0,.25,0),V(.155,.22,.095));ell(V(0,.05,-.005),V(.166,.13,.104));
+for(const s of[-1,1]){cap(V(.05*s,.64,-.012),V(.2*s,.597,-.01),.05,.064);cap(V(.222*s,.575,-.01),V(.285*s,.31,-.02),.06,.046);cap(V(.285*s,.31,-.02),V(.345*s,.06,.03),.047,.029);cap(V(.35*s,.03,.035),V(.37*s,-.065,.05),.033,.022);cap(V(.082*s,.0,0),V(.1*s,-.44,.005),.094,.058);cap(V(.1*s,-.45,-.008),V(.108*s,-.87,-.02),.06,.032);cap(V(.108*s,-.93,-.02),V(.125*s,-.955,.1),.034,.026)}
+const len=a=>Math.hypot(a[0],a[1],a[2]),one=(p,q)=>{if(q.length===2){const c=q[0],r=q[1],x=(p[0]-c[0])/r[0],y=(p[1]-c[1])/r[1],z=(p[2]-c[2])/r[2],k=Math.hypot(x,y,z),j=Math.hypot(x/r[0],y/r[1],z/r[2]);return k<1e-4?-r[2]:k*(k-1)/j}
+ const[a,b,r,s]=q,ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],h=cl(((p[0]-a[0])*ux+(p[1]-a[1])*uy+(p[2]-a[2])*uz)/(ux*ux+uy*uy+uz*uz));return Math.hypot(p[0]-a[0]-ux*h,p[1]-a[1]-uy*h,p[2]-a[2]-uz*h)-mix(r,s,h)};
+const sdf=p=>{let d=1,K=.035;for(const q of parts){const e=one(p,q),h=Math.max(K-Math.abs(d-e),0)/K;d=Math.min(d,e)-h*h*K*.25}return d};
+const grad=p=>{const e=.004,d=sdf(p),n=[sdf([p[0]+e,p[1],p[2]])-d,sdf([p[0],p[1]+e,p[2]])-d,sdf([p[0],p[1],p[2]+e])-d],l=len(n)||1;return[d,n[0]/l,n[1]/l,n[2]/l]};
+// the drawn way: his left arm and left leg are on the right of the picture (the figure faces you)
+const wayW=[V(.045,.47,.03),V(.09,.6,.01),V(.215,.57,0),V(.285,.31,0),V(.34,.085,.03)],wayA=[V(.045,.47,.03),V(.035,.28,.03),V(.055,.1,.02),V(.088,-.05,.02),V(.1,-.44,.02),V(.107,-.83,0)];
+const measure=w=>{const L=[0];for(let i=1;i<w.length;i++)L.push(L[i-1]+len([0,1,2].map(k=>w[i][k]-w[i-1][k])));return{w,L,n:L[L.length-1]}},mW=measure(wayW),mA=measure(wayA);
+const near=(p,m)=>{let b=[9,0];for(let i=0;i+1<m.w.length;i++){const a=m.w[i],c=m.w[i+1],u=[c[0]-a[0],c[1]-a[1],c[2]-a[2]],l=len(u),h=cl(((p[0]-a[0])*u[0]+(p[1]-a[1])*u[1]+(p[2]-a[2])*u[2])/l/l),d=Math.hypot(p[0]-a[0]-u[0]*h,p[1]-a[1]-u[1]*h,p[2]-a[2]-u[2]*h);if(d<b[0])b=[d,(m.L[i]+l*h)/m.n]}return b};
+const alongAt=(m,f)=>{const s=cl(f)*m.n;let i=0;while(i+2<m.w.length&&m.L[i+1]<s)i++;const h=(s-m.L[i])/(m.L[i+1]-m.L[i]);return[0,1,2].map(k=>mix(m.w[i][k],m.w[i+1][k],h))};
+const skin=[],area=parts.map(q=>q.length===2?12.6*Math.pow((q[1][0]*q[1][1]+q[1][0]*q[1][2]+q[1][1]*q[1][2])/3,1):6.3*(q[2]+q[3])/2*(len([0,1,2].map(k=>q[1][k]-q[0][k]))+.03)),sum=area.reduce((a,b)=>a+b);
+parts.forEach((q,j)=>{const n=Math.round(17000*area[j]/sum);for(let i=0;i<n;i++){const z=2*R()-1,a=R()*6.283,r=Math.sqrt(1-z*z),v=[r*Math.cos(a),z,r*Math.sin(a)];let p;if(q.length===2)p=[0,1,2].map(k=>q[0][k]+v[k]*q[1][k]);else{const h=R(),w=mix(q[2],q[3],h);p=[0,1,2].map(k=>mix(q[0][k],q[1][k],h)+v[k]*w)}
+  let e=grad(p);if(e[0]<-.012)continue;for(let k=0;k<2;k++){p=[p[0]-e[1]*e[0],p[1]-e[2]*e[0],p[2]-e[3]*e[0]];e=grad(p)}
+  // when the drawn light passes this point, and how close to the way it lies
+  let t=9999,s=0,w=0;if(W){const[d,f]=near(p,mW);if(p[0]>.02&&f>.02){t=f*W.ms;s=Math.exp(-d*d/.0045)}}if(A){const[d,f]=near(p,mA);const k=Math.exp(-d*d/(p[1]<0?.012:.0035));if(p[0]>-.05&&k>s){t=f*A.ms;s=k;w=1}}
+  skin.push(...p,e[1],e[2],e[3],t,s,w,R())}});
+const body=Q.part(`layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec4 s;uniform mat4 m;uniform vec3 eye,ca,cb,ice;uniform float T,d,hit,rise;out vec3 v;void main(){vec3 q=p+n*(.004*sin(s.w*50.+T*.012));gl_Position=m*vec4(q,1.);vec3 e=normalize(eye-p);float f=dot(n,e),rim=pow(1.-abs(f),2.2),vis=smoothstep(-.05,.12,f);
+float on=step(s.x,9000.),a=T-s.x,front=exp(-a*a/420.),tail=a>0.?exp(-a/230.)*.42+.06:0.,near=s.y*on*(front*2.6+tail*1.7);float h=exp(-dot(p-vec3(.04,.5,.08),p-vec3(.04,.5,.08))/.016)*hit;
+vec3 c=mix(ca,cb,s.z);v=(ice*(.13+rim*1.9)*(.5+.6*s.w)+c*near*1.25+vec3(1.,.72,.42)*h*.55)*vis*smoothstep(0.,1.,rise*2.2-(1.-p.y)*.6);gl_PointSize=d*(1.25+.9*s.w*s.w+near*.8)*3.9/gl_Position.w;}`,
+`in vec3 v;out vec4 f;void main(){float r=length(gl_PointCoord-.5)*2.;f=vec4(v*exp(-r*r*3.)*(1.-smoothstep(.75,1.,r)),0.);}`,[[Q.buf(skin),[3,3,4]]],gl.POINTS,skin.length/10);
+// a dark solid just inside the skin would hide the far side; the shader already drops points that face away
+const heart=[];for(let i=0;i<1500;i++){const z=2*R()-1,a=R()*6.283,r=Math.cbrt(.1+.9*R())*.078,c=Math.sqrt(1-z*z);heart.push([.04+r*c*Math.cos(a),.485+z*r*1.1,.085+r*c*Math.sin(a)*.8,R(),z])}
+const flow=(m,n)=>{const o=[];for(let i=0;i<n;i++){const f=R(),p=alongAt(m,f),r=.034*Math.sqrt(R())*(1-f*.4),a=R()*6.283;o.push([p[0]+r*Math.cos(a),p[1]+r*Math.sin(a)*.4,p[2]+.02+r*Math.sin(a),f,R()])}return o},fW=W?flow(mW,900):[],fA=A?flow(mA,1300):[];
+const ring=(c,r,tilt)=>{const o=[];for(let i=0;i<=48;i++){const a=i/48*6.283;o.push([c[0]+r*Math.cos(a),c[1]+tilt*r*Math.cos(a),c[2]+r*Math.sin(a)])}return o},rW=ring(V(.338,.085,.025),.036,.28),rA=ring(V(.1075,-.82,-.018),.041,0);
+const lbs=$('#lbs'),mk=(n,c)=>{const e=document.createElement('div');e.className='lb';e.style.textAlign='left';e.innerHTML='<span></span><br><b></b>';e.firstChild.textContent=n;e.firstChild.style.color=c;lbs.append(e);return e};
+const lW=W&&mk('Wrist','#7FC0FF'),lA=A&&mk('Ankle','#FFA468');const rows=[['Heart','#FFE3BD'],W&&['Wrist','#7FC0FF'],A&&['Ankle','#FFA468']].filter(x=>x).map(([n,c])=>{const e=document.createElement('div');e.className='lb';e.textContent=n;e.style.color=c;lbs.append(e);return e});
+const tick=[0].concat(W?[W.ms]:[],A?[A.ms]:[]).map(v=>{const e=document.createElement('div');e.className='lb';e.textContent=v?String(v):'0 ms';e.style.color=v===0?'#A9B6C3':v===(W&&W.ms)?'#7FC0FF':'#FFA468';lbs.append(e);return e});
+if(W&&A&&Math.abs(W.ms-A.ms)<34)tick[W.ms<=A.ms?1:2].dataset.l=1;
+// time: played once, then it rests on the finished picture
+let T=still?T1:T0,play=!still,last=null,hold=0,seen='';const ag=$('#ag'),again=()=>{T=T0;play=true;hold=0};ag.onclick=again;
+const txt=(a,b,c)=>{const k=a+b+c;if(k===seen)return;seen=k;$('#n1').textContent=a;$('#u1').textContent=b;$('#s1').textContent=c};
+const words=()=>{if(T>=T1-1){txt(D.big===null?'?':String(D.big),D.unit,D.say)}
+ else{const t=Math.round(T/2)*2;txt((t<0?'-':'')+Math.abs(t),'ms',t<-30?(D.p&&Math.abs(t-pk)<50?'the upper chambers':'before the spike'):t<40?'the spike fires':W&&Math.abs(t-W.ms)<26&&!(A&&Math.abs(t-A.ms)<Math.abs(t-W.ms))?'the pulse is at the wrist':A&&Math.abs(t-A.ms)<26?'the pulse is at the ankle':'after the spike')}};
+const cv=$('#c');let dr=0;const PX=20,geo=()=>{const S=g.size(),n=rows.length,h=Math.min(178,S.h*.25),y0=S.h-h;return{S,n,h,y0,L:PX+48,R:S.w-PX,rh:(h-22)/(n+.55)}},scr=e=>{const o=geo(),r=cv.getBoundingClientRect();T=mix(T0,T1,cl((e.clientX-r.left-o.L)/(o.R-o.L)));play=false};
+cv.onpointerdown=e=>{const o=geo(),r=cv.getBoundingClientRect();if(e.clientY-r.top>o.y0-14){dr=1;cv.setPointerCapture(e.pointerId);scr(e)}else if(!play)again()};cv.onpointermove=e=>{if(dr)scr(e)};cv.onpointerup=cv.onpointercancel=()=>dr=0;
+cv.onkeydown=e=>{const k={ArrowLeft:-4,ArrowRight:4}[e.key];if(k){T=cl(T+k,T0,T1);play=false;e.preventDefault()}else if(e.key===' ')again()};
+MGX.fit($('#rg'),11);MGX.fit($('#ft'),11);let age=0;
+g.frame(t=>{const dt=last===null?0:Math.min(.25,t-last);last=t;age+=dt;if(play&&age>.7){T+=dt*1000/D.slow;if(T>=T1){T=T1;play=false}}ag.classList.toggle('on',!play&&!dr);words();
+ const o=geo(),S=o.S,rise=still?1:cl(age/1.1),bh=o.y0-74,big=bh/S.h,yaw=.30+(still?0:.16*Math.sin(t*.28)),dist=2.18/(2*Math.tan(15*Math.PI/180))/big,c={yaw,pitch:.05,dist,fov:30,x:26,y:74+bh/2-S.h/2,ty:-.035};const M=Q.mat(c),eye=[-Math.sin(yaw)*dist,.2,Math.cos(yaw)*dist];ag.style.top=(o.y0-58)+'px';
+ const hv=cl(Math.abs(yAt(T))/top),hit=Math.pow(hv,.7),done=!play&&T>=T1-1;
+ body(M,{eye,T:T,d:S.dpr*S.h*big/470*dist/3.9*1.12,hit:Math.max(hit,done?.12:0),rise,ca:cA,cb:cC,ice:ICE},'add');g.cam(c);
+ // the heart: a small sphere of light, as bright as the measured signal is big; the upper half answers to the small first wave
+ const up=T<-45&&T>-200,P=[];for(const h of heart){const u=D.p&&up?(h[4]>.05?1:.12):1,a=(.035+(up?1.5*cl(yAt(T)/top*3.2):1.1*hit*hit))*u*rise,c=D.p&&up?cU:cH;P.push(h[0],h[1],h[2],1+2.2*h[3]*h[3]*h[3]+hit*1.2,c[0],c[1],c[2],a*(.35+.65*h[3]))}
+ P.push(.04,.485,.09,40+70*hit,cH[0],cH[1],cH[2],.04+.24*hit*hit);
+ const run=(F,m,s,c)=>{for(const p of F){const a=T-p[3]*s,on=a<0?Math.exp(-a*a/200):Math.exp(-a/210)*.55+(done?.10:.05);if(on>.03)P.push(p[0],p[1],p[2],1.3+on*2.4*p[4]+.5,c[0],c[1],c[2],on*(.3+1.1*p[4]*p[4])*(T>0?1:0))}if(T>0&&T<s*1.04){const q=alongAt(m,T/s);P.push(q[0],q[1],q[2]+.03,13,1,1,1,1.1,q[0],q[1],q[2]+.03,46,c[0],c[1],c[2],.42)}};if(A)run(fA,mA,A.ms,cC);if(W)run(fW,mW,W.ms,cA);g.points(P);
+ const strap=(r,p,c)=>{const w=T>p.ms?wAt(p,T):0,b=T>=p.ms?.55+1.8*w:.4;g.line(r,{w:2.1,col:c.map(x=>x*.8+.12),a:b*rise,soft:.2});g.line(r,{w:9,col:c,a:.16*w*rise,soft:1});return w};if(W)strap(rW,W,cA);if(A)strap(rA,A,cC);
+ const put=(e,q,p)=>{const s=g.project(q);e.style.transform=`translate(${Math.min(S.w-64,s[0]+20)}px,${s[1]-17}px)`;e.lastChild.textContent=T>=p.ms-1?p.ms+' ms':'';e.style.opacity=T>=p.ms-1?1:.55};if(W)put(lW,V(.375,.085,.02),W);if(A)put(lA,V(.15,-.82,0),A);
+ // the measured curves on one clock
+ g.flat();const x=v=>mix(o.L,o.R,(v-T0)/(T1-T0)),hair=(v,y0,y1,c,a)=>g.line([[x(v),y0,0],[x(v),y1,0]],{w:.55,col:c,a,soft:.05}),bot=o.S.h-20;
+ const row=(k,f,c,hgt,e)=>{const y=o.y0+o.rh*(k===0?1.25:1.42+k)-4,full=[],lit=[];for(let v=T0;v<=T1;v+=2){const u=f(v);if(u===null)continue;const p=[x(v),y-u*hgt,0];full.push(p);if(v<=T)lit.push(p)}g.line(full,{w:.9,col:c,a:.20,soft:.1});if(lit.length>1){g.line(lit,{w:7,col:c,a:.07,soft:1});g.line(lit,{w:1.35,col:c.map(q=>q*.75+.2),a:1.15,soft:.15});g.points([...lit[lit.length-1],9,c[0]*.5+.5,c[1]*.5+.5,c[2]*.5+.5,play||dr?1.6:0])}e.style.transform=`translate(${PX}px,${y-14}px)`;return y};
+ hair(0,o.y0+2,bot,[.6,.7,.8],.22);const band=(p,y,c)=>{if(p.rn>1)g.tris([[x(p.rl),y+3],[x(p.rh),y+3],[x(p.rh),y-o.rh*.9],[x(p.rl),y+3],[x(p.rh),y-o.rh*.9],[x(p.rl),y-o.rh*.9]].flatMap(q=>[q[0],q[1],0,...c,.075]))};
+ let k=0;row(k,v=>yAt(v)/top,cH,o.rh*1.12,rows[k]);k++;if(W){const y=o.y0+o.rh*(1.42+k)-4;band(W,y,cA);hair(W.ms,y-o.rh*.9,bot,cA,T>=W.ms?.8:.2);row(k,v=>wAt(W,v),cA,o.rh*.8,rows[k]);k++}if(A){const y=o.y0+o.rh*(1.42+k)-4;band(A,y,cC);hair(A.ms,y-o.rh*.9,bot,cC,T>=A.ms?.8:.2);row(k,v=>wAt(A,v),cC,o.rh*.8,rows[k]);k++}
+ [0].concat(W?[W.ms]:[],A?[A.ms]:[]).forEach((v,i)=>{const e=tick[i],w=e.offsetWidth,l=W&&A&&Math.abs(W.ms-A.ms)<60?(v===0?.5:v===Math.min(W.ms,A.ms)&&i===(W.ms<=A.ms?1:2)?1.02:-.02):.5;e.style.transform=`translate(${x(v)-w*l}px,${bot+1}px)`})});
+});</script></body></html>

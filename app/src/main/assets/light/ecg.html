@@ -1,0 +1,101 @@
+<!DOCTYPE html><!-- FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) Beats in ranks; every number comes from window.MG (LightData) --><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ECG, beats in ranks</title><style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:#07090C}body{margin:0 auto;max-width:430px;background:#07090C;color:#F2F6FA;font-family:Outfit,system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+#s{position:relative;height:760px;height:clamp(560px,100vh,860px);overflow:hidden}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y}
+.l{position:absolute;pointer-events:none;white-space:nowrap;font-size:13px;line-height:18px;color:#93A0AD}
+.w{color:#F2F6FA}.e{color:#7CCBFF}
+header{position:absolute;left:20px;right:20px;top:14px;pointer-events:none}
+header p{margin:0;font-size:14px;line-height:20px;color:#93A0AD}
+h1{margin:3px 44px 0 0;font-size:27px;line-height:31px;font-weight:300;letter-spacing:-.2px}
+#i{position:absolute;right:14px;top:12px;width:44px;height:44px;border:0;background:none;padding:6px;cursor:pointer}
+#i span{display:block;width:32px;height:32px;border-radius:50%;border:1px solid #36414C;color:#C8D2DC;font:400 15px/30px Outfit}
+#i:focus-visible span,#x:focus-visible,#k:focus-visible{outline:2px solid #2FA8F0;outline-offset:2px}
+#k:focus:not(:focus-visible){outline:0}
+footer{position:absolute;left:20px;right:20px;bottom:14px;display:flex;justify-content:space-between;font-size:13px;line-height:18px;color:#7F8B97}
+footer b{font-weight:400;color:#F2F6FA}
+#m{position:fixed;inset:0;background:#000A;opacity:0;pointer-events:none;transition:opacity .25s;z-index:4}
+#h{position:fixed;left:0;right:0;bottom:0;max-width:430px;margin:auto;max-height:86svh;overflow:auto;background:#10151B;border-radius:24px 24px 0 0;padding:24px 20px 28px;transform:translateY(102%);visibility:hidden;transition:transform .32s cubic-bezier(.2,.8,.2,1),visibility .32s;z-index:5}
+.o #m{opacity:1;pointer-events:auto}.o #h{transform:none;visibility:visible}
+#h h2{margin:0 0 14px;font-size:22px;font-weight:300}#h dl{margin:0;display:grid;grid-template-columns:86px 1fr;gap:12px 14px;font-size:14px;line-height:20px}#h dt{color:#F2F6FA}#h dd{margin:0;color:#A9B5C0}
+#x{margin-top:20px;width:100%;height:48px;border:1px solid #36414C;border-radius:24px;background:none;color:#F2F6FA;font:400 15px Outfit}
+#no{display:none;position:absolute;top:45%;left:40px;right:40px;text-align:center;color:#A9B5C0}
+@media(prefers-reduced-motion:reduce){#h,#m{transition:none}}
+
+#n{position:absolute;left:20px;top:92px;pointer-events:none}#n b{display:block;font-size:76px;line-height:74px;font-weight:200;letter-spacing:-3px;margin-left:-4px}#n span{font-size:14px;color:#93A0AD;text-shadow:0 0 5px #07090C,0 0 9px #07090C,0 0 3px #07090C}
+#r{position:absolute;left:20px;right:20px;bottom:112px;display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;pointer-events:none;font-size:14px;line-height:20px;color:#93A0AD}#r b{font-size:24px;font-weight:300;color:#F2F6FA}#r span:last-child{text-align:right}#r.q b,#r.q span:last-child{color:#7CCBFF}
+#k{position:absolute;left:0;right:0;bottom:38px;height:72px;touch-action:none;cursor:ew-resize}
+</style></head><body><div id="s"><canvas id="c" aria-label="Your heartbeats as rows in depth. A row that ends early is an early beat."></canvas>
+<header id="hd"><p id="tt"></p><h1 id="h1"></h1></header>
+<div id="n"><b id="hr"></b><span id="hu"></span><br><span id="wd" style="color:#C8D2DC"></span></div>
+<button id="i" aria-label="What this shows"><span>i</span></button>
+<div class="l e" id="l1"></div><div class="l e" id="l2"></div><div class="l" id="lu"></div><div class="l" id="t0">0</div><div class="l" id="t1">0.5</div><div class="l" id="t2">1 s</div>
+<div id="r"><span id="r1"></span><b id="r2"></b><span id="r3"></span></div>
+<div id="k" role="slider" tabindex="0" aria-label="Gap between beats" aria-valuemin="1" aria-valuemax="1"></div>
+<footer><b>Not an all-clear</b><span id="ft"></span></footer><div id="no">This phone could not draw it.</div></div>
+<div id="m"></div><div id="h" role="dialog" aria-label="What this shows"><h2>What this shows</h2><dl id="dl"></dl><button id="x">Close</button></div>
+<!--MG--><script src="x.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{
+// data: uv = the strip (8 ms a sample, null = no signal), rows = the reading's own beat gaps [start ms, gap ms, checked early 0/1, how much sooner ms, R uV at the start, R uV at the end]
+const E=MG,$=q=>document.getElementById(q);$('tt').textContent=MG.title;$('h1').textContent=MG.head;$('hr').textContent=MG.hr;$('hu').textContent=MG.hrU;$('wd').textContent=MG.word;$('ft').textContent=MG.foot;MGX.sheet($('dl'));$('lu').textContent='middle gap '+(MG.mid/1000).toFixed(2)+' s';
+const sh=v=>{document.body.classList.toggle('o',v);(v?$('x'):$('i')).focus({preventScroll:true})};$('i').onclick=()=>sh(1);$('x').onclick=$('m').onclick=()=>sh(0);addEventListener('keydown',e=>e.key=='Escape'&&sh(0));
+const num=(k,d)=>d;
+const g=Glow($('c'),{bloom:num('bl',.55),exposure:1.05,maxDpr:2,bg:[.0021,.0028,.0038]});if(!g){$('no').style.display='block'}else{
+const RM=matchMedia('(prefers-reduced-motion:reduce)').matches,EV=E.rows,N=EV.length,R=EV.map(r=>r[0]),G=EV.map(r=>r[1]),U=MG.mid,TOP=Math.max(...EV.map(r=>Math.max(r[4],r[5])),200),early=i=>EV[i][2]===1,EAR=[...EV.keys()].filter(early),MAXG=Math.max(...G),
+ STEP=Math.max(1,Math.ceil((N-EAR.length)/108)),VIS=[...EV.keys()].filter(i=>early(i)||i%STEP===0||i===N-1),RK={};VIS.forEach((i,k)=>RK[i]=k);const VN=VIS.length;   // a long reading: every STEP-th line, the early ones always
+const SX=1.9*Math.min(1,1150/Math.max(U*1.12,MAXG*.92)),MID=460*Math.max(1,U/970),SY=.92*Math.min(2.6,860/TOP),DZ=Math.min(.14,6.5/Math.max(1,VN-1)),B0=-.16,X=t=>(t-MID)/1000*SX,Y=v=>v/1000*SY,Zk=k=>(k-VN+1)*DZ,Z=i=>Zk(RK[i]===undefined?VIS.findIndex(j=>j>=i):RK[i]),UV=k=>{const v=E.uv[k];return v==null?null:v};
+
+// rows: true samples, thinned only where the straight line stays within 7 uV
+const rows=G.map((d,i)=>{if(RK[i]===undefined&&N>400)return[[0,EV[i][4]],[d,EV[i][5]]];let q=[];const r=R[i];for(let k=Math.ceil((r-170)/8);k*8<r+d+64;k++)if(k>=0&&k<E.uv.length&&UV(k)!=null){const t=k*8-r;if(Math.abs(t)>4&&Math.abs(t-d)>4)q.push([t,E.uv[k]])}q.push([0,EV[i][4]],[d,EV[i][5]]);q.sort((a,b)=>a[0]-b[0]);
+ const keep=new Set([0,q.length-1]),go=(a,b)=>{let m=0,w=-1;for(let j=a+1;j<b;j++){const e=Math.abs(q[j][1]-(q[a][1]+(q[b][1]-q[a][1])*(q[j][0]-q[a][0])/(q[b][0]-q[a][0])));if(e>m){m=e;w=j}}if(m>7){keep.add(w);go(a,w);go(w,b)}};go(0,q.length-1);return q.filter((_,j)=>keep.has(j))});
+const num1=num('b0',.2),GOLD=Glow.hex('#F2B35B'),BLUE=Glow.hex('#4DB8FF'),WH=[.8,.86,.92],fade=(t,d)=>Math.min(1,(t+170)/110,(d+64-t)/50);
+let yaw=-.25,pitch=.50,vy=0,sel=num('sel',-1),pull=sel>=0?1:0,ps=sel,strip=false,t0=null,last=0,play=R[Math.max(0,(EAR.length?EAR[0]:N-1)-1)]-500;
+const RE=Math.max(1100,Math.ceil(U/100)*100+100);let lw=112;document.fonts.ready.then(()=>lw=$('lu').offsetWidth);
+const camera=()=>{const{w,h}=g.size();g.cam({yaw,pitch,dist:13.2*Math.max(1,(h/w)/2.03)*Math.max(.8,Math.min(1,VN*DZ/6.5+.25)),fov:num('fov',28),x:num('x',1),y:36-Math.max(0,800-h)*.14-62*pull,ty:num('ty',.1),tz:-2.0*Math.max(.35,Math.min(1,VN*DZ/6.5))})};
+const place=(el,p,dx,dy)=>{const[a,b]=g.project(p);el.style.transform=`translate(${(a+dx).toFixed(1)}px,${(b+dy).toFixed(1)}px)`};
+for(const e of document.querySelectorAll('.l')){e.style.left=0;e.style.top=0}
+const EL=EAR.length>6?[]:EAR.slice().sort((a,b)=>EV[b][3]-EV[a][3]).slice(0,2).sort((a,b)=>b-a);EL.forEach((i,k)=>$(k?'l2':'l1').textContent=(EV[i][3]/1000).toFixed(2)+' s early');
+const say=i=>{const d=G[i],q=early(i),df=q?EV[i][3]/1000:(U-d)/1000;$('r').className=q?'q':'';$('r1').textContent='Gap '+(i+1)+' of '+N;$('r2').textContent=(d/1000).toFixed(2)+' s';$('r3').textContent=q?df.toFixed(2)+' s early':Math.abs(df)<.05?'near the middle':Math.abs(df).toFixed(2)+(df>0?' s shorter':' s longer');$('k').setAttribute('aria-valuenow',i+1);$('k').setAttribute('aria-valuetext',`Gap ${i+1}, ${(d/1000).toFixed(2)} seconds`)};
+function row(i,pt,cl,z,y0,k,a,li,head){const q=rows[i],d=G[i],c=early(i)?BLUE:GOLD;
+ for(const[t,v]of q){let l=a*fade(t,d);if(head!==null){const u=head-t;l*=u>=0?1+1.5*Math.exp(-u/160):1}l*=num1+1.5*Math.pow(Math.max(0,v+20)/(TOP*1.05),.85);pt.push([X(t),y0+Y(v)*k,z]);cl.push([c[0],c[1],c[2],l])}pt.push(null);cl.push([0,0,0,0]);
+ if(li){const s=early(i)?[.004,.017,.034]:[.013,.0072,.0024],m=Math.min(1,a);for(let j=0;j<q.length-1;j++){const[x1,v1]=q[j],[x2,v2]=q[j+1],a1=X(x1),a2=X(x2),b1=y0+Y(v1)*k,b2=y0+Y(v2)*k,zz=z-.004,D=[.0021,.0028,.0038],T=[s[0]*m+D[0],s[1]*m+D[1],s[2]*m+D[2]],bs=y0+B0;
+  li.push(a1,b1,zz,...T,1,a2,b2,zz,...T,1,a1,bs,zz,...D,1,a2,b2,zz,...T,1,a2,bs,zz,...D,1,a1,bs,zz,...D,1)}}}
+const BK={};const f=now=>{if(t0===null){t0=now;last=now}const dt=Math.min(.1,now-last);last=now;const el=RM||0?9:now-t0;
+ if(!RM&&sel<0&&el>1.1)play+=dt*1000;if(play>R[N-1]+G[N-1])play=R[0];
+ yaw+=vy*dt;vy*=Math.exp(-dt*4);const sway=RM?0:Math.sin(now*.22)*.035;
+ pull+=((sel>=0?1:0)-pull)*(RM?1:1-Math.exp(-dt*9));if(sel>=0)ps=sel;
+ let pi=0;while(pi<N-1&&R[pi+1]<=play)pi++;const cur=sel>=0?sel:pi;if(f.c!==cur){f.c=cur;say(cur)}
+ const Y0=yaw;yaw=Y0+sway;camera();yaw=Y0;
+ const anim=el<1.3||(pull>.004&&pull<.996),key=anim?NaN:(sel>=0?'s'+ps:'a');
+ const make=(only,li,pts)=>{const pt=[],cl=[];for(const i of VIS){if(only>=0&&i!==only)continue;const n=RK[i],rise=Math.min(1,Math.max(0,(el-(n/VN)*.7)/.5)),k=rise*rise*(3-2*rise),near=VN>1?n/(VN-1):1,a=(.16+.84*Math.pow(near,1.7))*(early(i)?1.9:1)*(sel>=0?1-.45*pull:1)*k;
+  if(i===ps&&pull>.02)continue;
+  row(i,pt,cl,Z(i),0,k,a,li,only>=0?play-R[i]:null);
+  if(pts&&k>.5){const q=early(i),c=q?BLUE:GOLD;pts.push(X(G[i]),Y(EV[i][5])*k,Z(i)+.004,q?9:3.2,c[0],c[1],c[2],(q?2.6:1.3)*(.3+.7*near)*(sel>=0?1-.4*pull:1))}}return[pt,cl]};
+ if(anim||key!==f.key){f.li=[];f.pts=[];f.pc=make(-1,f.li,f.pts);f.key=anim?'':key;f.ver=(f.ver||0)+1}
+ g.tris(f.li,{add:false});g.line(f.pc[0],{w:num('lw',1.15),cols:f.pc[1],soft:.12,bake:BK,ver:f.ver});g.points(f.pts);
+ if(sel<0&&RK[pi]!==undefined&&el>1.1){const o=make(pi,null,null);if(o[0].length>1)g.line(o[0],{w:1.25,cols:o[1],soft:.14})}
+ // usual gap rail with a tick every 10 beats, and the time missing before each early beat
+ const top=Y(TOP*1.1),rl=[],rc=[];for(let j=0;j<=20;j++){rl.push([X(U),top,Zk(0)*(1-j/20)]);const n=j/20;rc.push([...WH,.12+.5*n*n])}g.line(rl,{w:1.1,cols:rc,soft:0});
+ for(let k=VN-1;k>=0;k-=10)g.line([[X(U)-.02,top,Zk(k)],[X(U)+.02,top,Zk(k)]],{w:1,col:WH,a:.1+.5*k/VN,soft:0});
+ for(const i of EAR.slice(0,40))if(!(i===ps&&pull>.5)){const h=Y(EV[i][5]);g.line([[X(G[i]),h,Z(i)+.01],[X(G[i]+EV[i][3]),h,Z(i)+.01]],{w:1.3,col:BLUE,a:1.1,soft:0})}
+ // front ruler: 0.1 s ticks; upright 1 mV
+ const zf=Zk(VN-1)+.02+.12*pull,by=B0-.012-.84*pull;g.line([[X(-170),by,zf],[X(RE),by,zf]],{w:1,col:WH,a:.32,soft:0});for(let t=-100;t<=RE;t+=100){const L=t%500?.035:.075;g.line([[X(t),by,zf],[X(t),by-L,zf]],{w:1,col:WH,a:t%500?.32:.75,soft:0})}
+ const xm=X(-215),yo=-.86*pull,up1=Math.min(g.project([xm-.06,yo,zf])[0],g.project([xm-.06,yo+Y(1000),zf])[0])>8;if(up1)g.line([[xm,yo,zf],[xm,yo+Y(1000),zf]],{w:1,col:WH,a:.42,soft:0});if(up1)for(let v=0;v<=1000;v+=100){const L=v%500?.022:.05;g.line([[xm,yo+Y(v),zf],[xm-L,yo+Y(v),zf]],{w:1,col:WH,a:v%500?.32:.7,soft:0})}
+ if(ps>=0&&pull>.02){const e=pull*pull*(3-2*pull),z=Z(ps)*(1-e)+e*.12,y=-.86*e+Math.sin(e*Math.PI)*.5,p2=[],c2=[],l2=[];row(ps,p2,c2,z,y,1,1.9,l2,null);g.tris(l2,{add:false});g.line(p2,{w:1.9,cols:c2,soft:.15})}
+ {const a=g.project([X(U),top+.36,Zk(0)]);const lt=$("hd").offsetTop+$("hd").offsetHeight+2,lo=a[1]-22<lt;$('lu').style.transform=`translate(${lo?a[0]-lw-9:Math.min(g.size().w-20-lw,a[0]-lw/2)}px,${Math.max(a[1]-22,lt)}px)`;$('lu').style.opacity=Math.max(0,1-2*pull)*(a[0]>150+$('n').offsetWidth*.4&&lt<a[1]+16?1:0)}g.line([[X(U),top+.05,Zk(0)],[X(U),top+.36,Zk(0)]],{w:1,col:WH,a:.45,soft:0});
+ {const o=Math.max(0,Math.min(1,el*2-1.6))*Math.max(0,1-2*pull);let la=null;EL.forEach((i,k)=>{const a=g.project([X(G[i]),Y(EV[i][5]),Z(i)]),e=$(k?'l2':'l1'),wd=e.offsetWidth,x=Math.max(8,Math.min(g.size().w-wd-8,a[0]-(k?46:24))),y=a[1]-27,hit=la&&Math.abs(la[1]-y)<17&&x<la[0]+la[2]+6&&x+wd+6>la[0];e.style.opacity=hit?0:o;e.style.transform=`translate(${x}px,${y}px)`;if(!hit)la=[x,y,wd]})}
+ for(const[q,t]of[['t0',0],['t1',500],['t2',1000]]){const a=g.project([X(t),by-.075,zf]);$(q).style.transform=`translate(${a[0]-(t==0?4:9)}px,${a[1]+3}px)`;$(q).style.opacity=a[1]+18>$('r').offsetTop?0:1;}
+ // strip: all 105 gaps from zero
+ g.flat();const{w,h}=g.size(),x0=20,bw=(w-40)/N,yb=h-46,H=50/Math.max(MAXG,U*1.05);const bx=i=>x0+(i+.5)*bw,p3=[],c3=[],cap=[];for(let i=0;i<N;i++){const on=i===cur,c=early(i)?BLUE:on?[1,.9,.7]:GOLD;const a=on?2:early(i)?1.6:N>200?.12:.2;p3.push([bx(i),yb],[bx(i),yb-G[i]*H],null);c3.push([...c,a*.25],[...c,a*.7],[0,0,0,0]);if(!on&&(N<=200||early(i)))cap.push(bx(i),yb-G[i]*H,0,early(i)?6:3.6,...c,early(i)?2.2:1)}
+ g.line(p3,{w:1.2,cols:c3,soft:0});g.line([[x0,yb-U*H],[w-x0,yb-U*H]],{w:.8,col:WH,a:.3,soft:0});g.line([[x0,yb+4],[w-x0,yb+4]],{w:.8,col:WH,a:.14,soft:0});
+ g.points(cap);g.points([bx(cur),yb-G[cur]*H,0,9,1,1,1,1.6])};
+f.c=-1;if(RM&&sel<0&&EAR.length){play=R[EAR[0]]+430}
+if(RM){let q=0;const kick=()=>{q||(q=requestAnimationFrame(()=>{q=0;g.once(f);if(Math.abs((sel>=0?1:0)-pull)>.01)kick()}))};window.kick=kick;g.once(f);addEventListener('resize',kick);document.fonts.ready.then(kick)}else{window.kick=()=>{};g.frame(f)}
+const c=$('c');let d=null;c.onpointerdown=e=>{d=[e.clientX,yaw,e.clientX,performance.now(),e.clientY,0];vy=0;c.setPointerCapture(e.pointerId)};
+c.onpointermove=e=>{if(!d)return;const n=performance.now(),dy=e.clientX-d[2];yaw=Math.max(-1.15,Math.min(1.0,d[1]+(e.clientX-d[0])*.006));d[5]=dy*.006/Math.max(.008,(n-d[3])/1000);d[2]=e.clientX;d[3]=n;kick()};
+const up=e=>{if(!d)return;if(!RM&&Math.abs(e.clientX-d[0])>6)vy=Math.max(-1.5,Math.min(1.5,d[5]));else if(e.type=='pointerup'&&Math.hypot(e.clientX-d[0],e.clientY-d[4])<6){if(sel>=0)sel=-1;else{camera();const b=c.getBoundingClientRect(),mx=e.clientX-b.left,my=e.clientY-b.top;let m=26,w=-1;for(const i of VIS)for(const[t,v]of rows[i]){const q=g.project([X(t),Y(v),Z(i)]),l=Math.hypot(q[0]-mx,q[1]-my)-(early(i)?8:0);if(l<=m){m=l;w=i}}sel=w}kick()}d=null};c.onpointerup=up;c.onpointercancel=up;
+const k=$('k');let kd=0;const pick=e=>{const b=k.getBoundingClientRect();let i=Math.max(0,Math.min(N-1,Math.floor((e.clientX-b.left-20)/((b.width-40)/N))));if(!early(i))for(const q of EAR)if(Math.abs(i-q)<=Math.max(1,N/110)){i=q;break}sel=i;kick()};k.onpointerdown=e=>{kd=1;k.setPointerCapture(e.pointerId);pick(e)};k.onpointermove=e=>kd&&pick(e);k.onpointerup=k.onpointercancel=()=>kd=0;
+k.onkeydown=e=>{const s={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[e.key];if(s){sel=Math.max(0,Math.min(N-1,(sel<0?f.c:sel)+s));kick();e.preventDefault()}};
+// the header can be one or two lines: the number sits under it
+const hn=()=>{const h=$('h1');let z=27;while(h.offsetHeight>z*2.4&&z>20){z--;h.style.fontSize=z+'px';h.style.lineHeight=z*1.16+'px'}$('n').style.top=$('hd').offsetTop+$('hd').offsetHeight+4+'px'};$('k').setAttribute('aria-valuemax',N);hn();document.fonts.ready.then(hn);if(!EL.length)$('l1').style.display='none';if(EL.length<2)$('l2').style.display='none';window.__pick=i=>{sel=i;kick()}}
+});</script></body></html>
