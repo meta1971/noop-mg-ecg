@@ -1,7 +1,9 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.146.1 (19 Dec 2026): (VERSION) NEW. The guards of build 0.146.1 (versionCode 271): (1) un1461 unit cases; (2) every file 0.146.1 touches, main and test, with the 0.146.1 lines out
+// FILE VERSION 0.153.0 (24 Dec 2026): (VERSION) the version checks read 0.153.0 / 279, renewed on purpose; un1520 takes the 0.153.0 edits out first.
 // FILE VERSION 0.151.0 (23 Dec 2026): (VERSION) the version checks read 0.151.0 / 276, renewed on purpose; un151 takes the 0.151.0 edits out first.
+// FILE VERSION 0.151.1 (23 Dec 2026): (VERSION) the version checks read 0.151.1 / 277, renewed on purpose; un1511 takes the 0.151.1 edits out first.
 //   (UpdateCheckTest.un1461) = git c9470fc byte for byte (SHA-256); (3) FILE VERSION 0.146.1 headers on the touched and new files; (4) the 0.146.1 lines send nothing to the strap and write no table;
 //   AfeWatch has no Android import; (5) files that must stay untouched, no INTERNET; (6) NO62: SendGate refuses 62, the window probes that read 62 are off; AFE_WATCH is a key-line token;
 //   (7) the version 0.146.1 / 271 and its history line above 0.146.0's. Synthetic data only.
@@ -99,7 +101,9 @@ public final class Build1461Test {
         // was: T.ok("version 0.148.0, code 273, four names", bg.contains("versionCode 273") && bg.contains("'0.148.0-pro'") && bg.contains("'0.148.0-pro-B'") && bg.contains("'0.148.0-pro-C'") && bg.contains("'0.148.0-pro-H'"));      // 0.148.0 VERSION: renewed on purpose (0.148.0 / 273)      // 0.149.0 VERSION (was)
         // was: T.ok("version 0.149.0, code 274, four names", bg.contains("versionCode 274") && bg.contains("'0.149.0-pro'") && bg.contains("'0.149.0-pro-B'") && bg.contains("'0.149.0-pro-C'") && bg.contains("'0.149.0-pro-H'"));      // 0.149.0 VERSION: renewed on purpose (0.149.0 / 274)      // 0.150.0 VERSION (was)
         // was: T.ok("version 0.150.0, code 275, four names", bg.contains("versionCode 275") && bg.contains("'0.150.0-pro'") && bg.contains("'0.150.0-pro-B'") && bg.contains("'0.150.0-pro-C'") && bg.contains("'0.150.0-pro-H'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION (was)
-        T.ok("version 0.151.0, code 276, four names", bg.contains("versionCode 276") && bg.contains("'0.151.0-pro'") && bg.contains("'0.151.0-pro-B'") && bg.contains("'0.151.0-pro-C'") && bg.contains("'0.151.0-pro-H'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION: renewed on purpose
+        // was: T.ok("version 0.151.0, code 276, four names", bg.contains("versionCode 276") && bg.contains("'0.151.0-pro'") && bg.contains("'0.151.0-pro-B'") && bg.contains("'0.151.0-pro-C'") && bg.contains("'0.151.0-pro-H'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION: renewed on purpose      // 0.151.1 VERSION (was)
+        // was: T.ok("version 0.151.1, code 277, four names", bg.contains("versionCode 277") && bg.contains("'0.151.1-pro'") && bg.contains("'0.151.1-pro-B'") && bg.contains("'0.151.1-pro-C'") && bg.contains("'0.151.1-pro-H'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION: renewed on purpose      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION (was)
+        T.ok("version 0.153.0, code 279, four names", bg.contains("versionCode 279") && bg.contains("'0.153.0-pro'") && bg.contains("'0.153.0-pro-B'") && bg.contains("'0.153.0-pro-C'") && bg.contains("'0.153.0-pro-H'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION: renewed on purpose      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION: renewed on purpose
         T.ok("history: the 0.146.1 line first, the 0.146.0 line under it", bg.indexOf("\n// 0.146.1 (versionCode 271): ") > 0 && bg.indexOf("// 0.146.1 (versionCode 271): ") < bg.indexOf("// 0.146.0 (versionCode 270): "));
         T.ok("build.gradle: no versionCode 270 left in defaultConfig", !bg.contains("targetSdk 34; versionCode 270"));
         System.exit(T.done());

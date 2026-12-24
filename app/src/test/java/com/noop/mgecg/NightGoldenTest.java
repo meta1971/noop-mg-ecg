@@ -7,6 +7,7 @@ package com.noop.mgecg;
 
 // FILE VERSION 0.149.0 (21 Dec 2026): (O, R) renewed on purpose: night_golden.txt + GOLDEN_SHA with the two onset-frame fields of SleepNight.Night (firstSleepFrameTs, onsetCreditS) and rule.NIGHT_RULE 17 / rule.REST_RULE 7; no other line moves.      // (after the 0.147.0 header block: Build147Test checks the file starts with it)
 // FILE VERSION 0.150.0 (22 Dec 2026): (M1) renewed on purpose: night_golden.txt + GOLDEN_SHA with rule.NIGHT_RULE 18 / rule.REST_RULE 8; no other line moves (M1 moves no stage of the synthetic nights).
+// FILE VERSION 0.151.1 (23 Dec 2026): (TRUTH) renewed on purpose: night_golden.txt + GOLDEN_SHA with the shown skin range from 90 min after bed; no other value moves.
 import java.io.File;
 import java.io.PrintWriter;
 import java.lang.reflect.Field;
@@ -35,9 +36,32 @@ public final class NightGoldenTest {
     static final String FILE = "app/src/test/java/com/noop/mgecg/night_golden.txt";
     /** SHA-256 of night_golden.txt as written by the 166f58f classes (0.146.1, night rule 16). Renew only together with the file, on purpose. */
     // was: static final String GOLDEN_SHA = "2bdd67827b16f7fac23d4f729e13a7888c3f7e1804787a1d5e6c6b192ca13e95";      // 0.149.0 O (was)
-    static final String GOLDEN_SHA = "6d83874f26d85c75d00ae5be385953f8b3d5bdd5e2419fc6cb27deeecf5b6b39";      // 0.150.0 M1: renewed on purpose (night rule 18): line 1 rule.NIGHT_RULE 17 -> 18 and line 2 rule.REST_RULE 7 -> 8; every other line the same (the synthetic nights' fixed stager gives no sleep-start credit, so M1 moves no stage)
+    // was: static final String GOLDEN_SHA = "6d83874f26d85c75d00ae5be385953f8b3d5bdd5e2419fc6cb27deeecf5b6b39";      // 0.150.0 M1: renewed on purpose (night rule 18): line 1 rule.NIGHT_RULE 17 -> 18 and line 2 rule.REST_RULE 7 -> 8; every other line the same (the synthetic nights' fixed stager gives no sleep-start credit, so M1 moves no stage)      // 0.151.1 TRUTH (was)
+    static final String GOLDEN_SHA = "e048c3eeb18690dec4cf5d14596ee088c6a097dbfa7da2e7a6b2e1e192a4c109";      // 0.151.1 TRUTH: renewed on purpose: only skinMin / skinMax (counted from 90 min after bed, shown only, never stored) and the skin range in describe(); every other line the same, the skin median too; no night rule bump
     // was: static final String GOLDEN_SHA = "44bf816be4280a63a91df470be95eb242a6ac7678b7bda32fe352ec3779fc8d6";      // 0.149.0 O, R: renewed on purpose (night rule 17): line 1 rule.NIGHT_RULE 16 -> 17 and line 2 rule.REST_RULE 6 -> 7 (R) and two new keys per dump, firstSleepFrameTs and onsetCreditS (O: 0 in the frame dumps; in the p60 dumps the frame's first sleep and 0, as the fixed synthetic stager has no posteriors); every other line the same      // 0.150.0 M1 (was)
 
+    // 0.151.1 TRUTH begin
+    /** The lines of night_golden.txt that 0.151.1 moved: {line starts with, text now, text before}: the highest skin temperature shown (from 90 min after bed) and the skin range in describe(). */
+    static final String[][] MOVED_1511 = {
+        { "N1.frame.skinMax = ", "34.47", "34.56" },
+        { "N1.frame.describe = ", " C asleep after the warm-up (7 min) (33.8-34.5 from 90 min after bed", " C asleep after the warm-up (7 min) (33.8-34.6" },
+        { "N1.p60.skinMax = ", "34.47", "34.56" },
+        { "N1.p60.describe = ", " C asleep after the warm-up (7 min) (33.8-34.5 from 90 min after bed", " C asleep after the warm-up (7 min) (33.8-34.6" },
+        { "N2.frame.describe = ", " C asleep after the warm-up (45 min) (34.0-34.6 from 90 min after bed", " C asleep after the warm-up (45 min) (34.0-34.6" },
+        { "N2.p60.describe = ", " C asleep after the warm-up (45 min) (34.0-34.6 from 90 min after bed", " C asleep after the warm-up (45 min) (34.0-34.6" },
+        { "N3.frame.describe = ", " C asleep after the warm-up", " C asleep after the warm-up (n/a-n/a)" },
+        { "N4.frame.skinMax = ", "34.56", "34.57" },
+        { "N4.frame.describe = ", " C asleep after the warm-up (7 min) (33.8-34.6 from 90 min after bed", " C asleep after the warm-up (7 min) (33.8-34.6" },
+        { "N4.p60.skinMax = ", "34.56", "34.57" },
+        { "N4.p60.describe = ", " C asleep after the warm-up (7 min) (33.8-34.6 from 90 min after bed", " C asleep after the warm-up (7 min) (33.8-34.6" },
+    };
+    /** night_golden.txt as it was before 0.151.1: every moved line put back; a line that does not hold its new text exactly once throws. The older builds' pins read the file through this. */
+    static String before1511(String t) {
+        String[] ls = t.split("\n", -1);
+        for (String[] m : MOVED_1511) { int n = 0; for (int i = 0; i < ls.length; i++) if (ls[i].startsWith(m[0])) { int k = ls[i].indexOf(m[1]); if (k < 0 || ls[i].indexOf(m[1], k + 1) >= 0) throw new IllegalStateException(m[0]); ls[i] = ls[i].substring(0, k) + m[2] + ls[i].substring(k + m[1].length()); n++; } if (n != 1) throw new IllegalStateException(m[0] + n); }
+        return String.join("\n", ls);
+    }
+    // 0.151.1 TRUTH end
     static final long NAN_BITS = 0x7FC00000L;
 
     // ------------------------------------------------------------------ one second's record

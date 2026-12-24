@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) AlertWatch.java is pinned with its 0.151.1 lines out.
 // FILE VERSION 0.144.0 (17 Dec 2026): (RULE16) pins renewed on purpose: DayLog.NIGHT_RULE 16, RhythmData.REST_RULE 6; RhythmData is read through UpdateCheckTest.un144 first (its 0.144.0 lines out), so the 0.137.0 SHA pin stands. No other check changed.
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) sources() takes the REVIEWFIX lines out of SleepNight.java first (NightBreathFuseTest.unrf; review 141 N3 changed one line there), so every 0.137.0 hash stands. No pin changed.
 // FILE VERSION 0.141.0 (16 Dec 2026): pin renewed on purpose for 0.141.0 BREATHV2: DayLog.NIGHT_RULE 15; the source checks take the BREATHV2 lines out first (NightBreathFuseTest.unv2), so every 0.137.0 hash stands. Nothing else changed.
@@ -556,7 +557,8 @@ public final class SleepNightSplitTest {
         T.eq("RhythmData.REST_RULE 8 (0.150.0 M1: renewed on purpose, bumped with night rule 18; was 7)", 8, RhythmData.REST_RULE);      // 0.150.0 M1: renewed on purpose: night rule 18 / rest rule 8 (0.150.0: M1 the sleep-start credit shown as light, N the placement in the stager cache key)
         // was: T.eq("RhythmData.REST_RULE 7 (0.149.0 R: renewed on purpose, bumped with night rule 17; was 6)", 7, RhythmData.REST_RULE);      // 0.149.0 R: renewed on purpose: rest rule 7 with night rule 17 (coordinator's decision)      // 0.150.0 M1 (was)
         String aw = T.text(SRC + "AlertWatch.java"), dl = T.text(SRC + "DayLog.java"), rd = T.text(SRC + "RhythmData.java");
-        T.eq("AlertWatch.java byte-identical to 0.137.0 (its refresh on a new rule unchanged)", ALERTWATCH_0137, sha(T.text(SRC + "AlertWatch.java")));
+        // was: T.eq("AlertWatch.java byte-identical to 0.137.0 (its refresh on a new rule unchanged)", ALERTWATCH_0137, sha(T.text(SRC + "AlertWatch.java")));      // 0.151.1 DATAFIX (was)
+        T.eq("AlertWatch.java byte-identical to 0.137.0 (its refresh on a new rule unchanged)", ALERTWATCH_0137, sha(UpdateCheckTest.un1511(T.text(SRC + "AlertWatch.java"))));      // 0.151.1 DATAFIX: renewed on purpose, AlertWatch reads the newest record (RestScan)
         T.ok("AlertWatch refreshes the kept nights when nc_rule != DayLog.NIGHT_RULE", aw.contains("p.getInt(\"nc_rule\", 0) == DayLog.NIGHT_RULE) return;") && aw.contains(".putInt(\"nc_rule\", DayLog.NIGHT_RULE).apply();"));
         T.ok("DayLog rebuilds night_stats once on a higher rule (line unchanged)", dl.contains("if (mp.getInt(\"night_rule\", 0) < NIGHT_RULE) { d.execSQL(\"DELETE FROM night_stats\"); mp.edit().putInt(\"night_rule\", NIGHT_RULE).apply(); }"));
         T.ok("RhythmData keys the cached rest nights by REST_RULE (line unchanged)", rd.contains("String key = REST_RULE + \"_\" + cc[0] + \"_\" + cc[1];"));

@@ -386,7 +386,8 @@ public final class H10AccTest {
         List<String> users = new ArrayList<>();
         File[] fs = dir.listFiles(); Arrays.sort(fs);
         for (File f : fs) if (f.getName().endsWith(".java") && !f.getName().equals("H10Acc.java") && NoDeleteGuardTest.codeOf(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)).contains("H10Acc.")) users.add(f.getName());
-        T.eq("only the H10 recorder uses H10Acc", Arrays.asList("DayLogActivity.java"), users);
+        // was: T.eq("only the H10 recorder uses H10Acc", Arrays.asList("DayLogActivity.java"), users);      // 0.153.0 BODYCORE (was)
+        T.eq("only the H10 recorder and the live body (parse only) use H10Acc", Arrays.asList("ActionLearner.java", "BodyChest.java", "DayLogActivity.java"), users);      // 0.153.0 BODYCORE: renewed on purpose: the live body reads the frames, it sends nothing; 0.153.0 BODYLEARN: the action learner too (H10Acc.parse only)
         // was: String dl = T.text(SRC + "DayLogActivity.java"), insText = inserted(dl);      // 0.145.0 COPYH (was)
         String dl = UpdateCheckTest.un145(T.text(SRC + "DayLogActivity.java")), insText = inserted(dl);      // 0.145.0 COPYH
         for (String bad : new String[] { "MainActivity", "Protocol.", "StrapLock", "puffin", "DayLog.", "StrapEvents", "0xAA" })

@@ -5,6 +5,7 @@ package com.noop.mgecg;
 // FILE VERSION 0.151.0 (23 Dec 2026): (MGLAB) MglRun listed: one rename and one temporary file, both of the self-check's own result file.
 // FILE VERSION 0.147.0 (19 Dec 2026): (E1) ExportAll.java listed: one delete, its own failed export-everything zip.
 // FILE VERSION 0.151.0 (23 Dec 2026): (BEATS) LightBeats.java listed: one writer, its own cache of derived numbers.
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYTEACH) TeachDesk.java listed: what he taught is written whole to a new file and then put in its place; an unreadable file is only set aside.
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -72,10 +73,12 @@ public final class NoDeleteGuardTest {
         { "NightHrvCard.java", "2", "atomic write of its own night table" }, { "ReportRebuild.java", "1", "atomic write: the rebuilt report replaces the old one whole" },
         { "XrefData.java", "1", "atomic write of its own cache file" },
         { "MglRun.java", "1", "the self-check's own result file in files/selfcheck, rewritten whole with the answers it already holds (public recordings, none of his data)" },      // 0.151.0 MGLAB
+        { "TeachDesk.java", "2", "atomic write: the learner's whole new text (every action it holds) replaces the old one; an unreadable file is set aside onto a name that is not there (checked first)" },      // 0.153.0 BODYTEACH
     };
     /** Review S (7): writers that start a file from empty (FileOutputStream / FileWriter without append, Files.write), and why none empties a file of his data. */
     static final String[][] WRITERS = {
         { "LightBuild.java", "1", "a page file in the app's own cache folder (derived, worked out again at every opening)" },      // 0.151.0 LIGHT
+        { "TeachDesk.java", "1", "atomic write: its temporary file" },      // 0.153.0 BODYTEACH
         { "ActivityStore.java", "1", "exportDay's own CSV in Download/MGactivity before Android 10 (a copy)" },
         { "AfeReadProbe.java", "1", "its probe result file, written whole from the probe (derived)" },
         { "AnrTrace.java", "2", "diagnostics: a copied ANR trace and its text" },

@@ -1,6 +1,11 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (ASK) the header check of the 0.151.0 files reads them without the 0.151.1 edits, renewed on purpose.
+// FILE VERSION 0.153.0 (24 Dec 2026): (VERSION) the version checks read 0.153.0 / 279, renewed on purpose; un1520 takes the 0.153.0 edits out first.
 // FILE VERSION 0.151.0 (23 Dec 2026): (VERSION, FREEZE) NEW. The guards of build 0.151.0 (versionCode 276) over main 0.150.0 (git eb20c78):
+// FILE VERSION 0.151.1 (23 Dec 2026): (TRUTH) SleepNight.java is held to git eb20c78 without its 0.151.1 lines (the shown skin range), renewed on purpose; the other frozen files as before.
+// FILE VERSION 0.151.1 (23 Dec 2026): (VERSION) the version checks read 0.151.1 / 277, renewed on purpose; un1511 takes the 0.151.1 edits out first.
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) the files 0.151.0 did not touch are compared with their 0.151.1 lines out.
 //   (1) STRIP-BACK: every file 0.151.0 touches, main and test, with its 0.151.0 lines out (UpdateCheckTest.un151) = git eb20c78 byte for byte (SHA-256; the tables are made by a script from git, never by hand);
 //   build.gradle without the 0.151.0 history line and with its two version lines put back, and the manifest without its marked blocks (ManifestPinTest.un151) likewise; every file with a 0.151.0 line is in a table
 //   or in the list of new files, and every new file starts with the 0.151.0 header; (2) FREEZE: NIGHT_RULE 18 / REST_RULE 8, no INTERNET, the same permissions, no strap command, no database write, no table or
@@ -148,18 +153,24 @@ public final class Build151Test {
         T.eq("un151 called first by un150 (and so by every older chain)", "a", UpdateCheckTest.un144("a\nb      " + TAG + "V"));
         for (String[] f : BASE_MAIN) T.eq(f[0] + " without the 0.151.0 edits = git eb20c78 (SHA-256)", f[1], sha(UpdateCheckTest.un151(T.text(SRC + f[0]))));
         for (String[] f : BASE_TESTS) T.eq("test " + f[0] + " without the 0.151.0 edits = git eb20c78 (SHA-256)", f[1], sha(UpdateCheckTest.un151(T.text(TSRC + f[0]))));
-        for (String[] f : FROZEN) T.eq(f[0] + ": not touched, = git eb20c78 (SHA-256)", f[1], sha(T.text(SRC + f[0])));
+        // was: for (String[] f : FROZEN) T.eq(f[0] + ": not touched, = git eb20c78 (SHA-256)", f[1], sha(T.text(SRC + f[0])));      // 0.151.1 DATAFIX (was)
+        for (String[] f : FROZEN) T.eq(f[0] + ": not touched, = git eb20c78 (SHA-256)", f[1], sha(UpdateCheckTest.un1511(T.text(SRC + f[0]))));      // 0.151.1 DATAFIX: renewed on purpose, a file 0.151.1 edits (ActivityStore.java) is compared with those lines out
         String bg = T.text("app/build.gradle"), man = T.text("app/src/main/AndroidManifest.xml");
-        { List<String> g = new ArrayList<>(); int n = 0; for (String l : bg.split("\n", -1)) if (l.startsWith("// 0.151" + ".0 (versionCode 276): ")) n++; else g.add(l);
+        // was: { List<String> g = new ArrayList<>(); int n = 0; for (String l : bg.split("\n", -1)) if (l.startsWith("// 0.151" + ".0 (versionCode 276): ")) n++; else g.add(l);      // 0.151.1 VERSION (was)
+        // was: { List<String> g = new ArrayList<>(); int n = 0; for (String l : bg.split("\n", -1)) if (l.startsWith("// 0.151" + ".0 (versionCode 276): ")) n++; else if (!l.startsWith("// 0.151" + ".1 (versionCode 277): ")) g.add(l);      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION (was)
+        { List<String> g = new ArrayList<>(); int n = 0; for (String l : bg.split("\n", -1)) if (l.startsWith("// 0.151" + ".0 (versionCode 276): ")) n++; else if (!l.startsWith("// 0.151" + ".1 (versionCode 277): ") && !l.startsWith("// 0.153" + ".0 (versionCode 279): ")) g.add(l);      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION: renewed on purpose
           T.eq("build.gradle: one 0.151.0 history line", 1, n);
-          T.eq("build.gradle without it, the two version lines put back = git eb20c78", GRADLE_0150, sha(String.join("\n", g).replace("targetSdk 34; versionCode 276", "targetSdk 34; versionCode 275").replace("'0.151.0-pro", "'0.150.0-pro"))); }
+          // was: T.eq("build.gradle without it, the two version lines put back = git eb20c78", GRADLE_0150, sha(String.join("\n", g).replace("targetSdk 34; versionCode 276", "targetSdk 34; versionCode 275").replace("'0.151.0-pro", "'0.150.0-pro"))); }      // 0.151.1 VERSION (was)
+          // was: T.eq("build.gradle without it, the two version lines put back = git eb20c78", GRADLE_0150, sha(String.join("\n", g).replace("targetSdk 34; versionCode 277", "targetSdk 34; versionCode 275").replace("'0.151.1-pro", "'0.150.0-pro"))); }      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION (was)
+          T.eq("build.gradle without it, the two version lines put back = git eb20c78", GRADLE_0150, sha(String.join("\n", g).replace("targetSdk 34; versionCode 279", "targetSdk 34; versionCode 275").replace("'0.153.0-pro", "'0.150.0-pro"))); }      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION: renewed on purpose
         T.eq("AndroidManifest.xml without its marked 0.151.0 blocks = git eb20c78", MANIFEST_0150, sha(ManifestPinTest.un151(man)));
         String[][] dirs = { { SRC, "" }, { TSRC, "test " } };
         for (int k = 0; k < 2; k++) {
             java.io.File[] all = T.repo(dirs[k][0]).listFiles(); StringBuilder w = new StringBuilder(), h = new StringBuilder(); String[][] base = k == 0 ? BASE_MAIN : BASE_TESTS; List<String> neu = Arrays.asList(k == 0 ? NEW_MAIN : NEW_TESTS);
             if (all != null) for (java.io.File x : all) { String nm = x.getName(); if (!nm.endsWith(".java")) continue; String t = T.text(dirs[k][0] + nm); boolean n = neu.contains(nm);
                 if (!n && !in(base, nm) && (t.contains(TAG) || t.contains(HEAD))) w.append(' ').append(nm);
-                if (n && !t.startsWith("package com.noop.mgecg;\n\n" + HEAD)) h.append(' ').append(nm); }
+                // was: if (n && !t.startsWith("package com.noop.mgecg;\n\n" + HEAD)) h.append(' ').append(nm); }      // 0.151.1 ASK (was)
+                if (n && !UpdateCheckTest.un1511(t).startsWith("package com.noop.mgecg;\n\n" + HEAD)) h.append(' ').append(nm); }      // 0.151.1 ASK: a file new in 0.151.0 may carry a 0.151.1 header above its own
             T.eq("every " + dirs[k][1] + "file with a 0.151.0 line is strip-checked or listed as new", "", w.toString()); T.eq("every new " + dirs[k][1] + "file starts with the 0.151.0 header", "", h.toString());
             for (String f : neu) T.ok(dirs[k][1] + f + ": there, and not in the strip table", T.repo(dirs[k][0] + f).isFile() && !in(base, f));
         }
@@ -184,7 +195,8 @@ public final class Build151Test {
           T.eq("H10Rec's 0.151.0 lines ask only for a removal", "[OP_REMOVE]", o.toString());
           int w = c.split("port\\.write\\(", -1).length - 1, i = c.split("port\\.write\\(H10Psftp\\.INTERRUPT", -1).length - 1; T.ok("and write only the interrupt frame themselves (" + w + ")", w > 0 && w == i); }
         // (3) the assets
-        { TreeSet<String> n = new TreeSet<>(); java.io.File[] all = T.repo(AS).listFiles(); if (all != null) for (java.io.File x : all) n.add(x.getName()); T.eq("assets", "[af200.mgpack, af200_ref.tsv, light, stager2_final.json]", n.toString());
+        // was: { TreeSet<String> n = new TreeSet<>(); java.io.File[] all = T.repo(AS).listFiles(); if (all != null) for (java.io.File x : all) n.add(x.getName()); T.eq("assets", "[af200.mgpack, af200_ref.tsv, light, stager2_final.json]", n.toString());      // 0.153.0 VERSION (was)
+        { TreeSet<String> n = new TreeSet<>(); java.io.File[] all = T.repo(AS).listFiles(); if (all != null) for (java.io.File x : all) n.add(x.getName()); T.eq("assets", "[af200.mgpack, af200_ref.tsv, body, light, stager2_final.json]", n.toString());      // 0.153.0 VERSION: the folder of the 3D page
           byte[] p = java.nio.file.Files.readAllBytes(T.repo(AS + SelfCheckModel.ASSET).toPath()); T.ok("the self-check pack is the pinned one", p.length == SelfCheckModel.ASSET_BYTES && SelfCheckModel.ASSET_SHA256.equals(UpdateCheckTest.sha(p)));
           java.io.File[] l = T.repo(AS + "light").listFiles(); StringBuilder bad = new StringBuilder(); if (l != null) for (java.io.File x : l) if (!x.getName().endsWith(".woff")) { String t = new String(java.nio.file.Files.readAllBytes(x.toPath()), StandardCharsets.UTF_8); if (t.contains("http:") || t.contains("https:") || t.contains("fetch(") || t.contains("XMLHttp")) bad.append(' ').append(x.getName()); }
           T.eq("the light pages name no address and ask for nothing", "", bad.toString()); }
@@ -192,7 +204,9 @@ public final class Build151Test {
         { String c = Build149Test.noComments(T.text(SRC + "H10Rec.java")); T.ok("H10Rec removes an unread recording only by H10MemRaw's rule (or known151, the same rule remembered)", c.split("raw151 = true", -1).length == 3 && c.contains("H10MemRaw.mayClear(ours, ended151, r.ok, b.length, size, kind, prev, key)") && c.contains("H10MemRaw.held(port.dir(), name, n)"));
           T.ok("the raw copies are never deleted", !T.text(SRC + "H10MemRaw.java").contains(".delete(")); }
         // the version
-        T.ok("version 0.151.0, code 276, four names", bg.contains("versionCode 276") && bg.contains("'0.151.0-pro'") && bg.contains("'0.151.0-pro-B'") && bg.contains("'0.151.0-pro-C'") && bg.contains("'0.151.0-pro-H'"));
+        // was: T.ok("version 0.151.0, code 276, four names", bg.contains("versionCode 276") && bg.contains("'0.151.0-pro'") && bg.contains("'0.151.0-pro-B'") && bg.contains("'0.151.0-pro-C'") && bg.contains("'0.151.0-pro-H'"));      // 0.151.1 VERSION (was)
+        // was: T.ok("version 0.151.1, code 277, four names", bg.contains("versionCode 277") && bg.contains("'0.151.1-pro'") && bg.contains("'0.151.1-pro-B'") && bg.contains("'0.151.1-pro-C'") && bg.contains("'0.151.1-pro-H'"));      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION (was)
+        T.ok("version 0.153.0, code 279, four names", bg.contains("versionCode 279") && bg.contains("'0.153.0-pro'") && bg.contains("'0.153.0-pro-B'") && bg.contains("'0.153.0-pro-C'") && bg.contains("'0.153.0-pro-H'"));      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION: renewed on purpose
         // a report is not lost when another reading is analysed at the same moment (the light pages do that)
         T.ok("a reading's report is written from its own analysis", T.text(SRC + "EcgR16Analyzer.java").contains("if (own != null && own.recordsIn == records.size() && EcgAux.sameReading(own, s)) analysed = own;"));
         System.exit(T.done());

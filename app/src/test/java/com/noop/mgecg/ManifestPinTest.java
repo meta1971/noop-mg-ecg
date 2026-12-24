@@ -7,6 +7,8 @@ package com.noop.mgecg;
 // file's SHA-256 (0.147.0 changes nothing in the manifest). E1 (ExportAll) reuses LeadPull over LEAD_LINK, so the signature level and the guards on LeadLinkReceiver / LeadPull
 // must not move. A change to any of these is a FREEZE question: renew on purpose with the diff read.
 // FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) renewed on purpose: one component for the light pages (LightActivity in :light), not exported, no permission; without the marked blocks the file is still 166f58f's.
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYFIX) renewed on purpose: <queries> names the text-to-speech service (no permission, no component).
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYVIEW) renewed on purpose: one component for the live 3D body (BodyActivity in :body), not exported, no permission; without the marked blocks the file is still 166f58f's.
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -58,6 +60,7 @@ public final class ManifestPinTest {
         "activity .LiveFramesActivity exported=false",
         "activity .ReportActivity exported=false",
         "activity .LightActivity exported=false",      // 0.151.0 LIGHT: renewed on purpose, the light pages
+        "activity .BodyActivity exported=false",      // 0.153.0 BODYVIEW: renewed on purpose, the live 3D body in :body, no permission
         "activity .StripActivity exported=false",
         "activity .RhythmActivity exported=false",
         "activity .TwelveLeadActivity exported=false",
@@ -90,9 +93,11 @@ public final class ManifestPinTest {
     static String un151(String t) {
         StringBuilder o = new StringBuilder(); boolean in = false; String[] ls = t.split("\n", -1);
         for (int i = 0; i < ls.length; i++) {
-            if (ls[i].matches("\\s*<!-- 0\\.151\\.0 [A-Z0-9]+ begin -->")) in = true;
+            // was: if (ls[i].matches("\\s*<!-- 0\\.151\\.0 [A-Z0-9]+ begin -->")) in = true;      // 0.153.0 BODYVIEW (was)
+            if (ls[i].matches("\\s*<!-- 0\\.15[13]\\.0 [A-Z0-9]+ begin -->")) in = true;      // 0.153.0 BODYVIEW
             if (!in) { o.append(ls[i]); if (i < ls.length - 1) o.append('\n'); }
-            if (ls[i].matches("\\s*<!-- 0\\.151\\.0 [A-Z0-9]+ end -->")) in = false;
+            // was: if (ls[i].matches("\\s*<!-- 0\\.151\\.0 [A-Z0-9]+ end -->")) in = false;      // 0.153.0 BODYVIEW (was)
+            if (ls[i].matches("\\s*<!-- 0\\.15[13]\\.0 [A-Z0-9]+ end -->")) in = false;      // 0.153.0 BODYVIEW
         }
         return o.toString();
     }
@@ -145,7 +150,9 @@ public final class ManifestPinTest {
         T.ok("no <grant-uri-permission> and no provider grants URIs", !text.contains("<grant-uri-permission") && !text.contains("grantUriPermissions=\"true\""));
         // queries
         List<String> q = new ArrayList<>(); for (Element qe : kids(man, "queries")) for (Element p : kids(qe, "package", "intent", "provider")) q.add(p.getTagName() + " " + p.getAttributeNS(NS, "name"));
-        T.eq("queries: Termux and the three copies", "[package com.termux, package com.noop.mgecg, package com.noop.mgecg.b, package com.noop.mgecg.c]", q.toString());
+        // was: T.eq("queries: Termux and the three copies", "[package com.termux, package com.noop.mgecg, package com.noop.mgecg.b, package com.noop.mgecg.c]", q.toString());      // 0.153.0 BODYFIX (was)
+        T.eq("queries: Termux, the three copies and the phone's voices", "[package com.termux, package com.noop.mgecg, package com.noop.mgecg.b, package com.noop.mgecg.c, intent ]", q.toString());      // 0.153.0 BODYFIX: renewed on purpose
+        { List<String> ac = new ArrayList<>(); for (Element qe : kids(man, "queries")) for (Element in : kids(qe, "intent")) for (Element e : kids(in, "action")) ac.add(e.getAttributeNS(NS, "name")); T.eq("the one queried intent: text to speech", "[android.intent.action.TTS_SERVICE]", ac.toString()); }      // 0.153.0 BODYFIX: without it Android 11 shows this app no voice
         // features
         List<String> feat = new ArrayList<>(); for (Element e : kids(man, "uses-feature")) feat.add(e.getAttributeNS(NS, "name") + " required=" + e.getAttributeNS(NS, "required"));
         T.eq("uses-feature: BLE, required", "[android.hardware.bluetooth_le required=true]", feat.toString());

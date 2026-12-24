@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (ASK) the new-file check of 0.151.0 reads its files without the 0.151.1 edits, renewed on purpose.
 // FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST, H10AUTO, RUNCHECK, COMPARE, TILTWORD, FINDALL) the pure parts of the lead-run and step-test work, and source guards for the words and doors it depends on. Synthetic data only.
 
 import java.util.ArrayList;
@@ -118,7 +119,8 @@ public final class Runs151Test {
         for (String[] x : q) T.ok("FIND '" + x[0] + "'", FindRows.hit(x[0], x[1], "")); T.ok("no false hit, no empty hit", !FindRows.hit("cuff", "Sleep goal", "") && !FindRows.hit(" ", "Sleep goal", "")); T.ok("the note counts", FindRows.hit("calls", "Silence the phone during readings", "Calls from everyone are silenced")); T.ok("a name before a note", FindRows.rank("sleep", "Sleep goal") == 0 && FindRows.rank("calls", "Silence the phone during readings") == 1);
         String ha = src("HealthActivity.java"); for (String s : FindRows.MORE) T.ok("a row of the page: " + s, ha.contains("(\"" + s + "\"")); for (String s : FindRows.ON_ECG) T.ok("a row of the reading setup: " + s, src("EcgPage.java").contains(", \"" + s + "\", "));
         // the files this part added, by name (the older suites know a new file by its 0.151.0 header)
-        for (String f : new String[] { "RunsToDo", "RunsToDoPage", "RunUi", "CellCue", "RunCheck", "RunCheckLog", "H10AutoRule", "LeadH10Auto", "LeadCompare", "LeadComparePage", "FindRows" }) { String x = src(f + ".java"); T.ok(f + ": new, its header first, no strap command, no delete", x.startsWith("package com.noop.mgecg;\n\n// FILE VERSION 0.151.0 (23 Dec 2026): (") && !x.contains("Protocol.") && !x.contains(".delete(") && !x.contains("writeCharacteristic")); }
+        // was: for (String f : new String[] { "RunsToDo", "RunsToDoPage", "RunUi", "CellCue", "RunCheck", "RunCheckLog", "H10AutoRule", "LeadH10Auto", "LeadCompare", "LeadComparePage", "FindRows" }) { String x = src(f + ".java"); T.ok(f + ": new, its header first, no strap command, no delete", x.startsWith("package com.noop.mgecg;\n\n// FILE VERSION 0.151.0 (23 Dec 2026): (") && !x.contains("Protocol.") && !x.contains(".delete(") && !x.contains("writeCharacteristic")); }      // 0.151.1 ASK (was)
+        for (String f : new String[] { "RunsToDo", "RunsToDoPage", "RunUi", "CellCue", "RunCheck", "RunCheckLog", "H10AutoRule", "LeadH10Auto", "LeadCompare", "LeadComparePage", "FindRows" }) { String x = UpdateCheckTest.un1511(src(f + ".java")); T.ok(f + ": new, its header first, no strap command, no delete", x.startsWith("package com.noop.mgecg;\n\n// FILE VERSION 0.151.0 (23 Dec 2026): (") && !x.contains("Protocol.") && !x.contains(".delete(") && !x.contains("writeCharacteristic")); }      // 0.151.1 ASK: RunsToDo and RunsToDoPage are edited in 0.151.1; RunsAsk1511Test looks at the new lines
         { String tt = ""; for (int i = 0; i <= RunCheck.KEEP; i++) { RunCheck.Rec x = new RunCheck.Rec(); x.run = "L1"; x.triAt = 1000L * (i + 1); x.tag = i < RunCheck.KEEP ? "right ankle" : ""; tt = RunCheck.add(tt, x); }
           List<RunCheck.Rec> ll = RunCheck.decodeAll(tt); T.ok("60 tagged runs kept: a new plain run is still stored", ll.size() == RunCheck.KEEP && ll.get(ll.size() - 1).tag.isEmpty()); }
         System.exit(T.done());

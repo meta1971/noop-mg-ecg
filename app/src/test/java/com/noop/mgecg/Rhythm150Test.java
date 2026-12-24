@@ -81,7 +81,8 @@ public final class Rhythm150Test {
         T.ok("the ECG analysis (EcgR16Analyzer: beats, heart rate, HRV, the grade's inputs) and the strap / page files carry no 0.150.0 line of this set",
                 !T.text(SRC + "EcgR16Analyzer.java").matches("(?s).*// 0\\.150\\.0 (R1|R2|E1|E2).*") && !T.text(SRC + "EcgPage.java").matches("(?s).*// 0\\.150\\.0 (R1|R2|E1|E2).*") && !T.text(SRC + "Live500View.java").matches("(?s).*// 0\\.150\\.0 (R1|R2|E1|E2).*")
                 && !T.text(SRC + "RhythmRule.java").matches("(?s).*// 0\\.150\\.0 (R1|R2|E1|E2).*") && !T.text(SRC + "AfScreen.java").matches("(?s).*// 0\\.150\\.0 (R1|R2|E1|E2).*"));
-        T.ok("the grade rule is unchanged (EcgReport.grade has no 0.150.0 line)", T.text(SRC + "EcgReport.java").contains("        if (r.usableSeconds == 0 || r.intervals < 10 || r.noiseFraction > 0.10) return new Grade('D', \"Poor\", frac);\n        if (frac >= 0.80 && bad <= 0.03) return new Grade('A', \"Excellent\", frac);"));
+        // was: T.ok("the grade rule is unchanged (EcgReport.grade has no 0.150.0 line)", T.text(SRC + "EcgReport.java").contains("        if (r.usableSeconds == 0 || r.intervals < 10 || r.noiseFraction > 0.10) return new Grade('D', \"Poor\", frac);\n        if (frac >= 0.80 && bad <= 0.03) return new Grade('A', \"Excellent\", frac);"));      // 0.151.1 READFIX (was)
+        T.ok("the grade rule is unchanged (EcgReport.grade has no 0.150.0 line)", UpdateCheckTest.un1511(T.text(SRC + "EcgReport.java")).contains("        if (r.usableSeconds == 0 || r.intervals < 10 || r.noiseFraction > 0.10) return new Grade('D', \"Poor\", frac);\n        if (frac >= 0.80 && bad <= 0.03) return new Grade('A', \"Excellent\", frac);"));      // 0.151.1 READFIX: only the word beside the letter changed (no 'Excellent' beside 'Signal not clean enough'); limits and letters are checked without that edit
         itemR1(); itemR2(); itemE1(); itemE2();
         System.exit(T.done());
     }

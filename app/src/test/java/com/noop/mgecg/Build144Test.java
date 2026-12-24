@@ -1,6 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.148.0 (21 Dec 2026): (VERSION) renewed on purpose: the version check reads 0.148.0 / 273.
+// FILE VERSION 0.153.0 (24 Dec 2026): (VERSION) the version checks read 0.153.0 / 279, renewed on purpose; un1520 takes the 0.153.0 edits out first.
 // FILE VERSION 0.148.0 (21 Dec 2026): (VERSION) renewed on purpose: the per-file counts of 0.144.0 tagged lines read each file with its 0.148.0 lines out (UpdateCheckTest.un148), so a 0.148.0 was-line of a 0.144.0 line is not counted as a new 0.144.0 line.
 // FILE VERSION 0.147.0 (19 Dec 2026): (VERSION) renewed on purpose: the version check reads 0.147.0 / 272.
 // FILE VERSION 0.146.1 (19 Dec 2026): (VERSION) renewed on purpose: the version check reads 0.146.1 / 271.
@@ -9,6 +10,7 @@ package com.noop.mgecg;
 // FILE VERSION 0.149.0 (21 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.149.0 / 274.      // (after the earlier headers: an older suite checks its own header starts the file)
 // FILE VERSION 0.150.0 (22 Dec 2026): (VERSION) renewed on purpose: the version checks read 0.150.0 / 275.      // (after the earlier headers: an older suite checks its own header starts the file)
 // FILE VERSION 0.151.0 (23 Dec 2026): (VERSION) the version checks read 0.151.0 / 276, renewed on purpose; un151 takes the 0.151.0 edits out first.
+// FILE VERSION 0.151.1 (23 Dec 2026): (VERSION) the version checks read 0.151.1 / 277, renewed on purpose; un1511 takes the 0.151.1 edits out first.
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -132,7 +134,9 @@ public final class Build144Test {
         // was: T.ok("version 0.148.0, code 273, four names (0.146.0 VERSION: renewed on purpose)", bg.contains("versionCode 273") && bg.contains("'0.148.0-pro-H'") && bg.contains("'0.148.0-pro-C'") && bg.contains("'0.148.0-pro-B'") && bg.contains("'0.148.0-pro'"));      // 0.148.0 VERSION: renewed on purpose (0.148.0 / 273)      // 0.149.0 VERSION (was)
         // was: T.ok("version 0.149.0, code 274, four names (0.146.0 VERSION: renewed on purpose)", bg.contains("versionCode 274") && bg.contains("'0.149.0-pro-H'") && bg.contains("'0.149.0-pro-C'") && bg.contains("'0.149.0-pro-B'") && bg.contains("'0.149.0-pro'"));      // 0.149.0 VERSION: renewed on purpose (0.149.0 / 274)      // 0.150.0 VERSION (was)
         // was: T.ok("version 0.150.0, code 275, four names (0.146.0 VERSION: renewed on purpose)", bg.contains("versionCode 275") && bg.contains("'0.150.0-pro-H'") && bg.contains("'0.150.0-pro-C'") && bg.contains("'0.150.0-pro-B'") && bg.contains("'0.150.0-pro'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION (was)
-        T.ok("version 0.151.0, code 276, four names (0.146.0 VERSION: renewed on purpose)", bg.contains("versionCode 276") && bg.contains("'0.151.0-pro-H'") && bg.contains("'0.151.0-pro-C'") && bg.contains("'0.151.0-pro-B'") && bg.contains("'0.151.0-pro'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION: renewed on purpose
+        // was: T.ok("version 0.151.0, code 276, four names (0.146.0 VERSION: renewed on purpose)", bg.contains("versionCode 276") && bg.contains("'0.151.0-pro-H'") && bg.contains("'0.151.0-pro-C'") && bg.contains("'0.151.0-pro-B'") && bg.contains("'0.151.0-pro'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION: renewed on purpose      // 0.151.1 VERSION (was)
+        // was: T.ok("version 0.151.1, code 277, four names (0.146.0 VERSION: renewed on purpose)", bg.contains("versionCode 277") && bg.contains("'0.151.1-pro-H'") && bg.contains("'0.151.1-pro-C'") && bg.contains("'0.151.1-pro-B'") && bg.contains("'0.151.1-pro'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION: renewed on purpose      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION (was)
+        T.ok("version 0.153.0, code 279, four names (0.146.0 VERSION: renewed on purpose)", bg.contains("versionCode 279") && bg.contains("'0.153.0-pro-H'") && bg.contains("'0.153.0-pro-C'") && bg.contains("'0.153.0-pro-B'") && bg.contains("'0.153.0-pro'"));      // 0.150.0 VERSION: renewed on purpose (0.150.0 / 275)      // 0.151.0 VERSION: renewed on purpose      // 0.151.1 VERSION: renewed on purpose      // 0.153.0 VERSION: renewed on purpose
         T.ok("history: the 0.144.0 line first, the 0.143.0 line under it", bg.indexOf("\n// 0.144.0 (versionCode 268): ") > 0 && bg.indexOf("// 0.144.0 (versionCode 268): ") < bg.indexOf("// 0.143.0 (versionCode 267): "));
         String hl = bg.substring(bg.indexOf("// 0.144.0 (versionCode 268): "), bg.indexOf('\n', bg.indexOf("// 0.144.0 (versionCode 268): ")));
         for (String w : new String[] { "Look deeper on all fronts", "RULE16", "EARLYCUE", "HRTEXT", "AFEAPPLY", "TEXTS", "COMBINED", "ECGRING", "FREEZE", "KNOWN RISKS", "night rule 16" })
