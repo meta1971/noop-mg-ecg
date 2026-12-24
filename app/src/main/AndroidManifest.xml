@@ -38,6 +38,12 @@
         <package android:name="com.noop.mgecg" />
         <package android:name="com.noop.mgecg.b" />
         <package android:name="com.noop.mgecg.c" />
+        <!-- 0.153.0 BODYFIX begin -->
+        <!-- Android 11 hides the phone's voices from an app that does not name this: without it TextToSpeech finds no engine; no permission -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- 0.153.0 BODYFIX end -->
     </queries>
 
     <!-- 0.104.0 lead link: the three copies of this app (A com.noop.mgecg, B .b, C .c) pass each other the result of a lead run. The name is written out in full so it is THE SAME in every copy
@@ -132,6 +138,17 @@
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:exported="false" />
         <!-- 0.151.0 LIGHT end -->
+        <!-- 0.153.0 BODYVIEW begin -->
+        <!-- My body, live (assets/body) in its own process, as the light pages: a web view never loads in the logger's process; not exported, no new permission -->
+        <activity
+            android:name=".BodyActivity"
+            android:label="My body, live"
+            android:process=":body"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:exported="false" />
+        <!-- 0.153.0 BODYVIEW end -->
         <!-- 0.44.0: landscape full screen of the live 500 Hz graph; no new permission -->
         <activity
             android:name=".StripActivity"
