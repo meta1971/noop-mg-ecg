@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (READFIX) FASTPART checks only pieces with electrode contact, so a lifted finger is no longer called very fast. Nothing changes where there is contact.
 // FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) strips the beat finder can read as an ordinary heart while they are not (HALFRATE, FASTPART, FASTREST) and QTMAX. (KEEPAF) an AF-like word is never taken away. Pure Java, no Android.
 
 import java.util.Arrays;
@@ -61,7 +62,8 @@ final class HrGuards {
         double[] x = samples(recs);
         if (!Double.isNaN(r.hr) && half(x) > HALF_MAX) return T_HALF;      // no beats counted = no rate that could be half: the reading's own reason (no clean seconds, finger off) stays
         if (r.hr <= SLOW_HR && half(x, SLOW_GAP_MAX) > SLOW_HALF_MAX) return T_HALF;
-        if (fastPart(x, PART_SKIP_S)) return T_PART;
+        // was: if (fastPart(x, PART_SKIP_S)) return T_PART;      // 0.151.1 READFIX (was)
+        if (fastPart(x, PART_SKIP_S, Contact1511.off(recs))) return T_PART;      // 0.151.1 READFIX
         return "Regular".equals(EcgReport.rhythmTile(r)[0]) && r.hr >= FAST_REST && !active(recs) ? T_REST : null;
     }
 
@@ -160,13 +162,18 @@ final class HrGuards {
     static final double[][] ZI_1_20 = {{0.7598778440499396, -0.02391937499052027}, {-0.9504944441474373, 0.9504944441474373}};
 
     /** True when any 8 s piece (one every 4 s, from skipS on) is busy, fast and repeats. */
-    static boolean fastPart(double[] x500, int skipS) {
+    // was: static boolean fastPart(double[] x500, int skipS) {      // 0.151.1 READFIX (was)
+    static boolean fastPart(double[] x500, int skipS) { return fastPart(x500, skipS, null); }      // 0.151.1 READFIX
+    /** off: samples without electrode contact (Contact1511); a piece without contact for more than half of it is not checked. */      // 0.151.1 READFIX
+    static boolean fastPart(double[] x500, int skipS, boolean[] off) {      // 0.151.1 READFIX
         double[] z = down5(x500);
         if (z.length < 500) return false;
         minusMedian(z);
         double[] y = filtfilt(z, SOS_1_20, ZI_1_20, 15);
-        if (y.length < 800) return skipS <= 0 && busyFast(y, 0, y.length);
-        for (int s = 0; s + 800 <= y.length; s += 400) if (s >= skipS * 100 && busyFast(y, s, 800)) return true;
+        // was: if (y.length < 800) return skipS <= 0 && busyFast(y, 0, y.length);      // 0.151.1 READFIX (was)
+        if (y.length < 800) return skipS <= 0 && !Contact1511.none(off, 0, y.length) && busyFast(y, 0, y.length);      // 0.151.1 READFIX
+        // was: for (int s = 0; s + 800 <= y.length; s += 400) if (s >= skipS * 100 && busyFast(y, s, 800)) return true;      // 0.151.1 READFIX (was)
+        for (int s = 0; s + 800 <= y.length; s += 400) if (s >= skipS * 100 && !Contact1511.none(off, s, 800) && busyFast(y, s, 800)) return true;      // 0.151.1 READFIX
         return false;
     }
 

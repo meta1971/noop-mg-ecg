@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) the heart rate at rest can come from RestScan (every quiet ten minutes since the last check); limits and ring unchanged.
 // FILE VERSION 0.147.0 (19 Dec 2026): (T12) the irregular-pulse advice no longer says only the ECG can tell AF: the ECG shows the timing more clearly but cannot diagnose AF either; repeat, then show a doctor; the button named as on screen (START ECG).
 // FILE VERSION 0.129.1 (10 Dec 2026): (SPO2MARK) the Heart Watch SpO2 change reads 'points' (it is a difference of percentages).
 
@@ -141,11 +142,15 @@ final class AlertEngine {
      * nights: every stored night (any order; the newest included); nowTs: unix seconds now; wins: rhythm_win rows {start, nr x1000, n, hr, flags} (any order, any span);
      * restHr: median heart rate of the last quiet 10 minutes, NaN when none; restHrTs: unix seconds of its newest record.
      */
-    static Result compute(List<TodayModel.NightStat> nights, long nowTs, List<long[]> wins, double restHr, long restHrTs) {
+    // was: static Result compute(List<TodayModel.NightStat> nights, long nowTs, List<long[]> wins, double restHr, long restHrTs) {      // 0.151.1 DATAFIX (was)
+    static Result compute(List<TodayModel.NightStat> nights, long nowTs, List<long[]> wins, double restHr, long restHrTs) { return compute(nights, nowTs, wins, restHr, restHrTs, null); }      // 0.151.1 DATAFIX
+    static Result compute(List<TodayModel.NightStat> nights, long nowTs, List<long[]> wins, RestScan.Held held) { return compute(nights, nowTs, wins, Double.NaN, 0L, held); }      // 0.151.1 DATAFIX
+    private static Result compute(List<TodayModel.NightStat> nights, long nowTs, List<long[]> wins, double restHr, long restHrTs, RestScan.Held held) {      // 0.151.1 DATAFIX
         Result R = new Result();
         drift(R, nights, nowTs);
         rhythm(R, wins, nowTs);
-        rest(R, restHr, restHrTs, nowTs);
+        // was: rest(R, restHr, restHrTs, nowTs);      // 0.151.1 DATAFIX (was)
+        if (held != null) RestScan.judge(R, held, nowTs); else rest(R, restHr, restHrTs, nowTs);      // 0.151.1 DATAFIX
         Stage[] st = { R.rhythm, R.rest, R.drift };                       // ties: rhythm, then heart rate, then night signs
         int best = NONE; double sc = Double.NaN; String cause = "";
         for (Stage s : st) {

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) the text names the new place of the H10 START: the Chest belt row on Today.
+// FILE VERSION 0.151.1 (23 Dec 2026): (TRUTH) YOUR NIGHTS says what the stored nights show now (NightFacts: pulse and HRV early against late in the night, only when it holds on 70 % of 14 or more nights) in place of the 8 nights of 20 to 31 Oct; the steps against HRV claim (6 days) is gone: 63 days did not confirm it.
 // FILE VERSION 0.151.0 (23 Dec 2026): (HRVBAND) HOW YOU COMPARE: at 45 to 59 the middle half of healthy people of the same sex and age, measured lying down (HrvBand), in place of the population averages. No verdict, no rank.
 // FILE VERSION 0.147.0 (19 Dec 2026): (FIXS3) the HEART RATE line of the calibration card gives this strap's walking bias against the chest strap (MgCalibrations.walkText: A 5 / B 25 / C 19 bpm with the lock lost), not the 24 bpm of one walk on 1 Nov.
 // FILE VERSION 0.150.0 (22 Dec 2026): (T) (N1, N5, agent NORMSBODY) nights: about 1.25 times a chest strap over whole nights (1.0 to 1.55 on 7 nights) beside the 1.5 to 2 times of short daytime windows; HOW YOU COMPARE: Umetani's baseline is age 10 to 19, and Voss 2015's RMSSD mean for men 45 to 54 (primary table). Text only.
@@ -239,12 +241,19 @@ final class HrvScreen {
         col.addView(c5, HeartGraph.lp(a, -1, -2, 12));
 
         // ---- nights and workload (dated analysis)
-        LinearLayout c5b = card(a); c5b.addView(head(a, "YOUR NIGHTS AND WORKLOAD (20 to 31 Oct analysis, 8 nights)"));
-        c5b.addView(body(a,
-            "HEART RATE. In the first 30 minutes of sleep it is 50 to 63 bpm. Three to four hours in it is on average 8 bpm higher (7 of 8 nights, range -1 to +16) and stays higher.\n\n"
-            + "HRV. Strap RMSSD is lowest in the first 3 hours (about 18 ms on average) and roughly doubles by the last 3 hours (about 34 ms). Relative values; the strap reads high.\n\n"
-            + "EVENING BEFORE BED. RMSSD 82 and 71 ms on 21 and 22 Oct against 28 to 47 ms from 24 Oct; heart rate 61 against 62 to 70.\n\n"
-            + "WORKLOAD. Steps went from 8 to 12 thousand a day (24 to 26 Oct) to 24 to 27 thousand (27 to 30 Oct). Over the 6 days with step counts, more steps went with a lower mid-night RMSSD (rank correlation -0.89, p 0.02, 6 days only) and a shorter night."), HeartGraph.lp(a, -1, -2, 8));
+        // was: LinearLayout c5b = card(a); c5b.addView(head(a, "YOUR NIGHTS AND WORKLOAD (20 to 31 Oct analysis, 8 nights)"));      // 0.151.1 TRUTH (was)
+        // was: c5b.addView(body(a,      // 0.151.1 TRUTH (was)
+            // was: "HEART RATE. In the first 30 minutes of sleep it is 50 to 63 bpm. Three to four hours in it is on average 8 bpm higher (7 of 8 nights, range -1 to +16) and stays higher.\n\n"      // 0.151.1 TRUTH (was)
+            // was: + "HRV. Strap RMSSD is lowest in the first 3 hours (about 18 ms on average) and roughly doubles by the last 3 hours (about 34 ms). Relative values; the strap reads high.\n\n"      // 0.151.1 TRUTH (was)
+            // was: + "EVENING BEFORE BED. RMSSD 82 and 71 ms on 21 and 22 Oct against 28 to 47 ms from 24 Oct; heart rate 61 against 62 to 70.\n\n"      // 0.151.1 TRUTH (was)
+            // was: + "WORKLOAD. Steps went from 8 to 12 thousand a day (24 to 26 Oct) to 24 to 27 thousand (27 to 30 Oct). Over the 6 days with step counts, more steps went with a lower mid-night RMSSD (rank correlation -0.89, p 0.02, 6 days only) and a shorter night."), HeartGraph.lp(a, -1, -2, 8));      // 0.151.1 TRUTH (was)
+        // 0.151.1 TRUTH begin
+        LinearLayout c5b = card(a); c5b.addView(head(a, "YOUR NIGHTS (worked out on this phone)"));
+        final TextView factsView = body(a, NightFactsLine.WAIT); c5b.addView(factsView, HeartGraph.lp(a, -1, -2, 8)); NightFactsLine.nights(a, factsView);
+        c5b.addView(small(a, "The strap reads HRV high, so compare it only with itself."), HeartGraph.lp(a, -1, -2, 6));
+        c5b.addView(body(a, "EVENING BEFORE BED (20 to 31 Oct, strap). RMSSD 82 and 71 ms on 21 and 22 Oct against 28 to 47 ms from 24 Oct; heart rate 61 against 62 to 70.\n\n"
+            + "STEPS. This page used to say that more steps went with a lower HRV that night. That came from 6 days. Over 63 days the link is weak and was not confirmed, so the claim is gone."), HeartGraph.lp(a, -1, -2, 10));
+        // 0.151.1 TRUTH end
         c5b.addView(body(a,
             "WHAT THE LITERATURE SAYS. Evening alcohol lowers HRV in the first hours of sleep in a dose-dependent way, even at low intake (Pietilä 2018). A higher heart rate during manual work goes with lower HRV the following night, day by day, after adjusting for alcohol, in 959 blue-collar workers (Korshøj 2021); long work hours without enough recovery are a proposed reason manual work lacks the benefit of exercise (Holtermann 2018). In 8 trained runners a 31-day ketogenic diet lowered morning RMSSD by about 10 ms (randomised crossover, 2021).\n\n"
             + "WHAT THIS CANNOT SPLIT. Heavy workdays, evening beer and a low-carbohydrate day overlap on your data, and no alcohol-free evening has been logged. The heart-rate rise and low early-night HRV fit an evening drink, but they also fit a heavy day or a late meal. A fair test: 3 alcohol-free evenings in a row with a similar workload, logged with the No alcohol pill, then compare the first 3 hours of the night (heart rate and RMSSD) with your usual."), HeartGraph.lp(a, -1, -2, 10));
@@ -292,7 +301,8 @@ final class HrvScreen {
     }
 
     private static void fillH10(Activity a, LinearLayout card, TextView status, H10Hrv.Result r) {
-        if (r == null || r.windows < 3) { status.setText("No H10 R-R recorded in the last 3 days (day logger > START H10 RECORDING). It gives ECG-grade HRV here and a way to check the strap's optical value."); return; }
+        // was: if (r == null || r.windows < 3) { status.setText("No H10 R-R recorded in the last 3 days (day logger > START H10 RECORDING). It gives ECG-grade HRV here and a way to check the strap's optical value."); return; }      // 0.153.0 BELT (was)
+        if (r == null || r.windows < 3) { status.setText("No H10 R-R recorded in the last 3 days (Today > Chest belt (H10) > START). It gives ECG-grade HRV here and a way to check the strap's optical value."); return; }      // 0.153.0 BELT
         card.removeView(status);
         HourBars hb = new HourBars(a); hb.set(r.hours); card.addView(hb, HeartGraph.lp(a, -1, Math.round(dp(a, 96)), 8));
         card.addView(small(a, "Median RMSSD of each hour in ms (H10 beat intervals, 5-minute windows of 200 or more beats). Evening and night in blue."), HeartGraph.lp(a, -1, -2, 4));

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYLINK) one more dispatch line: BodyLink.receive takes only BODY_CTRL (the same receiver, the same signature permission, no manifest change).
 // FILE VERSION 0.147.0 (19 Dec 2026): (E1) one more dispatch line: ExportAll.receive takes only EXPORT_ALL / EXPORT_ALL_REPLY (the same receiver, the same signature permission, no manifest change). (CRASHLOG) CrashLog.install at every broadcast, so a copy started by the lead link (E1, lead packets, follower) records an uncaught crash (AUDIT-STABLE S3).
 // FILE VERSION 0.108.0 (2 Dec 2026): also hands every intent to FollowerLink (follower mode: settings from copy A, ping/pong); each receiver takes only its own actions.
 
@@ -18,6 +19,7 @@ public class LeadLinkReceiver extends BroadcastReceiver {
         try { LeadLink.receive(c, in); } catch (Throwable t) { try { android.util.Log.w("LEAD_LINK", "receive failed " + t); } catch (Throwable ignored) { } }      // 0.107.0: a packet or a status (LEAD_STATUS); ignores LAB_RESULT
         try { LabLink.receive(c, in); } catch (Throwable t) { try { android.util.Log.w("LEAD_LINK", "lab receive failed " + t); } catch (Throwable ignored) { } }      // 0.105.0
         try { FollowerLink.receive(c, in); } catch (Throwable t) { try { android.util.Log.w("LEAD_LINK", "follow receive failed " + t); } catch (Throwable ignored) { } }      // 0.108.0: FOLLOW_SYNC / FOLLOW_PING / FOLLOW_PONG
+        try { BodyLink.receive(c, in); } catch (Throwable t) { try { android.util.Log.w("LEAD_LINK", "body receive failed " + t); } catch (Throwable ignored) { } }      // 0.153.0 BODYLINK: BODY_CTRL (start / beat / stop of a live 3D body session)
         try { ExportAll.receive(c, in); } catch (Throwable t) { try { android.util.Log.w("LEAD_LINK", "export-all receive failed " + t); } catch (Throwable ignored) { } }      // 0.147.0 E1: EXPORT_ALL (A asks B / C) / EXPORT_ALL_REPLY (B / C answer A)
     }
 }

@@ -27,6 +27,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (ASK) the card and the page ask for the run that is missing (RunsAsk) instead of the old 'most useful next'; its button opens that card in Runs to do. The old rule stays as the folded list 'Repeat a run'; 'Do a set' and every run by hand stay.
 // FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST, COMPARE, RUNCHECK, TILTWORD) the row 'Runs to do' at the top of the card and of the page, 'Compare runs' on the page; one line under the contact line: before the start the run before it and the H10, in the run the breath-hold cue, then the comparison with the run before (RunCheckLog); a strap outside its tilt limit in a run that recorded well says 'Recorded fine. Ankle was tilted N degrees: compare with care.', and the set goes on; the word 'failed' is gone from the page and the voice. Verdicts, notes and stored values are unchanged.
 // FILE VERSION 0.136.0 (12 Dec 2026, part L): the row "4-device evening (procedure)" above the chips (LeadEveningPage; its line says the next step), a chip group LYING DOWN · 3 STRAPS + H10 with the Bridge
 //   runs LBV1 .. LBV6 (pictures, rows, checklist "LIE LIKE THIS", the evening's next-run hint LeadNext.lbHint under the run's why), startFromProcedure (the procedure's Start buttons: pick the run here and start
@@ -120,6 +121,7 @@ final class LeadPage {
                     else { List<LeadPacket> all = LeadStore.all(dir); s.sums = LeadNext.summarise(all); s.sumsMs = now; s.lbTonight = LeadNext.lbTonight(all, now); }      // 0.136.0: the same read gives tonight's Bridge runs
                     s.dirSig = sig;
                     s.pick = LeadNext.pick(s.sums, now, tz); s.set = LeadNext.set(s.sums, now, tz);
+                    RunsAskStore.load(app);      // 0.151.1 ASK
                 }
                 s.ms = now; snap = s;
             } catch (Throwable ignored) { } finally { gathering = false; }
@@ -155,6 +157,7 @@ final class LeadPage {
             c.addView(head, new LinearLayout.LayoutParams(-1, -2));
             final TextView[] w = new TextView[3], dt = new TextView[3];
             final TextView next, why;
+            final RunsAskUi.Box ask = isA ? new RunsAskUi.Box(a, p, MUT) : null;      // 0.151.1 ASK
             if (isA) {
                 c.addView(RunsToDoPage.row(a, p), lp(a, -1, -2, 10));      // 0.151.0 TESTLIST
                 c.addView(t(a, "3-lead and 6-lead runs, one screen", 18, INK, 400), lp(a, -1, -2, 8));
@@ -165,9 +168,11 @@ final class LeadPage {
                     LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) cl.leftMargin = dp(a, 6); band.addView(ch, cl);
                 }
                 c.addView(band, lp(a, -1, -2, 12));
-                c.addView(caps(a, "MOST USEFUL NEXT", MUT), lp(a, -2, -2, 14));
+                // was: c.addView(caps(a, "MOST USEFUL NEXT", MUT), lp(a, -2, -2, 14));      // 0.151.1 ASK (was)
+                c.addView(ask.cap, lp(a, -2, -2, 14));      // 0.151.1 ASK
                 next = t(a, "Working it out…", 14.5f, INK, 600); c.addView(next, lp(a, -1, -2, 6));
                 why = t(a, "", 12, MUT, 400); c.addView(why, lp(a, -1, -2, 3));
+                c.addView(ask.go, lp(a, -1, -2, 10));      // 0.151.1 ASK
                 c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                     try {
                         if (p != null) { p.openLeadPage(); return; }
@@ -208,7 +213,8 @@ final class LeadPage {
                         String ln = s.pick == null || s.pick.code.isEmpty() ? "" : LeadNext.shortCode(s.pick.code) + "  ·  " + LeadNext.title(s.pick.code);
                         String sn = setNext();
                         if (!sn.isEmpty()) { next.setText("Your set: " + LeadNext.shortCode(sn) + "  ·  " + LeadNext.title(sn)); why.setText(setLeftText() + ". Tap to see where the straps go."); }
-                        else { next.setText(ln.isEmpty() ? "Pick a run" : ln); why.setText(s.pick == null ? "" : s.pick.why); }
+                        // was: else { next.setText(ln.isEmpty() ? "Pick a run" : ln); why.setText(s.pick == null ? "" : s.pick.why); }      // 0.151.1 ASK (was)
+                        ask.paint(!sn.isEmpty(), next, why);      // 0.151.1 ASK
                         c.setContentDescription("Lead runs. " + next.getText() + ". " + why.getText() + ". Double-tap to open.");
                     } else {
                         String[] r = readyOf(a, me(a)); w[0].setText("This copy: " + r[0]); w[0].setTextColor("1".equals(r[2]) ? INK : GOLD); dt[0].setText(r[1]);
@@ -426,6 +432,7 @@ final class LeadPage {
             Flight f = fl;
             if (f == null || f.phase != TAPPED || !code.equals(f.code)) return false;
             f.procStep = stepId == null ? "" : stepId;
+            pg.refreshAll();      // 0.151.1 ASK: no "you have enough" over a run a procedure asked for
             return true;
         } catch (Throwable e) { try { a.toast(UxKit.research(a) ? "Could not start " + code + ": " + e : "The run could not start; the rest works."); } catch (Throwable ignored) { } return false; }
     }
@@ -447,6 +454,7 @@ final class LeadPage {
         final TextView[] cw = new TextView[3], cd = new TextView[3];
         TextView nextLine, nextWhy, setLine, runCode, runTitle, runBadge, runWhy, runNeed, posture, howText, howBtn, moveHead, moveText, contactHead, voicePill, startBtn, startSub, setBtn, pickBtn;
         TextView eveLine;      // 0.136.0: the procedure row's line
+        RunsAskUi.Box ask1511;      // 0.151.1 ASK
         TextView line151;      // 0.151.0 RUNCHECK: the run before, the H10, the breath-hold cue
         LinearLayout setBox, moveBox, rowsBox, diagRow, setEnd, sitBox;
         LeadDiagram body, clasp;
@@ -498,15 +506,19 @@ final class LeadPage {
             col.addView(band, lp(a, -1, -2, 16));
             // next run / the set
             LinearLayout nc = glass(a, 18, 14);
-            nc.addView(caps(a, "MOST USEFUL NEXT", TEAL));
+            // was: nc.addView(caps(a, "MOST USEFUL NEXT", TEAL));      // 0.151.1 ASK (was)
+            ask1511 = new RunsAskUi.Box(a, p, TEAL); nc.addView(ask1511.cap);      // 0.151.1 ASK
             nextLine = t(a, "Working it out…", 14.5f, INK, 600); nc.addView(nextLine, lp(a, -1, -2, 6));
             nextWhy = t(a, "", 12, MUT, 400); nc.addView(nextWhy, lp(a, -1, -2, 3));
+            nc.addView(ask1511.go, lp(a, -1, -2, 10));      // 0.151.1 ASK
             LinearLayout nb = hrow(a);
-            pickBtn = small("Pick it", false); pickBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Snap s = snap; if (s != null && s.pick != null && !s.pick.code.isEmpty() && fl == null) pick(s.pick.code); } });
+            // was: pickBtn = small("Pick it", false); pickBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Snap s = snap; if (s != null && s.pick != null && !s.pick.code.isEmpty() && fl == null) pick(s.pick.code); } });      // 0.151.1 ASK (was)
+            final LinearLayout old1511 = new LinearLayout(a); old1511.setOrientation(LinearLayout.VERTICAL); old1511.setVisibility(View.GONE); pickBtn = small("Repeat a run", false); pickBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { repeat1511(old1511); } });      // 0.151.1 ASK
             nb.addView(pickBtn, new LinearLayout.LayoutParams(-2, dp(a, 40)));
             setBtn = small("Do a set  ›", true); setBtn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startSet(); } });
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, dp(a, 40)); sl.leftMargin = dp(a, 8); nb.addView(setBtn, sl);
             nc.addView(nb, lp(a, -1, -2, 10));
+            nc.addView(old1511, new LinearLayout.LayoutParams(-1, -2));      // 0.151.1 ASK
             setBox = new LinearLayout(a); setBox.setOrientation(LinearLayout.VERTICAL); setBox.setVisibility(View.GONE);
             setLine = t(a, "", 12.5f, INK, 400); setBox.addView(setLine, lp(a, -1, -2, 10));
             setEnd = hrow(a);
@@ -618,6 +630,21 @@ final class LeadPage {
         }
 
         void pick(String k) { code = k; rowsFor = ""; refreshAll(); }
+        // 0.151.1 ASK begin
+        /** 'Repeat a run': the old rule's order (never done, a problem last time, done longest ago), the first five; a tap picks the run on this page. */
+        private void repeat1511(final LinearLayout box) {
+            if (box.getVisibility() == View.VISIBLE) { box.setVisibility(View.GONE); return; }
+            Snap s = snap; box.removeAllViews(); long now = System.currentTimeMillis(); TimeZone tz = TimeZone.getDefault(); if (s == null || s.sums == null) { a.toast("The runs are still being read."); return; }
+            List<LeadNext.Pick> l = LeadNext.order(s.sums, now, tz, LeadNext.limbToday(s.sums, now, tz), null);
+            for (int i = 0; i < l.size() && i < 5; i++) {
+                final LeadNext.Pick k = l.get(i); LinearLayout r = new LinearLayout(a); r.setOrientation(LinearLayout.VERTICAL); r.setGravity(Gravity.CENTER_VERTICAL); r.setMinimumHeight(dp(a, 52));
+                r.addView(t(a, LeadNext.shortCode(k.code) + "  ·  " + LeadNext.title(k.code), 13.5f, INK, 500)); r.addView(t(a, k.why, 12, MUT, 400), lp(a, -1, -2, 3));
+                r.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (fl != null) { a.toast("A run is on: its page stays on it until it ends."); return; } box.setVisibility(View.GONE); pick(k.code); a.toast(LeadNext.shortCode(k.code) + " is picked below."); } });
+                box.addView(r, lp(a, -1, -2, 6));
+            }
+            box.setVisibility(View.VISIBLE);
+        }
+        // 0.151.1 ASK end
 
         private void startSet() {
             Snap s = snap;
@@ -648,8 +675,10 @@ final class LeadPage {
             try {
                 Snap s = snap;
                 String sn = setNext();
-                if (s != null && s.pick != null && !s.pick.code.isEmpty()) { nextLine.setText(LeadNext.shortCode(s.pick.code) + "  ·  " + LeadNext.title(s.pick.code)); nextWhy.setText(s.pick.why); }
-                else if (s != null) { nextLine.setText("Pick a run below"); nextWhy.setText(""); }
+                // was: if (s != null && s.pick != null && !s.pick.code.isEmpty()) { nextLine.setText(LeadNext.shortCode(s.pick.code) + "  ·  " + LeadNext.title(s.pick.code)); nextWhy.setText(s.pick.why); }      // 0.151.1 ASK (was)
+                ask1511.paint(false, nextLine, nextWhy);      // 0.151.1 ASK
+                // was: else if (s != null) { nextLine.setText("Pick a run below"); nextWhy.setText(""); }      // 0.151.1 ASK (was)
+                pickBtn.setContentDescription("Repeat a run. Double-tap to open or close the list.");      // 0.151.1 ASK
                 setBtn.setText(s == null || s.set.isEmpty() ? "Do a set  ›" : "Do a set (" + s.set.size() + ")  ›");
                 if (setRuns != null) {
                     StringBuilder sb = new StringBuilder("YOUR SET  ·  ");
@@ -673,6 +702,7 @@ final class LeadPage {
                 String why = LeadText.menuWhy(twelve ? "12" : b); if (why.isEmpty()) why = whyOf(b);
                 if (TriGo.isBridgeRun(code) && s != null) why = why + "\n" + LeadNext.lbHint(s.lbTonight);      // 0.136.0: the evening's next run
                 runWhy.setText(why);
+                if (fl == null && !twelve && RunsAsk.enough(code)) runWhy.setText(RunsAsk.enoughLine(code) + "\n" + why);      // 0.151.1 ASK
                 if (eveLine != null) eveLine.setText(LeadEveningPage.progress(a));
                 runNeed.setText(need.need.isEmpty() ? "" : "you need: " + need.need); runNeed.setTextColor(bc);
                 diagRow.setVisibility(twelve ? View.GONE : View.VISIBLE);
@@ -763,7 +793,8 @@ final class LeadPage {
                     if (done && !f.tilt151.isEmpty()) { contactHead.setText(f.tilt151); contactHead.setTextColor(GOLD); }      // 0.151.0 TILTWORD
                     // was: startBtn.setText(done ? (f.postFail.isEmpty() ? "Run complete" : "Run complete: posture failed") : "Recording…"); startBtn.setBackground(round(a, 0x24FFFFFF, 29, 0)); startBtn.setTextColor(INK);      // 0.151.0 TILTWORD (was)
                     startBtn.setText(done ? (f.postFail.isEmpty() ? "Run complete" : "Run complete: look at the posture") : "Recording…"); startBtn.setBackground(round(a, 0x24FFFFFF, 29, 0)); startBtn.setTextColor(INK);      // 0.151.0 TILTWORD
-                    startSub.setText(done ? "Next: see MOST USEFUL NEXT above." : "Hands still. The page speaks when contact comes or goes.");
+                    // was: startSub.setText(done ? "Next: see MOST USEFUL NEXT above." : "Hands still. The page speaks when contact comes or goes.");      // 0.151.1 ASK (was)
+                    startSub.setText(done ? "What is next stands at the top of this page." : "Hands still. The page speaks when contact comes or goes.");      // 0.151.1 ASK
                 } else {
                     boolean twelve = "12".equals(code);
                     boolean again = !twelve && code.equals(lastFailRun) && !lastFail.isEmpty();

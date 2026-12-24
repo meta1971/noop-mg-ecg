@@ -1,5 +1,9 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYLINK) handleRealtimeEcgFrame: one line hands a live motion frame to BodyLink while a live 3D body session is on (one volatile read when none is). No command, no stored byte changed.
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) a day-logger pull that dies with the link or stalls is not recorded as done (PullRetry): the next ordinary tick tries again, 5 minutes after its start at the earliest. No command changes.
+// FILE VERSION 0.151.1 (23 Dec 2026): (READFIX) the last records of a reading, analysed again after Stop, no longer replace its result in the history, on the result card and in the QT memory (EcgTail1511); a 10-minute part is saved under its own start; emptied rows are filled once from their saved reports (EcgRefill1511).
+// FILE VERSION 0.151.1 (23 Dec 2026): (STARTRACE) a STOP within about 2 s of START no longer lets the late start steps through (StartSteps): the timed steps of one ECG start do nothing after STOP, screen closed, link lost, the pull watchdog or a newer START; the timed steps of a stop do nothing after a newer START. Same commands, order and times in a normal start and stop.
 // FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) the stored-reading result and the history say when HrGuards stopped a reading. (SAFELINE) SafeWords151.card.
 // FILE VERSION 0.151.0 (23 Dec 2026): (MGLAB) busy151: what the self-check waits for (flags read only; no command, no BLE change).
 // FILE VERSION 0.149.0 (21 Dec 2026): (W) onCreate notes a cold start from the launcher icon (ACTION_MAIN + CATEGORY_LAUNCHER, no saved state, not from Recents, not the link host, not a call for the old screens) for Today's opening screen (HealthActivity.Opening.noteLaunch: one line, in memory only; nothing stored, no strap, link or ECG change).
@@ -100,6 +104,7 @@ public class MainActivity extends NewLookActivity {
     private boolean ecgScreenActive = false;
     private boolean ecgSessionRunning = false;
     private boolean ecgStopSent = true;      // 0.108.1: the strap was sent its ECG stop since the last start (false only between a start and its stop)
+    private final StartSteps ecgSteps = new StartSteps(s -> logRaw(s));      // 0.151.1 STARTRACE: each timed ECG start / stop step belongs to its own start / stop
     /** 0.108.1: the page still says STOP but the engine's reading flag is off. If the flag was cleared WITHOUT the strap being stopped (the pull watchdog, MainActivity ~11244 / ~11248), run the full stop now (0x7C and toggles off, Do Not Disturb back, START ECG) and return true. False = the strap was already sent its stop, or not connected: the caller only ends the page. */
     static boolean stopLeftOn(String why) {
         try {
@@ -910,6 +915,8 @@ public class MainActivity extends NewLookActivity {
                 line("GATT DISCONNECTED");
                 // was: logRaw("GATT_DISCONNECTED");      // 0.149.0 X (was)
                 logRaw(disconnectLine149(status));      // 0.149.0 X: X2a (STABLE21 P1): the drop's GATT status on the disconnect line (a key line since 0.149.0)
+                ecgSteps.end("link lost");      // 0.151.1 STARTRACE
+                if (pullAckActive) pullFailed1511("link lost");      // 0.151.1 DATAFIX
                 if (pullAckActive) { pullAckActive = false; pullGeneration++; logRaw("PULL_LINK_LOST the running pull ended with the link (" + historicalFragments.size() + " frames saved; chunks not acked stay on the strap for the next pull)"); mainH.post(() -> { try { recordPullOutcomeAndSummarize(); } catch (Throwable t) { logRaw("PULL_LINK_LOST summary failed " + t); } }); }      // 0.147.0 PULLDROP (AUDIT-STABLE M4): 11 / 11 PULL_WATCHDOG stalls had a disconnect inside; the old loop blind-acked 0x17 on the next link (557 writes in 4 pulls)
                 try {      // 0.115.0: the strap acting on a restart; with the day logger off nothing else reconnects, so one reconnect at +30 s
                     double ds = StrapRestart.dropped(System.currentTimeMillis());
@@ -3811,6 +3818,7 @@ public class MainActivity extends NewLookActivity {
             timeoutRunnable = null;
         }
         gatt = null;
+        ecgSteps.end("link lost");      // 0.151.1 STARTRACE
         cmdWrite = null;
         opQueue.clear();
         opInFlight = false;
@@ -3885,6 +3893,7 @@ public class MainActivity extends NewLookActivity {
             timeoutRunnable = null;
         }
         gatt = null;
+        ecgSteps.end("link lost");      // 0.151.1 STARTRACE
         cmdWrite = null;
         opQueue.clear();
         opInFlight = false;
@@ -4275,7 +4284,9 @@ public class MainActivity extends NewLookActivity {
         } catch (Throwable ignored) { }
     }
 
-    private synchronized void saveEcgHistoryEntry(EcgR16Analyzer.Result stored) {
+    // was: private synchronized void saveEcgHistoryEntry(EcgR16Analyzer.Result stored) {      // 0.151.1 READFIX (was)
+    private synchronized void saveEcgHistoryEntry(EcgR16Analyzer.Result stored) { saveEcgHistoryEntry(stored, ecgSessionStartUnix, ecgSessionStopUnix); }      // 0.151.1 READFIX
+    private synchronized void saveEcgHistoryEntry(EcgR16Analyzer.Result stored, long ecgSessionStartUnix, long ecgSessionStopUnix) {      // 0.151.1 READFIX
         try {
             SharedPreferences prefs = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);
             org.json.JSONArray arr = new org.json.JSONArray(prefs.getString(ECG_HISTORY_KEY, "[]"));
@@ -4304,6 +4315,7 @@ public class MainActivity extends NewLookActivity {
             if (stored != null) {
                 org.json.JSONObject r = new org.json.JSONObject();
                 r.put("usableS", stored.usableSeconds);
+                r.put("records", stored.recordsIn);      // 0.151.1 READFIX: how long the analysed record was (EcgTail1511)
                 r.put("intervals", stored.intervals);
                 r.put("inconclusive", stored.inconclusive);
                 r.put("noise", stored.noiseFraction);
@@ -4398,6 +4410,7 @@ public class MainActivity extends NewLookActivity {
                 b.append(r.optBoolean("hrvShown", true) ? String.format(Locale.UK, "<br><small>Stored 500 Hz: HR %.0f &middot; HRV %.0f ms",
                         r.optDouble("hr"), r.optDouble("rmssd")) : String.format(Locale.UK, "<br><small>Stored 500 Hz: HR %.0f &middot; HRV not shown", r.optDouble("hr")));      // 0.122.0 (REV122): the report's HRV gate
                 if (r.optBoolean("shapeBlocked")) b.append(r.optBoolean("blockedUneven") ? " &middot; rhythm inconclusive (uneven gaps, odd-shaped beats)" : " &middot; rhythm not judged (signal not clean enough)");
+                b.append(EcgRefill1511.note(r.optString("word")));      // 0.151.1 READFIX
                 if (r.has("notHeart")) b.append(" &middot; not a heartbeat record");
                 else if (r.optBoolean("screenRun")) b.append(r.optBoolean("afLike")
                         ? " &middot; <font color='#FF5555'>AF-like pattern</font>"
@@ -5800,6 +5813,7 @@ public class MainActivity extends NewLookActivity {
             line("NOT CONNECTED - cannot run this test");
             return;
         }
+        ecgSteps.begin();      // 0.151.1 STARTRACE: every timed step below belongs to this start; STOP, screen closed, link lost, the watchdog or a newer START ends it
 
         line("");
         line("*** REAL SEQUENCE WITH ABORT_HISTORICAL (opcode 20) - " +
@@ -5812,15 +5826,19 @@ public class MainActivity extends NewLookActivity {
 
         send(0x7B, ecgSeqVariant == 3 ? 1 : WRIST_ARG, "SELECT_WRIST" + (ecgSeqVariant == 3 ? " arg 1 [TEST]" : "") + " (real sequence, prepare)");
 
-        mainH.postDelayed(() ->
+        // was: mainH.postDelayed(() ->      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.step("FILTERED_ON 0x8B", () ->      // 0.151.1 STARTRACE
                 send(0x8B, ecgSeqVariant == 1 ? 0 : 1,
                         "TOGGLE_LABRADOR_FILTERED_" + (ecgSeqVariant == 1 ? "OFF [TEST]" : "ON") + " (real sequence, " +
-                                "prepare)"), 500);
+                                // was: "prepare)"), 500);      // 0.151.1 STARTRACE (was)
+                                "prepare)")), 500);      // 0.151.1 STARTRACE
 
-        mainH.postDelayed(() ->
+        // was: mainH.postDelayed(() ->      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.step("RAW_SAVE_ON 0x7D", () ->      // 0.151.1 STARTRACE
                 send(0x7D, ecgSeqVariant == 2 ? 0 : 1,
                         "TOGGLE_LABRADOR_RAW_SAVE_" + (ecgSeqVariant == 2 ? "OFF [TEST]" : "ON") + " (real sequence, " +
-                                "prepare)"), 1000);
+                                // was: "prepare)"), 1000);      // 0.151.1 STARTRACE (was)
+                                "prepare)")), 1000);      // 0.151.1 STARTRACE
 
         final SharedPreferences testGates = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);          // 0.16.0 TEST gates, off unless switched on in You > Settings
         liveRawN = 0;
@@ -5830,24 +5848,32 @@ public class MainActivity extends NewLookActivity {
         if (lrMode != 0 || testGates.getBoolean("ecg_savefiltered", false) || testGates.getBoolean("ecg_tail", true)) {   // NOOP's working live IMU capture also asks for the high connection priority; the near-live pull moves about 5 KB a second
             try { if (gatt != null && Build.VERSION.SDK_INT >= 21) { gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH); logRaw("CONN_PRIORITY high (live raw test)"); } } catch (Throwable ignored) { }
         }          // 0 off, 1 on at start, 2 staged: on at +16 s, off at +41 s of this call
-        if (lrMode == 1) mainH.postDelayed(() -> send(0x7E, 1, "TOGGLE_RAW_ECG_LIVE_ON [TEST 126, at start]"), 1150);
+        // was: if (lrMode == 1) mainH.postDelayed(() -> send(0x7E, 1, "TOGGLE_RAW_ECG_LIVE_ON [TEST 126, at start]"), 1150);      // 0.151.1 STARTRACE (was)
+        if (lrMode == 1) mainH.postDelayed(ecgSteps.step("LIVE_RAW_ON 0x7E", () -> send(0x7E, 1, "TOGGLE_RAW_ECG_LIVE_ON [TEST 126, at start]")), 1150);      // 0.151.1 STARTRACE
         if (lrMode == 2) {
-            mainH.postDelayed(() -> { if (ecgSessionRunning) { logCensus("before126"); logRaw("LIVE_RAW_STAGE on"); send(0x7E, 1, "TOGGLE_RAW_ECG_LIVE_ON [TEST 126, staged]"); } }, 16000);
-            mainH.postDelayed(() -> { if (ecgSessionRunning) { logCensus("with126"); logRaw("LIVE_RAW_STAGE off"); send(0x7E, 0, "TOGGLE_RAW_ECG_LIVE_OFF [TEST 126, staged]"); } }, 41000);
+            // was: mainH.postDelayed(() -> { if (ecgSessionRunning) { logCensus("before126"); logRaw("LIVE_RAW_STAGE on"); send(0x7E, 1, "TOGGLE_RAW_ECG_LIVE_ON [TEST 126, staged]"); } }, 16000);      // 0.151.1 STARTRACE (was)
+            mainH.postDelayed(ecgSteps.step("LIVE_RAW_ON 0x7E staged", () -> { if (ecgSessionRunning) { logCensus("before126"); logRaw("LIVE_RAW_STAGE on"); send(0x7E, 1, "TOGGLE_RAW_ECG_LIVE_ON [TEST 126, staged]"); } }), 16000);      // 0.151.1 STARTRACE
+            // was: mainH.postDelayed(() -> { if (ecgSessionRunning) { logCensus("with126"); logRaw("LIVE_RAW_STAGE off"); send(0x7E, 0, "TOGGLE_RAW_ECG_LIVE_OFF [TEST 126, staged]"); } }, 41000);      // 0.151.1 STARTRACE (was)
+            mainH.postDelayed(ecgSteps.step("LIVE_RAW_OFF 0x7E staged", () -> { if (ecgSessionRunning) { logCensus("with126"); logRaw("LIVE_RAW_STAGE off"); send(0x7E, 0, "TOGGLE_RAW_ECG_LIVE_OFF [TEST 126, staged]"); } }), 41000);      // 0.151.1 STARTRACE
         }
-        if (testGates.getBoolean("ecg_savefiltered", false)) mainH.postDelayed(() -> send(0x7F, 1, "TOGGLE_FILTERED_ECG_SAVE_ON [TEST 127]"), 1300);
+        // was: if (testGates.getBoolean("ecg_savefiltered", false)) mainH.postDelayed(() -> send(0x7F, 1, "TOGGLE_FILTERED_ECG_SAVE_ON [TEST 127]"), 1300);      // 0.151.1 STARTRACE (was)
+        if (testGates.getBoolean("ecg_savefiltered", false)) mainH.postDelayed(ecgSteps.step("FILTERED_SAVE_ON 0x7F", () -> send(0x7F, 1, "TOGGLE_FILTERED_ECG_SAVE_ON [TEST 127]")), 1300);      // 0.151.1 STARTRACE
         LiveMotion.reset(); RingGuard.reset(System.currentTimeMillis()); imuCmdSent = false; imuBeforeCmd = false; imuRev = 0; imuRawMs = 0; imuRawResp = -1;      // 0.50.0: per reading, so imu_frames_live counts this reading only
         if (QuietPhone.imuWanted(testGates)) {      // 0.57.0: also for the buzz guard (ring_guard, default on). 0.46.0 TEST, off unless switched on in You > Settings: ask the strap for its live accelerometer and gyro stream (NOOP's order that works on hardware, decode log 102: START_RAW_DATA 81 [01], then TOGGLE_IMU_MODE 106 [01 01]) once the ECG has settled; the frames are saved raw for decoding
             FrameMonitor.imuCapture = true; FrameMonitor.captureReset(); LiveMotion.reset();
             // 0.50.0: START_RAW_DATA revision 2 = [02][u32 LE duration ms] (planned length + 30 s, at most 600000; free reading 330000). Revision 1 has no duration and, per OpenStrap, runs 24 h (INFERRED; the 9 Nov stale stream). If no live IMU frame arrives 4 s after the ON command, revision 1 is tried once.
             // was: final int rawMs = Math.max(1000, Math.min(600000, (imuPlannedSec > 0 ? imuPlannedSec + 30 : 330) * 1000));      // 0.146.0 LEN81 (was)
             // was: mainH.postDelayed(() -> { if (ecgSessionRunning) { imuRev = 2; imuRawMs = rawMs; logRaw("IMU_LIVE_TEST start (81 rev 2, ms=" + rawMs + ", then 106)"); sendPuffinPayload(81, new byte[] { 2, (byte) rawMs, (byte) (rawMs >> 8), (byte) (rawMs >> 16), (byte) (rawMs >> 24) }, "START_RAW_DATA [TEST IMU rev2 " + rawMs + " ms]"); } }, 15000);      // 0.146.0 LEN81 (was)
-            mainH.postDelayed(() -> { if (ecgSessionRunning) { final int rawMs = Math.max(1000, Math.min(600000, (imuPlannedSec > 0 ? imuPlannedSec + 30 : 330) * 1000)); imuRev = 2; imuRawMs = rawMs; logRaw("IMU_LIVE_TEST start (81 rev 2, ms=" + rawMs + ", then 106)"); sendPuffinPayload(81, new byte[] { 2, (byte) rawMs, (byte) (rawMs >> 8), (byte) (rawMs >> 16), (byte) (rawMs >> 24) }, "START_RAW_DATA [TEST IMU rev2 " + rawMs + " ms]"); } }, 15000);      // 0.146.0 LEN81: the length worked out when the 81 is sent (EcgPage sets imuPlannedSec when the reading has started: CMDV NEW 4)
-            mainH.postDelayed(() -> { if (ecgSessionRunning) { imuCmdSent = true; sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON [TEST IMU]"); } }, 15600);
-            mainH.postDelayed(() -> { if (ecgSessionRunning && LiveMotion.frames() == 0) { imuRev = 1; logRaw("IMU_LIVE_TEST rev 2 gave no live frames; revision 1 fallback"); sendPuffinPayload(81, new byte[] { 1 }, "START_RAW_DATA [TEST IMU rev1 fallback]"); mainH.postDelayed(() -> { if (ecgSessionRunning) sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON [TEST IMU rev1]"); }, 600); } }, 19800);
+            // was: mainH.postDelayed(() -> { if (ecgSessionRunning) { final int rawMs = Math.max(1000, Math.min(600000, (imuPlannedSec > 0 ? imuPlannedSec + 30 : 330) * 1000)); imuRev = 2; imuRawMs = rawMs; logRaw("IMU_LIVE_TEST start (81 rev 2, ms=" + rawMs + ", then 106)"); sendPuffinPayload(81, new byte[] { 2, (byte) rawMs, (byte) (rawMs >> 8), (byte) (rawMs >> 16), (byte) (rawMs >> 24) }, "START_RAW_DATA [TEST IMU rev2 " + rawMs + " ms]"); } }, 15000);      // 0.146.0 LEN81: the length worked out when the 81 is sent (EcgPage sets imuPlannedSec when the reading has started: CMDV NEW 4)      // 0.151.1 STARTRACE (was)
+            mainH.postDelayed(ecgSteps.step("IMU 81", () -> { if (ecgSessionRunning) { final int rawMs = Math.max(1000, Math.min(600000, (imuPlannedSec > 0 ? imuPlannedSec + 30 : 330) * 1000)); imuRev = 2; imuRawMs = rawMs; logRaw("IMU_LIVE_TEST start (81 rev 2, ms=" + rawMs + ", then 106)"); sendPuffinPayload(81, new byte[] { 2, (byte) rawMs, (byte) (rawMs >> 8), (byte) (rawMs >> 16), (byte) (rawMs >> 24) }, "START_RAW_DATA [TEST IMU rev2 " + rawMs + " ms]"); } }), 15000);      // 0.151.1 STARTRACE (0.146.0 LEN81: the length worked out when the 81 is sent (EcgPage sets imuPlannedSec when the reading has started: CMDV NEW 4))
+            // was: mainH.postDelayed(() -> { if (ecgSessionRunning) { imuCmdSent = true; sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON [TEST IMU]"); } }, 15600);      // 0.151.1 STARTRACE (was)
+            mainH.postDelayed(ecgSteps.step("IMU 106", () -> { if (ecgSessionRunning) { imuCmdSent = true; sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON [TEST IMU]"); } }), 15600);      // 0.151.1 STARTRACE
+            // was: mainH.postDelayed(() -> { if (ecgSessionRunning && LiveMotion.frames() == 0) { imuRev = 1; logRaw("IMU_LIVE_TEST rev 2 gave no live frames; revision 1 fallback"); sendPuffinPayload(81, new byte[] { 1 }, "START_RAW_DATA [TEST IMU rev1 fallback]"); mainH.postDelayed(() -> { if (ecgSessionRunning) sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON [TEST IMU rev1]"); }, 600); } }, 19800);      // 0.151.1 STARTRACE (was)
+            mainH.postDelayed(ecgSteps.step("IMU 81 rev 1", () -> { if (ecgSessionRunning && LiveMotion.frames() == 0) { imuRev = 1; logRaw("IMU_LIVE_TEST rev 2 gave no live frames; revision 1 fallback"); sendPuffinPayload(81, new byte[] { 1 }, "START_RAW_DATA [TEST IMU rev1 fallback]"); mainH.postDelayed(ecgSteps.step("IMU 106 rev 1", () -> { if (ecgSessionRunning) sendPuffinPayload(106, new byte[] { 1, 1 }, "TOGGLE_IMU_MODE_ON [TEST IMU rev1]"); }), 600); } }), 19800);      // 0.151.1 STARTRACE
         }
 
-        mainH.postDelayed(() -> {
+        // was: mainH.postDelayed(() -> {      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.step("ABORT_HISTORICAL 0x14", () -> {      // 0.151.1 STARTRACE
 
             line("--- START: ABORT_HISTORICAL_TRANSMITS (opcode 20, " +
                     "NEVER SENT BEFORE) -> GENERATION START ---");
@@ -5868,11 +5894,13 @@ public class MainActivity extends NewLookActivity {
                     "ABORT_HISTORICAL_TRANSMITS (real sequence, " +
                             "gen5 exact shape [35][seq][20][00])");
 
-            mainH.postDelayed(() ->
+            // was: mainH.postDelayed(() ->      // 0.151.1 STARTRACE (was)
+            mainH.postDelayed(ecgSteps.step("ECG_START 0x7C", () ->      // 0.151.1 STARTRACE
                     send(0x7C, 2,
                             "MAIN_CONTROL_ECG_DATA_GENERATION_START " +
                                     "(real sequence, after abort-" +
-                                    "historical)"), 500);
+                                    // was: "historical)"), 500);      // 0.151.1 STARTRACE (was)
+                                    "historical)")), 500);      // 0.151.1 STARTRACE
 
             ecgListenActive = true;
             ecgListenGeneration++;
@@ -5885,15 +5913,18 @@ public class MainActivity extends NewLookActivity {
             // v0.4.0 test option 4: 124=3 is what another client calls RESTART. Sent once, 45 s after the start (after the
             // verdict), so the log shows what the strap does with it. Only when that test was picked for this run.
             if (ecgSeqVariant == 4) {
-                mainH.postDelayed(() -> {
+                // was: mainH.postDelayed(() -> {      // 0.151.1 STARTRACE (was)
+                mainH.postDelayed(ecgSteps.step("RESTART_TEST 0x7C arg 3", () -> {      // 0.151.1 STARTRACE
                     if (ecgSeqVariant == 4 && ecgSessionRunning) {
                         logRaw("ECG_RESTART_TEST sending 124 arg 3 at about 45 s");
                         send(0x7C, 3, "MAIN_CONTROL_ECG_DATA_GENERATION arg 3 [TEST at 45 s]");
                     }
-                }, 45000);
+                // was: }, 45000);      // 0.151.1 STARTRACE (was)
+                }), 45000);      // 0.151.1 STARTRACE
             }
 
-        }, 1500);
+        // was: }, 1500);      // 0.151.1 STARTRACE (was)
+        }), 1500);      // 0.151.1 STARTRACE
     }
 
     private void runTwoCommandTurnOn() {
@@ -9400,6 +9431,7 @@ public class MainActivity extends NewLookActivity {
             byte[] value) {
 
         if (value.length >= 1584 && value.length > 9 && (value[9] & 0xff) == 16) { handleLiveRawR16(value); return; }     // 0.16.0 TEST: live raw 500 Hz (command 126)
+        if (BodyLink.on && value.length == 1244 && (value[9] & 0xff) == 21 && !ecgSessionRunning) BodyLink.r21(value);      // 0.153.0 BODYLINK: the live 3D body gets a copy while a session is on; what follows is unchanged
         if (value.length == 1244 && (value[9] & 0xff) == 21 && !ecgSessionRunning && RawCapture.active(this)) { LiveMotion.feed(value, System.currentTimeMillis()); saveLiveImuFragment(value); return; }      // 0.140.0 RAWCAP: (review 140 H1) the capture's frames go to live_imu_*.bin when no reading runs, never into the last reading's realtime_ecg_bin
         if (value.length == 1244 && (value[9] & 0xff) == 21) { if (!imuCmdSent) imuBeforeCmd = true; LiveMotion.feed(value, System.currentTimeMillis()); RingGuard.feed(value, System.currentTimeMillis()); if (realtimeEcgBinaryFile != null) saveRealtimeEcgFragment(value); else saveLiveImuFragment(value); return; }      // 0.46.1: live IMU (R21), only arrives when the test switch asked for it; kept in the live-frame file, not fed to the ECG fragment path
         realtimeEcgFragments.add(value);
@@ -9585,9 +9617,12 @@ public class MainActivity extends NewLookActivity {
         // FIXED 27 Sep: full official cleanup (124 01 01, 139 01 00,
         // 125 01 00). This STOP used to send only 124, leaving filtered mode
         // and raw-save ON on the strap.
+        ecgSteps.stop("research STOP");      // 0.151.1 STARTRACE
         send(0x7C, 1, "MAIN_CONTROL_ECG_DATA_GENERATION_STOP");
-        mainH.postDelayed(() -> send(0x8B, 0, "TOGGLE_LABRADOR_FILTERED_OFF"), 400);
-        mainH.postDelayed(() -> send(0x7D, 0, "TOGGLE_LABRADOR_RAW_SAVE_OFF"), 800);
+        // was: mainH.postDelayed(() -> send(0x8B, 0, "TOGGLE_LABRADOR_FILTERED_OFF"), 400);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("FILTERED_OFF 0x8B", () -> send(0x8B, 0, "TOGGLE_LABRADOR_FILTERED_OFF")), 400);      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> send(0x7D, 0, "TOGGLE_LABRADOR_RAW_SAVE_OFF"), 800);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("RAW_SAVE_OFF 0x7D", () -> send(0x7D, 0, "TOGGLE_LABRADOR_RAW_SAVE_OFF")), 800);      // 0.151.1 STARTRACE
     }
 
     /*
@@ -10633,6 +10668,7 @@ public class MainActivity extends NewLookActivity {
         else if (b == null) noteLink("fresh", true);          // nothing held a link: the process was new (killed, or first start)
         instance = this;
         glueInit146();      // 0.146.0 GLUE: the B2 key-line sink, BatteryRunner's host (copy A), the guided test's pull interval
+        mainH.postDelayed(() -> EcgRefill1511.start(this, this), 45000L);      // 0.151.1 READFIX: once, in the background
         mainH.postDelayed(dayLogTick, DayLog.enabled(this) ? 3000L : 20000L);   // 0.13.4: reconnect within seconds, not 20 s
 
         adapter =
@@ -11507,7 +11543,8 @@ public class MainActivity extends NewLookActivity {
             // was: long dueMs = DayLog.intervalMin(this) * 60000L;      // 0.146.0 A2 (was)
             long dueMs = pullDueMs146();      // 0.146.0 A2: SleepPull: 15 min while the newest pulled R18 state is 1 / 2 / 3, a guided test's interval, else DayLog.intervalMin
             // was: if (now - DayLog.lastPullMs(this) >= dueMs) dayLogPullNow();      // 0.146.0 A2 (was)
-            if (now - DayLog.lastPullMs(this) >= dueMs && !pullAvoid146()) dayLogPullNow();      // 0.146.0 A2: never within 120 s of a planned catch and its probes
+            // was: if (now - DayLog.lastPullMs(this) >= dueMs && !pullAvoid146()) dayLogPullNow();      // 0.146.0 A2: never within 120 s of a planned catch and its probes      // 0.151.1 DATAFIX (was)
+            if (now - DayLog.lastPullMs(this) >= dueMs && pullRetry1511.mayStart(now, dueMs) && !pullAvoid146()) dayLogPullNow();      // 0.146.0 A2: never within 120 s of a planned catch and its probes      // 0.151.1 DATAFIX
         }
         DayLog.scanNewFiles(this);
         Daily.tick(this);   // 0.12.0: morning summary and strap-battery alert (own thread, at most every 10 minutes)
@@ -11531,6 +11568,7 @@ public class MainActivity extends NewLookActivity {
     private void pullStallCheck147(long now) {
         try {
             if (!pullAckActive || gatt != null) return;
+            pullFailed1511("no link");      // 0.151.1 DATAFIX
             pullWatchdogResets++; pullAckActive = false; pullGeneration++;
             logRaw("PULL_WATCHDOG stalled pull ended: link=none history_age_s=" + (now - Math.max(lastHistRxMs, pullStartMs)) / 1000L + " resets=" + pullWatchdogResets);
             try { recordPullOutcomeAndSummarize(); } catch (Throwable t) { logRaw("PULL_WATCHDOG summary failed " + t); }
@@ -11549,6 +11587,7 @@ public class MainActivity extends NewLookActivity {
                     pullWatchdogResets++;
                     logRaw("PULL_WATCHDOG stalled pull ended: loop_step_age_s=" + stepAge / 1000L + " history_age_s=" + rxAge / 1000L + " user=" + userAsked + " resets=" + pullWatchdogResets);
                     line("Pull stalled (" + rxAge / 1000L + " s without history) - ended so a new one can start");
+                    pullFailed1511("stalled");      // 0.151.1 DATAFIX
                     pullAckActive = false; pullGeneration++;
                     try { recordPullOutcomeAndSummarize(); } catch (Throwable t) { logRaw("PULL_WATCHDOG summary failed " + t); }
                 }
@@ -11556,10 +11595,12 @@ public class MainActivity extends NewLookActivity {
             if (userAsked && ecgSessionRunning && Live500.sinceLastFrameMs(now) > 20000L && now - ecgSessionStartMs > 20000L) {      // 0.42.2: you asked for a pull and no live ECG frame has come for 20 s: the reading is over, the flag is stale
                 logRaw("PULL_WATCHDOG user asked: clearing an ECG-session flag with no live ECG frame for " + Math.min(Live500.sinceLastFrameMs(now), 99999999L) / 1000L + " s");
                 ecgSessionRunning = false; ecgRunningSinceMs = 0L;
+                ecgSteps.end("pull watchdog");      // 0.151.1 STARTRACE
             }
             if (ecgSessionRunning && !liveEcg && ecgRunningSinceMs > 0L && now - ecgRunningSinceMs > 12L * 60000L) {
                 logRaw("PULL_WATCHDOG clearing an ECG-session flag left on for " + (now - ecgRunningSinceMs) / 1000L + " s with no live ECG frames");
                 ecgSessionRunning = false; ecgRunningSinceMs = 0L;
+                ecgSteps.end("pull watchdog");      // 0.151.1 STARTRACE
             }
             if (pendingEcgStoredAnalysis && !pullAckActive && !ecgSessionRunning && pendingEcgSinceMs > 0L && (userAsked || now - pendingEcgSinceMs > 120000L) && now - pendingRetryMs > 120000L) {
                 if (pendingRetries < 3 && !liveEcg) {
@@ -11574,6 +11615,18 @@ public class MainActivity extends NewLookActivity {
         } catch (Throwable t) { logRaw("PULL_WATCHDOG error " + t); }
     }
 
+    // 0.151.1 DATAFIX begin
+    private final PullRetry pullRetry1511 = new PullRetry();
+    /** Called before a failed pull is ended: when it was the day logger's, 'last pull' goes back to the last one that was not cut off. */
+    private void pullFailed1511(String why) {
+        try {
+            long prev = pullRetry1511.failed(pullGeneration);
+            if (prev < 0L) return;
+            DayLog.setLastPullMs(this, prev);
+            logRaw("DAYLOG_PULL_FAILED " + why + ": last pull time put back, tried again at a later tick");
+        } catch (Throwable ignored) { }
+    }
+    // 0.151.1 DATAFIX end
     void dayLogPullNow() {
         if (gatt == null || cmdWrite == null) return;
         if (pullAckActive || ecgSessionRunning || pendingEcgStoredAnalysis) {
@@ -11581,10 +11634,12 @@ public class MainActivity extends NewLookActivity {
             if (now - lastPullBlockLogMs > 600000L) { lastPullBlockLogMs = now; logRaw("DAYLOG_PULL_BLOCKED pull=" + pullAckActive + " ecg=" + ecgSessionRunning + " pendingStored=" + pendingEcgStoredAnalysis + " since_last_pull_s=" + (now - DayLog.lastPullMs(this)) / 1000L); }
             return;
         }
-        DayLog.setLastPullMs(this, System.currentTimeMillis());
+        // was: DayLog.setLastPullMs(this, System.currentTimeMillis());      // 0.151.1 DATAFIX (was)
+        final long prev1511 = DayLog.lastPullMs(this), start1511 = System.currentTimeMillis(); DayLog.setLastPullMs(this, start1511);      // 0.151.1 DATAFIX
         logRaw("DAYLOG_PULL");
         dayLogQuiet = true;
         startRealHistoricalPull();
+        if (pullAckActive) pullRetry1511.started(prev1511, start1511, pullGeneration);      // 0.151.1 DATAFIX
     }
 
     /** Battery level from the standard Battery Service. It was polled every 20 s but the value was dropped. */
@@ -11876,7 +11931,8 @@ public class MainActivity extends NewLookActivity {
         ecgAutoRestart = ecgCtl.getBoolean("ecg_autorestart", true);
         ecgSegmentNo = 1;
         ecgLastAutoRestartMs = 0L;
-        if (ecgTailActive()) mainH.postDelayed(() -> startEcgTailPull(), 8000);
+        // was: if (ecgTailActive()) mainH.postDelayed(() -> startEcgTailPull(), 8000);      // 0.151.1 STARTRACE (was)
+        if (ecgTailActive()) mainH.postDelayed(ecgSteps.step("TAIL_PULL", () -> startEcgTailPull()), 8000);      // 0.151.1 STARTRACE
 
         /*
          * 10-minute auto-stop awareness - a real, confirmed strap
@@ -13100,28 +13156,37 @@ public class MainActivity extends NewLookActivity {
     private void imuTestStop() {
         try {
             if (!QuietPhone.imuWanted(getSharedPreferences("labrador_ecg_control", MODE_PRIVATE))) return;
-            mainH.postDelayed(() -> sendPuffinPayload(106, new byte[] { 1, 0 }, "TOGGLE_IMU_MODE_OFF [TEST IMU]"), 1800);      // 0.46.1: [revision 01][argument 0]; 0.46.0 sent [00 00] and the strap answered "Invalid rev (0)", so the stream ran on for minutes
-            mainH.postDelayed(() -> sendPuffinPayload(82, new byte[] { 1 }, "STOP_RAW_DATA [TEST IMU]"), 2200);
-            mainH.postDelayed(() -> FrameMonitor.imuCapture = false, 6000);
+            // was: mainH.postDelayed(() -> sendPuffinPayload(106, new byte[] { 1, 0 }, "TOGGLE_IMU_MODE_OFF [TEST IMU]"), 1800);      // 0.46.1: [revision 01][argument 0]; 0.46.0 sent [00 00] and the strap answered "Invalid rev (0)", so the stream ran on for minutes      // 0.151.1 STARTRACE (was)
+            mainH.postDelayed(ecgSteps.stopStep("IMU_OFF 106", () -> sendPuffinPayload(106, new byte[] { 1, 0 }, "TOGGLE_IMU_MODE_OFF [TEST IMU]")), 1800);      // 0.151.1 STARTRACE (0.46.1: [revision 01][argument 0]; 0.46.0 sent [00 00] and the strap answered "Invalid rev (0)", so the stream ran on for minutes)
+            // was: mainH.postDelayed(() -> sendPuffinPayload(82, new byte[] { 1 }, "STOP_RAW_DATA [TEST IMU]"), 2200);      // 0.151.1 STARTRACE (was)
+            mainH.postDelayed(ecgSteps.stopStep("IMU_OFF 82", () -> sendPuffinPayload(82, new byte[] { 1 }, "STOP_RAW_DATA [TEST IMU]")), 2200);      // 0.151.1 STARTRACE
+            // was: mainH.postDelayed(() -> FrameMonitor.imuCapture = false, 6000);      // 0.151.1 STARTRACE (was)
+            mainH.postDelayed(ecgSteps.stopStep("IMU_CAPTURE_END", () -> FrameMonitor.imuCapture = false), 6000);      // 0.151.1 STARTRACE
         } catch (Throwable ignored) { }
     }
 
     private void stopEcgBecauseScreenClosed() {
         if (!ecgSessionRunning) return;
         ecgSessionRunning = false; ecgStopSent = true;      // 0.108.1
+        ecgSteps.stop("screen closed");      // 0.151.1 STARTRACE
         try { QuietPhone.end(this); } catch (Throwable ignored) { }
         try { if (ecgElapsedTicker != null) ecgUiHandler.removeCallbacks(ecgElapsedTicker); } catch (Throwable ignored) { }
         logRaw("ECG_STOP_SCREEN_CLOSED elapsedS=" + (System.currentTimeMillis() - ecgSessionStartMs) / 1000 + " (no screen; auto-restart would have kept it running)");
         send(0x7C, 1, "ECG_STOP (screen closed)"); imuTestStop();
-        mainH.postDelayed(() -> send(0x8B, 0, "TOGGLE_LABRADOR_FILTERED_OFF (screen closed)"), 400);
-        mainH.postDelayed(() -> send(0x7D, 0, "TOGGLE_LABRADOR_RAW_SAVE_OFF (screen closed)"), 800);
-        mainH.postDelayed(() -> send(0x7E, 0, "TOGGLE_RAW_ECG_LIVE_OFF (screen closed)"), 1200);
-        mainH.postDelayed(() -> send(0x7F, 0, "TOGGLE_FILTERED_ECG_SAVE_OFF (screen closed)"), 1600);
+        // was: mainH.postDelayed(() -> send(0x8B, 0, "TOGGLE_LABRADOR_FILTERED_OFF (screen closed)"), 400);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("FILTERED_OFF 0x8B", () -> send(0x8B, 0, "TOGGLE_LABRADOR_FILTERED_OFF (screen closed)")), 400);      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> send(0x7D, 0, "TOGGLE_LABRADOR_RAW_SAVE_OFF (screen closed)"), 800);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("RAW_SAVE_OFF 0x7D", () -> send(0x7D, 0, "TOGGLE_LABRADOR_RAW_SAVE_OFF (screen closed)")), 800);      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> send(0x7E, 0, "TOGGLE_RAW_ECG_LIVE_OFF (screen closed)"), 1200);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("LIVE_RAW_OFF 0x7E", () -> send(0x7E, 0, "TOGGLE_RAW_ECG_LIVE_OFF (screen closed)")), 1200);      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> send(0x7F, 0, "TOGGLE_FILTERED_ECG_SAVE_OFF (screen closed)"), 1600);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("FILTERED_SAVE_OFF 0x7F", () -> send(0x7F, 0, "TOGGLE_FILTERED_ECG_SAVE_OFF (screen closed)")), 1600);      // 0.151.1 STARTRACE
     }
 
     private void stopEcgScreenSession() {
 
         ecgSessionRunning = false; ecgStopSent = true;      // 0.108.1
+        ecgSteps.stop("STOP");      // 0.151.1 STARTRACE
         try { String qe = QuietPhone.end(this); if (!qe.isEmpty()) logRaw("QUIET_PHONE end " + qe); } catch (Throwable ignored) { }
         logCensus("stop");
         logRaw("ECG_SESSION_BATTERY phase=stop pct=" + lastBatteryPct
@@ -13134,17 +13199,24 @@ public class MainActivity extends NewLookActivity {
         // clean three-step stop, matching the confirmed sequence:
         // generation stop, then both toggles off
         send(0x7C, 1, "MAIN_CONTROL_ECG_DATA_GENERATION_STOP (ECG screen)"); imuTestStop();
-        mainH.postDelayed(() ->
-                send(0x8B, 0, "TOGGLE_LABRADOR_FILTERED_OFF (ECG screen)"),
+        // was: mainH.postDelayed(() ->      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("FILTERED_OFF 0x8B", () ->      // 0.151.1 STARTRACE
+                // was: send(0x8B, 0, "TOGGLE_LABRADOR_FILTERED_OFF (ECG screen)"),      // 0.151.1 STARTRACE (was)
+                send(0x8B, 0, "TOGGLE_LABRADOR_FILTERED_OFF (ECG screen)")),      // 0.151.1 STARTRACE
                 400);
-        mainH.postDelayed(() ->
-                send(0x7D, 0, "TOGGLE_LABRADOR_RAW_SAVE_OFF (ECG screen)"),
+        // was: mainH.postDelayed(() ->      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("RAW_SAVE_OFF 0x7D", () ->      // 0.151.1 STARTRACE
+                // was: send(0x7D, 0, "TOGGLE_LABRADOR_RAW_SAVE_OFF (ECG screen)"),      // 0.151.1 STARTRACE (was)
+                send(0x7D, 0, "TOGGLE_LABRADOR_RAW_SAVE_OFF (ECG screen)")),      // 0.151.1 STARTRACE
                 800);
         {                                                                                  // 0.16.0: leave the test gates off, as the documentation asks
             final SharedPreferences tg = getSharedPreferences("labrador_ecg_control", MODE_PRIVATE);
-            if (tg.getInt("ecg_liveraw_mode", 1) != 0) mainH.postDelayed(() -> send(0x7E, 0, "TOGGLE_RAW_ECG_LIVE_OFF [TEST 126] (ECG screen)"), 1200);
-            if (tg.getInt("ecg_liveraw_mode", 1) != 0 || tg.getBoolean("ecg_savefiltered", false) || tg.getBoolean("ecg_tail", true)) mainH.postDelayed(() -> { try { if (gatt != null) { gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); logRaw("CONN_PRIORITY balanced"); } } catch (Throwable ignored) { } }, 14000);
-            if (tg.getBoolean("ecg_savefiltered", false)) mainH.postDelayed(() -> send(0x7F, 0, "TOGGLE_FILTERED_ECG_SAVE_OFF [TEST 127] (ECG screen)"), 1600);
+            // was: if (tg.getInt("ecg_liveraw_mode", 1) != 0) mainH.postDelayed(() -> send(0x7E, 0, "TOGGLE_RAW_ECG_LIVE_OFF [TEST 126] (ECG screen)"), 1200);      // 0.151.1 STARTRACE (was)
+            if (tg.getInt("ecg_liveraw_mode", 1) != 0) mainH.postDelayed(ecgSteps.stopStep("LIVE_RAW_OFF 0x7E", () -> send(0x7E, 0, "TOGGLE_RAW_ECG_LIVE_OFF [TEST 126] (ECG screen)")), 1200);      // 0.151.1 STARTRACE
+            // was: if (tg.getInt("ecg_liveraw_mode", 1) != 0 || tg.getBoolean("ecg_savefiltered", false) || tg.getBoolean("ecg_tail", true)) mainH.postDelayed(() -> { try { if (gatt != null) { gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); logRaw("CONN_PRIORITY balanced"); } } catch (Throwable ignored) { } }, 14000);      // 0.151.1 STARTRACE (was)
+            if (tg.getInt("ecg_liveraw_mode", 1) != 0 || tg.getBoolean("ecg_savefiltered", false) || tg.getBoolean("ecg_tail", true)) mainH.postDelayed(ecgSteps.stopStep("CONN_PRIORITY balanced", () -> { try { if (gatt != null) { gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); logRaw("CONN_PRIORITY balanced"); } } catch (Throwable ignored) { } }), 14000);      // 0.151.1 STARTRACE
+            // was: if (tg.getBoolean("ecg_savefiltered", false)) mainH.postDelayed(() -> send(0x7F, 0, "TOGGLE_FILTERED_ECG_SAVE_OFF [TEST 127] (ECG screen)"), 1600);      // 0.151.1 STARTRACE (was)
+            if (tg.getBoolean("ecg_savefiltered", false)) mainH.postDelayed(ecgSteps.stopStep("FILTERED_SAVE_OFF 0x7F", () -> send(0x7F, 0, "TOGGLE_FILTERED_ECG_SAVE_OFF [TEST 127] (ECG screen)")), 1600);      // 0.151.1 STARTRACE
         }
 
         ecgStartStopButton.setText("START ECG");
@@ -13930,10 +14002,15 @@ public class MainActivity extends NewLookActivity {
         // fallback 4.5 s later cost 6 s of stored ECG in all; the sequence below is the confirmed-working start without the history abort,
         // so the near-live pull keeps running.
         final long mark = nowMs;
-        mainH.postDelayed(() -> { if (ecgSessionRunning) send(0x7B, WRIST_ARG, "SELECT_WRIST (auto-restart)"); }, 200);
-        mainH.postDelayed(() -> { if (ecgSessionRunning) send(0x8B, 1, "TOGGLE_LABRADOR_FILTERED_ON (auto-restart)"); }, 600);
-        mainH.postDelayed(() -> { if (ecgSessionRunning) send(0x7D, 1, "TOGGLE_LABRADOR_RAW_SAVE_ON (auto-restart)"); }, 1000);
-        mainH.postDelayed(() -> { if (ecgSessionRunning) send(0x7C, 2, "MAIN_CONTROL_ECG_DATA_GENERATION (auto-restart)"); }, 1400);
+        ecgSteps.begin();      // 0.151.1 STARTRACE: the restart at the cap is a start of its own
+        // was: mainH.postDelayed(() -> { if (ecgSessionRunning) send(0x7B, WRIST_ARG, "SELECT_WRIST (auto-restart)"); }, 200);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.step("SELECT_WRIST 0x7B auto-restart", () -> { if (ecgSessionRunning) send(0x7B, WRIST_ARG, "SELECT_WRIST (auto-restart)"); }), 200);      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> { if (ecgSessionRunning) send(0x8B, 1, "TOGGLE_LABRADOR_FILTERED_ON (auto-restart)"); }, 600);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.step("FILTERED_ON 0x8B auto-restart", () -> { if (ecgSessionRunning) send(0x8B, 1, "TOGGLE_LABRADOR_FILTERED_ON (auto-restart)"); }), 600);      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> { if (ecgSessionRunning) send(0x7D, 1, "TOGGLE_LABRADOR_RAW_SAVE_ON (auto-restart)"); }, 1000);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.step("RAW_SAVE_ON 0x7D auto-restart", () -> { if (ecgSessionRunning) send(0x7D, 1, "TOGGLE_LABRADOR_RAW_SAVE_ON (auto-restart)"); }), 1000);      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> { if (ecgSessionRunning) send(0x7C, 2, "MAIN_CONTROL_ECG_DATA_GENERATION (auto-restart)"); }, 1400);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.step("ECG_START 0x7C auto-restart", () -> { if (ecgSessionRunning) send(0x7C, 2, "MAIN_CONTROL_ECG_DATA_GENERATION (auto-restart)"); }), 1400);      // 0.151.1 STARTRACE
         mainH.postDelayed(() -> {
             if (!ecgSessionRunning) return;
             long last = ecgFrameArrivalLog.isEmpty() ? 0L : ecgFrameArrivalLog.get(ecgFrameArrivalLog.size() - 1)[0];
@@ -13950,7 +14027,8 @@ public class MainActivity extends NewLookActivity {
                     "<small>Fetching the stored 500 Hz ECG from the strap&hellip;</small>",
                     android.text.Html.FROM_HTML_MODE_LEGACY));
         }
-        mainH.postDelayed(() -> {
+        // was: mainH.postDelayed(() -> {      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("STORED_ECG_PULL", () -> {      // 0.151.1 STARTRACE: a pull for the old reading must not start inside a new START
             if (gatt == null || cmdWrite == null) {
                 if (ecgStoredResultText != null) ecgStoredResultText.setText(
                         "Not connected - run REAL HISTORICAL PULL later to analyse the stored ECG.");
@@ -13965,7 +14043,8 @@ public class MainActivity extends NewLookActivity {
             logRaw("STORED_ECG_PULL_BEGIN sessionStart=" + ecgSessionStartUnix +
                     " sessionStop=" + ecgSessionStopUnix);
             startRealHistoricalPull();
-        }, 3000);
+        // was: }, 3000);      // 0.151.1 STARTRACE (was)
+        }), 3000);      // 0.151.1 STARTRACE
     }
 
     /** 0.109.0 (X7-8): R18 per-second records (optical heart rate and intervals, wrist accel step) of this reading for the strap card (StrapDecode.attachR18). A preallocated
@@ -14265,13 +14344,21 @@ public class MainActivity extends NewLookActivity {
         logRaw("STORED_ECG_ANALYSIS start=" + startUnix + " stop=" + stopUnix + " records=" + mine.size() + " aux=" + mineAux.size() + (clearAll ? " final" : " segment"));
         EcgReport.appCtx = getApplicationContext();                    // 0.39.0: strap beat-analysis block and settling switch
         ActivityBefore151.install(this);      // 0.151.0 ACTIVE
-        new Thread(() -> {
+        // was: new Thread(() -> {      // 0.151.1 READFIX (was)
+        new Thread(EcgTail1511.inOrder(() -> {      // 0.151.1 READFIX: one analysis after the other, so the tail cannot overtake its reading
+            // 0.151.1 READFIX begin
+            final int[] held1511 = EcgTail1511.held(this, startUnix); final EcgR16Analyzer.Result last1511 = EcgR16Analyzer.lastResult;      // the last 1 to 3 records, pulled after Stop, never replace the reading
+            if (mine.size() < EcgTail1511.MIN_RECORDS && EcgTail1511.late(held1511, mine.size(), null)) { logRaw(EcgTail1511.logLine(startUnix, mine.size(), held1511)); saveEcgHistoryEntry(null, startUnix, stopUnix); return; }
+            // 0.151.1 READFIX end
             EcgR16Analyzer.Result r0;      // 0.109.0 round 4 (X7e-1, R1 S1): nothing in this thread may end the app or lose the history entry
             try { r0 = EcgR16Analyzer.analyse(mine); } catch (Throwable t) { r0 = null; logRaw("R16_ANALYSIS_FAILED " + t); }
             final EcgR16Analyzer.Result r = r0;
             if (r != null) try { r.hrMove2m148 = qtLagMove148(startUnix); } catch (Throwable ignored) { }      // 0.148.0 F: the strap's HR move in the 2 min before (QT-lag note; read only)
-            try { saveEcgHistoryEntry(r); }      // r null = the strap's verdict only (what is left)
-            catch (Throwable t) { logRaw("ECG_HISTORY_SAVE_FAILED " + t); try { saveEcgHistoryEntry(null); } catch (Throwable t2) { logRaw("ECG_HISTORY_SAVE_FAILED " + t2); } }
+            if (r != null && EcgTail1511.late(held1511, mine.size(), r)) { EcgR16Analyzer.lastResult = last1511; logRaw(EcgTail1511.logLine(startUnix, mine.size(), held1511)); saveEcgHistoryEntry(null, startUnix, stopUnix); return; }      // 0.151.1 READFIX
+            // was: try { saveEcgHistoryEntry(r); }      // r null = the strap's verdict only (what is left)      // 0.151.1 READFIX (was)
+            try { saveEcgHistoryEntry(r, startUnix, stopUnix); }      // r null = the strap's verdict only (what is left)      // 0.151.1 READFIX
+            // was: catch (Throwable t) { logRaw("ECG_HISTORY_SAVE_FAILED " + t); try { saveEcgHistoryEntry(null); } catch (Throwable t2) { logRaw("ECG_HISTORY_SAVE_FAILED " + t2); } }      // 0.151.1 READFIX (was)
+            catch (Throwable t) { logRaw("ECG_HISTORY_SAVE_FAILED " + t); try { saveEcgHistoryEntry(null, startUnix, stopUnix); } catch (Throwable t2) { logRaw("ECG_HISTORY_SAVE_FAILED " + t2); } }      // 0.151.1 READFIX
             if (r == null) {
                 runOnUiThread(() -> { if (ecgStoredResultText != null) ecgStoredResultText.setText("Stored 500 Hz ECG: the analysis could not run on this phone. The strap's verdict is saved in the history."); });
                 return;
@@ -14325,7 +14412,8 @@ public class MainActivity extends NewLookActivity {
                                 : r.shapeBlocked ? ", rhythm not judged (signal not clean enough)" : "") +
                         " ***");
             });
-        }, "r16-analysis").start();
+        // was: }, "r16-analysis").start();      // 0.151.1 READFIX (was)
+        }), "r16-analysis").start();      // 0.151.1 READFIX
     }
 
     /*
@@ -14341,11 +14429,16 @@ public class MainActivity extends NewLookActivity {
         prefs.edit().putBoolean("ecg_session_guard", false).apply();
         logRaw("ECG_LEFTOVER_CLEANUP sending 124 01 01, 139 01 00, 125 01 00, 126 01 00, 127 01 00");
         line("*** Last ECG session was not stopped cleanly - stopping ECG / raw-save on the strap ***");
+        ecgSteps.stop("leftover cleanup");      // 0.151.1 STARTRACE
         send(0x7C, 1, "ECG_STOP (leftover cleanup)");
-        mainH.postDelayed(() -> send(0x8B, 0, "LABRADOR_FILTERED_OFF (leftover cleanup)"), 400);
-        mainH.postDelayed(() -> send(0x7D, 0, "LABRADOR_RAW_SAVE_OFF (leftover cleanup)"), 800);
-        mainH.postDelayed(() -> send(0x7E, 0, "RAW_ECG_LIVE_OFF (leftover cleanup)"), 1200);       // 0.17.0: 126 is on by default now, so the cleanup clears it and 127 too
-        mainH.postDelayed(() -> send(0x7F, 0, "FILTERED_ECG_SAVE_OFF (leftover cleanup)"), 1600);
+        // was: mainH.postDelayed(() -> send(0x8B, 0, "LABRADOR_FILTERED_OFF (leftover cleanup)"), 400);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("FILTERED_OFF 0x8B cleanup", () -> send(0x8B, 0, "LABRADOR_FILTERED_OFF (leftover cleanup)")), 400);      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> send(0x7D, 0, "LABRADOR_RAW_SAVE_OFF (leftover cleanup)"), 800);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("RAW_SAVE_OFF 0x7D cleanup", () -> send(0x7D, 0, "LABRADOR_RAW_SAVE_OFF (leftover cleanup)")), 800);      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> send(0x7E, 0, "RAW_ECG_LIVE_OFF (leftover cleanup)"), 1200);       // 0.17.0: 126 is on by default now, so the cleanup clears it and 127 too      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("LIVE_RAW_OFF 0x7E cleanup", () -> send(0x7E, 0, "RAW_ECG_LIVE_OFF (leftover cleanup)")), 1200);       // 0.151.1 STARTRACE (0.17.0: 126 is on by default now, so the cleanup clears it and 127 too)
+        // was: mainH.postDelayed(() -> send(0x7F, 0, "FILTERED_ECG_SAVE_OFF (leftover cleanup)"), 1600);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.stopStep("FILTERED_SAVE_OFF 0x7F cleanup", () -> send(0x7F, 0, "FILTERED_ECG_SAVE_OFF (leftover cleanup)")), 1600);      // 0.151.1 STARTRACE
     }
 
     private void maybeSendEcgRestart() {
@@ -14356,7 +14449,9 @@ public class MainActivity extends NewLookActivity {
         logRaw("ECG_RESTART_SENT n=" + ecgRuleRestarts);
         line("*** Official restart condition met - sending RESTART (20, then 124 01 03) ***");
         sendPuffinPayload(0x14, new byte[]{0x00}, "ABORT_HISTORICAL_TRANSMITS (restart)");
-        mainH.postDelayed(() -> send(0x7C, 3, "MAIN_CONTROL_ECG_DATA_GENERATION_RESTART"), 400);
+        ecgSteps.join();      // 0.151.1 STARTRACE
+        // was: mainH.postDelayed(() -> send(0x7C, 3, "MAIN_CONTROL_ECG_DATA_GENERATION_RESTART"), 400);      // 0.151.1 STARTRACE (was)
+        mainH.postDelayed(ecgSteps.step("ECG_RESTART 0x7C arg 3", () -> send(0x7C, 3, "MAIN_CONTROL_ECG_DATA_GENERATION_RESTART")), 400);      // 0.151.1 STARTRACE
     }
 
     private void feedEcgFrameStatus(
@@ -16092,6 +16187,7 @@ public class MainActivity extends NewLookActivity {
         if (instance == this) instance = null;
         if (headless == this) headless = null;
         mainH.removeCallbacks(dayLogTick);
+        ecgSteps.end("screen closed");      // 0.151.1 STARTRACE
 
         try {
             unregisterReceiver(

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) the ring-data row expects a day-load row only for a closed day that has records.
 // FILE VERSION 0.151.0 (23 Dec 2026): (SIDEPROC) the process-exit row leaves out Android closing the light pages' or the self-check's own process.
 // FILE VERSION 0.151.0 (23 Dec 2026): (REBUILDFLAG) the update self-test finishes a night rebuild that a restart cut off instead of waiting 15 minutes for a done line that never comes.
 // FILE VERSION 0.149.0 (21 Dec 2026): (X) X1 (STABLE21 P5): the automatic update self-test does not run while a night rebuild is under way or still due: it waits for the rebuild's done line (polls every 15 s, at most 15 min), then 30 s more and any test already running, and logs why (SELFTEST_AUTO_DEFER wait / resume / gave_up).
@@ -127,6 +128,7 @@ final class SelfTest {
                 try {
                     dl += scalar(d, "SELECT COUNT(*) FROM day_load WHERE day = ?", new String[] { String.valueOf(y1) }, 0L) > 0L ? 1 : 0;
                     dl += scalar(d, "SELECT COUNT(*) FROM day_load WHERE day = ?", new String[] { String.valueOf(y2) }, 0L) > 0L ? 1 : 0;
+                    wanted = (DayLoad.any(d, y1, today) ? 1 : 0) + (DayLoad.any(d, y2, y1) ? 1 : 0);      // 0.151.1 DATAFIX
                 } catch (Throwable ignored) { }
             }
             rows.add(SelfTestLogic.ringsData(haveRecords, night, dl, wanted));

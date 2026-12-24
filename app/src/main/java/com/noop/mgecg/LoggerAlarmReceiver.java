@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYREC) one more call in the 15-minute work: BodyRec.alarm. Everything else as before, in the same order.
 // FILE VERSION 0.146.0 (18 Dec 2026): (CATCH, GTEST) the two new exact alarms (LoggerAlarm 7102 SPO2_CATCH, 7103 GTEST_TICK) are dispatched first by their action (MainActivity.spo2CatchAlarm / gtestAlarm) and return: they do not re-arm or run the 15-minute work, which keeps its own alarm and its steps in the same order.
 // FILE VERSION 0.140.0 (15 Dec 2026): each run also leaves a 'LOGGER_ALARM ...' line in the app log (LoggerWatch decides: every run that finds the service restarted, no strap link loop,
 //   a late alarm or a good link without pulls; otherwise once an hour), held in preferences (loggerwatch / held) while no screen holds the link loop and written by the next run that has
@@ -30,6 +31,7 @@ public class LoggerAlarmReceiver extends BroadcastReceiver {
                         if (!DayLogService.alive) { DayLogService.bump(app, "alarm_restart"); DayLogService.start(app); }
                         else DayLogService.tryHost(app);
                         KeepAlive.checkStale(app);
+                        BodyRec.alarm(app);      // 0.153.0 BODYREC: the agreed end of a movement recording, also after the app was killed; before the line below
                         MainActivity.rawCaptureAlarm(app);      // 0.140.0: a timed raw motion capture past its time is stopped on the screen that holds the strap link
                     }
                 } catch (Throwable ignored) {

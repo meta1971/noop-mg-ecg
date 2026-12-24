@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (TRUTH) on copy C (the strap sleeps on the ankle) time asleep is left out of the score, with the reason, and out of its usual: 5 of 7 such nights began 2 to 5.6 h early. Copies A and B (wrist) read exactly as before. Worked out at display, never stored: no NIGHT_RULE bump.
 // FILE VERSION 0.148.0 (21 Dec 2026): (D) (agent RECOV) the HRV part's NUMBER: 0.6 from last night, 0.4 from the 7-night HRV balance (HrvBalance, the Trends card's figure), both on ln RMSSD against the mean +- SD of the usable earlier nights in the 30 days before (at least 5; SD floored 0.05 ln, never binds on strap A). last-night share = 100 x Phi((ln x - mean) / SD); 7-night share = 100 x Phi((7-night mean ln - mean) / (0.5 SD)), one smallest worthwhile change = one z (Vesterinen 2016 MSSE 48:1347; Javaloyes 2019 IJSPP 14:23; Plews 2012 EJAP 112:3729); under 3 nights in the last 7 days last night alone. 0.6 = the strap's measured reliability for one night (1 - residual variance vs the H10 / his night-to-night variance = 1 - (0.077 / 0.12)^2 = 0.59; the best one-night estimate leans on the recent average by the rest). Replaces the floored band for the NUMBER only: the HRV line's words and the ring's HRV lane keep UsualRule's tier of last night's value, as every other screen. Why (RECOV, strap A, 75 nights, halves = even / odd wake day): the old floor (20 % of the median, >= 3 ms) bound on 71 / 75 scored nights (even 33 / 35, odd 38 / 40; band IQR median 2.22 ms), so HRV was scored on a fixed 3 ms whatever his spread; the strap's single-night HRV follows a chest strap only r .74 (7 H10 nights, slope .48, residual SD .077 ln against his own 30-night SD .095-.149) while sleeping HR matched it within 0.15 bpm on 6 / 6 nights; with that error put back in (Monte Carlo, 200 runs), the share of the score's spread that is measurement error falls 12.2 % -> 9.3 % (even 11.0 -> 8.7, odd 13.1 -> 9.8), the score's SD 16.3 -> 15.9, past scores move 3.1 points on average (max 9.2; 6 / 75 change band). No ground truth: steadier and less error-driven, not proven closer to how he felt. Weights, the other parts, quality rules, bands and the 1-99 limit are unchanged. Recovery is worked out at display and export, never stored: no NIGHT_RULE bump.
 // FILE VERSION 0.141.0 (16 Dec 2026): (0.141.0 REVIEWFIX) review 141 N10: SETTLE_WHY says 'mostly very early or very late' in place of 'nearly always' (the audit: 57 % of 74 nights under 15 % and 28 % over 85 %, 85 % at the ends). Text only; no weight or score changes.
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) sleep audit of 15 Dec. (C) HR settling: weight 0, shown, not counted (as blood oxygen): on 74 nights its part was bimodal (57 % of nights under 15 %, 28 % over 85 %) and flipped between about 2 and 98 points on a 1-2 bpm difference between the halves' lowest heart rates (audit Q2, INFERRED); the other five keep their proportions, scaled to sum to 1 (HRV .35, sleeping HR .25, sleep .15, breathing .10, skin .10, each / 0.95). (D) Breathing's quality rule: since 0.141.0 the night breathing value also comes from wrist movement, so beat coverage no longer says how well it was measured; now the share of the night's asleep 5-min windows with a counted breathing value (Night.brShare = SleepNight.brShare): >= BR_SHARE_FULL (0.50) full weight, BR_SHARE_HALF (0.30) to 0.50 half (striped), under 0.30 left out. The thresholds are a 0.141.0 choice (INFERRED: the measured fused coverage on his 8 H10 nights was about 0.6-0.68, on a different denominator), not measured. A night without the share (every night read back from night_stats, which keeps no window count) keeps the 0.123.0 beat-coverage rule for breathing. HRV keeps the beat-coverage rule.
@@ -77,6 +78,7 @@ final class RecoveryV2 {
     /** 0.148.0 (D): share of the HRV part's number from last night (the rest from the 7-night balance, HrvBalance). */
     static final double HRV_NIGHT_SHARE = 0.6;      // = 1 - (0.077 / 0.12)^2 = 0.59: the share of the strap's night-to-night HRV spread a chest strap also sees (RECOV: 7 H10 nights; INFERRED)
     // 0.148.0 D end
+    static final String OFF_WRIST = "left out: on the ankle the strap often calls sleep hours too early";      // 0.151.1 TRUTH
     static final double DAYS = UsualRule.DAYS;                                  // the usual window: 30 days before the night
 
     // ------------------------------------------------------------------ parts
@@ -151,6 +153,7 @@ final class RecoveryV2 {
         double effortBefore = Double.NaN;   // the effort of the day that ended at this bed, 0-21
         double stressBefore = Double.NaN;   // that day's stress score, 0-100
         boolean partial;                    // records cover under 90 % of the night, or the log starts / ends in it (NightStat.partial)
+        boolean offWrist;      // 0.151.1 TRUTH: the strap sleeps on the ankle (copy C), where it calls sleep hours early: time asleep is left out of the score and of the usual
 
         double raw(int p) {
             switch (p) {
@@ -167,6 +170,7 @@ final class RecoveryV2 {
         if (s == null) return n;
         n.bed = s.bed; n.hrv = s.rmssd > 0 ? s.rmssd : Double.NaN; n.rhr = s.hrLow5; n.asleepH = s.tstH; n.br = s.br; n.skin = s.skin;
         n.spo2 = s.spo2Median > 0 ? s.spo2Median : Double.NaN; n.partial = s.partial;
+        n.offWrist = CopyB.C;      // 0.151.1 TRUTH
         n.end = s.end;                                                                     // 0.123.0 (NIGHT_RULE 11): the night's end, coverage, settling, deep + REM
         n.cover = s.cover;
         n.brShare = s.brShare;                                                             // 0.141.0 SLEEPPOLISH (D): known for the latest night only (TodayModel.latestStat)
@@ -266,6 +270,7 @@ final class RecoveryV2 {
     /** Whether earlier night e may stand in the usual of part p (time asleep: not partial; interval parts: coverage not under COVER_DROP). */
     static boolean usable(int p, Night e) {
         if (p == SLEEP && e.partial) return false;
+        if (p == SLEEP && e.offWrist) return false;      // 0.151.1 TRUTH
         // was: if ((p == HRV || p == BREATH || p == HRV7) && e.cover < COVER_DROP) return false;      // 0.141.0 SLEEPPOLISH (was)
         if ((p == HRV || p == HRV7) && e.cover < COVER_DROP) return false;      // 0.141.0 SLEEPPOLISH: HRV keeps the beat-coverage rule
         if (p == BREATH && brDrop(e)) return false;      // 0.141.0 SLEEPPOLISH (D): breathing by its own quality (beat coverage when the share is not known)
@@ -319,6 +324,7 @@ final class RecoveryV2 {
             // was: if ((p == HRV || p == BREATH) && dropBeats && !Double.isNaN(x)) { P.note = String.format(Locale.UK, "left out: beats on %.0f %% of the night (under %.0f %%)", now.cover, COVER_DROP); x = Double.NaN; }      // 0.141.0 SLEEPPOLISH (was)
             if ((p == HRV && dropBeats || p == BREATH && dropBr) && !Double.isNaN(x)) { P.note = p == BREATH && !Double.isNaN(now.brShare) ? brNote(now, true) : String.format(Locale.UK, "left out: beats on %.0f %% of the night (under %.0f %%)", now.cover, COVER_DROP); x = Double.NaN; }      // 0.141.0 SLEEPPOLISH (D)
             if (p == SLEEP && now.partial && !Double.isNaN(x)) { P.note = "left out: part of the night is missing"; x = Double.NaN; }
+            if (p == SLEEP && now.offWrist && !Double.isNaN(x)) { P.note = OFF_WRIST; x = Double.NaN; }      // 0.151.1 TRUTH
             P.value = x;
             if (now.partial) P.sure = false;
             if (Double.isNaN(x)) { if (P.note.isEmpty()) P.note = "no value last night"; continue; }

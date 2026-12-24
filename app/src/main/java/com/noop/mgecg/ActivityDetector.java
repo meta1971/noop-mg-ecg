@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) Result.restOwn: the day's own resting heart rate, worked out also when a baseline or a typed value is used.
 // FILE VERSION 0.147.0 (19 Dec 2026): (FIXS3) a sustained-walking minute is scored at heart rate minus THIS strap's walking bias (MgCalibrations.WALK_BIAS: A 5 / B 25 / C 19 bpm, chest strap, both halves; was 24 for every strap). The bias belongs to lock-lost seconds; the detector has no lock data per second, and in all held data a walking minute had the lock lost (lock-held walking minutes: A 0 of 1,228, B 0 of 137, C 0 of 48), so the minute rule is the lock-lost rule there.
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the app's ONE step rule (MgCalibrations.stepDelta: one second apart, 11 or less; it was 30 or less here) and ONE walking correction
 //   (MgCalibrations.walkHr) that the effort zones, the 24-hour zones and stress now use too; HRmax from age = HrProfile.tanaka (the callers pass HrProfile.maxHr: a measured peak first).
@@ -96,6 +97,7 @@ public final class ActivityDetector {
 
     public static final class Result {
         public double restHr, hrMax;
+        public double restOwn = Double.NaN;      // 0.151.1 DATAFIX: this day's own estimate (NaN = under 20 still minutes); restHr is the one used
         public boolean restEstimated;
         public List<Epoch> epochs = new ArrayList<Epoch>();
         public List<Bout> bouts = new ArrayList<Bout>();
@@ -121,6 +123,16 @@ public final class ActivityDetector {
 
     // ---------------------------------------------------------------- main entry
 
+    // 0.151.1 DATAFIX begin
+    /** The 10th percentile of the still minutes' heart rates, 20 minutes at least (the automatic estimate's rule), else NaN. */
+    static double ownRest(Epoch[] ep, Params p) {
+        List<Double> still = new ArrayList<Double>();
+        for (Epoch x : ep) if (!Double.isNaN(x.hr) && x.motion < p.stillMotion) still.add(x.hr);
+        if (still.size() < 20) return Double.NaN;
+        java.util.Collections.sort(still);
+        return still.get((int) Math.round(0.10 * (still.size() - 1)));
+    }
+    // 0.151.1 DATAFIX end
     /**
      * ts: unix seconds ascending (gaps allowed), hr: bpm (0 = none), dynG: R18 float at byte 41 (NaN = none),
      * steps: R18 u16 at byte 57 (the counter wraps at 65536; may be null).
@@ -173,6 +185,7 @@ public final class ActivityDetector {
         }
 
         // ---- 2. resting HR
+        r.restOwn = ownRest(ep, p);      // 0.151.1 DATAFIX
         if (!Double.isNaN(p.restHr)) { r.restHr = p.restHr; r.restEstimated = false; }
         else {
             List<Double> still = new ArrayList<Double>();

@@ -1,5 +1,10 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYREC) BodyRecRow, 'Record my movements', under the belt row on Today (copy A).
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) H10Row, 'Chest belt (H10)' with START / STOP, on Today (above the rings) and on the ECG tab (above Start ECG reading), copies A and H.
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYVIEW) one row on Today's lower part ('My body, live 3D', copy A only) and one in You > Research and tests (BodyActivity). Nothing else changes.
+// FILE VERSION 0.151.1 (23 Dec 2026): (ASK) Today: one quiet line for a run that is missing (RunsAskUi.today, at most once a day); You > Settings > Display: its switch.
+// FILE VERSION 0.151.1 (23 Dec 2026): (TRUTH) the Sleep page's skin temperature range counts from 90 min after bed; no range on a night under 2 h asleep.
 // FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) a rhythm word that gives no answer says 'not an all-clear' in every row that shows it; 'Last ECG' is the newest reading, also when it has no heart rate. (ACTIVE) the activity check is installed here too.
 // FILE VERSION 0.151.0 (23 Dec 2026): (CHEST) the Rest page's card 'BREATHING AND POSITION, CHEST BELT' (NightChestCard.add, one line); it needs an hour or more of H10 chest acceleration.
 // FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST, FINDALL) You > Research and tests: the row 'Runs to do' (RunsToDoPage); the FIND box finds every settings row, opens its group, scrolls to the row and frames it for 2 s (FindRows).
@@ -745,6 +750,7 @@ public class HealthActivity extends Activity {
         c.addView(uxToggle("Bigger tap targets", "big_taps"), lp(-1, dpi(52), 0));
         c.addView(toggleRow("Opening screen", up, Opening.KEY, true), lp(-1, dpi(52), 0));      // 0.149.0 W: on by default (prefs ux, key opening); off = Today opens straight away
         c.addView(toggleRow(LightGate.label(this), up, LightGate.KEY, true), lp(-1, dpi(52), 0));      // 0.151.0 LIGHT: on by default; off hides 'See it in light', off and on tries again after a failure
+        if (RunsAskStore.here()) c.addView(toggleRow(RunsAsk.SWITCH, up, RunsAsk.KEY, true), lp(-1, dpi(52), 0));      // 0.151.1 ASK: copy A only, on by default
         // was: TextView n = tv("Text size applies to Today, Heart, ECG list, Rest, You and the wellbeing page. The live ECG reading screen keeps its own sizes.", 11, MUT, 400);      // 0.149.0 W (was)
         TextView n = tv("Text size applies to Today, Heart, ECG list, Rest, You and the wellbeing page. The live ECG reading screen keeps its own sizes. " + Opening.NOTE, 11, MUT, 400);      // 0.149.0 W: one sentence on the opening screen
         n.setLineSpacing(0, 1.2f);
@@ -2561,7 +2567,8 @@ public class HealthActivity extends Activity {
         if (!Double.isNaN(n.rmssd)) kv(c, "HRV (RMSSD, optical)", Math.round(n.rmssd) + " ms");
         // was: if (!Double.isNaN(n.brMedian)) kv(c, "Breathing", SleepNight.brText(n) + " a minute");      // 0.122.0      // 0.141.0 SLEEPPOLISH (was)
         if (!Double.isNaN(n.brMedian)) kv(c, SleepNight.brLabel(n), SleepNight.brText(n) + " a minute");      // 0.141.0 SLEEPPOLISH (E)
-        if (!Double.isNaN(n.skinMedian)) kv(c, "Skin temperature", String.format(Locale.UK, "%.1f \u00b0C (%.1f to %.1f, asleep after the warm-up)", n.skinMedian, n.skinMin, n.skinMax));
+        // was: if (!Double.isNaN(n.skinMedian)) kv(c, "Skin temperature", String.format(Locale.UK, "%.1f \u00b0C (%.1f to %.1f, asleep after the warm-up)", n.skinMedian, n.skinMin, n.skinMax));      // 0.151.1 TRUTH (was)
+        if (!Double.isNaN(n.skinMedian)) kv(c, "Skin temperature", Double.isNaN(n.skinMin) ? String.format(Locale.UK, "%.1f \u00b0C", n.skinMedian) : String.format(Locale.UK, "%.1f \u00b0C (%.1f to %.1f from 90 min after bed)", n.skinMedian, n.skinMin, n.skinMax));      // 0.151.1 TRUTH
         if (day.spo2 != null && day.spo2.validWindows > 0) kv(c, "SpO2 (sleep-only windows)", day.spo2.median + " %  (" + day.spo2.validWindows + " windows)");
         kv(c, "Records present", Math.round(n.coveragePct) + " %" + (n.partialStart || n.partialEnd ? "  (partial night)" : ""));
         // was: note(c, "From the strap's own sleep state (awake, still, sleep, up): an envelope, not a stage split. The Rest tab shows the estimated stages.");      // 0.144.0 TEXTS (was)
@@ -2579,14 +2586,19 @@ public class HealthActivity extends Activity {
             TextView lt = tv("Reading your records\u2026", 14, MUT, 400);
             lt.setPadding(0, dpi(18), 0, 0);
             col.addView(lt);
+            try { View bl = H10Row.build(this); if (bl != null) col.addView(bl, lp(-1, -2, 16)); } catch (Throwable ignored) { }      // 0.153.0 BELT: also while the records are read
+            try { View br = BodyRecRow.build(this); if (br != null) col.addView(br, lp(-1, -2, 8)); } catch (Throwable ignored) { }      // 0.153.0 BODYREC
             return wrap(col);
         }
         if (d == null || d.day == null || d.day.newestTs == 0) {
             col.addView(head("Hi, " + name(), "Today", null));
             try { col.addView(quickRow(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.117.0 (F5)
+            try { View bl = H10Row.build(this); if (bl != null) col.addView(bl, lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.153.0 BELT
+            try { View br = BodyRecRow.build(this); if (br != null) col.addView(br, lp(-1, -2, 8)); } catch (Throwable ignored) { }      // 0.153.0 BODYREC
             View emptyBanner = loggerBanner(0L);      // 0.74.0: copy B with no strap chosen shows its Choose strap card here too (it used to be hidden behind this early return)
             if (emptyBanner != null) col.addView(emptyBanner, lp(-1, -2, 12));
-            if (CopyB.H) { TextView ho = tv(CopyB.H10_ONLY + " Open the day logger and use its POLAR H10 section; the export sends the H10 files.", 13, INK, 400); col.addView(ho, lp(-1, -2, 12)); }      // 0.145.0 COPYH
+            // was: if (CopyB.H) { TextView ho = tv(CopyB.H10_ONLY + " Open the day logger and use its POLAR H10 section; the export sends the H10 files.", 13, INK, 400); col.addView(ho, lp(-1, -2, 12)); }      // 0.145.0 COPYH      // 0.153.0 BELT (was)
+            if (CopyB.H) { TextView ho = tv(CopyB.H10_ONLY + " START and STOP are on this page; its settings are in the day logger, POLAR H10. The export sends the H10 files.", 13, INK, 400); col.addView(ho, lp(-1, -2, 12)); }      // 0.145.0 COPYH      // 0.153.0 BELT
             LinearLayout c = card(18);
             c.addView(caps("NO RECORDS YET"));
             TextView t = tv("Turn on the day logger and pull the strap's history. This screen fills in from the strap's own per-second records.", 14, MUT, 400);
@@ -2667,6 +2679,8 @@ public class HealthActivity extends Activity {
                 return false;
             }
         });
+        try { View bl = H10Row.build(this); if (bl != null) col.addView(bl, lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.153.0 BELT: above the rings, on the first screen without scrolling
+        try { View br = BodyRecRow.build(this); if (br != null) col.addView(br, lp(-1, -2, 8)); } catch (Throwable ignored) { }      // 0.153.0 BODYREC
         col.addView(rings, lp(-1, -2, 6));      // 0.54.4: the height follows the rows
         TextView ringHint = tv("Tap a ring to open its page.", 11, MUT, 400);
         ringHint.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -2686,6 +2700,7 @@ public class HealthActivity extends Activity {
         if (slot != 1) col.addView(wellbeingCard(slot), lp(-1, -2, 12));                // 0.58.0: the Morning brief card (0.61.0: "This evening" after 18:00, below the rings in the daytime), opens the wellbeing page
         try { if (MorningFeel.due(System.currentTimeMillis(), MorningFeel.lastNotedMs(this), MorningFeel.dismissedMs(this), java.util.TimeZone.getDefault())) col.addView(feelCard148(), lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.148.0 E: 'How do you feel?' 1-5, optional, once a morning (prefs only on this thread)
         try { View gc = GuessPage.card(this); if (gc != null) col.addView(gc, lp(-1, -2, 12)); } catch (Throwable ignored) { }      // 0.151.0 GUESS: the sealed guess, mornings only, until opened
+        try { RunsAskUi.today(this, col); } catch (Throwable ignored) { }      // 0.151.1 ASK: the run that is missing, one line, once a day
         TextView ringHint2 = tv("Active is your moving time all day, not workouts. Fatigue is an estimate of what has built up over days. Heart Watch flags anything unusual for you.", 11, MUT, 400);      // 0.99.0: the longer explanation moved down from under the rings
         ringHint2.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(ringHint2, lp(-1, -2, 4));
@@ -2807,6 +2822,7 @@ public class HealthActivity extends Activity {
                 new View.OnClickListener() { @Override public void onClick(View v) { if (data != null) Healthspan.show(HealthActivity.this, data); } }), lp(-1, -2, 12));
         col.addView(rowCard("Strap data", "Every value the strap sends while worn: heart, motion, temperatures, state, events",
                 new View.OnClickListener() { @Override public void onClick(View v) { StrapData.show(HealthActivity.this); } }), lp(-1, -2, 10));
+        if (BodyActivity.home()) col.addView(rowCard("My body, live 3D", "One strap is enough: it draws your movement as you move, and names the actions you teach it", new View.OnClickListener() { @Override public void onClick(View v) { BodyActivity.open(HealthActivity.this); } }), lp(-1, -2, 10));      // 0.153.0 BODYVIEW: copy A only
 
         // ---- effort today
         LinearLayout efc = card(16);
@@ -3223,6 +3239,7 @@ public class HealthActivity extends Activity {
         HealthModel.Data d = data;
         int n = d == null ? 0 : d.readings.size();
         col.addView(head("ECG", n == 0 ? "Take your first reading" : "Your heart, beat by beat", null));      // 0.97.0: board 17
+        try { View bl = H10Row.build(this); if (bl != null) col.addView(bl, lp(-1, -2, 14)); } catch (Throwable ignored) { }      // 0.153.0 BELT: the belt first, then the reading
         col.addView(startEcgButton(), lp(-1, Math.max(dpi(54), tapMin()), 16));      // 0.117.0 (F5): Start first, also when there are readings
         try { View lc = LeadPage.card(this, null); if (lc != null) col.addView(lc, lp(-1, -2, 14)); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX): the Lead runs card (hidden in copy A when no other copy is installed)
         final boolean resE = UxKit.research(this);
@@ -4557,6 +4574,7 @@ public class HealthActivity extends Activity {
         }
         // <<< 0.124.0
         SelfCheckActivity.addRow(this, gR.body);      // 0.151.0 MGLAB: 'Self-check', in both modes
+        BodyActivity.addRow(this, gR.body);      // 0.153.0 BODYVIEW: 'Open my body, live', copy A, in both modes
         if (res) {      // 0.117.0: every other row of Research and tests is a research row
         followNote(gR.body, "The strap settings and AFE readers below are buttons, not settings: they work in every copy.");      // 0.108.0
         gR.body.addView(toggleRow("Show the packet counters on the screen", ctl, "ecg_packets_open"), lp(-1, dpi(52), 6));

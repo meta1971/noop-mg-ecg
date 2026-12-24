@@ -1,5 +1,8 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYREC) mg_body_marks_YYYYMMDD.jsonl beside the movement tests (BodyMarks.export, read only).
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYVIEW) mg_body_tests_YYYYMMDD.jsonl after mg_night_chest.csv, one file a day with movement tests (BodyTests.export, read only).
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) mg_day_load.csv starts at the 04:00 of its first day, so that day is whole; every other table starts at the chosen time as before.
 // FILE VERSION 0.151.0 (23 Dec 2026): (LOGTOKEN) STAGER2_FALLBACK and LEAD_H10 are key-line tokens of the export.
 // FILE VERSION 0.151.0 (23 Dec 2026): (CHEST) mg_night_chest.csv after mg_feel.csv, when a night with the chest belt has been opened on the Rest page (its small cache files, read only).
 // FILE VERSION 0.149.0 (21 Dec 2026): (S) mg_nights.csv: the night loop hands its context to Stager2Night before staging, so a strap-only night is staged by STAGER2 as on the screens (the file's stage columns follow).
@@ -611,6 +614,8 @@ final class SummaryExport {
                     sink.put("mg_nights.csv", ns);
                     try { Object[] fr148 = MorningFeel.rows(app, since * 1000L); sink.put("mg_feel.csv", MorningFeel.csv((long[]) fr148[0], (int[]) fr148[1], since, java.util.TimeZone.getDefault())); } catch (Throwable ignored) { }      // 0.148.0 E: the morning feel ratings of the export's period (events kind 'feel', read only)
                     try { String nc151 = NightChestCard.exportCsv(app, since); if (nc151 != null) sink.put("mg_night_chest.csv", nc151); } catch (Throwable ignored) { }      // 0.151.0 CHEST: the chest belt's breathing and position, nights opened on the Rest page (read only)
+                    BodyMarks.export(app, sink, since);      // 0.153.0 BODYREC: his own marks of what he did (body_marks_YYYYMMDD.jsonl, read only)
+                    BodyTests.export(app, sink, since);      // 0.153.0 BODYVIEW: the movement tests of the live 3D body (body_tests_YYYYMMDD.jsonl, read only)
                     nightEnds = wakeAndAsleep(ns);
                 } catch (Throwable t) { sink.abort(); info.append("error_nights,").append(Rows.q(String.valueOf(t))).append('\n'); }
             }
@@ -619,7 +624,8 @@ final class SummaryExport {
                 PP.part(++k, np, names[k - 1]);
                 if (db != null) {
                     try {
-                        DayLoad dl = new DayLoad(nightEnds, HrProfile.maxHr(app), HrProfile.peak(app) > 0 ? "measured peak" : String.format(Locale.UK, "208 - 0.7 x %.0f (Tanaka)", Math.floor(HrProfile.age(app))));
+                        // was: DayLoad dl = new DayLoad(nightEnds, HrProfile.maxHr(app), HrProfile.peak(app) > 0 ? "measured peak" : String.format(Locale.UK, "208 - 0.7 x %.0f (Tanaka)", Math.floor(HrProfile.age(app))));      // 0.151.1 DATAFIX (was)
+                        DayLoad dl = new DayLoad(DayLoad.addNights(nightEnds, storedNights1511(app, since), since), HrProfile.maxHr(app), HrProfile.peak(app) > 0 ? "measured peak" : String.format(Locale.UK, "208 - 0.7 x %.0f (Tanaka)", Math.floor(HrProfile.age(app))));      // 0.151.1 DATAFIX
                         ExportSink.Part p = sink.part("mg_r18_minutes.csv");
                         long[] mr;
                         try { mr = r18Minutes(db, since, p, dl, PP); } finally { p.close(); }
@@ -651,7 +657,8 @@ final class SummaryExport {
                         sink.put("mg_idx_runs.csv", ExportCatalog.filterSince(ir.finish(), 1, 1, since));
                         PP.part(++k, np, names[k - 1]);
                         DayLoad dlx = null;                                            // 0.123.0 (RINGBUILD): mg_day_load.csv in All data too, fed by the same pass as the minutes
-                        try { dlx = new DayLoad(nightEnds, HrProfile.maxHr(app), HrProfile.peak(app) > 0 ? "measured peak" : String.format(Locale.UK, "208 - 0.7 x %.0f (Tanaka)", Math.floor(HrProfile.age(app)))); } catch (Throwable ignored) { dlx = null; }
+                        // was: try { dlx = new DayLoad(nightEnds, HrProfile.maxHr(app), HrProfile.peak(app) > 0 ? "measured peak" : String.format(Locale.UK, "208 - 0.7 x %.0f (Tanaka)", Math.floor(HrProfile.age(app)))); } catch (Throwable ignored) { dlx = null; }      // 0.151.1 DATAFIX (was)
+                        try { dlx = new DayLoad(DayLoad.addNights(nightEnds, storedNights1511(app, since), since), HrProfile.maxHr(app), HrProfile.peak(app) > 0 ? "measured peak" : String.format(Locale.UK, "208 - 0.7 x %.0f (Tanaka)", Math.floor(HrProfile.age(app)))); } catch (Throwable ignored) { dlx = null; }      // 0.151.1 DATAFIX
                         ExportSink.Part p = sink.part("mg_r18_minutes.csv");
                         try { r18Minutes(db, since, p, dlx, PP); } finally { p.close(); }
                         PP.part(++k, np, names[k - 1]);
@@ -991,6 +998,23 @@ final class SummaryExport {
         return out.toString();
     }
 
+    // 0.151.1 DATAFIX begin
+    private static List<TodayModel.NightStat> storedNights1511(Context app, long since) { try { return since <= 0L ? null : DayLog.nightStats(app); } catch (Throwable t) { return null; } }
+
+    /** The records from the first day's 04:00 to since, to the day pass only (never to the minutes or the record count). */
+    static void feedDayStart1511(SQLiteDatabase db, long since, DayLoad dl) {
+        long d0 = DayLoad.exportDay0(since);
+        if (since <= 0L || d0 >= since) return;
+        Cursor q = db.rawQuery("SELECT rec FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts", new String[] { String.valueOf(d0), String.valueOf(since) });
+        try {
+            while (q.moveToNext()) {
+                byte[] f = q.getBlob(0);
+                if (f == null || !R18Codec.isR18(f)) continue;
+                dl.add(R18Codec.ts(f), R18Codec.hr(f), R18Codec.steps(f), R18Codec.u8(f, 63), R18Codec.f32(f, 41));
+            }
+        } finally { q.close(); }
+    }
+    // 0.151.1 DATAFIX end
     /** 0.123.0: the minutes written row by row into out (nothing held); dl (null = none) gets every record for mg_day_load.csv in the same pass. {minute rows, records}. */
     static long[] r18Minutes(SQLiteDatabase db, long since, Appendable out, DayLoad dl, Progress pg) throws java.io.IOException {
         out.append(MIN_HEADER).append('\n');
@@ -998,6 +1022,7 @@ final class SummaryExport {
         long recs = 0;
         long[] lohi = pg == null ? null : r18Span(db);
         if (lohi != null && since > lohi[0]) lohi[0] = since;
+        if (dl != null) feedDayStart1511(db, since, dl);      // 0.151.1 DATAFIX
         Cursor q = db.rawQuery("SELECT rec FROM r18 WHERE ts >= ? ORDER BY ts", new String[] {String.valueOf(Math.max(0L, since))});
         try {
             while (q.moveToNext()) {

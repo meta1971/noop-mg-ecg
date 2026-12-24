@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (ASK) the wanted number of runs in the words of two cards; the form after a step-test run asks for the rung first. The order of the cards is RunsAsk.ORDER.
 // FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST) the pure part of the page 'Runs to do' (RunsToDoPage): the four cards in their order with their exact words, the step ids their Start buttons use, the plain
 //   tag a run gets from the button that started it (right ankle, breath-hold), the ten-minute line between the two runs of a pair, and which card is open. No Android classes; tested off the phone (Runs151Test).
 
@@ -31,7 +32,8 @@ final class RunsToDo {
             "Right ankle across the LEFT knee. Cloth between the left wrist and the leg again.",
             "Within 10 minutes of run 1, tap Start run 2. Then the same fingers: RIGHT on A, LEFT on C. The screen still says left ankle. Ignore that.",
             "Run 3 is optional. Stay as you are. Tap Start run 3, then use the right hand only: index finger on A, middle finger on C. The app may say a lead looks wrong. Ignore that for run 3."),
-        new Card("step", "Step test, KIT 1", "A known voltage gives the true size of the ECG on each strap.", "7 runs of 7 minutes plus setting up, one sitting", "The run sheet PDF of 21 Dec, the kit, two AA cells, the meter, straps A, B and C",
+        // was: new Card("step", "Step test, KIT 1", "A known voltage gives the true size of the ECG on each strap.", "7 runs of 7 minutes plus setting up, one sitting", "The run sheet PDF of 21 Dec, the kit, two AA cells, the meter, straps A, B and C",      // 0.151.1 ASK (was)
+        new Card("step", "Step test, KIT 1", "A known voltage gives the true size of the ECG on each strap.", "6 runs of 7 minutes plus setting up, one sitting", "The run sheet PDF of 21 Dec, the kit, two AA cells, the meter, straps A, B and C",      // 0.151.1 ASK
             "Wire the kit as the run sheet of 21 Dec shows.",
             "Before run 1: meter on the 2000m range. Measure each AA cell and write both numbers down.",
             "Meter on 200m, across X and the - rail. Switch ON must show 1.5 to 1.6. Switch OFF must show 0.0.",
@@ -40,7 +42,8 @@ final class RunsToDo {
             "Runs 5 and 6: 100 ohm on strap B, then 100 ohm on strap C, each in its own copy. The way there is below.",
             "Run 7 is optional: strap A at 100 ohm, dry.",
             "In every run start with the switch OFF. ON at 1:00, 3:00 and 5:00. OFF at 2:00, 4:00 and 6:00. A big timer shows the next switch, with a buzz, a beep and a voice 5 seconds before it and at it. The run ends by itself at 7:05.",
-            "A form then asks for meter numbers. Skip it with Done. Then Today > Full pull, in the copy that made the run."),
+            // was: "A form then asks for meter numbers. Skip it with Done. Then Today > Full pull, in the copy that made the run."),      // 0.151.1 ASK (was)
+            "Then tap which rung it was. Skip the meter numbers under it with Done. Then Today > Full pull, in the copy that made the run."),      // 0.151.1 ASK
         new Card("breath", "Breath-hold", "How much does holding your breath move the leads?", "2 runs of 2 minutes", "Straps A and C as in L1, the H10. Rest for 5 minutes first",
             "Sit as for L1: strap A on the left wrist, strap C on the LEFT ankle, that ankle across the right knee, a dry cloth between the left wrist and the leg.",
             "Tap Start first. A cuff question may come. Then you have 30 seconds: RIGHT fingertip on A, LEFT fingertip on C.",
@@ -48,7 +51,8 @@ final class RunsToDo {
             "Run 2, within 10 minutes: the same, but hold after a normal breath IN.",
             "The screen and the voice tell you when. The page's 'no breath hold' line is for the other runs.",
             "Hold only as long as it is comfortable. Stop at once if dizzy."),
-        new Card("evening", "4-device evening", "All three straps and the H10 on one heartbeat, lying down.", "4 runs", "Straps A, B and C, the H10, tape, two towels, a cloth, a bed",
+        // was: new Card("evening", "4-device evening", "All three straps and the H10 on one heartbeat, lying down.", "4 runs", "Straps A, B and C, the H10, tape, two towels, a cloth, a bed",      // 0.151.1 ASK (was)
+        new Card("evening", "4-device evening", "All three straps and the H10 on one heartbeat, lying down.", "3 runs, a 4th is optional", "Straps A, B and C, the H10, tape, two towels, a cloth, a bed",      // 0.151.1 ASK
             "The procedure has its own screen with every step. Tap Open the 4-device evening."),
     };
 

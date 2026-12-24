@@ -2,6 +2,7 @@ package com.noop.mgecg;
 
 // 0.71.0 (18 Nov 2026): fill() is package-visible: the Rest page draws this content as its SLEEP RESEARCH section (HealthActivity.restPage); the You page screen is unchanged.
 // 0.69.0 (17 Nov 2026): the SLEEP REGULARITY card's sentence (the percentile against 88,975 UK adults) has its own full-width line under the big number; before, it was squeezed beside the number and clipped to one line.
+// FILE VERSION 0.151.1 (23 Dec 2026): (TRUTH) the usual wake time is given for Monday to Friday and for weekends (NightFacts.wake), when the stored nights show two; otherwise the one average as before.
 // FILE VERSION 0.54.0 (13 Nov 2026): NEW. The sleep research screen: sleep regularity (SRI against the UK Biobank anchors), the timing of your nights, the 24 h rhythm of your heart rate, what the age studies say next to your
 // own averages, why no single "sleep age" number is shown, and the twelve sources with what each one was used for and what limits it.
 // Everything here is computed on the phone from the strap's own per-second records (RhythmData). Estimates, research only, not a medical device. One person, one strap: nothing here is a norm for anyone else.
@@ -135,7 +136,12 @@ final class SleepResearch {
         if (!r.nights.isEmpty()) {
             kv(a, rc, "Nights found", String.valueOf(r.nights.size()));
             kv(a, rc, "Average sleep", String.format(Locale.UK, "%.1f h", r.meanSleepH));
-            kv(a, rc, "Average bed to wake", clock(r.bedMean) + " to " + clock(r.wakeMean));
+            // was: kv(a, rc, "Average bed to wake", clock(r.bedMean) + " to " + clock(r.wakeMean));      // 0.151.1 TRUTH (was)
+            // 0.151.1 TRUTH begin
+            final LinearLayout wakeBox = new LinearLayout(a); wakeBox.setOrientation(LinearLayout.VERTICAL); final String bedAvg = clock(r.bedMean);
+            kv(a, wakeBox, "Average bed to wake", bedAvg + " to " + clock(r.wakeMean)); rc.addView(wakeBox, HeartGraph.lp(a, -1, -2, 0));
+            NightFactsLine.wake(a, new NightFactsLine.Say() { @Override public void line(String t) { wakeBox.removeAllViews(); kv(a, wakeBox, "Average bedtime", bedAvg); wakeBox.addView(text(a, t, 13, INK), HeartGraph.lp(a, -1, -2, 8)); } });
+            // 0.151.1 TRUTH end
             kv(a, rc, "Bedtime spread (SD)", mins(r.bedSd));
             kv(a, rc, "Wake-up spread (SD)", mins(r.wakeSd));
             kv(a, rc, "Mid-sleep spread (SD)", Double.isNaN(r.midSd) ? "needs 4 nights" : mins(r.midSd));

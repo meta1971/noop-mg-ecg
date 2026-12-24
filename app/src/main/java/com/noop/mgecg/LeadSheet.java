@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) the text names the new place of the H10 START: the Chest belt row on Today.
+// FILE VERSION 0.151.1 (23 Dec 2026): (ASK) the result card's NEXT RUN names the run that is missing (RunsAsk), not the old rule's pick.
 // FILE VERSION 0.151.0 (23 Dec 2026): (RUNCHECK, TILTWORD) the result card says how the run compares with the one before it (RunCheckLog.ofKey) and offers a repeat when a strap moved or something was missing; a Bridge card's posture word no longer says failed (RunsToDo.postureShown; the notes keep passed / failed / not_checked).
 // FILE VERSION 0.150.0 (22 Dec 2026): (X3) YOUR EARLIER <run> RUNS opens with his own spread band (LeadHistory.band / bandLine over his 20 newest earlier runs of the code; median +- 2 SD of the axis, T axis and QRS-T angle; at least 8 runs) and whether this run lies inside it; each row adds its T axis and angle (LeadHistory.rowHead). (X5) load() puts the sex set in the app (HrProfile.male) into SixWave.SEX for the QRS-T angle's reference words. Display only.
 // FILE VERSION 0.144.0 (17 Dec 2026): (COMBINED) COMBINED ECG on a lead run's result card (copy A only; his words 17 Dec 17:52 'When I take an ECG reading with multiple devices, provide a combined amalgamated ECG waveform graph'): load() hands every strap with 10 or more clean beats (its beat times and windows, its lead from SixLead.leadOf, the Bridge's own lead names) and, when the H10 match worked, the H10 rows on the anchor's clock to LeadCombined (combinedInto, worker thread); drawCombined shows the stacked graph (every device on one clock, 5 s with the same two buttons as the H10 strip), the combined trace (and lead II derived when a lead-I and a lead-III strap ran), the averaged beats and the lines; log LEAD_COMBINED once per result. Section hidden with fewer than two such straps. Display only: nothing stored. Every other part of the card is unchanged.
@@ -323,6 +325,7 @@ final class LeadSheet {
         try { if (l.r != null && l.r.leads != null && l.r.leads.containsKey("II")) l.band150 = LeadHistory.bandLine(LeadHistory.band(LeadHistory.earlier(hist, l.have.get(0).run, key, LeadGains.runMs(arr), LeadHistory.BAND_RUNS, null), l.have.get(0).run), l.r); } catch (Throwable ignored) { }      // 0.150.0 X3: six-lead runs only      // 0.151.0 RUNCHECK
         if (TriGo.isBridgeRun(run0)) { try { l.lbHint = LeadNext.lbHint(LeadNext.lbTonight(l.all, System.currentTimeMillis())); } catch (Throwable ignored) { } }      // 0.136.0: the evening's next run, not the seated pick
         else try { if (LeadStore.waiting(run0, l.have).isEmpty()) l.next = LeadNext.pick(LeadNext.summarise(l.all), System.currentTimeMillis(), java.util.TimeZone.getDefault()); } catch (Throwable ignored) { }      // 0.123.0 (LEADUX)
+        RunsAskStore.load(app);      // 0.151.1 ASK
         if (!CopyB.B && ext != null && l.ps != null && l.ps.length >= 2 && (l.r != null || l.bridge != null)) { try { h10Into(l, key, ext); } catch (Throwable ignored) { } }      // 0.143.0: the straps with copy A's H10
         if (!CopyB.B && l.ps != null && l.ps.length >= 2) { try { combinedInto(l, key); } catch (Throwable ignored) { } }      // 0.144.0 COMBINED: every run with two or more straps' ECG, after the H10 match (it reuses its rows)
         return l;
@@ -366,7 +369,8 @@ final class LeadSheet {
             Bao bo = new Bao(Math.max(1024, H10Slice.bytesHint(t0, t1)));
             H10Slice.Result sr = H10Slice.sliceDir(ext, t0, t1, bo, false);      // keepTimes false: the slice's rows only (no fit-window files read)
             LeadH10.Result h;
-            if (sr.rows <= 0L) { h = new LeadH10.Result(); h.ok = false; h.why = "no H10 recording covers this run (start the H10 in copy A before the run)"; h.pre = pre; h.len = len; }
+            // was: if (sr.rows <= 0L) { h = new LeadH10.Result(); h.ok = false; h.why = "no H10 recording covers this run (start the H10 in copy A before the run)"; h.pre = pre; h.len = len; }      // 0.153.0 BELT (was)
+            if (sr.rows <= 0L) { h = new LeadH10.Result(); h.ok = false; h.why = "no H10 recording covers this run (tap START beside Chest belt (H10) on Today in copy A before the run)"; h.pre = pre; h.len = len; }      // 0.153.0 BELT
             else h = LeadH10.of(bo.buf(), bo.size(), at, pre, len);
             bo = null;
             List<LeadH10.Lane> lanes = new ArrayList<>();
@@ -701,7 +705,8 @@ final class LeadSheet {
             LinearLayout c = card(a);
             TextView cap = t(a, "NEXT RUN", 11, TEAL, 600); cap.setLetterSpacing(0.12f); c.addView(cap);
             final String setNext = LeadPage.setNext();
-            c.addView(t(a, setNext.isEmpty() ? LeadNext.line(l.next) : "Your set: " + LeadNext.shortCode(setNext) + "  ·  " + LeadNext.title(setNext) + "  ·  " + LeadPage.setLeftText(), 13.5f, INK, 500), lp(a, -1, -2, 6));
+            // was: c.addView(t(a, setNext.isEmpty() ? LeadNext.line(l.next) : "Your set: " + LeadNext.shortCode(setNext) + "  ·  " + LeadNext.title(setNext) + "  ·  " + LeadPage.setLeftText(), 13.5f, INK, 500), lp(a, -1, -2, 6));      // 0.151.1 ASK (was)
+            c.addView(t(a, setNext.isEmpty() ? RunsAskStore.line(a) : "Your set: " + LeadNext.shortCode(setNext) + "  ·  " + LeadNext.title(setNext) + "  ·  " + LeadPage.setLeftText(), 13.5f, INK, 500), lp(a, -1, -2, 6));      // 0.151.1 ASK
             TextView go = button(a, setNext.isEmpty() ? "Open Lead runs  ›" : "Continue the set  ›", true);
             go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LeadPage.fromResult(a); } });
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, dp(a, 42)); gl.topMargin = dp(a, 10); c.addView(go, gl);

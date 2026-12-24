@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) the text names the new place of the H10 START: the Chest belt row on Today.
 // FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) a reading HrGuards stopped: no heart rate, gaps or variability on any page, and the warning on top of every page. (SAFELINE) page 1 says when the rhythm was not judged, and when the numbers of these pages must not be used.
 // FILE VERSION 0.150.0 (22 Dec 2026): (U5) DOCREPORT D5: a neutral title, 'MG Heart research ECG report' (page 1 and the footer of every page; was 'WHOOP MG 500 Hz ECG: evaluation report' / '... evaluation'), with one grey line under it naming the strap and saying MG Heart is an independent research app; the 40 Hz and 256 Hz research questions move from page 1, word for word, to a 'Research notes' page before the references (pageResearch150). (U4) REVIEW149 NIT-4: the motion-wave paragraph names the pulse arrival at the foot and the optical pulse peak separately (it called the peak 'pulse arrival'). Text and page order only; no number changes.
 // FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D1: page 1 gives, under the rhythm summary, the two separately labelled checks (the strap's own result with its words, heart rate and code; MG Heart's own beat-timing check), Info.checks149.
@@ -179,7 +180,8 @@ final class ProPdf {
         // was: y = bullet(p, "No strap bandwidth mode exists in what we found: the 40 Hz limit was a display filter and the strap already stores 500 Hz raw. AF is judged from beat timing and the absence of P waves (energy at about 4 to 10 Hz); neither needs 256 Hz.", 36, y, w, 9.3);      // 0.150.0 U5 (was)
         // was: if (h != null && h.nPaired >= 20) y = bullet(p, String.format(Locale.UK, "H10 worn with this reading: %d of %d beats paired, beat-time scatter %.1f ms, R-R difference SD %.1f ms, RMSSD %.1f (strap) against %.1f ms (H10).", h.nPaired, h.nMg, h.timingSdMs, h.rrDiffSdMs, h.rmssdMg, h.rmssdH10), 36, y, w, 9.3);      // 0.151.0 HRFIX (was)
         if (guarded151(info)) y = bullet(p, "The comparison with an H10 is left out: it would rest on the same beats.", 36, y, w, 9.3); else if (h != null && h.nPaired >= 20) y = bullet(p, String.format(Locale.UK, "H10 worn with this reading: %d of %d beats paired, beat-time scatter %.1f ms, R-R difference SD %.1f ms, RMSSD %.1f (strap) against %.1f ms (H10).", h.nPaired, h.nMg, h.timingSdMs, h.rrDiffSdMs, h.rmssdMg, h.rmssdH10), 36, y, w, 9.3);      // 0.151.0 HRFIX
-        else y = bullet(p, "No H10 recording was found for this reading. Switch on \"Record the H10 with each ECG reading\" in Settings to add a chest-strap check page.", 36, y, w, 9.3);
+        // was: else y = bullet(p, "No H10 recording was found for this reading. Switch on \"Record the H10 with each ECG reading\" in Settings to add a chest-strap check page.", 36, y, w, 9.3);      // 0.153.0 BELT (was)
+        else y = bullet(p, "No H10 recording was found for this reading. Switch on \"Record the H10 with each ECG reading\" in Settings or tap START beside Chest belt (H10) on Today, to add a chest-strap check page.", 36, y, w, 9.3);      // 0.153.0 BELT
         para(p, info.note, 36, 560, w, 8, 10, GREY, false);
     }
 

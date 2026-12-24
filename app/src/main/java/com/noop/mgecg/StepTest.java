@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) the text names the new place of the H10 START: the Chest belt row on Today.
 // FILE VERSION 0.36.0 (1 Nov 2026): Queens College step test (McArdle 1972): 3 minutes of stepping on a 16.25 inch (41.3 cm) step to a metronome (men 24 steps a minute = 96 beats a minute,
 // women 22 = 88), then the heart rate over the 15 seconds that start 5 seconds after you stop. Men: VO2 max = 111.33 - 0.42 x heart rate; women: 65.81 - 0.1847 x heart rate.
 // Submaximal, quick to repeat; validated in young adults, so for you treat the result as rough (probably +/-10 to 15 %). The H10 gives the heart rate; without it you count your pulse.
@@ -58,7 +59,8 @@ final class StepTest {
             col.removeAllViews(); final boolean male = sp.getBoolean("male", true);
             TextView intro = HeartGraph.label(a,
                 "Step up and down a sturdy step 41 cm (16 inches) high for exactly 3 minutes to the beat: up, up, down, down. " + (male ? "Men: 24 steps a minute, 96 beats a minute." : "Women: 22 steps a minute, 88 beats a minute.") + "\n\n"
-                + "Then stand still. The app takes your heart rate over the 15 seconds that start 5 seconds after you stop. Wear the Polar H10 with wet electrodes and start its recording first; without it you will count your pulse.\n\n"
+                // was: + "Then stand still. The app takes your heart rate over the 15 seconds that start 5 seconds after you stop. Wear the Polar H10 with wet electrodes and start its recording first; without it you will count your pulse.\n\n"      // 0.153.0 BELT (was)
+                + "Then stand still. The app takes your heart rate over the 15 seconds that start 5 seconds after you stop. Wear the Polar H10 with wet electrodes and tap START beside Chest belt (H10) on Today first; without it you will count your pulse.\n\n"      // 0.153.0 BELT
                 + "A step lower than 41 cm makes the work easier and the score too high. Stop at once with chest pain, dizziness or unusual breathlessness, and use a stable step. Rough estimate, probably within 10 to 15 %; best for repeating the test.", 13, MUT, 400);
             intro.setLineSpacing(0, 1.25f); col.addView(intro, HeartGraph.lp(a, -1, -2, 14));
             final TextView sex = HeartGraph.pill(a, male ? "Sex: male (tap to change)" : "Sex: female (tap to change)", 0x1AFFFFFF, INK);

@@ -1,5 +1,7 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYREC) what() describes mg_body_marks_YYYYMMDD.jsonl.
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYVIEW) what() describes mg_body_tests_YYYYMMDD.jsonl.
 // FILE VERSION 0.151.0 (23 Dec 2026): (CHEST) what() / timeCols() describe mg_night_chest.csv.
 // FILE VERSION 0.148.0 (21 Dec 2026): (E) what() describes mg_feel.csv (the morning feel ratings).
 // FILE VERSION 0.147.0 (19 Dec 2026): (FINAL CAT, TESTS-2 note, 20 Dec) what() / timeCols() describe mg_rhythm_screen.csv (its columns as IrregularWatch.csv writes them: start_unix, n, nr_x1000, hr, flags, snr, mot_x1000, lost_x1000, sleep_x1000), the one Send-set file without a catalogue line.
@@ -75,6 +77,9 @@ final class ExportCatalog {
 
     static String what(String shortName) {
         if (shortName.startsWith("v26_p")) shortName = "v26.csv";      // 0.53.3: the pulse packets come in parts of 20,000 rows
+        if (shortName.startsWith("body_marks_")) return "Your own marks of what you did, one JSON line each: when it happened (t, phone ms), its name, once / start / end / undo (ref = the mark it belongs to), and which devices recorded movement then";      // 0.153.0 BODYREC
+        if (shortName.equals("body_actions.json")) return "The actions taught to the live 3D body: their names, examples (numbers taken from the straps' and the belt's movement) and with which devices each was taught";      // 0.153.0 BODYTEACH
+        if (shortName.startsWith("body_tests_")) return "Movement tests of the live 3D body, one JSON line per finished test: what was asked, the repeats found, the scores and the raw angles 25 a second (degrees, worked out from the straps and the H10; not a medical measure)";      // 0.153.0 BODYVIEW
         switch (shortName) {
             case "ecg_readings.csv": return "ECG readings saved by the app: time, heart rate, HRV, rhythm, grade";
             case "nights.csv": return "One row per night: sleep, resting heart rate, optical HRV, skin, breathing, SpO2";

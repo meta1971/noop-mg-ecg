@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) a night counts as finished by the newest record, not the phone's clock (RestScan.nightOver); the heart rate at rest is read from every ten-minute block since the last check, at most 24 h (RestScan).
 // FILE VERSION 0.128.0 (10 Dec 2026): a Heart Watch CHECK notification (heart rate at rest, night signs) opens the Heart Watch page (extra NavRules.EXTRA_RING); request code and flags unchanged.
 // FILE VERSION 0.121.0 (7 Dec 2026): (SLP60) the kept nights are refreshed when DayLog.NIGHT_RULE changes (key nc_rule), so Heart Watch's 3 h test reads the p60 asleep at once.
 // FILE VERSION 0.56.0 (14 Nov 2026): NEW. The phone-side half of HEART WATCH (AlertEngine is the rule). It gathers what the strap has stored: the nights (night_stats), the 5-minute pulse-regularity windows of the last 48 h
@@ -74,11 +75,34 @@ final class AlertWatch {
         } catch (Throwable t) { return new double[] { Double.NaN, 0 }; }
     }
 
+    // 0.151.1 DATAFIX begin
+    private static long newestRecord(Context c) {
+        Cursor q = DayLog.db(c).rawQuery("SELECT MAX(ts) FROM r18", null);
+        try { return q.moveToFirst() ? q.getLong(0) : 0L; } finally { q.close(); }
+    }
+
+    /** Every ten-minute block of the records since the last check (first time and after long gaps: 24 h), kept in prefs 'rest_held'; no new record: what is kept. Worker thread. */
+    private static synchronized RestScan.Held restHeld(Context c, long now) {
+        SharedPreferences p = sp(c); RestScan.Held h = RestScan.Held.of(p.getString("rest_held", ""));
+        try {
+            long newest = newestRecord(c);
+            if (newest <= 0L || newest == h.seen) return h;
+            RestScan.Scan s = new RestScan.Scan(newest);
+            Cursor q = DayLog.db(c).rawQuery("SELECT ts, rec FROM r18 WHERE ts > ? AND ts <= ? ORDER BY ts", new String[] { String.valueOf(RestScan.from(h.seen, newest)), String.valueOf(newest) });
+            try { while (q.moveToNext()) s.add(q.getLong(0), q.getBlob(1)); } finally { q.close(); }
+            s.close(); h.take(s, now);
+            p.edit().putString("rest_held", h.text()).apply();
+        } catch (Throwable ignored) { }
+        return h;
+    }
+    // 0.151.1 DATAFIX end
     /** The Today path: nights = HealthModel.Data.nights (the newest included). Reads two small tables; call off the main thread. */
     static AlertEngine.Result current(Context c, List<TodayModel.NightStat> nights) {
         long now = System.currentTimeMillis() / 1000L;
-        double[] rh = restHr(c);
-        return AlertEngine.compute(nights, now, rhythmRows(c, now), rh[0], (long) rh[1]);
+        // was: double[] rh = restHr(c);      // 0.151.1 DATAFIX (was)
+        RestScan.Held rh = restHeld(c, now);      // 0.151.1 DATAFIX
+        // was: return AlertEngine.compute(nights, now, rhythmRows(c, now), rh[0], (long) rh[1]);      // 0.151.1 DATAFIX (was)
+        return AlertEngine.compute(nights, now, rhythmRows(c, now), rh);      // 0.151.1 DATAFIX
     }
 
     // ------------------------------------------------------------------ the night cache (background path)
@@ -103,7 +127,8 @@ final class AlertWatch {
         long maxSleep = 0;
         Cursor q = DayLog.db(c).rawQuery("SELECT MAX(ts) FROM r18 WHERE state = 2", null);
         try { if (q.moveToFirst()) maxSleep = q.getLong(0); } finally { q.close(); }
-        if (maxSleep <= 0 || now - maxSleep < 1200L) return;
+        // was: if (maxSleep <= 0 || now - maxSleep < 1200L) return;      // 0.151.1 DATAFIX (was)
+        if (!RestScan.nightOver(now, newestRecord(c), maxSleep)) return;      // 0.151.1 DATAFIX
         boolean empty = p.getString("nights", "").isEmpty();
         if (!empty && maxSleep == p.getLong("nc_sleep", 0L) && now - p.getLong("nc_at", 0L) < 24L * 3600L && p.getInt("nc_rule", 0) == DayLog.NIGHT_RULE) return;      // 0.121.0: a new night rule (8, the p60 asleep) refreshes the kept nights at once
         List<TodayModel.NightStat> ns = DayLog.nightStats(c);

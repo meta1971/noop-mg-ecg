@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (WATCHFIX) the live check cut its oldest 5-minute window at the 6-hour edge and saved it over the complete one, so good windows were lost about 6 hours later (strap A, 16-23 Dec: 642 usable windows, 90 kept), and records that arrived more than 6 hours late were never checked (night of 21-22 Dec). Now whole windows only, from the last checked record (6 to 48 hours back); an irregular run found late still raises its note (24 hours, was 12); the stored windows are rebuilt once from the per-second records (8 days at once, the rest with Trends). The window rule, its limits and the 15-minute rule are unchanged.
 // FILE VERSION 0.148.0 (21 Dec 2026): (G) IRREGULAR WATCH (agent IRW2 options 1-4): every gate kept; the rest heart-rate cap 130 -> 150; awake checks on by default (pref default only); the stale strap-B clean-share text updated (98.6 %); a second, slower 7-day confirmation (>= 2 irregular 25-min periods, the later starting >= 2 h after the earlier ends (FIX ROUND S9), at most one a day and only on a new period (FIX ROUND S2)) from the stored windows, on the status line and in the log (IRW_CONFIRM).
 // FILE VERSION 0.130.0 (11 Dec 2026): (TRENDSSTALL) rhythm_win is created once per open database (ensureTable keeps the connection it last ran on), and sleepScatterNights reads every night's windows in one query (scatterOf is the pure rule); sleepScatter is its one-night form, same numbers (A748.3, A749.3).
 // FILE VERSION 0.128.0 (10 Dec 2026): the 'Irregular pulse pattern' notification opens the Heart Watch page (extra NavRules.EXTRA_RING) instead of the ECG tab; it no longer sets
@@ -149,6 +150,60 @@ final class IrregularWatch {
     static long lastAlertEnd(Context c) { try { return sp(c).getLong("lastAlertEnd", 0L); } catch (Throwable e) { return 0L; } }
     static void setOn(Context c, boolean v) { sp(c).edit().putBoolean("on", v).apply(); }
 
+    // 0.151.1 WATCHFIX begin
+    static final long LOOK_S = 6L * 3600L, LOOK_MAX_S = 48L * 3600L, BLOCK_S = 6L * 3600L, REBUILD_S = 8L * 86400L;
+    /** Pure: the start of the first window to check, on a whole 5 minutes: 6 hours back, or the newest record of the last check when that is older (its last 10 minutes again), at most 48 hours back; 48 hours when nothing was checked yet. */
+    static long checkFrom(long now, long lastTs) {
+        long f = now - LOOK_S;
+        f = lastTs <= 0 ? now - LOOK_MAX_S : Math.max(Math.min(f, lastTs - 600L), now - LOOK_MAX_S);
+        return (f / WIN_S) * WIN_S;
+    }
+    /** Pure: the windows that start in [from, to) (both on whole 5 minutes) from records that reach at least one window before from: the first one is never cut. */
+    static List<Win> whole(List<byte[]> recs, long from, long to) {
+        List<Win> out = new ArrayList<Win>();
+        for (Win w : windows(recs)) if (w.start >= from && w.start < to) out.add(w);
+        return out;
+    }
+    private static List<byte[]> read(SQLiteDatabase d, long from, long to) {
+        List<byte[]> rs = new ArrayList<byte[]>();
+        Cursor cu = d.rawQuery("SELECT rec FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts", new String[] { String.valueOf(from), String.valueOf(to) });
+        try { while (cu.moveToNext()) { byte[] b = cu.getBlob(0); if (b != null) rs.add(b); } } finally { cu.close(); }
+        return rs;
+    }
+    /** All whole windows that start in [from, to), read in 6-hour blocks with one window before and one after, so no window is cut at a block edge. */
+    private static List<Win> range(SQLiteDatabase d, long from, long to) {
+        List<Win> out = new ArrayList<Win>();
+        for (long b = from; b < to; b += BLOCK_S) { long e = Math.min(b + BLOCK_S, to); out.addAll(whole(read(d, b - WIN_S, e + WIN_S), b, e)); }
+        return out;
+    }
+    /** Once: the last 8 days of stored windows again from the per-second records (the 7-day check and the Heart Watch page read them). */
+    private static void rebuild8(Context c, SharedPreferences p, SQLiteDatabase d, long now) {
+        if (p.getBoolean("rebuilt1511", false)) return;
+        long to = (now / WIN_S) * WIN_S, n = 0;
+        for (long b = to - REBUILD_S; b < to; b += BLOCK_S) {
+            List<Win> ws = range(d, b, Math.min(b + BLOCK_S, to)); store(c, ws); n += ws.size();
+            try { Thread.sleep(40); } catch (InterruptedException ie) { return; }
+        }
+        p.edit().putBoolean("rebuilt1511", true).apply();
+        try { MainActivity.appLog("IRW_REBUILD days=8 windows=" + n); } catch (Throwable ignored) { }
+    }
+    /** Pure: minutes the pulse could be judged in rows {start, flags} from lim on: {asleep, awake}. */
+    static int[] judged(List<long[]> rows, long lim) {
+        int sl = 0, aw = 0;
+        for (long[] r : rows) if (r[0] >= lim && (r[1] & 4) != 0) { if ((r[1] & 8) != 0) sl += WIN_S / 60; else aw += WIN_S / 60; }
+        return new int[] { sl, aw };
+    }
+    /** The status-line words: how long the pulse could really be judged in the last 24 hours. */
+    static String judgedText(int[] j) {
+        return ". Rhythm could be judged for " + hm(j[0]) + " asleep and " + hm(j[1]) + " awake. It cannot be judged while your arm moves, so an ECG reading is the only check of those hours";
+    }
+    private static String hm(int min) { return min < 60 ? min + " min" : (min / 60) + " h" + (min % 60 == 0 ? "" : " " + (min % 60) + " min"); }
+    private static List<long[]> rows24(Context c) {
+        List<long[]> o = new ArrayList<long[]>();
+        for (String ln : sp(c).getString("wins", "").split("\n")) { String[] q = ln.split(","); if (q.length == 5) try { o.add(new long[] { Long.parseLong(q[0]), Long.parseLong(q[4]) }); } catch (Exception ignored) { } }
+        return o;
+    }
+    // 0.151.1 WATCHFIX end
     /** Called from DayLog after each ingest (background thread). */
     static void evaluate(Context c0) {
         try {
@@ -157,11 +212,17 @@ final class IrregularWatch {
             long now = System.currentTimeMillis() / 1000L;
             List<byte[]> recs = new ArrayList<byte[]>();
             SQLiteDatabase d = DayLog.db(c);
-            Cursor cu = d.rawQuery("SELECT rec FROM r18 WHERE ts >= ? ORDER BY ts", new String[] { String.valueOf(now - 6L * 3600L) });
-            try { while (cu.moveToNext()) { byte[] b = cu.getBlob(0); if (b != null) recs.add(b); } } finally { cu.close(); }
+            // was: Cursor cu = d.rawQuery("SELECT rec FROM r18 WHERE ts >= ? ORDER BY ts", new String[] { String.valueOf(now - 6L * 3600L) });      // 0.151.1 WATCHFIX (was)
+            // was: try { while (cu.moveToNext()) { byte[] b = cu.getBlob(0); if (b != null) recs.add(b); } } finally { cu.close(); }      // 0.151.1 WATCHFIX (was)
+            // 0.151.1 WATCHFIX begin
+            long newest = 0L; { Cursor cu = d.rawQuery("SELECT MAX(ts) FROM r18 WHERE ts <= ?", new String[] { String.valueOf(now + 600L) }); try { if (cu.moveToFirst() && !cu.isNull(0)) newest = cu.getLong(0); } finally { cu.close(); } }
+            long from = checkFrom(now, p.getLong("lastTs1511", 0L)), to = (newest / WIN_S) * WIN_S + WIN_S;
+            recs = read(d, newest - 600L, newest + 1L);      // deliver() needs only the newest 5 minutes
+            // 0.151.1 WATCHFIX end
             // was: awakeToo = p.getBoolean("awakeToo", false);      // 0.148.0 G (was)
             awakeToo = p.getBoolean("awakeToo", true);      // 0.148.0 G: awake checks on by default (pref default only; IRW2: 0 extra flagged windows on A / B / C in 90 nights; FIX ROUND R-MUST1 (REVIEW148C MUST-1): on public data only 23.4 % of AF periods fell at 00-06 h, so a sleep-only check sees about a quarter and misses about three quarters; AF records alerted 51 / 64 sleep-only vs 64 / 67 with awake checks)
-            List<Win> ws = windows(recs);
+            // was: List<Win> ws = windows(recs);      // 0.151.1 WATCHFIX (was)
+            List<Win> ws = newest > from ? range(d, from, to) : new ArrayList<Win>();      // 0.151.1 WATCHFIX
             // keep the last 48 hours of window results (start,nr x1000,n,hr,flags: 1 rest, 2 irregular, 4 usable = every quality gate passed, 8 asleep = strap state 2 in 80 % of the window)
             java.util.TreeMap<Long, String> keep = new java.util.TreeMap<Long, String>();
             for (String ln : p.getString("wins", "").split("\n")) { String[] q = ln.split(","); if (q.length == 5) { try { long st = Long.parseLong(q[0]); if (st > now - 48L * 3600L) keep.put(st, ln); } catch (Exception ignored) { } } }
@@ -169,10 +230,13 @@ final class IrregularWatch {
             StringBuilder sb = new StringBuilder(); for (String ln : keep.values()) sb.append(ln).append('\n');
             p.edit().putString("wins", sb.toString()).putLong("lastEval", now).apply();
             store(c, ws);
+            if (newest > 0) p.edit().putLong("lastTs1511", newest).apply();      // 0.151.1 WATCHFIX
+            try { rebuild8(c, p, d, now); } catch (Throwable ignored) { }      // 0.151.1 WATCHFIX
             try { confirmStep148(c, p, d, now); } catch (Throwable ignored) { }      // 0.148.0 G: the 7-day WHOOP-style confirmation from the stored windows (read only)
             long[] ar = alertRun(ws); long alertEnd = ar[0]; double aNr = ar[1] / 1000.0; int aHr = (int) ar[2];
             long lastAlert = p.getLong("lastAlertEnd", 0L);
-            if (alertEnd > 0 && alertEnd > lastAlert + 6L * 3600L && alertEnd >= now - 12L * 3600L) {
+            // was: if (alertEnd > 0 && alertEnd > lastAlert + 6L * 3600L && alertEnd >= now - 12L * 3600L) {      // 0.151.1 WATCHFIX (was)
+            if (alertEnd > 0 && alertEnd > lastAlert + 6L * 3600L && alertEnd >= now - 24L * 3600L) {      // 0.151.1 WATCHFIX: a run found late still counts
                 String hist = p.getString("alerts", "");
                 p.edit().putLong("lastAlertEnd", alertEnd).putLong("pendEnd", alertEnd).putLong("pendStart", ar[3]).putString("alerts", alertEnd + "," + ar[1] + "," + aHr + "\n" + hist).apply();
             }
@@ -210,7 +274,8 @@ final class IrregularWatch {
 
     private static volatile boolean backfilling = false;
 
-    static boolean backfillDone(Context c) { return sp(c).getBoolean("backfilled122", false); }
+    // was: static boolean backfillDone(Context c) { return sp(c).getBoolean("backfilled122", false); }      // 0.151.1 WATCHFIX (was)
+    static boolean backfillDone(Context c) { return sp(c).getBoolean("backfilled1511", false); }      // 0.151.1 WATCHFIX: was backfilled122 (the stored windows had been cut)
 
     /** 0.50.0: one-time background fill of rhythm_win from the stored per-second records (last 100 days, 6-hour blocks, same rule as the live check). 0.122.0: key backfilled122, so it runs once more with the 130 ceiling and the gate-ok share. */
     static void startBackfill(final Context c) {
@@ -218,17 +283,20 @@ final class IrregularWatch {
         Thread t = new Thread(new Runnable() { @Override public void run() {
             try {
                 SQLiteDatabase d = DayLog.db(c); ensureTable(d); long lo = 0, hi = 0;
+                awakeToo = sp(c).getBoolean("awakeToo", true);      // 0.151.1 WATCHFIX: the stored choice, also when no live check ran yet
                 Cursor q = d.rawQuery("SELECT (SELECT MIN(ts) FROM r18), (SELECT MAX(ts) FROM r18)", null);
                 try { if (q.moveToFirst() && !q.isNull(0)) { lo = q.getLong(0); hi = q.getLong(1); } } finally { q.close(); }
                 long B = 6L * 3600L, from = Math.max(lo, hi - 100L * 86400L);
                 for (long b = (from / B) * B; b <= hi && hi > 0; b += B) {
-                    List<byte[]> rs = new ArrayList<byte[]>();
-                    Cursor cu = d.rawQuery("SELECT rec FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts", new String[] { String.valueOf(b), String.valueOf(b + B) });
-                    try { while (cu.moveToNext()) { byte[] x = cu.getBlob(0); if (x != null) rs.add(x); } } finally { cu.close(); }
-                    if (rs.size() >= MIN_RECS) store(c, windows(rs));
+                    // was: List<byte[]> rs = new ArrayList<byte[]>();      // 0.151.1 WATCHFIX (was)
+                    // was: Cursor cu = d.rawQuery("SELECT rec FROM r18 WHERE ts >= ? AND ts < ? ORDER BY ts", new String[] { String.valueOf(b), String.valueOf(b + B) });      // 0.151.1 WATCHFIX (was)
+                    // was: try { while (cu.moveToNext()) { byte[] x = cu.getBlob(0); if (x != null) rs.add(x); } } finally { cu.close(); }      // 0.151.1 WATCHFIX (was)
+                    // was: if (rs.size() >= MIN_RECS) store(c, windows(rs));      // 0.151.1 WATCHFIX (was)
+                    store(c, range(d, b, Math.min(b + B, (hi / WIN_S) * WIN_S + WIN_S)));      // 0.151.1 WATCHFIX: whole windows at the block edges
                     try { Thread.sleep(40); } catch (InterruptedException ie) { return; }
                 }
-                sp(c).edit().putBoolean("backfilled122", true).apply();
+                // was: sp(c).edit().putBoolean("backfilled122", true).apply();      // 0.151.1 WATCHFIX (was)
+                sp(c).edit().putBoolean("backfilled1511", true).apply();      // 0.151.1 WATCHFIX
             } catch (Throwable ignored) { } finally { backfilling = false; }
         } }, "rhythm-backfill");
         t.setPriority(Thread.MIN_PRIORITY); t.start();
@@ -378,6 +446,7 @@ final class IrregularWatch {
         String conf148 = confirmText148(c);      // 0.148.0 G: the 7-day confirmation, when one stands
         // was: return "On. Last 24 hours: " + k[0] + " windows checked (" + k[1] + " at rest, " + k[4] + " with a clean signal), " + k[2] + " irregular"      // 0.148.0 G (was)
         return "On. Last 24 hours: " + k[0] + " windows checked (" + k[1] + " at rest, " + k[4] + " with a clean signal), " + k[2] + " irregular" + conf148      // 0.148.0 G
+            + judgedText(judged(rows24(c), System.currentTimeMillis() / 1000L - 24L * 3600L))      // 0.151.1 WATCHFIX
             + (k[1] >= 3 && 2 * k[4] < k[1] ? ". Most rest windows did not have a clean enough pulse signal to be judged, so no alert does not mean the rhythm was regular" : "");      // 0.122.0 (REV122): the 80 % clean-interval test can leave most windows unjudged (held strap B: 20 % of its intervals from clean seconds)
     }
 
@@ -411,7 +480,8 @@ final class IrregularWatch {
         col.addView(hist, HeartGraph.lp(a, -1, -2, 14));
         TextView how = HeartGraph.label(a,
             "HOW IT WORKS\n"
-            + "After each history pull from the strap the app takes the last 6 hours of per-second records. It drops seconds where the strap's pulse lock is lost or its signal level (byte 33) is not clean, and any beat interval more than 40 % away from the recent median.\n\n"
+            // was: + "After each history pull from the strap the app takes the last 6 hours of per-second records. It drops seconds where the strap's pulse lock is lost or its signal level (byte 33) is not clean, and any beat interval more than 40 % away from the recent median.\n\n"      // 0.151.1 WATCHFIX (was)
+            + "After each history pull from the strap the app takes the per-second records since its last check (at least the last 6 hours, at most 48). It drops seconds where the strap's pulse lock is lost or its signal level (byte 33) is not clean, and any beat interval more than 40 % away from the recent median.\n\n"      // 0.151.1 WATCHFIX
             // was: + "A 5-minute window with at least 100 intervals, heart rate 130 or less and the strap's own STILL flag in at least 80 % of its seconds counts as irregular when RMSSD divided by the mean interval is above 0.12 (about 0.02 on your normal days). Three irregular windows in a row (15 minutes) raise one notification, at most one every 6 hours. It says: take an ECG.\n\n"      // 0.148.0 G (was)
             + "A 5-minute window with at least 100 intervals, heart rate 150 or less and the strap's own STILL flag in at least 80 % of its seconds counts as irregular when RMSSD divided by the mean interval is above 0.12 (about 0.02 on your normal days). Three irregular windows in a row (15 minutes) raise one notification, at most one every 6 hours. It says: take an ECG.\n\n"      // 0.148.0 G: the cap is 150
             // was: + "SINCE 0.50.0\nBy default only windows in which the strap says you are asleep can count as irregular; the switch Awake checks adds still windows while awake (more alerts: in held strap data they gave several irregular-looking runs with no known cause). A window must also have a clean pulse signal (since 0.122.0: at least 80 % of its beat intervals from seconds where the strap kept its pulse lock and its signal level was clean), movement above 0.05 g in at most 10 % of its seconds, no walking or running flag, pulse lock lost in at most 10 % of seconds, and a median interval that matches the heart rate within 20 % (this removes windows where the strap counted beats twice). Held strap data (decode log 141) showed that irregular-looking windows with a weak pulse signal were artefacts. If the three windows end while the strap says you are asleep, the alert waits until you are awake (or 9 hours). Every window is stored for the Trends row Sleep pulse scatter and the export file mg_rhythm_screen.csv.\n\n"      // 0.148.0 G (was)

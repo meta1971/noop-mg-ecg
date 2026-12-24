@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) the H10 a reading started is stopped after it only while it is still that recording; the permission line names the Chest belt row on Today.
 // FILE VERSION 0.151.0 (23 Dec 2026): (RECVFIX) a report path handed in from outside is opened only when it lies in this app's own folder.
 // FILE VERSION 0.151.0 (23 Dec 2026): (H10AUTO) triGo: a run copy A only watches (L2) also follows the H10 switch (LeadH10Auto.armed). One line.
 // FILE VERSION 0.151.0 (23 Dec 2026): (ACTIVE) ActivityBefore151 is set where the report context is.
@@ -920,15 +921,19 @@ public class NewLookActivity extends Activity {
         try {
             if (h10StartedHere || !getSharedPreferences("labrador_ecg_control", MODE_PRIVATE).getBoolean("h10_with_reading", false)) return;
             if (PolarH10.wanted) return;
-            if (PolarH10.missingPermissions(this).length > 0) { toast("H10: Bluetooth permission is missing. Open Day logger once and allow it."); return; }
+            // was: if (PolarH10.missingPermissions(this).length > 0) { toast("H10: Bluetooth permission is missing. Open Day logger once and allow it."); return; }      // 0.153.0 BELT (was)
+            if (PolarH10.missingPermissions(this).length > 0) { toast("H10: Bluetooth permission is missing. Tap START beside Chest belt (H10) on Today and allow it."); return; }      // 0.153.0 BELT
             PolarH10.start(this);
             h10StartedHere = true;
+            h10ReadingNo = PolarH10.starts;      // 0.153.0 BELT
         } catch (Throwable ignored) { }
     }
 
+    static volatile int h10ReadingNo;      // 0.153.0 BELT: the START number of the recording a reading started, 0 = none
     private void maybeStopH10() {
         if (!h10StartedHere) return;
         h10StartedHere = false;
+        { int no = h10ReadingNo; h10ReadingNo = 0; if (PolarH10.starts != no) return; }      // 0.153.0 BELT: stopped by hand and started again since: that is no longer the recording this reading started
         try { PolarH10.stop(); } catch (Throwable ignored) { }
     }
 

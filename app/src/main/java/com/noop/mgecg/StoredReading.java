@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (READFIX) a session the app ended within 30 s while the strap went on recording is offered too, when its stored ECG is much longer than the page saved for it (StoredBlock1511).
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) the app logs the nightly archive packed are searched too (same 21-day and 300 MB rule, read from their zip); the stored frames come
 //   through ReadingFrames, which reads packed history files. Nothing else changed.
 // FILE VERSION 0.25.1 (30 Oct 2026): readings the strap stored but the app has no live frames for (for example the session that starts right after the 10 minute cap): finds them in the app logs, rebuilds a frame file from the strap's stored 500 Hz records, then makes the Pro PDF and the Full pull. Research only.
@@ -33,7 +34,8 @@ final class StoredReading {
     /** The STORED_ECG_PULL_BEGIN sessions of 30 s to 50 min in one log, into m by start. */
     private static void scan(BufferedReader br, Pattern p, Map<Long, Sess> m) throws java.io.IOException {
         String ln; while ((ln = br.readLine()) != null) { if (ln.indexOf("STORED_ECG_PULL_BEGIN") < 0) continue; Matcher mt = p.matcher(ln); if (!mt.find()) continue;
-            long a = Long.parseLong(mt.group(1)), b = Long.parseLong(mt.group(2)); if (b - a >= 30 && b - a <= 3000) { Sess s = new Sess(); s.start = a; s.stop = b; m.put(a, s); } }
+            // was: long a = Long.parseLong(mt.group(1)), b = Long.parseLong(mt.group(2)); if (b - a >= 30 && b - a <= 3000) { Sess s = new Sess(); s.start = a; s.stop = b; m.put(a, s); } }      // 0.151.1 READFIX (was)
+            long a = Long.parseLong(mt.group(1)), b = Long.parseLong(mt.group(2)); if (b - a >= 0 && b - a <= 3000 && (!m.containsKey(a) || b >= m.get(a).stop)) { Sess s = new Sess(); s.start = a; s.stop = b; m.put(a, s); } }      // 0.151.1 READFIX
     }
 
     /** Sessions seen in the logs (STORED_ECG_PULL_BEGIN) of 30 s to 50 min that have no usable live frame file. Newest first. */
@@ -53,7 +55,11 @@ final class StoredReading {
             try (BufferedReader br = ArchiveRead.lines(e)) { scan(br, p, m); } catch (Exception ignored) { }
         }
         List<Sess> out = new ArrayList<>();
-        for (Sess s : m.values()) { File bin = ProReportMaker.findBin(dir, s.start); if (bin != null && bin.length() > 60000) continue; out.add(s); }
+        // was: for (Sess s : m.values()) { File bin = ProReportMaker.findBin(dir, s.start); if (bin != null && bin.length() > 60000) continue; out.add(s); }      // 0.151.1 READFIX (was)
+        java.util.Set<Long> look1511 = StoredBlock1511.newest(m); Sess prev1511 = null; long after1511 = 0L;      // 0.151.1 READFIX
+        for (Sess s0 : new ArrayList<>(((TreeMap<Long, Sess>) m).descendingMap().values())) { after1511 = prev1511 == null ? 0L : prev1511.start; prev1511 = s0; Sess s = s0; File bin = ProReportMaker.findBin(dir, s.start); if (bin != null && bin.length() > 60000) continue;      // 0.151.1 READFIX
+            if (StoredBlock1511.isShort(s)) { s = look1511.contains(s.start) ? StoredBlock1511.grow(dir, s, after1511) : null; if (s == null) continue; }      // 0.151.1 READFIX
+            out.add(0, s); }      // 0.151.1 READFIX
         Collections.reverse(out); return out;
     }
 

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (READFIX) an Inconclusive that comes only from one to three gaps about twice the usual one says that a beat may have been missed (MissedBeat1511, words only); no 'Excellent' or 'Good' beside 'Signal not clean enough' (the grade letter stays).
 // FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) the rate of an uneven, AF-like or inconclusive reading is the mean gap without gaps that look like missed beats; a reading HrGuards stopped shows no rate, HRV or QT and says why (KEEPAF: an AF-like word stays). (SAFELINE, HRHOLD, QTRULE, QTNOTE) the words of SafeWords151. Analysis tag 0.151.0.
 // FILE VERSION 0.150.0 (22 Dec 2026): (R2) when the rhythm word is unclassified (Inconclusive or Not judged, not a not-heart reading), the Rhythm card adds one plain line: keep holding for 2 minutes and take another reading (a reading under 2 minutes), or rest and take another reading (keepHolding150; ALGOAF option 3; text only).
 // FILE VERSION 0.150.0 (22 Dec 2026): (E1) early beats are also checked and typed on a grade-D reading whose only fault is the odd-shape rule (poorFromShapes150: grade C or better without it; ALGOECT option 1): the 'Early beats on this reading' section shows the types there; the grade, the tile count (a dash) and the rhythm word stay as before (earlyGate148 skips grade D).
@@ -344,8 +345,10 @@ public final class EcgReport {
         double frac = r.usableSeconds / (double) total;
         double bad = r.beatsChecked == 0 ? 1.0 : r.beatsBadShape / (double) r.beatsChecked;
         if (r.usableSeconds == 0 || r.intervals < 10 || r.noiseFraction > 0.10) return new Grade('D', "Poor", frac);
-        if (frac >= 0.80 && bad <= 0.03) return new Grade('A', "Excellent", frac);
-        if (frac >= 0.60 && bad <= 0.06) return new Grade('B', "Good", frac);
+        // was: if (frac >= 0.80 && bad <= 0.03) return new Grade('A', "Excellent", frac);      // 0.151.1 READFIX (was)
+        if (frac >= 0.80 && bad <= 0.03) return new Grade('A', r.shapeBlocked ? "Mostly clean" : "Excellent", frac);      // 0.151.1 READFIX
+        // was: if (frac >= 0.60 && bad <= 0.06) return new Grade('B', "Good", frac);      // 0.151.1 READFIX (was)
+        if (frac >= 0.60 && bad <= 0.06) return new Grade('B', r.shapeBlocked ? "Mostly clean" : "Good", frac);      // 0.151.1 READFIX
         if (frac >= 0.30 || r.usableSeconds >= 25) return new Grade('C', "Fair", frac);
         return new Grade('D', "Poor", frac);
     }
@@ -1033,7 +1036,9 @@ public final class EcgReport {
     }
 
     /** {value, caption, colourVar} */
-    static String[] rhythmTile(EcgR16Analyzer.Result r) {
+    // was: static String[] rhythmTile(EcgR16Analyzer.Result r) {      // 0.151.1 READFIX (was)
+    static String[] rhythmTile(EcgR16Analyzer.Result r) { return MissedBeat1511.words(r, rhythmTile1511(r)); }      // 0.151.1 READFIX
+    private static String[] rhythmTile1511(EcgR16Analyzer.Result r) {      // 0.151.1 READFIX
         if (!EcgR16Analyzer.USE_X11_RULES) return rhythmTile0108(r);
         if (r.notHeart != null) return new String[]{"Not judged", r.notHeart, null};      // 0.80.0: test tones and beats too small to be a heart
         if (r.hrGuard != null) return r.afKept151 != null ? r.afKept151 : new String[]{"Not judged", r.hrGuard, "var(--amber)"};      // 0.151.0 HRFIX

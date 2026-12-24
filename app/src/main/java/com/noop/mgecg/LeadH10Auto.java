@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) holds / uses: the live body asks them before it switches its own belt off. Nothing else changes.
 // FILE VERSION 0.151.0 (23 Dec 2026): (H10AUTO) a lead run in copy A follows the switch 'Record the H10 with each ECG reading': the H10 is started when the run is armed (30 s before the shared start) and
 //   stopped 20 s after the last strap has stopped. An H10 that was already on is left alone. Not recording at the start = the search ends and the run goes on without it; nothing here delays, stops or
 //   changes a run. The switch itself is still turned off for the run in every copy (LeadRun.forceSettings: copies B and C must never take the one H10 from A), and a reading whose H10 came from here is
@@ -69,6 +70,22 @@ final class LeadH10Auto {
         } catch (Throwable e) { return ""; }
     }
 
+    // 0.153.0 BELT begin
+    /** True while a lead run started the H10 and will stop it. */
+    static boolean holds() { return st != null; }
+    private static long usedMs;
+    /** True while a lead run this copy was told of is armed or records, and 20 s after it: the live body must not switch its own belt off then. */
+    static boolean uses(long now) {
+        try {
+            if (runAt <= 0L) return false;
+            NewLookActivity a = act.get(); boolean u;
+            if (now < runAt) u = a != null && !a.isFinishing() && !a.isDestroyed() && a.leadTriAt() == runAt;
+            else u = now <= runAt + LeadRun.capS(TriGo.STOP_S) * 1000L + H10AutoRule.CAP_EXTRA_MS && (now < runAt + H10AutoRule.START_GRACE_MS || LeadRun.active() || !LeadRun.stillRecording(runCode, "", runAt, "ABC").isEmpty());
+            if (u) usedMs = now;
+            return u || usedMs > 0L && now - usedMs < H10AutoRule.TAIL_MS && now >= usedMs;
+        } catch (Throwable e) { return false; }
+    }
+    // 0.153.0 BELT end
     /** True while the H10 of the run with this shared start was started here. */
     static boolean ours(long triAt) { return st != null && triAt > 0L && st.triAt == triAt; }
 

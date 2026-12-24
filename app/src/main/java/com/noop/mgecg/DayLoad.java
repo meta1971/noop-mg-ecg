@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) active minutes are read again when the Activity rule changed (row otherwise unchanged); a day without any record is not 'missing'; the export starts its first day at 04:00 (exportDay0, addNights).
 // FILE VERSION 0.145.0 (17 Dec 2026): (EFFORT) the day-load history uses Today's new effort rule with the trust split (TodayModel.minuteLoad2: heart-rate zones from seconds with the pulse lock held, motion-only minutes zoned from movement where the lock is lost): EFFORT_RULE 1 -> 2, so every stored day of the last 56 that is still held second by second is worked out again once by the existing redo path (values change on purpose, his word 17 Dec 19:47); computeFromDb reads each second's lock bytes (108-109) and dyn_g (41-44) from the stored record (substr of rec; read only, no table or column change). The export pass above (EXPORTFIX's mg_day_load.csv columns, the same rule as MG_days.py 1.0) is unchanged; its history_effort / history_trimp columns carry the stored rows (rule 2).
 // FILE VERSION 0.123.0 (RINGBUILD, 7 Dec 2026): EXTENDED, on EXPORTFIX's class (everything above the line '===== RINGBUILD' is EXPORTFIX's, unchanged). THE DAY-LOAD HISTORY (Ame 7 Dec 21:51: "Keep a day load history then."). One row per local 04:00-to-04:00 day in table
 //   day_load of daylog.db: effort (walking-corrected, TodayModel.minuteLoad: the SAME rule as Today's effort, from the later of waking and 04:00), its load per hour from 04:00,
@@ -294,6 +295,7 @@ final class DayLoad {
             Row old = have.get(day);
             boolean recheck = day >= shift(today, -RECHECK_DAYS), redo = old == null || old.effortRule != EFFORT_RULE || old.stepsRule != STEPS_RULE;
             if (!redo && recheck) { long c = count(db, day, end); redo = c != old.nRec; }
+            if (!redo && active != null && staleActive(old)) { int m = -1; try { m = active.minutes(day); } catch (Throwable ignored) { } if (m >= 0) { old.activeMin = m; old.activeRule = activeRule(); put(db, old); wrote++; } }      // 0.151.1 DATAFIX
             if (redo) {
                 Row r = computeFromDb(db, day, end, wakeIn(nights, day, end), maxHr);
                 if (r == null) continue;
@@ -353,13 +355,44 @@ final class DayLoad {
     static volatile String lastNote = "";
     static final int INLINE_MAX = 2;
 
+    // 0.151.1 DATAFIX begin
+    static boolean staleActive(Row r) { return !activeRule().equals(r.activeRule); }
+
+    /** Rows whose active minutes were made by an earlier Activity rule and can be made again (their records are still there). */
+    static int staleActives(SQLiteDatabase db, long newest) {
+        long today = TodayModel.dayStartOf(newest); int n = 0;
+        for (Row r : rows(db, shift(today, -BACKFILL_DAYS))) if (r.day < today && staleActive(r) && any(db, r.day, shift(r.day, 1))) n++;
+        return n;
+    }
+
+    /** At least one stored second in [from, to). */
+    static boolean any(SQLiteDatabase db, long from, long to) {
+        Cursor q = db.rawQuery("SELECT 1 FROM r18 WHERE ts >= ? AND ts < ? LIMIT 1", new String[] { String.valueOf(from), String.valueOf(to) });
+        try { return q.moveToFirst(); } finally { q.close(); }
+    }
+
+    /** Where the export's day pass starts: the 04:00 of the day since lies in (0 = all records). */
+    static long exportDay0(long since) { return since <= 0L ? 0L : TodayModel.dayStartOf(since); }
+
+    /** The export's nights {wake, asleep hours} plus the stored nights that ended between the first day's 04:00 and since (the night table leaves them out). */
+    static List<double[]> addNights(List<double[]> have, List<TodayModel.NightStat> stored, long since) {
+        List<double[]> out = new ArrayList<>(have); long d0 = exportDay0(since);
+        if (stored != null && since > 0L) for (TodayModel.NightStat s : stored) {
+            if (s.end <= d0 || s.end >= d0 + NIGHT_WINDOW_S || s.bed >= since) continue;
+            boolean dup = false; for (double[] h : have) if (Math.abs(h[0] - s.end) < 3600.0) dup = true;
+            if (!dup) out.add(new double[] { s.end, s.tstH });
+        }
+        return out;
+    }
+    // 0.151.1 DATAFIX end
     /** Closed days without a row in the last BACKFILL_DAYS (with records after their start). */
     static int missing(SQLiteDatabase db, long newest) {
         create(db);
         long today = TodayModel.dayStartOf(newest), first = shift(today, -BACKFILL_DAYS);
         java.util.HashSet<Long> have = new java.util.HashSet<>(); for (Row r : rows(db, first)) if (r.effortRule == EFFORT_RULE && r.stepsRule == STEPS_RULE) have.add(r.day);
         long oldest = 0; Cursor oq = db.rawQuery("SELECT MIN(ts) FROM r18", null); try { if (oq.moveToFirst() && !oq.isNull(0)) oldest = oq.getLong(0); } finally { oq.close(); }
-        int n = 0; for (long day = first; day < today; day = shift(day, 1)) if (oldest > 0 && shift(day, 1) > oldest && !have.contains(day)) n++;
+        // was: int n = 0; for (long day = first; day < today; day = shift(day, 1)) if (oldest > 0 && shift(day, 1) > oldest && !have.contains(day)) n++;      // 0.151.1 DATAFIX (was)
+        int n = 0; for (long day = first; day < today; day = shift(day, 1)) if (oldest > 0 && shift(day, 1) > oldest && !have.contains(day) && any(db, day, shift(day, 1))) n++;      // 0.151.1 DATAFIX
         return n;
     }
 
@@ -370,7 +403,8 @@ final class DayLoad {
         final Active act = new Active() { @Override public int minutes(long day) {
             ActivityStore.Settings st = ActivityStore.settings(c); ActivityStore.Summary su = ActivityStore.summaryFor(c, day, ActivityStore.params(c, st), newest);
             return su != null && su.ok ? su.activeMin : -1; } };
-        int miss = missing(db, newest);
+        // was: int miss = missing(db, newest);      // 0.151.1 DATAFIX (was)
+        int miss = missing(db, newest) + staleActives(db, newest);      // 0.151.1 DATAFIX
         if (miss <= INLINE_MAX) { int[] w = update(db, newest, nights, stress, v3, act, maxHr); if (w[0] + w[1] > 0) lastNote = "day load: " + w[0] + " days written, " + w[1] + " stress means"; return; }
         if (!FILLING.compareAndSet(false, true)) return;
         Thread t = new Thread(new Runnable() { @Override public void run() {

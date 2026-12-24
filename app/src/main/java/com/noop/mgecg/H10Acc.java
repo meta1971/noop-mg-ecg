@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) lostNs: the time missing between two frames by the H10's own clock.
 // FILE VERSION 0.137.0 (13 Dec 2026, H10 accelerometer): NEW, the owner's request of 13 Dec 15:09. The Polar H10's accelerometer (measurement type 2 = ACC) over the same measurement
 // service, control point and data characteristic as its ECG: the 'get measurement settings' request (01 02), its reply (sample rates, resolutions, ranges: [type][count][count values,
 // little-endian]), the choice (the lowest sample rate at or above 25 Hz, 16 bit, the largest range up to 8 G = Polar's default, so work-day motion is not clipped; mG output has the same 1 mG step at any range; 25 Hz / 16 bit / 8 G when the reply is missing or unreadable), the start
@@ -205,6 +206,17 @@ final class H10Acc {
         return r;
     }
 
+    // 0.151.1 DATAFIX begin
+    /** Nanoseconds missing between the last sample of the frame before (prevLastNs, 0 = none) and the first of this one, by the H10's clock; 0 when they follow on (under one and a half samples apart) or the clock went back. */
+    static long lostNs(long prevLastNs, Frame f, int hz) {
+        if (prevLastNs <= 0L || f == null || f.why != OK) return 0L;
+        long step = Math.round(1e9 / Math.max(1, hz)), gap = sampleNs(f.tsNs, f.n, 0, hz) - prevLastNs - step;
+        return gap > Math.max(step / 2L, f.n * step / 20L) ? gap : 0L;
+    }
+
+    /** ", no samples lost" / ", 3 gaps, about 2.4 s of samples lost" (for the file-closed line). */
+    static String lostText(int gaps, long lost) { return gaps == 0 ? ", no samples lost" : String.format(Locale.UK, ", %d gap%s, about %.1f s of samples lost", gaps, gaps == 1 ? "" : "s", lost / 1e9); }
+    // 0.151.1 DATAFIX end
     /** Time of sample i (0 = oldest) of a frame of n samples whose last sample is at tsLastNs, at hz samples a second (the ECG writer's rule at the ACC rate). */
     static long sampleNs(long tsLastNs, int n, int i, int hz) {
         return tsLastNs - Math.round((n - 1 - i) * 1e9 / Math.max(1, hz));

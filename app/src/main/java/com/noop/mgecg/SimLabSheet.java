@@ -1,4 +1,5 @@
 package com.noop.mgecg;
+// FILE VERSION 0.151.1 (23 Dec 2026): (ASK) after the cell steps the form first asks which rung it was, one tap (RunsAskUi.stepForm); the length of the live record goes into the reading's notes. The run, the numbers and the analysis are unchanged.
 // FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST) 'B   Cell steps' shows a big timer to the next switch with a buzz, a beep and a voice 5 s before it and at it, on the run's own clock (CellCue); run151() is the door of 'Runs to do' to Wire check and Cell steps. Switch times, length and analysis are unchanged.
 // FILE VERSION 0.146.0 (18 Dec 2026): (BATTERY) the ECG research battery: its row at the top of the chooser (copy A only; B / C / H none), battery readings (mode BatteryRunner.MODE 'K': startBattery, tick, finished hand over to BatteryRunner), the design played through playDirect from EcgDesigns (48 kHz, lead trim), C5: AudioTrack.getTimestamp polled every 100 ms while playDirect plays a reading (exact play stamps and the strap-clock mapping for BatteryScore), and the WAV fallback for battery readings when this phone has no wired / USB output (saved to Download/sim, the cue says play it on the rig phone). The D-G runs keep their behaviour.
 // FILE VERSION 0.127.0 (9 Dec 2026, review fixes L2): 'Use this K' is offered only when SimLadder.useBlock(result) allows it: never on a rail rung reading (note
@@ -244,6 +245,7 @@ final class SimLabSheet {
             box.addView(p.t("Meter readings in mV (DC, 2000m range). The 0:40 reading is negative.", 12, HealthViews.MUT, 400));
             f = new EditText[] { num(box, "At 0:06", ""), num(box, "At 0:15", ""), num(box, "At 0:22", ""), num(box, "At 0:40", ""), num(box, "R1 (ohm)", sp.getString("sim_r1", "98600")), num(box, "R2 (ohm)", sp.getString("sim_r2", "250")) };
         } else {      // 0.116.0: the four numbers that give V; the meter readings are optional
+            RunsAskUi.stepForm(a, box, startSec, dir);      // 0.151.1 ASK
             box.addView(p.t("CELL on the 2000m range (mV). R1 on the 200k range: ohm, or the kohm it shows (100.4 is read as 100,400 ohm). R2 read in place and OFFSET = the same range with the probes touching (ohm). V = CELL x (R2 - OFFSET) / (R1 + R2 - OFFSET); K comes from V and the edge heights.", 12, HealthViews.MUT, 400));
             f = new EditText[11];
             f[0] = num(box, "CELL (mV)", sp.getString("sim_cs_cell", "")); f[1] = num(box, "R1 (ohm or kohm)", sp.getString("sim_cs_r1", ""));

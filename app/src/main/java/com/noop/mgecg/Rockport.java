@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) the text names the new place of the H10 START: the Chest belt row on Today.
 // FILE VERSION 0.151.0 (23 Dec 2026): (WALKDIST) the walked distance comes from WalkDist (a walk with stops lost its distance).
 // FILE VERSION 0.122.0 (7 Dec 2026): (B122-R) the age comes from and goes to the one profile (HrProfile, year of birth).
 // FILE VERSION 0.36.0 (1 Nov 2026): Rockport one-mile walk test (Kline 1987): VO2 max from walk time, heart rate at the end, age, sex and weight.
@@ -116,7 +117,8 @@ final class Rockport {
             col.removeAllViews();
             TextView intro = HeartGraph.label(a,
                 "Walk one mile (1.609 km) as fast as you can WITHOUT jogging. The time and your heart rate at the end give a VO2 max estimate. A walk slower than 16 minutes a mile is not a valid test.\n\n"
-                + "Before: warm up by walking gently for 5 to 10 minutes. Put the Polar H10 on with wet electrodes and start its recording in the day logger: the app takes your heart rate only from the H10, because the strap's optical heart rate follows your step rate when you walk. "
+                // was: + "Before: warm up by walking gently for 5 to 10 minutes. Put the Polar H10 on with wet electrodes and start its recording in the day logger: the app takes your heart rate only from the H10, because the strap's optical heart rate follows your step rate when you walk. "      // 0.153.0 BELT (was)
+                + "Before: warm up by walking gently for 5 to 10 minutes. Put the Polar H10 on with wet electrodes and tap START beside Chest belt (H10) on Today: the app takes your heart rate only from the H10, because the strap's optical heart rate follows your step rate when you walk. "      // 0.153.0 BELT
                 + "GPS marks the mile for you; switch location on first.\n\n"
                 + "Stop at once with chest pain, dizziness or unusual breathlessness. Do not do it if a doctor has told you to avoid hard exercise. Heart-rate-lowering drugs (beta blockers) make the result read too high.", 13, MUT, 400);
             intro.setLineSpacing(0, 1.25f); col.addView(intro, HeartGraph.lp(a, -1, -2, 14));

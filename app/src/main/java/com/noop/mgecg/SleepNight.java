@@ -17,6 +17,7 @@ import java.util.List;
  * and holds at least 13.5 min before sleep resumes (10.5 before awake; heart rate mostly as in sleep), and no staging method has been validated      // 0.144.0 TEXTS
  * here. RESEARCH ONLY.
  */
+// FILE VERSION 0.151.1 (23 Dec 2026): (TRUTH) display only: the lowest and highest skin temperature count from 90 min after bed and need 2 h asleep (the lowest was over 5 C under the median on 40 of 82 nights: the skin warming up). The median, the only one stored, is unchanged.
 // FILE VERSION 0.150.0 (22 Dec 2026): (M1) REVIEW149 MUST-1, night rule 18: staged() shows every second the sleep-start credit added (M_ONSET / M_ONSET_GAP) as light sleep, on every night, hatched unless the stager's own label is light; on his 7 V3 + H10 nights the stager's label had put 79 % of those minutes in deep (61.9 of 78.5 min; wav2sleep scored 13 % of those epochs deep). Sleep time, WASO, woke, the vitals and the mask are unchanged; only the stage split of the credited minutes moves.
 // FILE VERSION 0.149.0 (21 Dec 2026): (S) H (coordinator, 22 Dec): on a STAGER2 night applyStagerWake takes the p60 wake mask from its V3 run (Stager2Night.wakeOf), exactly rule 16's mask; staged() keeps STAGER2's labels inside sleep. Placement guard: onsetCredit credits nothing on a night Stager2Night marked (strap not on the wrist).
 // FILE VERSION 0.150.0 (22 Dec 2026): (T) (N3, agent NORMSBODY) EFF_NOTE / EFF_SHORT: what the efficiency figure counts from (stillness, not lights out) and the sleep-lab figures (Mitterling 2015). Text only: no night value or rule changes.
@@ -125,6 +126,10 @@ final class SleepNight {
     /** 0.122.0: brText shows one decimal only when the night median's 95 % half-width is at most this (breaths a minute) and there are BR_FINE_MIN windows; otherwise whole numbers. */
     static final double BR_FINE_CI = 0.25; static final int BR_FINE_MIN = 12;
     static final short SKIN_NONE = Short.MIN_VALUE;
+    // 0.151.1 TRUTH begin
+    /** The lowest and highest skin temperature count from this long after bed (the skin is still warming up well past the median's own rule), and only on a night with this much sleep. Display only. */
+    static final int SKIN_RANGE_FROM_S = 5400, SKIN_RANGE_MIN_S = 7200;
+    // 0.151.1 TRUTH end
 
     /** 0.122.0: the inputs of the night's vitals, per second from bedTs (index = ts - bedTs, endTs - bedTs + 1 long), about 0.3 MB for a 10-h night. */
     static final class Vit {
@@ -805,8 +810,11 @@ final class SleepNight {
         for (int o = 0; o < span; o++) if (as[o] && !warm[o] && v.skin[o] != SKIN_NONE) sk[c++] = v.skin[o] / 100.0;
         if (c < 600) return;
         double mn = 1e9, mx = -1e9;
-        for (int q = 0; q < c; q++) { mn = Math.min(mn, sk[q]); mx = Math.max(mx, sk[q]); }
-        n.skinMedian = median(sk, 0, c); n.skinMin = mn; n.skinMax = mx; n.skinN = c;
+        // was: for (int q = 0; q < c; q++) { mn = Math.min(mn, sk[q]); mx = Math.max(mx, sk[q]); }      // 0.151.1 TRUTH (was)
+        int slept = 0; for (int o = 0; o < span; o++) if (as[o]) slept++;      // 0.151.1 TRUTH
+        if (slept >= SKIN_RANGE_MIN_S) for (int o = SKIN_RANGE_FROM_S; o < span; o++) if (as[o] && !warm[o] && v.skin[o] != SKIN_NONE) { double x = v.skin[o] / 100.0; mn = Math.min(mn, x); mx = Math.max(mx, x); }      // 0.151.1 TRUTH: the range only; the median above it is unchanged
+        // was: n.skinMedian = median(sk, 0, c); n.skinMin = mn; n.skinMax = mx; n.skinN = c;      // 0.151.1 TRUTH (was)
+        n.skinMedian = median(sk, 0, c); if (mn <= mx) { n.skinMin = mn; n.skinMax = mx; } n.skinN = c;      // 0.151.1 TRUTH
     }
 
     /** 0.122.0: one decimal for breathing only when the night median is that precise (brCi at most BR_FINE_CI from BR_FINE_MIN windows or more). */
@@ -1343,7 +1351,8 @@ final class SleepNight {
         for (int q = 0; q < shown(n.rmssdByHour); q++) s.append(' ').append(f0(n.rmssdByHour[q]));
         s.append('\n');
         s.append("  skin ").append(Double.isNaN(n.skinMedian) ? "n/a" : String.format(java.util.Locale.US, "%.2f", n.skinMedian)).append(" C asleep after the warm-up")
-                .append(Double.isNaN(n.skinWarmMin) ? "" : " (" + Math.round(n.skinWarmMin) + " min)").append(" (").append(f1(n.skinMin)).append("-").append(f1(n.skinMax)).append(")\n");
+                // was: .append(Double.isNaN(n.skinWarmMin) ? "" : " (" + Math.round(n.skinWarmMin) + " min)").append(" (").append(f1(n.skinMin)).append("-").append(f1(n.skinMax)).append(")\n");      // 0.151.1 TRUTH (was)
+                .append(Double.isNaN(n.skinWarmMin) ? "" : " (" + Math.round(n.skinWarmMin) + " min)").append(Double.isNaN(n.skinMin) ? "" : " (" + f1(n.skinMin) + "-" + f1(n.skinMax) + " from 90 min after bed)").append("\n");      // 0.151.1 TRUTH
         Spo2.Summary sp = n.spo2;      // 0.122.0: Spo2's gated rule over the asleep window seconds (was: byte 82 70-100, no gate, a one-second 'lowest')
         if (sp == null || sp.validWindows == 0) s.append("  SpO2 (strap estimate): ").append(n.windows).append(" windows, none with 8 counted seconds\n\n");
         else s.append(String.format(java.util.Locale.US, "  SpO2 (strap estimate): %d windows (%d counted), %d counted seconds, median %d%%, lowest window %d%%, windows below 94%%: %s\n\n",

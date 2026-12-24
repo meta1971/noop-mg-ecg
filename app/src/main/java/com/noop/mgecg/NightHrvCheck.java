@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) the text names the new place of the H10 START: the Chest belt row on Today.
 // FILE VERSION 0.141.0 (15 Dec 2026): (0.141.0 SLEEPPOLISH) (G) the sleep audit's CANDIDATE night-HRV rule beside the app's value and the H10's on the card, one line a night, display only (candidate(): nightHrv's windows, gate-ok intervals through an 11-interval 20 % local median, RMSSD of neighbouring kept pairs, a 9 ms floor taken out in quadrature, median over windows). Night.cand / candWindows; RULE 1 -> 2 because the card's cache line (files/night_hrv_check.txt, not the database, not an export) carries them: cached nights are worked out once more. The export's four columns (cols) and every other number are unchanged.
 // FILE VERSION 0.121.0 (7 Dec 2026): (HRV2) NEW. Night HRV check, a measurement path only: nothing here feeds recovery, Trends, the Rest page or any HRV number the app shows.
 //   Per night it works out (1) the app's nightly RMSSD as it is now (SleepNight: gate-ok intervals, 5 % keep share, pooled bed..end), (2) the HRV1 proposal (HRV1/java HRV1Rule.nightHrv,
@@ -293,7 +294,8 @@ final class NightHrvCheck {
     // ------------------------------------------------------------------ the card's text
 
     static final String HOW = "Measurement only: recovery, Trends and every HRV number elsewhere are unchanged.\n"
-            + "To check a night: You > Tools and research screens > Day logger and export > START H10 RECORDING at bedtime (H10 on, electrodes wet; R-R beats are saved all night). "
+            // was: + "To check a night: You > Tools and research screens > Day logger and export > START H10 RECORDING at bedtime (H10 on, electrodes wet; R-R beats are saved all night). "      // 0.153.0 BELT (was)
+            + "To check a night: Today > Chest belt (H10) > START at bedtime (H10 on, electrodes wet; R-R beats are saved all night). "      // 0.153.0 BELT
             + "Stop it after you get up, tap Sync now, then come back here.";
 
     /** nights newest first. */

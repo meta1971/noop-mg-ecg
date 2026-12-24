@@ -1,4 +1,7 @@
 package com.noop.mgecg;
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) PolarH10 counts its STARTs (starts, startMs) and says whether an H10 was ever used (known). No Bluetooth line changed.
+// FILE VERSION 0.153.0 (24 Dec 2026): (BODYLINK) PolarH10 onHr / onAcc: one line each hands the H10's heart rate / movement frame to BodyLink while a live 3D body session is on. No Bluetooth line changed.
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) the H10 movement file's closing line says how many seconds were lost (jumps of the H10's clock); 'trying the saved H10' when no scan found it.
 // FILE VERSION 0.151.0 (23 Dec 2026): (H10MEMFIX) the H10 MEMORY BACKUP button also says what happened to a recording the belt could not hand over (recNote; read only). No Bluetooth line changed.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H: the strap logger button is hidden and toggleLogger() says 'This copy records the Polar H10 only.' (copyhaudit fix); the POLAR H10 section (START / STOP, accelerometer, memory backup) is untouched. A no-op in A, B and C.
 
@@ -588,6 +591,7 @@ final class PolarH10 {
     private static final ArrayDeque<String> tail = new ArrayDeque<String>();
 
     static volatile boolean wanted = false;          // START pressed and STOP not yet pressed
+    static volatile int starts = 0; static volatile long startMs = 0L;      // 0.153.0 BELT: the number and the phone time of the newest START, so that whoever stops a recording can tell whether it is still the one it started
     static volatile boolean readingsOnly = false;     // 0.30.0: R-R all day, ECG samples written only while the ECG screen is open (and 45 s after)
     static volatile long ecgUntilMs = 0L;
     static void keepEcgFor(long ms) { ecgUntilMs = System.currentTimeMillis() + ms; }
@@ -615,6 +619,7 @@ final class PolarH10 {
     // 0.137.0 ACC begin: the accelerometer's state (H10Acc decides the steps; all of it is used only while accSession is true)
     static volatile boolean accOn = true;                  // the setting 'H10 accelerometer' (prefs h10 / acc, default ON)
     static boolean accPref(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("acc", true); }
+    static boolean known(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("addr", null) != null; }      // 0.153.0 BELT: an H10 was used before
     static void setAcc(Context c, boolean v) { c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("acc", v).apply(); accOn = v; }
     private static boolean accSession = false;             // the setting as it was at START (a tap during a recording counts from the next START): false = the old recorder exactly
     private static int accStep = H10Acc.IDLE, accTries = 0, accBadLogged = 0;
@@ -622,6 +627,7 @@ final class PolarH10 {
     private static boolean cpOpen = false;                 // a control-point write has not called back yet (set by writeCp, cleared in onCharacteristicWrite): the ACC writes wait for it
     private static boolean accWriteOpen = false, accStopPending = false, accRestart = false, accDead = false;
     private static long accSamples = 0L, accFrames = 0L, accUnwritten = 0L, accLastMs = 0L;
+    private static long accPrevNs = 0L, accLostNs = 0L; private static int accGaps = 0;      // 0.151.1 DATAFIX: the last sample's H10 time, the time and the number of gaps in this file
     private static String accWhy = "", accPath = "";
     private static BufferedWriter accW;
     // 0.137.0 ACC end
@@ -674,6 +680,7 @@ final class PolarH10 {
         wanted = true; everConnected = false; attempts = 0; samples = 0L; frames = 0L; lastHr = 0; lastP2p = 0; unknownLogged = 0; recording = false;
         sessionStamp = System.currentTimeMillis() / 1000L; cpOkMs = 0L; lastKickMs = 0L; kickPending = false;
         tail.clear();
+        starts++; startMs = System.currentTimeMillis();      // 0.153.0 BELT
         addr = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("addr", null);
         openLog();
         log("START pressed (" + (recordToFile ? "recording" : "preview only") + "), Android " + Build.VERSION.SDK_INT + ", saved address " + addr);
@@ -881,6 +888,7 @@ final class PolarH10 {
                         if (!scanning) return;
                         stopScan();
                         log("SCAN found " + n + " " + r.getDevice().getAddress() + " rssi " + r.getRssi());
+                        seen1511 = true;      // 0.151.1 DATAFIX
                         connect(r.getDevice());
                     }
                 }
@@ -906,11 +914,13 @@ final class PolarH10 {
         } catch (Throwable ignored) { }
     }
 
+    private static boolean seen1511 = false;      // 0.151.1 DATAFIX: a scan has just seen this H10 (else the saved address is tried)
     private static void connect(BluetoothDevice d) {
         addr = d.getAddress();
         try { app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("addr", addr).apply(); } catch (Throwable ignored) { }   // 0.5.19: remembered, so START and reconnects need no scan
         closeGatt();
-        set("found H10, connecting");
+        // was: set("found H10, connecting");      // 0.151.1 DATAFIX (was)
+        set(seen1511 ? "found H10, connecting" : "trying the saved H10"); seen1511 = false;      // 0.151.1 DATAFIX
         log("CONNECT " + addr);
         try { gatt = d.connectGatt(app, false, CB, BluetoothDevice.TRANSPORT_LE); }
         catch (Throwable t) { if (retryLater("connect failed: " + t)) return; failStop("connect failed: " + t); return; }
@@ -1115,6 +1125,7 @@ final class PolarH10 {
         PolarPmd.Hr h = PolarPmd.parseHr(v);
         if (h == null) return;
         lastHr = h.bpm;
+        if (BodyLink.on) BodyLink.hr(h.bpm);      // 0.153.0 BODYLINK
         if (h.rrMs.length == 0) return;
         try {
             if (rrW == null) {
@@ -1283,6 +1294,7 @@ final class PolarH10 {
         if (f.why != H10Acc.OK) { if (accBadLogged++ < 3) log("ACC frame skipped (" + H10Acc.whyText(f.why) + "): " + PolarPmd.hex(v, 24)); return; }
         long now = System.currentTimeMillis();
         accFrames++; accLastMs = now;
+        if (BodyLink.on) BodyLink.acc(v, f.tsNs);      // 0.153.0 BODYLINK
         if (accFrames == 1) log("first ACC frame: " + f.n + " samples, " + f.bits + " bit, sensor time " + f.tsNs + " ns, first x y z " + f.x[0] + " " + f.y[0] + " " + f.z[0] + " mG");
         if (accDead || !recordToFile || ecgW == null) { accUnwritten += f.n; return; }
         try {
@@ -1294,8 +1306,10 @@ final class PolarH10 {
                 accW = new BufferedWriter(new FileWriter(af, true));
                 if (fresh) accW.write(H10Acc.HEADER + "\n");
                 accSamples = 0L;
+                accPrevNs = 0L; accGaps = 0; accLostNs = 0L;      // 0.151.1 DATAFIX
                 log("ACC file " + af.getAbsolutePath());
             }
+            { long gap = H10Acc.lostNs(accSamples > 0L ? accPrevNs : 0L, f, accCfg[0]); if (gap > 0L) { accGaps++; accLostNs += gap; } accPrevNs = f.tsNs; }      // 0.151.1 DATAFIX
             accW.write(H10Acc.rows(now, f, accCfg[0])); accW.flush();
             accSamples += f.n;
         } catch (Throwable t) {
@@ -1305,7 +1319,8 @@ final class PolarH10 {
     }
 
     private static void closeAccFile() {
-        try { if (accW != null) { accW.close(); log("ACC file closed, " + accSamples + " samples"); } } catch (Throwable ignored) { }
+        // was: try { if (accW != null) { accW.close(); log("ACC file closed, " + accSamples + " samples"); } } catch (Throwable ignored) { }      // 0.151.1 DATAFIX (was)
+        try { if (accW != null) { accW.close(); log("ACC file closed, " + accSamples + " samples" + H10Acc.lostText(accGaps, accLostNs)); } } catch (Throwable ignored) { }      // 0.151.1 DATAFIX
         accW = null;
     }
 

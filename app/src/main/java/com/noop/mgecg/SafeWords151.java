@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (READFIX) the result card says when one long gap made the reading Inconclusive.
 // FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) the safety words of an ECG reading in one place: 'not an all-clear' under Not judged and Inconclusive, what the app cannot see, the grey heart rate of a noisy reading (HRHOLD), the QT words (QTRULE, QTNOTE).
 
 import java.util.Locale;
@@ -54,6 +55,7 @@ final class SafeWords151 {
             return b.toString();
         }
         String t = r.toHtml();
+        t += MissedBeat1511.card(r, word);      // 0.151.1 READFIX
         double d = doubtHr(r);
         if (!Double.isNaN(d)) t += "<br><font color='" + GREY + "'>Heart rate about " + Math.round(d) + " bpm, " + HR_DOUBT + ".</font>";
         return open(word) ? t + "<br><b>" + NOT_CLEAR + "</b>" : t;

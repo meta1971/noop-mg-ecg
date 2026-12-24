@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) every finished day's own resting heart rate is remembered, so the 7-day median moves (it froze once three days were kept); a typed value is used as typed.
 // FILE VERSION 0.147.0 (19 Dec 2026): (FIXS3) cache version 5: sustained-walking minutes are scored at heart rate minus this strap's walking bias (A 5 / B 25 / C 19 bpm, MgCalibrations.WALK_BIAS), so cached days are worked out again (the day-load history redoes rows by its own rule versions only).
 // FILE VERSION 0.129.0 (10 Dec 2026): (SAFEKEEP) compaction is REMOVED: compact(), maybeCompact(), the settings autoCompact / keepDays and SQL_DELETE_DAY / SQL_INSERT_MIN are gone,
 //   so nothing can replace per-second r18 rows by minute rows any more (it kept a decoded CSV subset only: lossy). The old prefs auto_compact / keep_days / last_compact
@@ -262,7 +263,8 @@ final class ActivityStore {
         out.hasData = ts.length > 60;
         if (!out.hasData) { out.r = new ActivityDetector.Result(); return out; }
         out.r = ActivityDetector.analyse(ts, hr, dyn, st, p);
-        if (out.r.restEstimated && out.newest >= out.dayEnd) rememberRest(c, dayStart, out.r.restHr);   // finished days only
+        // was: if (out.r.restEstimated && out.newest >= out.dayEnd) rememberRest(c, dayStart, out.r.restHr);   // finished days only      // 0.151.1 DATAFIX (was)
+        if (out.newest >= out.dayEnd) rememberRest(c, dayStart, out.r.restOwn);   // finished days only      // 0.151.1 DATAFIX
         out.dismissed = ActivityTrends.applyAnnotations(out.r, annotations(c));
         return out;
     }
