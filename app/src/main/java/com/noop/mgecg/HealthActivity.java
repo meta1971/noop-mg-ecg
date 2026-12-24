@@ -1,7 +1,7 @@
 package com.noop.mgecg;
 
 // FILE VERSION 0.153.0 (24 Dec 2026): (BODYREC) BodyRecRow, 'Record my movements', under the belt row on Today (copy A).
-// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) H10Row, 'Chest belt (H10)' with START / STOP, on Today (above the rings) and on the ECG tab (above Start ECG reading), copies A and H.
+// FILE VERSION 0.153.0 (24 Dec 2026): (BELT) H10Row, 'Chest belt (H10)' with START / STOP, on Today (0.153.1: under the rings, and not while the records are read) and on the ECG tab (above Start ECG reading), copies A and H.
 // FILE VERSION 0.153.0 (24 Dec 2026): (BODYVIEW) one row on Today's lower part ('My body, live 3D', copy A only) and one in You > Research and tests (BodyActivity). Nothing else changes.
 // FILE VERSION 0.151.1 (23 Dec 2026): (ASK) Today: one quiet line for a run that is missing (RunsAskUi.today, at most once a day); You > Settings > Display: its switch.
 // FILE VERSION 0.151.1 (23 Dec 2026): (TRUTH) the Sleep page's skin temperature range counts from 90 min after bed; no range on a night under 2 h asleep.
@@ -2586,8 +2586,6 @@ public class HealthActivity extends Activity {
             TextView lt = tv("Reading your records\u2026", 14, MUT, 400);
             lt.setPadding(0, dpi(18), 0, 0);
             col.addView(lt);
-            try { View bl = H10Row.build(this); if (bl != null) col.addView(bl, lp(-1, -2, 16)); } catch (Throwable ignored) { }      // 0.153.0 BELT: also while the records are read
-            try { View br = BodyRecRow.build(this); if (br != null) col.addView(br, lp(-1, -2, 8)); } catch (Throwable ignored) { }      // 0.153.0 BODYREC
             return wrap(col);
         }
         if (d == null || d.day == null || d.day.newestTs == 0) {
@@ -2679,13 +2677,13 @@ public class HealthActivity extends Activity {
                 return false;
             }
         });
-        try { View bl = H10Row.build(this); if (bl != null) col.addView(bl, lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.153.0 BELT: above the rings, on the first screen without scrolling
-        try { View br = BodyRecRow.build(this); if (br != null) col.addView(br, lp(-1, -2, 8)); } catch (Throwable ignored) { }      // 0.153.0 BODYREC
         col.addView(rings, lp(-1, -2, 6));      // 0.54.4: the height follows the rows
         TextView ringHint = tv("Tap a ring to open its page.", 11, MUT, 400);
         ringHint.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(ringHint, lp(-1, -2, 0));
         TextView ringTwo148 = tv("Trends ring: " + TrendChange.RING_TWO.substring(0, 1).toLowerCase(Locale.UK) + TrendChange.RING_TWO.substring(1), 11, MUT, 400); ringTwo148.setGravity(Gravity.CENTER_HORIZONTAL); col.addView(ringTwo148, lp(-1, -2, 0));      // 0.148.0 K: FIX ROUND ring text (coordinator): display only, the ring's rule unchanged
+        try { View bl = H10Row.build(this); if (bl != null) col.addView(bl, lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.153.0 BELT: 0.153.1: under the rings (his 24 Dec 11:04: the rings first, before anything else)
+        try { View br = BodyRecRow.build(this); if (br != null) col.addView(br, lp(-1, -2, 8)); } catch (Throwable ignored) { }      // 0.153.0 BODYREC: 0.153.1: under the rings
         try { View lv = LightGate.card(this, d); if (lv != null) col.addView(lv, lp(-1, dpi(48), 8)); } catch (Throwable ignored) { }      // 0.151.0 LIGHT: the slim card 'See it in light' under the rings
         col.addView(syncStrip(day), lp(-1, -2, 10));              // 0.20.0: when it last synced and a Sync now button; 0.99.0: directly under the rings, with Full pull beside it
         try { View sl = sleepCard(d, n, day); if (sl != null) col.addView(sl, lp(-1, -2, 10)); } catch (Throwable ignored) { }      // 0.99.0: how long you slept, under the sync row
