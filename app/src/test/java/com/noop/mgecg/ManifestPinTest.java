@@ -61,6 +61,7 @@ public final class ManifestPinTest {
         "activity .ReportActivity exported=false",
         "activity .LightActivity exported=false",      // 0.151.0 LIGHT: renewed on purpose, the light pages
         "activity .BodyActivity exported=false",      // 0.153.0 BODYVIEW: renewed on purpose, the live 3D body in :body, no permission
+        "activity .BeltLiveActivity exported=false",      // 0.155.0 BELTLIVE: renewed on purpose, the page 'Belt live', not exported, no permission
         "activity .StripActivity exported=false",
         "activity .RhythmActivity exported=false",
         "activity .TwelveLeadActivity exported=false",
@@ -94,10 +95,12 @@ public final class ManifestPinTest {
         StringBuilder o = new StringBuilder(); boolean in = false; String[] ls = t.split("\n", -1);
         for (int i = 0; i < ls.length; i++) {
             // was: if (ls[i].matches("\\s*<!-- 0\\.151\\.0 [A-Z0-9]+ begin -->")) in = true;      // 0.153.0 BODYVIEW (was)
-            if (ls[i].matches("\\s*<!-- 0\\.15[13]\\.0 [A-Z0-9]+ begin -->")) in = true;      // 0.153.0 BODYVIEW
+            // was: if (ls[i].matches("\\s*<!-- 0\\.15[13]\\.0 [A-Z0-9]+ begin -->")) in = true;      // 0.153.0 BODYVIEW      // 0.155.0 BELTLIVE (was)
+            if (ls[i].matches("\\s*<!-- 0\\.15[135]\\.0 [A-Z0-9]+ begin -->")) in = true;      // 0.155.0 BELTLIVE
             if (!in) { o.append(ls[i]); if (i < ls.length - 1) o.append('\n'); }
             // was: if (ls[i].matches("\\s*<!-- 0\\.151\\.0 [A-Z0-9]+ end -->")) in = false;      // 0.153.0 BODYVIEW (was)
-            if (ls[i].matches("\\s*<!-- 0\\.15[13]\\.0 [A-Z0-9]+ end -->")) in = false;      // 0.153.0 BODYVIEW
+            // was: if (ls[i].matches("\\s*<!-- 0\\.15[13]\\.0 [A-Z0-9]+ end -->")) in = false;      // 0.153.0 BODYVIEW      // 0.155.0 BELTLIVE (was)
+            if (ls[i].matches("\\s*<!-- 0\\.15[135]\\.0 [A-Z0-9]+ end -->")) in = false;      // 0.155.0 BELTLIVE
         }
         return o.toString();
     }

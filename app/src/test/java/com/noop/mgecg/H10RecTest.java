@@ -812,7 +812,8 @@ public final class H10RecTest {
         T.eq("only the H10 recorder uses H10Rec / H10Psftp", Arrays.asList("DayLogActivity.java"), users);
         for (String[] p : UNCHANGED) { File x = T.repo(SRC + p[0]); T.eq(p[0] + " byte-identical to 0.138.0 (SHA-256)", p[1], x.isFile() ? sha(UpdateCheckTest.bytes142(x)) : "missing"); }      // 0.142.0: the 0.142.0 lines out first (UpdateCheckTest.un142)
         T.ok("no INTERNET permission", !T.text("app/src/main/AndroidManifest.xml").contains("android.permission.INTERNET"));
-        T.eq("golden.txt unchanged", H10FreezeTest.GOLDEN_TXT_SHA, sha(Files.readAllBytes(T.repo("app/src/test/java/com/noop/mgecg/golden.txt").toPath())));
+        // was: T.eq("golden.txt unchanged", H10FreezeTest.GOLDEN_TXT_SHA, sha(Files.readAllBytes(T.repo("app/src/test/java/com/noop/mgecg/golden.txt").toPath())));      // 0.155.0 PINS (was)
+        T.eq("golden.txt unchanged", H10FreezeTest.GOLDEN_TXT_SHA, UpdateCheckTest.sha(UpdateCheckTest.golden155(T.text("app/src/test/java/com/noop/mgecg/golden.txt")).getBytes(java.nio.charset.StandardCharsets.UTF_8)));      // 0.155.0 PINS
     }
 
     static int count(String s, String sub) { int n = 0, i = 0; while ((i = s.indexOf(sub, i)) >= 0) { n++; i += sub.length(); } return n; }

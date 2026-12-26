@@ -115,7 +115,7 @@ public final class OpeningTest {
         T.ok("switch off = no opening screen", !HealthActivity.Opening.shouldShow(true, true, true, false));
         T.ok("the switch: key 'opening' in prefs 'ux', default on; an error reading it = off (never shown by accident)", "opening".equals(HealthActivity.Opening.KEY) && !HealthActivity.Opening.on(null));
         String ha = T.text(SRC + "HealthActivity.java");
-        T.ok("the switch row: You > Settings > Display, 'Opening screen', prefs ux, default true", ha.contains("        c.addView(toggleRow(\"Opening screen\", up, Opening.KEY, true), lp(-1, dpi(52), 0));      // 0.149.0 W")
+        T.ok("the switch row: You > Settings > Display, 'Opening screen', prefs ux, default true", ha.contains("        c.addView(toggleRow(\"Opening screen\", up, Opening.KEY, true), lp(-1, -2, 0));      // 0.149.0 W")
                 && ha.indexOf("toggleRow(\"Opening screen\"") > ha.indexOf("private View displayCard()") && ha.indexOf("toggleRow(\"Opening screen\"") < ha.indexOf("return dg.card;", ha.indexOf("private View displayCard()"))
                 && ha.contains("    static boolean on(Context c) { try { return UxKit.sp(c).getBoolean(KEY, true); } catch (Throwable t) { return false; } }"));
         T.ok("the Display group names it and its note explains it", ha.contains("\"Text size, brighter text, bigger tap targets, opening screen\"") && ha.contains("keeps its own sizes. \" + Opening.NOTE")

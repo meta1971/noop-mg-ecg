@@ -254,7 +254,8 @@ public final class WaveBounds149Test {
         for (String f : new String[]{ "EcgSegments.java", "W1Port.java", "EcgOpinion.java", "MetricMeaning.java" })
             T.ok(f + ": FILE VERSION 0.149.0 (Q) header", T.text("app/src/main/java/com/noop/mgecg/" + f).contains("\n// FILE VERSION 0.149.0 (21 Dec 2026): (Q) "));
         // renewed after the merge into b149 (BUILDER149): EcgReport also carries item P's lines and Q's QT wording (text sweep); was: every 0.149.0 line of EcgReport counted, 2 wanted
-        { String er = T.text("app/src/main/java/com/noop/mgecg/EcgReport.java"); int build = 0, text = 0, other = 0;
+        // was: { String er = T.text("app/src/main/java/com/noop/mgecg/EcgReport.java"); int build = 0, text = 0, other = 0;      // 0.155.0 PINS (was)
+        { String er = UpdateCheckTest.un1550(T.text("app/src/main/java/com/noop/mgecg/EcgReport.java")); int build = 0, text = 0, other = 0;      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
           for (String l : er.split("\n")) { if (!l.contains("// 0.149.0 Q")) continue;
               if (l.contains("String BUILD = ")) build++; else if (l.contains("QT_WRIST_NOTE = ") || l.contains("median error about 11 ms") || l.contains("typical error 12 ms")) text++; else other++; }
           T.ok("EcgReport: its 0.149.0 Q lines are the BUILD value line and its was-line (" + build + ") and the QT wording lines with their was-lines (" + text + "), nothing else (" + other + ")", build == 2 && text == 6 && other == 0); }

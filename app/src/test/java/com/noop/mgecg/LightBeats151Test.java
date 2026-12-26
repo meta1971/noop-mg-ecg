@@ -25,7 +25,7 @@ public final class LightBeats151Test {
     static double g(double t, double c, double w) { return Math.exp(-(t - c) * (t - c) / (2 * w * w)); }
     static String head(double r, double noise, long seed, String extra) {
         Random q = new Random(seed); double[] a = new double[290]; for (int i = 0; i < a.length; i++) a[i] = shape(-400 + 4 * i, r) + noise * q.nextGaussian();
-        return "<meta name=\"ecg-grade\" content=\"A\"><meta name=\"ecg-hr\" content=\"60\"><meta name=\"ecg-uv\" content=\"0.05\"><meta name=\"ecg-beat\" content=\"" + OwnBeat.tag(a, 100, 4) + "\">" + extra;
+        return "<meta name=\"ecg-grade\" content=\"A\"><meta name=\"ecg-rhythm\" content=\"Regular\"><meta name=\"ecg-hr\" content=\"60\"><meta name=\"ecg-uv\" content=\"0.05\"><meta name=\"ecg-beat\" content=\"" + OwnBeat.tag(a, 100, 4) + "\">" + extra;
     }
     static LightBeats.Rec rec(long ts, double r) { return LightBeats.rec(ts, head(r, 1, ts, ""), 0.05); }
 
@@ -67,7 +67,7 @@ public final class LightBeats151Test {
         T.near("uV follow the scale in use now", 1600, LightBeats.rec(DAY0, head(800, 0, 4, ""), 0.1).r, 50);
         T.ok("upside down is left out", LightBeats.rec(DAY0, head(-800, 1, 4, ""), 0.05) == null); T.ok("no beat tag", LightBeats.rec(DAY0, "<meta name=\"ecg-grade\" content=\"A\">", 0.05) == null);
         T.eq("place", "Ankle L", LightBeats.place("Table @ Ankle L")); T.eq("no place", "", LightBeats.place("Table"));
-        ReadingsIndex.Item it = new ReadingsIndex.Item(); it.grade = "B"; T.ok("ordinary B counts", LightBeats.takes(it)); it.tag = "After exercise"; T.ok("after exercise is out", !LightBeats.takes(it));
+        ReadingsIndex.Item it = new ReadingsIndex.Item(); it.grade = "B"; it.rhythm = "Regular"; T.ok("ordinary B counts", LightBeats.takes(it)); it.tag = "After exercise"; T.ok("after exercise is out", !LightBeats.takes(it));
         it.tag = "Table"; it.kind = ReadingsIndex.LEAD; T.ok("lead run is out", !LightBeats.takes(it)); it.kind = ReadingsIndex.ORDINARY; it.labWhy = "rig"; T.ok("LabMark is out", !LightBeats.takes(it)); it.labWhy = ""; it.grade = "C"; T.ok("grade C is out", !LightBeats.takes(it));
         // ---- every beat
         List<LightBeats.Rec> rs = new ArrayList<>();

@@ -64,6 +64,8 @@ public final class NoDeleteGuardTest {
 
     /** Review S (7): renameTo call sites, and why none renames onto a file of his data that is there. */
     static final String[][] RENAMES = {
+        { "KeepDb.java", "2", "a damaged day log and its journal files are put aside under another name in the same folder, or back when that failed" },      // 0.155.0 KEEPDB
+        { "BeltLiveRead.java", "1", "h10_events_moment_<s>.csv.tmp becomes the kept moment; only his own mark is written again, with his word in it" },      // 0.155.0 BELTLIVE: renewed on purpose
         { "LightBuild.java", "1", "a page file just written in the app's own cache folder, onto its name in a folder made for this opening" },      // 0.151.0 LIGHT
         { "ArchiveRead.java", "3", "onto a name that is not there only (checked first): an unpacked file, a new zip, a report set aside (asideTarget)" },
         { "StorageScreen.java", "4", "restore: a zip file onto a name that is not there (else beside in restored/); an added archive zip onto a name that is not there; the database and each setting renamed over the live one only after the checked snapshot of both" },
@@ -73,10 +75,13 @@ public final class NoDeleteGuardTest {
         { "NightHrvCard.java", "2", "atomic write of its own night table" }, { "ReportRebuild.java", "1", "atomic write: the rebuilt report replaces the old one whole" },
         { "XrefData.java", "1", "atomic write of its own cache file" },
         { "MglRun.java", "1", "the self-check's own result file in files/selfcheck, rewritten whole with the answers it already holds (public recordings, none of his data)" },      // 0.151.0 MGLAB
+        { "HealthActivity.java", "1", "import of a pull: the whole file, written beside, takes its name; what was there was missing or empty" },      // 0.155.0 IMPORTWHOLE
+        { "SafeKeep.java", "1", "the copy of a private file (taught actions, marks, lead packets) in files/private replaces its older copy; on a restore only a missing file is written" },      // 0.155.0 PRIVATEKEEP
         { "TeachDesk.java", "2", "atomic write: the learner's whole new text (every action it holds) replaces the old one; an unreadable file is set aside onto a name that is not there (checked first)" },      // 0.153.0 BODYTEACH
     };
     /** Review S (7): writers that start a file from empty (FileOutputStream / FileWriter without append, Files.write), and why none empties a file of his data. */
     static final String[][] WRITERS = {
+        { "BeltLiveRead.java", "1", "h10_events_moment_<s>.csv.tmp: a cut copy of the recorder's ECG; the recording itself stays" },      // 0.155.0 BELTLIVE: renewed on purpose
         { "LightBuild.java", "1", "a page file in the app's own cache folder (derived, worked out again at every opening)" },      // 0.151.0 LIGHT
         { "TeachDesk.java", "1", "atomic write: its temporary file" },      // 0.153.0 BODYTEACH
         { "ActivityStore.java", "1", "exportDay's own CSV in Download/MGactivity before Android 10 (a copy)" },
@@ -215,7 +220,8 @@ public final class NoDeleteGuardTest {
         for (String h : deleteHomes(T.lines(SRC + "Backup.java"))) T.ok("Backup deletes only in the snapshot and its rotation (found in " + h + ")", h.equals("snapshotDb") || h.equals("pruneSub"));
         String sk = T.text(SRC + "SafeKeep.java"), ss = T.text(SRC + "StorageScreen.java"), bk = T.text(SRC + "Backup.java"), ar = T.text(SRC + "ArchiveRead.java");
         // 0.135.0 (review FIX 1): Backup.copyLiveDb may drop only the cache copy's own -wal / -shm (SafeKeep.dropTemp is invisible to the .delete( inventory)
-        T.eq("Backup: SafeKeep.dropTemp only on the copy's own -wal/-shm", 4, count(codeOf(bk), "SafeKeep.dropTemp("));
+        // was: T.eq("Backup: SafeKeep.dropTemp only on the copy's own -wal/-shm", 4, count(codeOf(bk), "SafeKeep.dropTemp("));      // 0.155.0 SPACECHECK (was)
+        T.eq("Backup: SafeKeep.dropTemp only on the copy's own -wal/-shm, and the database copy cut off by a full phone", 5, count(codeOf(bk), "SafeKeep.dropTemp("));      // 0.155.0 SPACECHECK
         T.eq("Backup: those calls are only the tmpWal/tmpShm pair", 2, count(codeOf(bk), "SafeKeep.dropTemp(tmpWal); SafeKeep.dropTemp(tmpShm);"));
         T.eq("dropVerified: defined once, called once", 2, count(sk, "dropVerified("));
         T.ok("dropVerified is called only on a name the two checks passed", sk.contains("for (String n : pk.removable) { File f = byName.get(n); if (f != null && dropVerified(f))"));
@@ -225,12 +231,15 @@ public final class NoDeleteGuardTest {
         T.eq("dropRestoredZip: defined once, called once", 2, count(sk, "dropRestoredZip("));
         T.ok("dropRestoredZip only after every file of the zip is back and checked", sk.contains("if (all && dropRestoredZip(z))") && sk.contains("ArchiveRead.extract(e, t) && t.length() == e.bytes && crcOf(t) == e.crc"));
         T.ok("put back never overwrites a file that is there", sk.contains("if (t.exists()) { if (t.length() == e.bytes && crcOf(t) == e.crc) already++; else { problems++; all = false; } continue; }"));
-        T.eq("dropOlderWeekly: defined once, called once", 2, count(sk, "dropOlderWeekly("));
-        int wFail = sk.indexOf("if (r.error != null || !r.checked) {                                            // nothing older is removed"), wDrop = sk.indexOf("int dropped = dropOlderWeekly(c, r.name, r.checked);");
+        // was: T.eq("dropOlderWeekly: defined once, called once", 2, count(sk, "dropOlderWeekly("));      // 0.155.0 KEEPDB (was)
+        T.eq("dropOlderWeekly: defined once, called once", 2, count(codeOf(sk), "dropOlderWeekly("));      // 0.155.0 KEEPDB: renewed on purpose: the old line stays as a comment
+        // was: int wFail = sk.indexOf("if (r.error != null || !r.checked) {                                            // nothing older is removed"), wDrop = sk.indexOf("int dropped = dropOlderWeekly(c, r.name, r.checked);");      // 0.155.0 KEEPDB (was)
+        int wFail = sk.indexOf("if (r.error != null || !r.checked) {                                            // nothing older is removed"), wDrop = sk.indexOf("int dropped = KeepDb.open(c) ? 0 : dropOlderWeekly(c, r.name, r.checked);");      // 0.155.0 KEEPDB: renewed on purpose: no weekly zip goes while a damaged day log is not dealt with
         T.ok("older weekly zips go only after the new weekly zip read back whole (a failed check returns first)", wFail > 0 && wDrop > wFail && sk.indexOf("return note;", wFail) < wDrop);
         T.ok("only the weekly job rotates: the hand-made zip path never calls it", sk.indexOf("dropOlderWeekly", sk.indexOf("static String manualNow(")) > sk.indexOf("private static String weeklyLocked("));
         T.ok("the names to drop come only from KeepRules.weeklyToDrop", count(sk, "KeepRules.weeklyToDrop(") == 2 && sk.contains("makeFullZip(c, l, KeepRules.WEEKLY_PREFIX)") && sk.contains("makeFullZip(c, l, KeepRules.MANUAL_PREFIX)"));
-        T.eq("replaceDb: defined once, called once", 2, count(ss, "replaceDb("));
+        // was: T.eq("replaceDb: defined once, called once", 2, count(ss, "replaceDb("));      // 0.155.0 KEEPDB (was)
+        T.eq("replaceDb: defined once, called once", 2, count(codeOf(ss), "replaceDb("));      // 0.155.0 KEEPDB: renewed on purpose: the old line stays as a comment
         int snap = ss.indexOf("String kept = Backup.snapshotBefore(a);"), guard = ss.indexOf("if (kept == null)"), call = ss.indexOf("replaceDb(a, dbIn);");
         T.ok("restore replaces the database only after a checked copy of it was saved", snap > 0 && guard > snap && call > guard);
         T.ok("a before-restore snapshot is never rotated away", count(bk, "if (!nm.contains(\"before_restore\")) rotating.add(nm);") == 2);

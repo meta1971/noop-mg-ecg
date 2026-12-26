@@ -143,7 +143,8 @@ public final class Light151Test {
         T.eq("five pages in the order of the tabs", "today night recovery ecg trends", LightPages.ALL[0].id + " " + LightPages.ALL[1].id + " " + LightPages.ALL[2].id + " " + LightPages.ALL[3].id + " " + LightPages.ALL[4].id);
         for (LightPages.Row r : LightPages.ALL) {
             String p = T.text(AS + r.id + ".html"); T.eq(r.id + ": one place for the data", 1, n(p, "<!--MG-->")); T.ok(r.id + ": waits for its data (MGX.run)", p.contains("MGX.run("));
-            String h = LightPages.html(p, x, gl, "AAAA", "{\"ok\":false}"); T.ok(r.id + ": nothing is asked for from outside the page", !h.contains(" src=") && !h.matches("(?s).*(https?:|file:|@import|XMLHttpRequest|fetch\\(|<iframe|<img|localStorage).*") && !h.replace("url(data:", "").contains("url(") && h.contains("window.MG={\"ok\":false}"));
+            // was: String h = LightPages.html(p, x, gl, "AAAA", "{\"ok\":false}"); T.ok(r.id + ": nothing is asked for from outside the page", !h.contains(" src=") && !h.matches("(?s).*(https?:|file:|@import|XMLHttpRequest|fetch\\(|<iframe|<img|localStorage).*") && !h.replace("url(data:", "").contains("url(") && h.contains("window.MG={\"ok\":false}"));      // 0.155.0 LIGHT6 (was)
+            String h = LightPages.html(p, x, gl, T.text(AS + "kit.js"), "AAAA", "{\"ok\":false}", 1f); T.ok(r.id + ": nothing is asked for from outside the page", !h.contains(" src=") && !h.matches("(?s).*(https?:|file:|@import|XMLHttpRequest|fetch\\(|<iframe|<img|localStorage).*") && !h.replace("url(data:", "").contains("url(") && h.contains("window.MG={\"ok\":false}"));      // 0.155.0 LIGHT6: the six new pages bring kit.js
             T.ok(r.id + ": none of anyone's numbers left in the page", longest(p) < 5 && !p.matches("(?s).*(23:05|07:03|16:10|22 Dec|54\\.1|34\\.26).*"));
             T.ok(r.id + ": no long dash in its words", !p.contains("\u2014"));
         }

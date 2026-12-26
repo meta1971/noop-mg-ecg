@@ -31,7 +31,8 @@ public final class StabilityGuardTest {
         T.ok("fallback: a stale copy -wal / -shm is removed before the copy", cl.indexOf("SafeKeep.dropTemp(tmpWal); SafeKeep.dropTemp(tmpShm);") >= 0 && cl.indexOf("SafeKeep.dropTemp(tmpWal); SafeKeep.dropTemp(tmpShm);") < cl.indexOf("copy(live, tmp);"));
         int bt = cl.indexOf("d.beginTransactionNonExclusive();"), cdb = cl.indexOf("copy(live, tmp);"), cw = cl.indexOf("if (wal.isFile() && wal.length() > 0) copy(wal, tmpWal);"), et = cl.indexOf("d.endTransaction();");
         T.ok("fallback: daylog.db and a non-empty daylog.db-wal are copied while the write connection is held", bt > 0 && cdb > bt && cw > cdb && et > cw);
-        int fold = cl.indexOf("SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE)");
+        // was: int fold = cl.indexOf("SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE)");      // 0.155.0 KEEPDB (was)
+        int fold = cl.indexOf("SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE, KeepDb.CHECK)");      // 0.155.0 KEEPDB: renewed on purpose: a damaged copy is not deleted by Android
         T.ok("fallback: the copy's journal is folded into the copy, and an unfolded one throws", fold > et && cl.indexOf("PRAGMA wal_checkpoint(TRUNCATE)", fold) > fold
                 && cl.contains("if (tmpWal.isFile() && tmpWal.length() > 0) throw new Exception("));
         String snap = member(bk, "private static void snapshotDb(Context c, String stamp, Result r, boolean check) throws Exception {");

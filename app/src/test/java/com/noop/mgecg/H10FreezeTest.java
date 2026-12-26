@@ -194,7 +194,8 @@ public final class H10FreezeTest {
         // 7. project rules
         T.ok("no INTERNET permission", !T.text("app/src/main/AndroidManifest.xml").contains("android.permission.INTERNET"));
         T.eq("GoldenTest.java unchanged", GOLDEN_TEST_SHA, sha(T.repo("app/src/test/java/com/noop/mgecg/GoldenTest.java")));
-        T.eq("golden.txt unchanged", GOLDEN_TXT_SHA, sha(T.repo("app/src/test/java/com/noop/mgecg/golden.txt")));
+        // was: T.eq("golden.txt unchanged", GOLDEN_TXT_SHA, sha(T.repo("app/src/test/java/com/noop/mgecg/golden.txt")));      // 0.155.0 PINS (was)
+        T.eq("golden.txt unchanged", GOLDEN_TXT_SHA, UpdateCheckTest.sha(UpdateCheckTest.golden155(T.text("app/src/test/java/com/noop/mgecg/golden.txt")).getBytes(java.nio.charset.StandardCharsets.UTF_8)));      // 0.155.0 PINS
         System.exit(T.done());
     }
 

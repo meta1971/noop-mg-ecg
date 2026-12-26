@@ -243,13 +243,17 @@ public final class Fix147BTest {
         T.ok("S8: the moved-by-the-hour words say the clock stands in for hours awake", Baseline.who(b).contains("the clock stands in for hours awake"));
         // QTC
         // was: T.ok("QTC: the QTc range text checks the +8.3 ms offset against the chest-strap comparison", MetricMeaning.get(MetricMeaning.QTC).range.contains("15 to 26 ms longer than a chest strap") && MetricMeaning.get(MetricMeaning.QTC).range.contains("adds 8.3 ms") && MetricMeaning.get(MetricMeaning.QTC).leadOffset == 8.3);      // 0.149.0 Q (was)
-        T.ok("QTC: the QTc range text checks the +8.3 ms offset against the chest-strap comparison (0.149.0 Q: the gap depends on the method)", MetricMeaning.get(MetricMeaning.QTC).range.contains("depends on how the end of the T wave is measured") && !MetricMeaning.get(MetricMeaning.QTC).range.contains("15 to 26") && MetricMeaning.get(MetricMeaning.QTC).range.contains("adds 8.3 ms") && MetricMeaning.get(MetricMeaning.QTC).leadOffset == 8.3);      // 0.149.0 Q: renewed on purpose (agent ECGDELIN G)
+        // was: T.ok("QTC: the QTc range text checks the +8.3 ms offset against the chest-strap comparison (0.149.0 Q: the gap depends on the method)", MetricMeaning.get(MetricMeaning.QTC).range.contains("depends on how the end of the T wave is measured") && !MetricMeaning.get(MetricMeaning.QTC).range.contains("15 to 26") && MetricMeaning.get(MetricMeaning.QTC).range.contains("adds 8.3 ms") && MetricMeaning.get(MetricMeaning.QTC).leadOffset == 8.3);      // 0.149.0 Q: renewed on purpose (agent ECGDELIN G)      // 0.155.0 PINS (was)
+        T.ok("QTC: the QTc range text checks the +5 ms offset against the chest-strap comparison (0.149.0 Q: the gap depends on the method)", MetricMeaning.get(MetricMeaning.QTC).range.contains("depends on how the end of the T wave is measured") && !MetricMeaning.get(MetricMeaning.QTC).range.contains("15 to 26") && MetricMeaning.get(MetricMeaning.QTC).range.contains("adds 5 ms") && MetricMeaning.get(MetricMeaning.QTC).leadOffset == 5);      // 0.149.0 Q: renewed on purpose (agent ECGDELIN G)      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
         // PR: a short PR on the wrist lead alone is a note, not amber
-        ReadingSummary.Reading r = new ReadingSummary.Reading(); r.grade = 'A'; r.rhythm = ReadingSummary.REGULAR; r.hr = 64; r.prMs = 100;
+        // was: ReadingSummary.Reading r = new ReadingSummary.Reading(); r.grade = 'A'; r.rhythm = ReadingSummary.REGULAR; r.hr = 64; r.prMs = 100;      // 0.155.0 PINS (was)
+        ReadingSummary.Reading r = new ReadingSummary.Reading(); r.grade = 'A'; r.rhythm = ReadingSummary.REGULAR; r.hr = 64; r.prMs = 85;      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
         ReadingSummary.Result w = ReadingSummary.build(r, new ReadingSummary.Usual());
         ReadingSummary.Line pw = null; for (ReadingSummary.Line l : w.lines) if (MetricMeaning.PR.equals(l.id)) pw = l;
-        T.ok("PR: wrist lead, PR 100 (+10 = 110, under 120): not amber, the note instead", pw != null && pw.colour != ReadingSummary.AMBER && pw.clause.contains("the wrist lead reads PR short") && !pw.single);
-        r.wristLead147 = false;
+        // was: T.ok("PR: wrist lead, PR 100 (+10 = 110, under 120): not amber, the note instead", pw != null && pw.colour != ReadingSummary.AMBER && pw.clause.contains("the wrist lead reads PR short") && !pw.single);      // 0.155.0 PINS (was)
+        T.ok("PR: wrist lead, PR 85 (+28 = 113, under 120): not amber, the note instead", pw != null && pw.colour != ReadingSummary.AMBER && pw.clause.contains("the wrist lead reads PR short") && !pw.single);      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
+        // was: r.wristLead147 = false;      // 0.155.0 PINS (was)
+        r.wristLead147 = false; r.leadI155 = false;      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
         ReadingSummary.Line pa = null; for (ReadingSummary.Line l : ReadingSummary.build(r, new ReadingSummary.Usual()).lines) if (MetricMeaning.PR.equals(l.id)) pa = l;
         T.ok("PR: another lead (ankle) keeps the amber edge", pa != null && pa.colour == ReadingSummary.AMBER && !pa.clause.contains("the wrist lead reads PR short"));
         r.wristLead147 = true; r.prMs = 150;

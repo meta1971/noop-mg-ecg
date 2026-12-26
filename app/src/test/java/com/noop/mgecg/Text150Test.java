@@ -194,10 +194,13 @@ public final class Text150Test {
         MetricMeaning hr = MetricMeaning.get(MetricMeaning.HR), qrs = MetricMeaning.get(MetricMeaning.QRS), qtc = MetricMeaning.get(MetricMeaning.QTC), pr = MetricMeaning.get(MetricMeaning.PR);
         T.ok("P1-2: heart rate low edge 50 (was 60), high 100, red edges 40 / 101 unchanged", hr.low == 50 && hr.high == 100 && hr.redLow == 40 && hr.redHigh == 101 && hr.unc == 1 && hr.leadOffset == 0);
         T.eq("P1-2: heart rate rangeShort", "50 to 100 bpm at rest", hr.rangeShort);
-        T.ok("P1-1 text only: QRS edges unchanged (high 120, red 128, offset 10, rangeShort 'under 120 ms', no low edge)", qrs.high == 120 && qrs.redHigh == 128 && qrs.leadOffset == 10 && "under 120 ms".equals(qrs.rangeShort) && Double.isNaN(qrs.low) && Double.isNaN(qrs.redLow));
-        T.ok("QTc edges unchanged (390 / 450, red 340 / 475, offset 8.3, band 25; women 460 / 485)", qtc.low == 390 && qtc.high == 450 && qtc.redLow == 340 && qtc.redHigh == 475 && qtc.leadOffset == 8.3 && MetricMeaning.QTC_BAND == 25
+        // was: T.ok("P1-1 text only: QRS edges unchanged (high 120, red 128, offset 10, rangeShort 'under 120 ms', no low edge)", qrs.high == 120 && qrs.redHigh == 128 && qrs.leadOffset == 10 && "under 120 ms".equals(qrs.rangeShort) && Double.isNaN(qrs.low) && Double.isNaN(qrs.redLow));      // 0.155.0 PINS (was)
+        T.ok("P1-1 text only: QRS edges unchanged (high 120, red 128, usual step 18, rangeShort 'under 120 ms', no low edge)", qrs.high == 120 && qrs.redHigh == 128 && qrs.leadOffset == 18 && "under 120 ms".equals(qrs.rangeShort) && Double.isNaN(qrs.low) && Double.isNaN(qrs.redLow));      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
+        // was: T.ok("QTc edges unchanged (390 / 450, red 340 / 475, offset 8.3, band 25; women 460 / 485)", qtc.low == 390 && qtc.high == 450 && qtc.redLow == 340 && qtc.redHigh == 475 && qtc.leadOffset == 8.3 && MetricMeaning.QTC_BAND == 25      // 0.155.0 PINS (was)
+        T.ok("QTc edges unchanged (390 / 450, red 340 / 475, offset 5, band 25; women 460 / 485)", qtc.low == 390 && qtc.high == 450 && qtc.redLow == 340 && qtc.redHigh == 475 && qtc.leadOffset == 5 && MetricMeaning.QTC_BAND == 25      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
                 && MetricMeaning.qtcFor(true).high == 460 && MetricMeaning.qtcFor(true).redHigh == 485);
-        T.ok("PR edges unchanged (120 / 200, offset 10, no red)", pr.low == 120 && pr.high == 200 && pr.leadOffset == 10 && !pr.canBeRed());
+        // was: T.ok("PR edges unchanged (120 / 200, offset 10, no red)", pr.low == 120 && pr.high == 200 && pr.leadOffset == 10 && !pr.canBeRed());      // 0.155.0 PINS (was)
+        T.ok("PR edges unchanged (120 / 200, offset 28, no red)", pr.low == 120 && pr.high == 200 && pr.leadOffset == 28 && !pr.canBeRed());      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
         int[][] hrWant = { { 39, ReadingSummary.AMBER, ReadingSummary.AD_OUT_LO }, { 45, ReadingSummary.AMBER, ReadingSummary.AD_EDGE_LO }, { 49, ReadingSummary.AMBER, ReadingSummary.AD_EDGE_LO },
                 { 50, ReadingSummary.GREEN, ReadingSummary.AD_IN }, { 55, ReadingSummary.GREEN, ReadingSummary.AD_IN }, { 59, ReadingSummary.GREEN, ReadingSummary.AD_IN }, { 60, ReadingSummary.GREEN, ReadingSummary.AD_IN },
                 { 100, ReadingSummary.GREEN, ReadingSummary.AD_IN }, { 102, ReadingSummary.AMBER, ReadingSummary.AD_OUT_HI } };
@@ -209,7 +212,8 @@ public final class Text150Test {
         T.ok("P1-2: 45 bpm is below the usual adult range (50 to 100 bpm at rest), with the slow-rate reason", l45.clause.equals("Heart rate 45 bpm is below the usual adult range (50 to 100 bpm at rest)") && l45.text.contains(hr.lowWhy));
         double[][] qrsWant = { { 100, ReadingSummary.GREEN }, { 104, ReadingSummary.GREEN }, { 110, ReadingSummary.GREEN }, { 111, ReadingSummary.AMBER }, { 119, ReadingSummary.AMBER } };
         for (double[] w : qrsWant) { ReadingSummary.Line l = ReadingSummary.judge(qrs, w[0], null);
-            T.ok("P1-1 text only: QRS " + (int) w[0] + " ms shown (compared " + (int) (w[0] + 10) + ") with no usual stays " + ReadingSummary.COLOUR[(int) w[1]] + " as at c524abf, got " + ReadingSummary.COLOUR[l.colour], l.colour == (int) w[1]); }
+            // was: T.ok("P1-1 text only: QRS " + (int) w[0] + " ms shown (compared " + (int) (w[0] + 10) + ") with no usual stays " + ReadingSummary.COLOUR[(int) w[1]] + " as at c524abf, got " + ReadingSummary.COLOUR[l.colour], l.colour == (int) w[1]); }      // 0.155.0 PINS (was)
+            T.ok("P1-1 text only: QRS " + (int) w[0] + " ms shown (compared " + (int) LeadEstimate.qrs(w[0]) + ") with no usual is " + ReadingSummary.COLOUR[(int) w[1]] + " got " + ReadingSummary.COLOUR[l.colour], l.colour == (int) w[1]); }      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
         T.ok("P1-1: the QRS clause still names the 120 edge it colours by", ReadingSummary.judge(qrs, 104, null).clause.contains("inside the usual adult range (under 120 ms), compared as 114"));
 
         // (5) the texts the app builds

@@ -218,8 +218,8 @@ public final class H10AccTest {
         T.ok("the ECG writer's rule: at 130 Hz identical to PolarPmd.sampleNs", same);
         T.eq("header", "phone_ms,sample_time_ns,x_mg,y_mg,z_mg", H10Acc.HEADER);
         H10Acc.Frame f = H10Acc.parse(frame(TS, 0x01, cat(le(-1000, 2), le(15, 2), le(987, 2), le(3, 2), le(-4, 2), le(1001, 2))));
-        String rows = H10Acc.rows(1797111907123L, f, 25);
-        T.eq("CSV lines: phone_ms of the arrival on every line, per-sample H10 time, x y z", "1797111907123," + (TS - 40000000L) + ",-1000,15,987\n1797111907123," + TS + ",3,-4,1001\n", rows);
+        H10Acc.restart155(); String rows = H10Acc.rows(1790000000123L, f, 25);      // 0.155.0 H10STAMP: a first frame at 25.6 a second (was 40 ms)
+        T.eq("CSV lines: phone_ms of the arrival on every line, per-sample H10 time, x y z", "1790000000123," + (TS - 39062500L) + ",-1000,15,987\n1790000000123," + TS + ",3,-4,1001\n", rows);
         T.eq("CSV lines of a frame that is not OK: none", "", H10Acc.rows(1L, H10Acc.parse(b(0x02, 0x00)), 25));
         T.eq("pair name: h10_ecg_<s>.csv -> h10_acc_<s>.csv", "h10_acc_1797111907.csv", H10Acc.pairName("h10_ecg_1797111907.csv"));
         T.ok("pair name: anything else -> null", H10Acc.pairName("h10_rr_1797111907.csv") == null && H10Acc.pairName("h10_ecg_.csv") == null && H10Acc.pairName("h10_ecg_12a.csv") == null
@@ -230,7 +230,7 @@ public final class H10AccTest {
         for (int i = 0; i < nRows / 25; i++) {
             byte[] p = new byte[25 * 6];
             for (int k = 0; k < 25; k++) { System.arraycopy(cat(le(rnd.nextInt(501) - 250, 2), le(rnd.nextInt(301) - 150, 2), le(980 + rnd.nextInt(41), 2)), 0, p, k * 6, 6); }
-            bytes += H10Acc.rows(1797111907123L + i * 1000L, H10Acc.parse(frame(TS + i * 1000000000L, 0x01, p)), 25).length();
+            bytes += H10Acc.rows(1790000000123L + i * 1000L, H10Acc.parse(frame(TS + i * 1000000000L, 0x01, p)), 25).length();
         }
         double perRow = bytes / (double) nRows, mbNight = perRow * 25 * 8 * 3600 / 1e6, mbDay = perRow * 25 * 86400 / 1e6;
         System.out.println(String.format(Locale.UK, "h10_acc size: %.1f bytes a row -> %.1f MB per 8-hour night, %.0f MB a day at 25 Hz (ECG at 130 Hz: about 390 MB a day)", perRow, mbNight, mbDay));

@@ -26,10 +26,14 @@ public final class QtBand148Test {
         T.ok("S4: more than 25 ms over (past the red edge 475 / 485): 'more than 25 ms over the usual upper limit'", w4751.startsWith("That is more than 25 ms over the usual upper limit for men") && f4851.startsWith("That is more than 25 ms over the usual upper limit for women")
                 && men.redHigh == 450 + 25 && women.redHigh == 460 + 25);
         // ReadingSummary: a QTc 15 ms over the limit (after the 8.3 ms offset) is no longer out (red / confirm); 30 ms over still is
-        ReadingSummary.Line l1 = ReadingSummary.judge(men, 457, null), l2 = ReadingSummary.judge(men, 470, null), l3 = ReadingSummary.judge(women, 467, null);
-        T.ok("men 457 (+8.3 = 465.3): an edge, not out (was out at the 462 edge)", l1.adult == ReadingSummary.AD_EDGE_HI);
-        T.ok("men 470 (+8.3 = 478.3): out (past 475)", l2.adult == ReadingSummary.AD_OUT_HI);
-        T.ok("women 467 (+8.3 = 475.3): an edge (the women's red edge is 485)", l3.adult == ReadingSummary.AD_EDGE_HI);
+        // was: ReadingSummary.Line l1 = ReadingSummary.judge(men, 457, null), l2 = ReadingSummary.judge(men, 470, null), l3 = ReadingSummary.judge(women, 467, null);      // 0.155.0 PINS (was)
+        ReadingSummary.Line l1 = ReadingSummary.judge(men, 457, null), l2 = ReadingSummary.judge(men, 471, null), l3 = ReadingSummary.judge(women, 467, null);      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
+        // was: T.ok("men 457 (+8.3 = 465.3): an edge, not out (was out at the 462 edge)", l1.adult == ReadingSummary.AD_EDGE_HI);      // 0.155.0 PINS (was)
+        T.ok("men 457 (+5 = 462): an edge, not out (was out at the 462 edge)", l1.adult == ReadingSummary.AD_EDGE_HI);      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
+        // was: T.ok("men 470 (+8.3 = 478.3): out (past 475)", l2.adult == ReadingSummary.AD_OUT_HI);      // 0.155.0 PINS (was)
+        T.ok("men 471 (+5 = 476): out (past 475)", l2.adult == ReadingSummary.AD_OUT_HI);      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
+        // was: T.ok("women 467 (+8.3 = 475.3): an edge (the women's red edge is 485)", l3.adult == ReadingSummary.AD_EDGE_HI);      // 0.155.0 PINS (was)
+        T.ok("women 467 (+5 = 472): an edge (the women's red edge is 485)", l3.adult == ReadingSummary.AD_EDGE_HI);      // 0.155.0 PINS: renewed on purpose (SEGFIX / WEIGHTBEAT)
         // QT lag
         long st = 1_800_000_000L; long[] ts = new long[120]; int[] hr = new int[120];
         for (int i = 0; i < 120; i++) { ts[i] = st - 120 + i; hr[i] = i < 30 ? 92 : i < 60 ? 85 : i < 90 ? 78 : 72; }

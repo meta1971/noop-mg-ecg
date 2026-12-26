@@ -24,10 +24,10 @@ public final class RunsAsk1511Test {
         T.suite("RunsAsk1511Test"); TimeZone utc = TimeZone.getTimeZone("UTC");
         // ---- nothing held yet
         RunsAsk.In in = new RunsAsk.In(); List<RunsAsk.Item> li = RunsAsk.items(in, T0); StringBuilder o = new StringBuilder(); for (RunsAsk.Item i : li) o.append(i.id).append(i.state).append(' ');
-        T.eq("order and state", "step0 evening0 ankle1 breath1 L12 L22 L32 LS2 L92 L72 L82 ", o.toString());
-        T.eq("the first question", "step", RunsAsk.next(li).id); T.eq("0 of 6", "0 of 6 done", RunsAsk.next(li).count()); T.ok("the next rung by name", RunsAsk.next(li).why.endsWith("Next: strap A at 100 ohm.")); T.eq("evening wants 3", 3, it(in, "evening").want);
-        T.eq("the page's line", "Missing: Step test, KIT 1. 0 of 6 done.", RunsAsk.progress(li)); T.eq("opens at", "step", RunsToDo.CARDS[RunsAsk.nextOpen(li)].id);
-        StringBuilder ids = new StringBuilder(); for (int c : RunsAsk.ORDER) ids.append(RunsAsk.place(c)).append(RunsToDo.CARDS[c].id).append(' '); T.eq("cards", "1step 2evening 3ankle 4breath ", ids.toString());
+        T.eq("order and state", "evening0 step0 ankle1 breath1 L12 L22 L32 LS2 L92 L72 L82 ", o.toString());
+        T.eq("the first question", "evening", RunsAsk.next(li).id); T.eq("0 of 1", "0 of 1 done", RunsAsk.next(li).count()); T.ok("the next rung by name", it(in, "step").why.endsWith("Next: strap A at 100 ohm.")); T.eq("the gel-pad session wants its one recording", 1, it(in, "evening").want);
+        T.eq("the page's line", "Missing: Gel-pad session. 0 of 1 done.", RunsAsk.progress(li)); T.eq("opens at", "evening", RunsToDo.CARDS[RunsAsk.nextOpen(li)].id);
+        StringBuilder ids = new StringBuilder(); for (int c : RunsAsk.ORDER) ids.append(RunsAsk.place(c)).append(RunsToDo.CARDS[c].id).append(' '); T.eq("cards", "1evening 2step 3ankle 4breath ", ids.toString());
         for (String c : new String[] { "L10", "L11", "L12a", "L12", "L4", "L5", "L6", "LBV3" }) T.eq(c + ": no word", "", RunsAsk.enoughLine(c));
         T.eq("L1 by hand", "You have enough of these. Run it if you like.", RunsAsk.enoughLine("L1")); T.ok("L7, L8 say why", RunsAsk.enoughLine("L8").startsWith("Tried before and not reliable."));
         for (String c : RunsAsk.HELD) T.ok("still a chip: " + c, LeadNext.hands(c));
@@ -61,7 +61,7 @@ public final class RunsAsk1511Test {
         List<RunsAsk.Run> ev = l(r("L1", "r1", T0), r("LBV3", "r2", T0 + 30 * MIN), r("LBV2", "r3", T0 + 40 * MIN), r("LBV3", "r4", T0 + 55 * MIN)); T.eq("complete, also weeks later", 3, RunsAsk.evening(ev, null, 0, T0 + 900 * H)); T.eq("undone: starts again", 0, RunsAsk.evening(ev, null, T0 + 2 * H, T0 + 3 * H));
         T.eq("runs of two evenings are not one", 1, RunsAsk.evening(l(r("L1", "r1", T0), r("LBV3", "r2", T0 + 30 * MIN), r("LBV3", "r2", T0 + 24 * H)), null, 0, T0 + 25 * H)); T.eq("its own ticks count", 2, RunsAsk.evening(l(), new long[] { T0, T0 + MIN, 0 }, 0, T0 + H));
         T.eq("a tick and its run are one", 2, RunsAsk.evening(l(r("L1", "r1", T0), r("LBV3", "r2", T0 + 30 * MIN)), new long[] { T0 + MIN, T0 + 33 * MIN, 0 }, 0, T0 + H));
-        RunsAsk.In e2 = new RunsAsk.In(); e2.runs = l(r("L1", "r1", T0 + 9 * H)); T.eq("an evening that has begun is asked first", "evening", RunsAsk.next(RunsAsk.items(e2, T0 + 10 * H)).id);
+        RunsAsk.In e2 = new RunsAsk.In(); e2.runs = l(r("L1", "pd_l1", T0 + 9 * H)); T.eq("a session that has begun is asked first", "evening", RunsAsk.next(RunsAsk.items(e2, T0 + 10 * H)).id);
         String k = RunsAsk.keep("", ev, RunsAsk.eveningDone(ev, 0)); T.eq("a whole evening outlives the packet folder", 3, RunsAsk.evening(RunsAsk.kept(k), null, 0, T0 + 900 * H)); T.eq("kept once", k, RunsAsk.keep(k, ev, RunsAsk.eveningDone(ev, 0)));
         k = RunsAsk.keep(k, l(r("L1", "td_ra1", T0), r("L1", "td_ra2", T0 + MIN), r("L1", "", T0)), 0); T.eq("and the runs of a pair", 2, RunsAsk.pair(RunsAsk.kept(k), "td_ra1", "td_ra2", 0, T0 + 900 * H)); T.eq("plain runs are not kept", 3, RunsAsk.kept(k).size()); T.ok("rubbish", RunsAsk.kept("x\n;;\nL1;;z").isEmpty() && RunsAsk.kept(null).isEmpty());
         // ---- all done
