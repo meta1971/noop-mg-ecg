@@ -87,7 +87,8 @@ final class ChartMath {
     static List<Day> days(List<StressModel.Bin> bins, TimeZone tz) {
         List<Day> out = new ArrayList<Day>(); Day cur = null; long sum = 0;
         for (StressModel.Bin b : bins) {
-            if (b.score < 0) continue; double off = tz.getOffset(b.t * 1000L) / 1000.0; long d0 = (long) (Math.floor((b.t + off) / 86400.0) * 86400.0 - off);
+            // was: if (b.score < 0) continue; double off = tz.getOffset(b.t * 1000L) / 1000.0; long d0 = (long) (Math.floor((b.t + off) / 86400.0) * 86400.0 - off);      // 0.155.0 DSTDAY (was)
+            if (b.score < 0) continue; long d0 = RingDetail.localMidnight(b.t, tz);      // 0.155.0 DSTDAY
             if (cur == null || cur.day0 != d0) { if (cur != null) cur.mean = sum / (double) cur.scored; cur = new Day(); cur.day0 = d0; out.add(cur); sum = 0; }
             int m = StressModel.BIN_S / 60; if (b.score < 20) cur.low += m; else if (b.score < 50) cur.med += m; else cur.high += m; if (b.band != 0) cur.moving += m; cur.scored++; sum += b.score;
         }

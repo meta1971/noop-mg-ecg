@@ -134,7 +134,8 @@ final class KeepAlive {
             } else if (!linkGood && m >= OUT_OF_RANGE_NOTE_MIN) {
                 postQuiet(c, "Day logger: strap out of range for " + (m / 60) + " h",
                         "Nothing is lost: the strap keeps its data (about three weeks) and the logger pulls it by itself when the strap is back in range. Tap to reconnect now.");
-            } else if (m >= 0) {
+            // was: } else if (m >= 0) {      // 0.155.0 PAUSENOTE (was)
+            } else if (m >= 0 && (linkGood || m < 5)) {      // 0.155.0 PAUSENOTE
                 cancel(c);
             }
         } catch (Throwable ignored) { }

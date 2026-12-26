@@ -230,13 +230,16 @@ final class Backup {
             if (full) {
             String stamp = stamp(t0);
             say(l, "Copying the database\u2026");
-            snapshotDb(c, stamp, r);
+            // was: snapshotDb(c, stamp, r);      // 0.155.0 SPACECHECK (was)
+            Exception db155 = null; try { snapshotDb(c, stamp, r); } catch (Exception e) { db155 = e; }      // no room for the database copy: the settings and the new files are still copied, then it is said      // 0.155.0 SPACECHECK
             say(l, "Copying the settings\u2026");
             snapshotPrefs(c, stamp);
             say(l, "Copying new files\u2026");
             mirrorFiles(c, r, l);
+            if (db155 != null) throw db155;      // before the tidying: no old copy goes when the new one was not made      // 0.155.0 SPACECHECK
             say(l, "Tidying old snapshots\u2026");
-            r.pruned = prune(c, keep(c));
+            // was: r.pruned = prune(c, keep(c));      // 0.155.0 KEEPDB (was)
+            r.pruned = KeepDb.open(c) ? 0 : prune(c, keep(c));      // 0.155.0 KEEPDB
             }
             r.ok = true;
           } catch (Throwable t) {
@@ -274,6 +277,12 @@ final class Backup {
     private static void snapshotDb(Context c, String stamp, Result r, boolean check) throws Exception {
         File tmp = new File(c.getCacheDir(), "bk_daylog.db");
         tmp.delete();
+        // 0.155.0 SPACECHECK begin
+        long need155 = 2L * ActivityStore.dbBytes(c) + 16L * KeepRules.MB, free155 = SafeKeep.free(c);
+        if (free155 >= 0 && free155 < need155) throw new Exception("not enough free space for the database copy: it needs about " + (need155 >> 20) + " MB and " + (free155 >> 20) + " MB is free");
+        boolean ok155 = false; Uri[] made155 = { null };
+        try {
+        // 0.155.0 SPACECHECK end
         SQLiteDatabase d = DayLog.db(c);
         try {
             d.execSQL("VACUUM INTO '" + tmp.getAbsolutePath().replace("'", "''") + "'");
@@ -281,7 +290,8 @@ final class Backup {
             copyLiveDb(c, d, tmp);                                       // 0.135.0 (STABILITY): the checkpoint, then daylog.db AND a non-empty daylog.db-wal, folded into one file
         }
         try {                                                            // prove the copy opens, and say what is in it
-            SQLiteDatabase s = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+            // was: SQLiteDatabase s = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);      // 0.155.0 KEEPDB (was)
+            SQLiteDatabase s = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY, KeepDb.CHECK);      // 0.155.0 KEEPDB
             try {
                 Cursor q = s.rawQuery("SELECT (SELECT COUNT(*) FROM r18), (SELECT IFNULL(MIN(ts), 0) FROM r18), (SELECT IFNULL(MAX(ts), 0) FROM r18)", null);      // REV123: three sub-queries (one select with all three decodes every row)
                 try { if (q.moveToFirst()) { r.dbSeconds = q.getLong(0); r.dbFirst = q.getLong(1); r.dbLast = q.getLong(2); } } finally { q.close(); }
@@ -291,6 +301,7 @@ final class Backup {
             throw new Exception("the database copy did not open: " + t.getMessage());
         }
         Uri u = create(c, "db", "daylog_" + stamp + ".db.gz", "application/gzip");
+        made155[0] = u;      // 0.155.0 SPACECHECK
         OutputStream os = new GZIPOutputStream(open(c, u, true), 65536);
         InputStream in = new FileInputStream(tmp);
         try { pump(in, os); } finally { in.close(); os.close(); }
@@ -303,6 +314,10 @@ final class Backup {
             if (!done || got != want || gotLen != wantLen) { tmp.delete(); throw new Exception("the database snapshot did not read back the same"); }
         }
         tmp.delete();
+        // 0.155.0 SPACECHECK begin
+        ok155 = true;
+        } finally { if (!ok155) { SafeKeep.dropTemp(tmp); if (made155[0] != null) SafeKeep.dropPending(c, made155[0]); } }      // a copy cut off by a full phone goes at once: before, it kept the phone full until the next night
+        // 0.155.0 SPACECHECK end
     }
 
     /** 0.129.0: right before a restore replaces the database: a snapshot of the database on this phone, checked (it opens and counts its seconds), in
@@ -345,6 +360,7 @@ final class Backup {
         SQLiteDatabase d = DayLog.db(c);
         d.execSQL("CREATE TABLE IF NOT EXISTS backup_files (path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, uri TEXT)");
         Map<String, String[]> idx = new HashMap<String, String[]>();
+        SafeKeep.privateCopy(c, true);      // 0.155.0 PRIVATEKEEP
         Cursor q = d.rawQuery("SELECT path, size, mtime, uri FROM backup_files", null);
         try { while (q.moveToNext()) idx.put(q.getString(0), new String[] {String.valueOf(q.getLong(1)), String.valueOf(q.getLong(2)), q.getString(3)}); } finally { q.close(); }
         List<File> all = new ArrayList<File>();
@@ -358,6 +374,7 @@ final class Backup {
             String[] old = idx.get(rel);
             boolean known = old != null;
             if (!needsCopy(known, known ? Long.parseLong(old[0]) : 0L, known ? Long.parseLong(old[1]) : 0L, f.length(), f.lastModified())) { r.filesSkipped++; continue; }
+            { long fr155 = SafeKeep.free(c); if (fr155 >= 0 && fr155 - f.length() < 16L * KeepRules.MB) { r.fileErrors++; continue; } }      // a good copy is not opened for writing when the new one cannot fit      // 0.155.0 SPACECHECK
             if (n % 25 == 0) say(l, "Copying files\u2026 " + n + " of " + all.size());
             try {
                 Uri u = null;
@@ -489,7 +506,8 @@ final class Backup {
             copy(live, tmp);
             if (wal.isFile() && wal.length() > 0) copy(wal, tmpWal);
         } finally { d.endTransaction(); }
-        SQLiteDatabase s = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE);      // the copy alone: nothing else has it open
+        // was: SQLiteDatabase s = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE);      // the copy alone: nothing else has it open      // 0.155.0 KEEPDB (was)
+        SQLiteDatabase s = SQLiteDatabase.openDatabase(tmp.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE, KeepDb.CHECK);      // the copy alone: nothing else has it open      // 0.155.0 KEEPDB
         try { Cursor q = s.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null); try { q.moveToFirst(); } finally { q.close(); } } finally { s.close(); }
         if (tmpWal.isFile() && tmpWal.length() > 0) throw new Exception("the database copy's journal could not be folded in");
         SafeKeep.dropTemp(tmpWal); SafeKeep.dropTemp(tmpShm);

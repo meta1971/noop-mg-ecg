@@ -128,7 +128,8 @@ final class FatigueV2 {
 
     /** One effort day (local 04:00 to 04:00): loadHour[k] = the effort load (TodayModel's zone-weighted minutes, walking-corrected, from the later of waking and 04:00)
      *  of the k-th hour from start, exactly as TodayModel.Day.trimpHour; loggedH = hours of records in the day (NaN = unknown, taken as known). */
-    static final class Day { long start; double[] loadHour = new double[24]; double loggedH = Double.NaN;
+    // was: static final class Day { long start; double[] loadHour = new double[24]; double loggedH = Double.NaN;      // 0.155.0 HOURCUT (was)
+    static final class Day { long start, asOf; double[] loadHour = new double[24]; double loggedH = Double.NaN;      // 0.155.0 HOURCUT
         double total() { double s = 0; for (double v : loadHour) s += v; return s; } }
 
     /** A day's stress average (0-100) for the day starting at local 04:00 dayStart; NaN when that day was not scored. StressModel's today, or STR3's model. */
@@ -219,6 +220,10 @@ final class FatigueV2 {
         return 100.0 * clamp01(worse * o / FULL_OVER);
     }
     static int tierOf(double x, UsualRule.Band b, double minWidth) { if (b == null || !b.enough || Double.isNaN(x)) return 0; double o = UsualRule.over(x, b, minWidth); return o == 0 ? 0 : Math.abs(o) > UsualRule.CLEAR ? (o > 0 ? 2 : -2) : (o > 0 ? 1 : -1); }
+    // 0.155.0 SAMEWORD begin
+    /** The WORDS of a night figure, rounded first as Today and Recovery do (UsualRule.level); the scores keep the raw values. */
+    static int word155(double x, UsualRule.Band b, double minWidth) { return b == null || !b.enough || Double.isNaN(x) ? 0 : UsualRule.level(x, b, 0, minWidth); }
+    // 0.155.0 SAMEWORD end
     static UsualRule.Band band(List<Double> v) { double[] a = new double[v.size()]; for (int i = 0; i < a.length; i++) a[i] = v.get(i); return UsualRule.ofValues(a, a.length); }
 
     // ------------------------------------------------------------------ compute
@@ -233,8 +238,10 @@ final class FatigueV2 {
 
         sleepDebt(R.parts[P_DEBT], ns, in.goalH, now, tz);
         timeAwake(R.parts[P_AWAKE], wake, now);
-        regularity(R.parts[P_REGULAR], ns, tz);
-        lateToBed(R.parts[P_LATE], ns, tz);
+        // was: regularity(R.parts[P_REGULAR], ns, tz);      // 0.155.0 OLDNIGHT (was)
+        if (last != null && now - last.bed > BODY_MAX_AGE_D * 86400) R.parts[P_REGULAR].detail = "no recent night"; else regularity(R.parts[P_REGULAR], ns, tz);      // 0.155.0 OLDNIGHT
+        // was: lateToBed(R.parts[P_LATE], ns, tz);      // 0.155.0 OLDNIGHT (was)
+        if (last != null && now - last.bed > BODY_MAX_AGE_D * 86400) R.parts[P_LATE].detail = "no recent night"; else lateToBed(R.parts[P_LATE], ns, tz);      // 0.155.0 OLDNIGHT
         stages(R.parts[P_STAGES], ns, now);
         Map<Long, Day> days = new HashMap<>(); if (in.days != null) for (Day d : in.days) if (d != null) days.put(dayKey(d.start + 1, tz), d);
         effortToday(R.parts[P_EFFORT], days, now, tz);
@@ -396,6 +403,7 @@ final class FatigueV2 {
     // ------------------------------------------------------------------ 6 effort so far today
     /** The load of day d from its start up to time t (whole hours, then a share of the hour t falls in). */
     static double loadTo(Day d, long t) {
+        if (d.asOf > 0 && t >= d.asOf) return d.total();      // today: the current hour holds only what was done so far, it was cut a second time      // 0.155.0 HOURCUT
         double h = (t - d.start) / 3600.0; if (h <= 0) return 0; double s = 0;
         for (int k = 0; k < 24; k++) { if (k + 1 <= h) s += d.loadHour[k]; else { if (k < h) s += d.loadHour[k] * (h - k); break; } }
         return s;
@@ -453,7 +461,8 @@ final class FatigueV2 {
             if (Double.isNaN(s)) continue;
             ws += w * s; ww += w; used++;
             if (first.isEmpty()) {
-                int tr = tierOf(n.hrLow5, br, UsualRule.floor(UsualRule.RHR, br.med)), th = tierOf(val(n, 'h'), bh, UsualRule.floor(UsualRule.HRV, bh.med));
+                // was: int tr = tierOf(n.hrLow5, br, UsualRule.floor(UsualRule.RHR, br.med)), th = tierOf(val(n, 'h'), bh, UsualRule.floor(UsualRule.HRV, bh.med));      // 0.155.0 SAMEWORD (was)
+                int tr = word155(n.hrLow5, br, UsualRule.floor(UsualRule.RHR, br.med)), th = word155(val(n, 'h'), bh, UsualRule.floor(UsualRule.HRV, bh.med));      // 0.155.0 SAMEWORD
                 first = String.format(Locale.UK, "last night resting HR %s %s, HRV %s %s", Double.isNaN(n.hrLow5) ? "-" : String.format(Locale.UK, "%.0f", n.hrLow5), UsualRule.words(tr).replace(" than usual", ""),
                         Double.isNaN(n.rmssd) ? "-" : String.format(Locale.UK, "%.0f ms", n.rmssd), UsualRule.words(th).replace(" than usual", ""));
                 p.tier = Math.abs(tr) >= Math.abs(th) ? tr : th;

@@ -354,7 +354,8 @@ final class EcgBoard {
             p.setColor(MUT); p.setTextSize(d(10));
             for (int s = 0; s * FS <= n; s += 2) {
                 float x = left + s * FS * pw / n;
-                p.setTextAlign(s == 0 ? Paint.Align.LEFT : Paint.Align.CENTER);
+                // was: p.setTextAlign(s == 0 ? Paint.Align.LEFT : Paint.Align.CENTER);      // 0.155.0 SCREENS (was)
+                p.setTextAlign(s == 0 ? Paint.Align.LEFT : x + d(12) > w ? Paint.Align.RIGHT : Paint.Align.CENTER);      // 0.155.0 SCREENS
                 long sec = Math.round((offset + start) / (double) FS) + s;
                 cv.drawText(sec + " s", x, h - d(2), p);
             }

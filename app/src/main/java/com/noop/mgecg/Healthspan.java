@@ -160,9 +160,11 @@ final class Healthspan {
      *  0.122.0: the awake resting heart rate of the earlier 30 nights = today's moved by the change of the nights' resting heart rate (median hrLow5) between the two halves;
      *  regularity (14 days only) and a saved VO2 max are the same in both halves. */
     static void pace(Out o, List<TodayModel.NightStat> all, In in) {
-        if (all.size() < 60) { o.paceNote = "Pace of aging needs 60 nights (the last 30 against the 30 before); you have " + all.size() + "."; return; }
+        // was: if (all.size() < 60) { o.paceNote = "Pace of aging needs 60 nights (the last 30 against the 30 before); you have " + all.size() + "."; return; }      // 0.155.0 WORDS (was)
+        if (all.size() < 60) { o.paceNote = "Pace of ageing needs 60 nights (the last 30 against the 30 before); you have " + all.size() + "."; return; }      // 0.155.0 WORDS
         In ib = in.copy();
         Out a = compute(all.subList(all.size() - 30, all.size()), in);
+        if (Double.isNaN(a.rhr) && Double.isNaN(a.vo2)) { o.paceNote = "Pace of ageing needs an awake resting heart rate or a VO2 max."; return; }      // 0.155.0 NOPACE
         Out nb = compute(all.subList(all.size() - 60, all.size() - 30), in);
         if (!Double.isNaN(in.restAwake) && !Double.isNaN(a.rhrNight) && !Double.isNaN(nb.rhrNight)) ib.restAwake = in.restAwake + (nb.rhrNight - a.rhrNight);
         Out b = compute(all.subList(all.size() - 60, all.size() - 30), ib);
@@ -193,7 +195,8 @@ final class Healthspan {
         s.append(Double.isNaN(o.sri) ? "Sleep regularity: needs 24 hours of minutes one day apart over the last 14 days: not scored\n" : String.format(Locale.UK, "Sleep regularity index %.0f (the regularity screen's; UK Biobank median 60): %+.1f years\n", o.sri, o.ySri));
         // was: s.append(String.format(Locale.UK, "Sleep duration %.1f h a night (7 to 9 h is the lowest-risk range): not scored\n\n", o.sleepH));      // 0.150.0 T (was)
         s.append(String.format(Locale.UK, "Sleep duration %.1f h a night (7 to 9 h is the recommended range for adults, National Sleep Foundation): not scored\n\n", o.sleepH));      // 0.150.0 T: N9: Hirshkowitz 2015
-        s.append(Double.isNaN(o.pace) ? o.paceNote : String.format(Locale.UK, "Pace of aging %.1fx (1x = the calendar rate, 0 = holding steady)", o.pace)).append("\n\n");
+        // was: s.append(Double.isNaN(o.pace) ? o.paceNote : String.format(Locale.UK, "Pace of aging %.1fx (1x = the calendar rate, 0 = holding steady)", o.pace)).append("\n\n");      // 0.155.0 WORDS (was)
+        s.append(Double.isNaN(o.pace) ? o.paceNote : String.format(Locale.UK, "Pace of ageing %.1fx (1x = the calendar rate, 0 = holding steady)", o.pace)).append("\n\n");      // 0.155.0 WORDS
         s.append("Not scored yet: steps, time in heart rate zones, strength time, lean body mass (no usable evidence value or no input). Evidence used: resting heart rate, relative risk 1.09 (CMAJ 2016) to 1.17 (Nutr Metab Cardiovasc Dis 2017) per 10 bpm; fitness, 11 to 17 % lower all-cause mortality per MET (Br J Sports Med 2024; Kodama, JAMA 2009); sleep regularity, all-cause mortality hazard 1.53 at SRI 41 and 0.90 at SRI 75 against the median 60 (Cribb, eLife 2023, UK Biobank). Risk is turned into years with a mortality doubling time of about 8 years. A VO2 max estimated from heart rate is the weakest input: enter a measured value or take the Rockport walk test. This is a research estimate and not the vendor's WHOOP Age. Not medical advice.");
         return s.toString();
     }
@@ -260,8 +263,10 @@ final class Healthspan {
         LinearLayout btns = new LinearLayout(a); btns.setOrientation(LinearLayout.HORIZONTAL);
         TextView enter = HeartGraph.pill(a, "Enter VO2 max", 0x1AFFFFFF, INK), rock = HeartGraph.pill(a, "Rockport walk test", BLUE, 0xFF05131E);
         btns.addView(enter); LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2); rp.leftMargin = Math.round(dp(a, 10)); btns.addView(rock, rp);
-        TextView stepB = HeartGraph.pill(a, "Step test", 0x1AFFFFFF, INK); stepB.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { StepTest.show(a); } }); LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(-2, -2); sp2.leftMargin = Math.round(dp(a, 10)); btns.addView(stepB, sp2);
+        // was: TextView stepB = HeartGraph.pill(a, "Step test", 0x1AFFFFFF, INK); stepB.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { StepTest.show(a); } }); LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(-2, -2); sp2.leftMargin = Math.round(dp(a, 10)); btns.addView(stepB, sp2);      // 0.155.0 SCREENS (was)
+        TextView stepB = HeartGraph.pill(a, "Step test", 0x1AFFFFFF, INK); stepB.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { StepTest.show(a); } });      // 0.155.0 SCREENS
         col.addView(btns, HeartGraph.lp(a, -2, -2, 10));
+        col.addView(stepB, HeartGraph.lp(a, -2, -2, 10));      // 0.155.0 SCREENS: its own row: three did not fit the width
 
         // what moves it
         LinearLayout mv = card(a);
@@ -322,7 +327,8 @@ final class Healthspan {
                 double mid = 0.5 * (o.totalLo + o.totalHi);
                 heroBig.setText(String.format(Locale.UK, "%.1f", ag + mid));
                 heroSub.setText(String.format(Locale.UK, "range %.1f to %.1f   |   %.1f years %s than your %.0f", ag + o.totalLo, ag + o.totalHi, Math.abs(mid), mid <= 0 ? "younger" : "older", Math.floor(ag)) + (med && (o.vo2HrBased || !Double.isNaN(o.rhr)) ? "\nUses heart-rate figures: " + HrProfile.MED_LABEL : ""));
-                heroPace.setText(Double.isNaN(o.pace) ? o.paceNote : String.format(Locale.UK, "Pace of aging %.1fx   (1x = calendar rate)", o.pace));
+                // was: heroPace.setText(Double.isNaN(o.pace) ? o.paceNote : String.format(Locale.UK, "Pace of aging %.1fx   (1x = calendar rate)", o.pace));      // 0.155.0 WORDS (was)
+                heroPace.setText(Double.isNaN(o.pace) ? o.paceNote : String.format(Locale.UK, "Pace of ageing %.1fx   (1x = calendar rate)", o.pace));      // 0.155.0 WORDS
                 mt[0].setText(Double.isNaN(o.rhr) ? "Resting heart rate (awake): not known yet" : String.format(Locale.UK, "Resting heart rate (awake) %.0f bpm   %s", o.rhr, yrs(o.yRhrLo, o.yRhrHi)) + (med && !Double.isNaN(o.rhr) ? "   " + HrProfile.MED_LABEL : "")); mb[0].set(Math.min(o.yRhrLo, o.yRhrHi), Math.max(o.yRhrLo, o.yRhrHi));
                 mt[1].setText(Double.isNaN(o.vo2) ? "VO2 max: enter one or take a walk test" : String.format(Locale.UK, "VO2 max %.1f   %s", o.vo2, yrs(o.yVo2Lo, o.yVo2Hi)) + (med && o.vo2HrBased ? "   " + HrProfile.MED_LABEL : "")); mb[1].set(Math.min(o.yVo2Lo, o.yVo2Hi), Math.max(o.yVo2Lo, o.yVo2Hi));
                 mt[2].setText(Double.isNaN(o.sri) ? "Sleep regularity: needs 24 hours of minutes one day apart (last 14 days)" : String.format(Locale.UK, "Sleep regularity %.0f   %+.1f years", o.sri, o.ySri)); mb[2].set(o.ySri, o.ySri);

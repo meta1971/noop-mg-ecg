@@ -188,6 +188,10 @@ final class ChestAcc {
 
     /** Seconds with data in minute m. */
     int haveIn(int m) { int c = 0; for (int q = m * 60; q < m * 60 + 60 && q < s; q++) if (have[q]) c++; return c; }
+    // 0.155.0 LIGHT6 begin
+    /** Axis k (0 x, 1 y, 2 z) of the seconds [a, z), FS values a second, mg; a part without data holds the value before it. After finish(). */
+    double[] grid155(int k, int a, int z) { float[] g = k == 0 ? gx : k == 1 ? gy : gz; double[] o = new double[(z - a) * FS]; for (int i = 0; i < o.length; i++) o[i] = gc[a * FS + i] > 0 ? g[a * FS + i] : i > 0 ? o[i - 1] : Double.NaN; for (int i = o.length - 2; i >= 0; i--) if (Double.isNaN(o[i])) o[i] = o[i + 1]; return o; }
+    // 0.155.0 LIGHT6 end
 
     /** One position a minute (30 still seconds or more, else not sure). */
     int[] positions(Frame r) {

@@ -73,8 +73,10 @@ public class LeadPull extends ContentProvider {
     // ------------------------------------------------------------------ the own pull of one copy
     /** The home copy's own pull of a shared start (the collector reads it). */
     static final class Own { int state = LeadCue.WAIT; String name = "", why = ""; Uri uri; long bytes; long endMs; }      // 0.136.0 (H10): endMs = when this copy's reading of the run stopped (after())
-    private static final Map<Long, Own> OWN = new HashMap<>();
-    private static Own own(long triAt) { synchronized (OWN) { Own o = OWN.get(triAt); if (o == null) { if (OWN.size() > 8) OWN.clear(); o = new Own(); OWN.put(triAt, o); } return o; } }
+    // was: private static final Map<Long, Own> OWN = new HashMap<>();      // 0.155.0 PULLKEEP (was)
+    private static final Map<Long, Own> OWN = new java.util.LinkedHashMap<Long, Own>() { @Override protected boolean removeEldestEntry(Map.Entry<Long, Own> x) { return size() > 32; } };      // 0.155.0 PULLKEEP
+    // was: private static Own own(long triAt) { synchronized (OWN) { Own o = OWN.get(triAt); if (o == null) { if (OWN.size() > 8) OWN.clear(); o = new Own(); OWN.put(triAt, o); } return o; } }      // 0.155.0 PULLKEEP (was)
+    private static Own own(long triAt) { synchronized (OWN) { Own o = OWN.get(triAt); if (o == null) { o = new Own(); OWN.put(triAt, o); } return o; } }      // 0.155.0 PULLKEEP
 
     /** LeadRun.end, in every copy whose strap records in the run: this copy's Full pull of the run's reading, made by itself (see the file note). Never throws. */
     static void after(final NewLookActivity a, final File dir, final long startSec, final String run, final String letter, final String homePkg, final long triAt) {

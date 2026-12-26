@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) where the straps and pads go in the gel-pad runs, and their checklist.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -86,6 +87,7 @@ final class LeadPlace {
                 if (!TriGo.pair(run).isEmpty()) s.chest = "B".equals(l) ? TriGo.pairB(run) : TriGo.pairC(run);
                 else if (!TriGo.site(run).isEmpty()) s.chest = TriGo.site(run);
                 else if (!TriGo.lbSite(run).isEmpty()) s.chest = TriGo.lbSite(run);      // 0.136.0
+                else if (LeadPads.chest(run)) s.chest = LeadPads.site(run);      // 0.154.0 PADS
                 else if ("L12".equals(run)) s.chest = "B".equals(l) ? "V4, V5 or V6" : "V1, V2 or V3";
                 else s.chest = "V1 to V6, you pick";
             }
@@ -110,6 +112,7 @@ final class LeadPlace {
     /** What touches the clasp: "RIGHT fingertip", "RIGHT and LEFT fingertips", "clasp on bare left shin", "wire to a foil on the left big toe", "RIGHT index fingertip". */
     static String touchText(Strap s) {
         if (s == null) return "";
+        if ("PAD".equals(s.touch)) return LeadPads.padShort(s.role);      // 0.154.0 PADS
         if (BOTH.equals(s.touch)) return "RIGHT and LEFT fingertips";
         if (SKIN.equals(s.touch)) return "clasp on bare " + s.skin;
         if (TOE.equals(s.touch)) return "wire to a foil on the left big toe";
@@ -131,11 +134,14 @@ final class LeadPlace {
         if (leadName.startsWith("minus lead ")) return "lead −" + leadName.substring(11);
         if (leadName.startsWith("no lead")) return "floor";
         if (leadName.equals("the chest lead")) return "chest";
+        if (leadName.equals("the Lewis lead")) return "Lewis";      // 0.154.0 PADS
         return leadName;
     }
 
     /** The posture in a few words (the page's caption under the body map). */
     static String postureText(Plan p) {
+        // was: if (LeadPads.chest(p.run)) return "on your back, one pillow, hands relaxed";      // 0.154.0 PADS      // 0.155.0 CHEST3 (was)
+        if (LeadPads.handsOff(p.run)) return "on your back, one pillow, hands relaxed";      // 0.154.0 PADS      // 0.155.0 CHEST3
         switch (p.posture) {
             case KNEE: return "sit, left ankle on the right knee";
             case TABLE: return "forearms crossed on the table";
@@ -149,6 +155,8 @@ final class LeadPlace {
 
     /** The cloths of a run in words ("" = none named by its text). */
     static String clothText(Plan p) {
+        // was: if (LeadPads.chest(p.run)) return "";      // 0.154.0 PADS      // 0.155.0 CHEST3 (was)
+        if (LeadPads.handsOff(p.run)) return "";      // 0.154.0 PADS      // 0.155.0 CHEST3
         if (p.posture == SUPINE) return "dry towel over the chest, B's clasp through its hole; cloth under the drawn-in left upper arm; towel under the right elbow";      // 0.136.0 (13 Dec placement)
         List<String> l = new ArrayList<>();
         if (p.clothWristAnkle) l.add("dry cloth between the left wrist and the ankle");
@@ -165,6 +173,7 @@ final class LeadPlace {
     static List<String> checklist(String run) {
         Plan p = of(run); List<String> out = new ArrayList<>();
         if (p.straps.isEmpty()) return out;
+        if (LeadPads.is(run)) return LeadPads.checklist(run);      // 0.154.0 PADS
         if (p.posture == SUPINE) { out.addAll(supine(TriGo.lbSite(run))); return out; }      // 0.136.0: the Bridge runs lie down: no chair
         out.add("Firm upright chair, hips to the back, back against the backrest; no sofa, no leaning on a table or the knees");
         if (p.posture == KNEE) {

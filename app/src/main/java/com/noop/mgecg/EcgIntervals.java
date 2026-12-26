@@ -59,6 +59,8 @@ public final class EcgIntervals {
     public static final int MIN_BEATS = 40;
     public static final double MIN_T_TO_NOISE = 8.0;
     public static final double MAX_HALF_WIDTH_MS = 30.0;
+    /** The wider range allowed for the averaged-beat QT when nothing else speaks against the reading. Checked on real readings: what it opens fits a neighbouring reading or the person's own QT line; beyond 15 ms not always. */      // 0.155.0 SEGFIX
+    static final double QT_WIDE_MS = 15.0;      // 0.155.0 SEGFIX
     /** Beats must correlate this well with the median beat. 0.90 threw away about 60% of beats that were only noisy, not odd
      *  (two real sessions); 0.60 keeps them, narrows the QT range, and still rejects genuinely different beats. */
     public static final double SHAPE_GATE = 0.60;
@@ -544,9 +546,11 @@ public final class EcgIntervals {
             r.reason = kept.size() + " beats matched the typical shape, need " + MIN_BEATS;
             return r;
         }
-        double[] avg = mean(kept, null);
+        // was: double[] avg = mean(kept, null);      // 0.155.0 WEIGHTBEAT (was)
+        double[] avg = WeightBeat.of(kept, PRE, rrMedianS * 1000.0);      // 0.155.0 WEIGHTBEAT
         r.avg = avg;
-        if (haveWide && keptWide.size() == kept.size()) r.avgWide = mean(keptWide, null);
+        // was: if (haveWide && keptWide.size() == kept.size()) r.avgWide = mean(keptWide, null);      // 0.155.0 WEIGHTBEAT (was)
+        if (haveWide && keptWide.size() == kept.size()) r.avgWide = WeightBeat.of(keptWide, PRE, rrMedianS * 1000.0);      // 0.155.0 WEIGHTBEAT
 
         // noise of the averaged beat from an odd/even split: sd(a1 - a2) = 2 x sd of the full average
         double[] a1 = new double[len], a2 = new double[len];
@@ -558,7 +562,8 @@ public final class EcgIntervals {
         }
         double[] diff = new double[len];
         for (int j = 0; j < len; j++) diff[j] = a1[j] / n1 - a2[j] / n2;
-        r.noiseUv = sd(diff) / 2.0;
+        // was: r.noiseUv = sd(diff) / 2.0;      // 0.155.0 WEIGHTBEAT (was)
+        r.noiseUv = WeightBeat.noise(kept, PRE, rrMedianS * 1000.0);      // 0.155.0 WEIGHTBEAT
         // 0.102.0: the segment table undoes the same strap high-pass as the headline (STRAP_HP_FC_HZ; 0 = as recorded), so QT, PR, ST and the T amplitude are not biased by it (decode log 497, 555.5)
         // 0.109.0 (B3): with BASELINE_FIX the undo is done once on the continuous run (windows()); FIX_* choose per measure which beat the table takes
         final double fcH = STRAP_HP_FC_HZ;
@@ -572,7 +577,8 @@ public final class EcgIntervals {
             try { segOld = EcgSegments.measure(oldBeats, rrMedianS, r.noiseUv, PRE); } catch (Throwable t) { segOld = null; }
         }
         if (rest != null) {
-            try { segNew = EcgSegments.measure(rest, rrMedianS, r.noiseUv, PRE); } catch (Throwable t) { segNew = null; }
+            // was: try { segNew = EcgSegments.measure(rest, rrMedianS, r.noiseUv, PRE); } catch (Throwable t) { segNew = null; }      // 0.155.0 WEIGHTBEAT (was)
+            try { segNew = EcgSegments.measure(rest, rrMedianS, r.noiseUv, PRE, EcgSegments.STEP1_WINDOWS, segOld == null || !segOld.valid || FIX_QT || FIX_ST || FIX_PQRS); } catch (Throwable t) { segNew = null; }      // 0.155.0 WEIGHTBEAT
         }
         r.seg = mergeSeg(segOld, segNew);
         r.usedBaselineFix = segNew != null && segNew.valid && r.seg != null && (FIX_QT || FIX_T || FIX_ST || FIX_PQRS || segOld == null || !segOld.valid);
@@ -598,17 +604,23 @@ public final class EcgIntervals {
             r.qrsOnsetMs = s.qrsOnMs; r.tApexMs = s.tPeakMs; r.tEndMs = s.tEndMs; r.qtMs = s.qtMs;
             r.qrsOffMs = s.qrsOffMs; r.qrsDurMs = s.qrsMs;
             r.qDepthUv = Math.max(0, -s.qUv); r.sDepthUv = Math.max(0, -s.sUv);
-            double[] mr = measure(mean(qtBeats, null), rrMedianS, 0, TEND_METHOD);
+            final boolean made = s == segOld && qtBeats == oldBeats && s.bootQt != null;      // the table made these very resamples (same beats, same draw)      // 0.155.0 WEIGHTBEAT
+            final WeightBeat wbQ = new WeightBeat(qtBeats, PRE, rrMedianS * 1000.0); final WeightBeat.Work wkQ = made ? null : wbQ.work(qtBeats.size());      // 0.155.0 WEIGHTBEAT
+            // was: double[] mr = measure(mean(qtBeats, null), rrMedianS, 0, TEND_METHOD);      // 0.155.0 WEIGHTBEAT (was)
+            double[] mr = measure(wbQ.mean(), rrMedianS, 0, TEND_METHOD);      // 0.155.0 WEIGHTBEAT
             if (mr != null) { r.rHalfWidthMs = mr[10]; r.qsSpanMs = mr[11]; }
             r.rAmpUv = s.rUv; r.tAmpUv = Math.abs(s.tAmpUv); r.stUv = s.st60Uv;
             r.qtcFMs = r.qtMs / Math.cbrt(rrMedianS);
             Random rng = new Random(12345L);
             int[] pick = new int[qtBeats.size()];
             double rrMs = rrMedianS * 1000.0;
-            for (int b = 0; b < BOOTSTRAPS; b++) {
+            // was: for (int b = 0; b < BOOTSTRAPS; b++) {      // 0.155.0 WEIGHTBEAT (was)
+            if (made) { for (double v : s.bootQt) if (v > 150 && v < 600) qts[nv++] = v; for (double v : s.bootSt) if (!Double.isNaN(v)) sts[ns++] = v; } s.bootQt = s.bootSt = null;      // 0.155.0 WEIGHTBEAT
+            for (int b = made ? BOOTSTRAPS : 0; b < BOOTSTRAPS; b++) {      // 0.155.0 WEIGHTBEAT
                 for (int i = 0; i < pick.length; i++) pick[i] = rng.nextInt(qtBeats.size());
                 EcgSegments.Fid g;
-                try { g = EcgSegments.fid(mean(qtBeats, pick), s.rIdx, rrMs); } catch (RuntimeException e) { g = null; }
+                // was: try { g = EcgSegments.fid(mean(qtBeats, pick), s.rIdx, rrMs); } catch (RuntimeException e) { g = null; }      // 0.155.0 WEIGHTBEAT (was)
+                try { g = EcgSegments.fid2(mean(qtBeats, pick), wbQ.mean(pick, wkQ), s.rIdx, rrMs, EcgSegments.STEP1_WINDOWS); } catch (RuntimeException e) { g = null; }      // 0.155.0 WEIGHTBEAT
                 if (g == null) continue;
                 if (g.hasT && g.qt > 150 && g.qt < 600) qts[nv++] = g.qt;
                 if (!Double.isNaN(g.st60)) sts[ns++] = g.st60;
@@ -695,6 +707,7 @@ public final class EcgIntervals {
                 if (s.uPresent && !Double.isNaN(s.uPeakMs)) s.uAfterTEndMs = s.uPeakMs - pc.tEndMs;
                 boolean pcOk = pc.validBootstraps >= 0.9 * EcgSegments.BOOTSTRAPS && pc.hwMs <= EcgSegments.MAX_HALF_WIDTH_MS && s.tToNoise >= EcgSegments.MIN_T_TO_NOISE;
                 s.qtOk = QT_GATE_BOTH ? s.qtOk && pcOk : pcOk;      // 0.109.0 (X7b-3, main): both bootstrap gates
+                s.qtWide = pc.validBootstraps >= 0.9 * EcgSegments.BOOTSTRAPS && pc.hwMs <= QT_WIDE_MS && s.tToNoise >= EcgSegments.MIN_T_TO_NOISE;      // 0.155.0 SEGFIX
             }
         }
         if (r.scen != null && (r.qtMethod.equals(W1Port.METHOD_TAG) || r.tMethod.equals(W1Port.METHOD_TAG))) {      // the headline corner's row is the headline itself
@@ -772,6 +785,7 @@ public final class EcgIntervals {
             o.uPresent = n.uPresent; o.uAmpUv = n.uAmpUv; o.uPeakMs = n.uPeakMs; o.uAfterTEndMs = n.uAfterTEndMs; o.uPromUv = n.uPromUv;
         }
         if (FIX_T) { o.tAmpUv = n.tAmpUv; o.tToNoise = n.tToNoise; }
+        { o.tpLevelUv = n.tpLevelUv; o.tpFlatSdUv = n.tpFlatSdUv; o.tpStartMs = n.tpStartMs; o.tpEndMs = n.tpEndMs; o.st60TpUv = n.st60TpUv; o.st80TpUv = n.st80TpUv; }      // the TP level and ST against it: on the beat whose filter was undone over the whole reading, where they agree with the segment study (ST against TP 2 uV off; on the other chain 13)      // 0.155.0 SEGFIX
         if (FIX_ST) {
             o.stJUv = n.stJUv; o.st60Uv = n.st60Uv; o.st80Uv = n.st80Uv; o.stSlopeUvPerMs = n.stSlopeUvPerMs; o.st60SdUv = n.st60SdUv; o.stShape = n.stShape;
             o.stAreaUvMs = n.stAreaUvMs; o.tpLevelUv = n.tpLevelUv; o.tpFlatSdUv = n.tpFlatSdUv; o.tpStartMs = n.tpStartMs; o.tpEndMs = n.tpEndMs; o.tpDurMs = n.tpDurMs;
@@ -795,7 +809,8 @@ public final class EcgIntervals {
         r.detailRStdUv = a[ri] - base;
         r.detailSStdUv = base - minOf(a, ri + 3, ri + 40);
         if (wideBeats == null || wideBeats.isEmpty()) return;
-        double[] w = mean(wideBeats, null);
+        // was: double[] w = mean(wideBeats, null);      // 0.155.0 WEIGHTBEAT (was)
+        double[] w = WeightBeat.of(wideBeats, PRE, s.rrMs);      // 0.155.0 WEIGHTBEAT
         if (w.length != n) return;
         double bw = median(w, on - 20, on - 5);
         double rw = maxOf(w, ri - 3, ri + 3) - bw;

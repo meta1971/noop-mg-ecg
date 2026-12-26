@@ -106,7 +106,8 @@ final class DayLog {
 
     private static final class Helper extends SQLiteOpenHelper {
         Helper(Context c) {
-            super(c.getApplicationContext(), "daylog.db", null, 4);
+            // was: super(c.getApplicationContext(), "daylog.db", null, 4);      // 0.155.0 KEEPDB (was)
+            super(c.getApplicationContext(), "daylog.db", null, 4, new KeepDb(c));      // 0.155.0 KEEPDB
             // 0.135.0 (STABILITY): write-ahead logging, set before the first getWritableDatabase: readers get their own connections (pool of up to about 4) and no longer
             // queue behind an ingest, a backup copy or another reader (the 7 Dec stall: the main thread in SQLiteConnectionPool.waitForConnection behind the one connection).
             // Writes still go one at a time through the primary connection. Adds the files daylog.db-wal / daylog.db-shm next to daylog.db; tables and rows are unchanged.

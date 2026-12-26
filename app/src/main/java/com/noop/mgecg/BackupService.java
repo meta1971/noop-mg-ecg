@@ -17,7 +17,8 @@ import android.os.IBinder;
 /** Runs the daily backup in the foreground so Android does not end it half way; shows what it is copying and the result. */
 public class BackupService extends Service {
     static final String CHANNEL = "backup";
-    static final int ID = 4102, ID_DONE = 4103;
+    // was: static final int ID = 4102, ID_DONE = 4103;      // 0.155.0 NOTEIDS (was)
+    static final int ID = 4130, ID_DONE = 4103;      // 0.155.0 NOTEIDS
 
     @Override public IBinder onBind(Intent i) { return null; }
 

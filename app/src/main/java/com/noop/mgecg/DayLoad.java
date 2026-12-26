@@ -214,7 +214,8 @@ final class DayLoad {
         List<FatigueV2.Day> out = new ArrayList<>();
         long t4 = today == null || today.newestTs <= 0 ? 0L : TodayModel.dayStartOf(today.newestTs);
         if (rows != null) for (Row r : rows) if (r.day != t4) out.add(r.toFat());
-        if (t4 > 0) { FatigueV2.Day d = new FatigueV2.Day(); d.start = t4; d.loadHour = today.trimpHour.clone(); d.loggedH = Double.NaN; out.add(d); }
+        // was: if (t4 > 0) { FatigueV2.Day d = new FatigueV2.Day(); d.start = t4; d.loadHour = today.trimpHour.clone(); d.loggedH = Double.NaN; out.add(d); }      // 0.155.0 HOURCUT (was)
+        if (t4 > 0) { FatigueV2.Day d = new FatigueV2.Day(); d.start = t4; d.asOf = today.newestTs; d.loadHour = today.trimpHour.clone(); d.loggedH = Double.NaN; out.add(d); }      // 0.155.0 HOURCUT
         return out;
     }
 

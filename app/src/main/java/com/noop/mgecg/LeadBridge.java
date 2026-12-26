@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) the result lines of the gel-pad runs (padLines): P wave and S dip per lead, straps, H10.
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -51,7 +52,9 @@ final class LeadBridge {
             if (r.run.isEmpty() && p.run != null) r.run = p.run;
         }
         r.site = TriGo.lbSite(r.run); r.bName = bName(r.site);
-        if (r.a == null) r.problems.add("No packet from strap A (lead I, left upper arm): no limb leads.");
+        final boolean pads = LeadPads.is(r.run); if (pads) { r.site = LeadPads.site(r.run); r.bName = LeadPads.rawName(r.run); }      // 0.154.0 PADS
+        // was: if (r.a == null) r.problems.add("No packet from strap A (lead I, left upper arm): no limb leads.");      // 0.154.0 PADS (was)
+        if (r.a == null) r.problems.add("No packet from strap A (lead I, " + (pads ? "left wrist" : "left upper arm") + "): no limb leads.");      // 0.154.0 PADS
         if (r.c == null) r.problems.add("No packet from strap C (lead III, on the left thigh): no limb leads.");
         if (r.b == null) r.problems.add("No packet from strap B (the chest at " + (r.site.isEmpty() ? "V" : r.site) + ").");
         if (r.a != null && r.c != null) {
@@ -156,6 +159,7 @@ final class LeadBridge {
     static List<String> lines(Result r, String[] posture, String h10, String tag) {
         List<String> out = new ArrayList<>();
         if (r == null) return out;
+        if (LeadPads.is(r.run)) return padLines(r, posture, h10, tag);      // 0.154.0 PADS
         String t = tag == null ? "" : tag, k = r.site.isEmpty() ? "V" : r.site;
         out.add("Limb leads from strap A (lead I, left upper arm) and strap C (lead III, on the left thigh) only: II = I + III, aVR, aVL and aVF are worked out on the phone, as for run L1.");
         if (r.limb != null && r.a != null && r.c != null) out.addAll(LeadText.resultLines(new LeadPacket[] { r.a, r.c }, r.limb));
@@ -176,6 +180,23 @@ final class LeadBridge {
         return out;
     }
 
+    // 0.154.0 PADS begin
+    /** The lines of a gel-pad run: P wave and S dip of the measured leads and lead II first, then each strap, then what to do next. */
+    static List<String> padLines(Result r, String[] posture, String h10, String tag) {
+        List<String> out = new ArrayList<>(); String t = tag == null ? "" : tag;
+        for (String n : new String[] { "I", "II", "III", r.bName }) { LeadPads.Waves w = r.leads.get(n) == null ? null : LeadPads.waves(r.leads.get(n), r.pre, r.a != null && r.a.hr > 0 ? r.a.hr : r.b != null ? r.b.hr : 0); String s = LeadPads.waveLine(n.equals(r.bName) ? n : "Lead " + n, w, t); if (!s.isEmpty()) out.add(s); }
+        if (!out.isEmpty()) out.add(LeadPads.WAVE_NOTE);
+        LeadPacket[] by = { r.a, r.b, r.c }; String[] what = { "lead I, left wrist", LeadPads.lead(r.run) + ", pod at " + r.site, "lead III, left thigh" };
+        for (int i = 0; i < 3; i++) {
+            String pw = posture != null && i < posture.length && posture[i] != null && !posture[i].isEmpty() ? posture[i] : "posture not known in this copy";
+            // was: out.add("Strap " + "ABC".charAt(i) + "  \u00b7  " + what[i] + "  \u00b7  " + (by[i] == null ? "NO PACKET: open that copy and tap Send again" : by[i].cleanBeats + " clean beats" + (Double.isNaN(by[i].noiseUv) ? "" : String.format(Locale.UK, ", noise %.0f uV", by[i].noiseUv))) + "  \u00b7  " + pw);      // 0.155.0 WORDS (was)
+            out.add("Strap " + "ABC".charAt(i) + "  \u00b7  " + what[i] + "  \u00b7  " + (by[i] == null ? "NO PACKET: open that copy and tap Send again" : by[i].cleanBeats + " clean beats" + (Double.isNaN(by[i].noiseUv) ? "" : String.format(Locale.UK, ", noise %.0f \u00b5V", by[i].noiseUv))) + "  \u00b7  " + pw);      // 0.155.0 WORDS
+        }
+        if (r.bShared >= 0) out.add("Beats seen by A and B: " + r.bShared + " of " + r.bOf + ".");
+        out.add(h10 == null || h10.isEmpty() ? "H10  \u00b7  status not known" : h10.startsWith("H10") ? h10 : "H10  \u00b7  " + h10);
+        return out;
+    }
+    // 0.154.0 PADS end
     /** The H10 status as one log token (60 characters at most). */
     static String h10Tag(String h10) { if (h10 == null || h10.isEmpty()) return "-"; String t = h10.replaceAll("[^A-Za-z0-9_.:-]", "_"); return t.length() > 60 ? t.substring(0, 60) : t; }
 

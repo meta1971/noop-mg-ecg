@@ -119,6 +119,10 @@ final class DailyData {
     private static ArrayList<Float>[] newLists(int n) { ArrayList<Float>[] a = new ArrayList[n]; for (int i = 0; i < n; i++) a[i] = new ArrayList<Float>(); return a; }
     private static double med(List<Float> v) { double[] a = new double[v.size()]; for (int i = 0; i < a.length; i++) a[i] = v.get(i); return DailySphere.median(a, a.length); }
 
+    // 0.155.0 LATEWAKE begin
+    /** Today's figures belong to the day that began at 04:00 (ds): their own start is the LATER of waking and 04:00, so after a wake past 06:00 the sphere lost today's load, steps and effort. */
+    static boolean sameDay155(TodayModel.Day y, long ds) { return y.dayStart > ds - 7200L && y.dayStart < ds + 82800L; }
+    // 0.155.0 LATEWAKE end
     // load by hour: yesterday's closed day, today's effort hours; the heavy hour and the dotted line from the closed days
     private static void load(HealthModel.Data d, DailySphere.In in, long a0, long now, long ds) {
         List<double[]> hoursOfDays = new ArrayList<>();
@@ -130,7 +134,8 @@ final class DailyData {
             for (int h = 0; h < 24; h++) { byClock[(4 + h) % 24] = r.loadH[h]; if (r.loadH[h] > 0) all[n++] = r.loadH[h]; }
             if (r.day < a0 - 7200L || r.day > a0 + 7200L) hoursOfDays.add(byClock);
         }
-        if (d.day != null && d.day.trimpHour != null && Math.abs(d.day.dayStart - ds) < 7200L)
+        // was: if (d.day != null && d.day.trimpHour != null && Math.abs(d.day.dayStart - ds) < 7200L)      // 0.155.0 LATEWAKE (was)
+        if (d.day != null && d.day.trimpHour != null && sameDay155(d.day, ds))      // 0.155.0 LATEWAKE
             for (int h = 0, off = (int) ((ds - a0) / 3600L); h < 24 && off + h < in.loadH.length; h++) in.loadH[off + h] = d.day.trimpHour[h];
         if (n >= HEAVY_MIN_HOURS) in.loadHeavy = DailySphere.percentile(all, n, 0.90);
         in.usualLoadHrs = DailySphere.busyHours(hoursOfDays.toArray(new double[0][]), LOAD_MIN_DAYS);
@@ -141,7 +146,8 @@ final class DailyData {
         List<TodayModel.NightStat> ns = new ArrayList<>();
         for (TodayModel.NightStat s : d.nights) if (!s.partial && s.bed > 0 && s.end > s.bed) ns.add(s);
         TodayModel.NightStat last = null;
-        for (TodayModel.NightStat s : ns) if (s.end > a0 + 12 * 3600L && !Double.isNaN(s.tstH) && (last == null || s.end > last.end)) last = s;
+        // was: for (TodayModel.NightStat s : ns) if (s.end > a0 + 12 * 3600L && !Double.isNaN(s.tstH) && (last == null || s.end > last.end)) last = s;      // 0.155.0 PARTNIGHT (was)
+        for (TodayModel.NightStat s : d.nights) if (s.bed > 0 && s.end > s.bed && s.end > a0 + 12 * 3600L && !Double.isNaN(s.tstH) && (last == null || s.end > last.end)) last = s;      // 0.155.0 PARTNIGHT
         // 0.128.0: ONE set of nights for the chip's usual and the dotted line (DailySphere.usualNights: the newest 14 in the 30 days before last night's bed, or before now when there is no
         // last night), from the nights that can serve both (a time asleep, 16 h in bed or less); the list is sorted oldest first, so it must not be cut at its first 14 (0.125.0 did).
         List<TodayModel.NightStat> ok = new ArrayList<>();
@@ -167,14 +173,16 @@ final class DailyData {
 
     // load so far today against your usual by this time of day
     private static void chips(HealthModel.Data d, DailySphere.In in, long a0, long now, long ds, TimeZone tz) {
-        if (d.day == null || d.day.trimpHour == null || Math.abs(d.day.dayStart - ds) >= 7200L) return;
+        // was: if (d.day == null || d.day.trimpHour == null || Math.abs(d.day.dayStart - ds) >= 7200L) return;      // 0.155.0 LATEWAKE (was)
+        if (d.day == null || d.day.trimpHour == null || !sameDay155(d.day, ds)) return;      // 0.155.0 LATEWAKE
         int hNow = (int) Math.max(0, Math.min(23, (now - ds) / 3600L));
         double so = 0; for (int h = 0; h <= hNow; h++) so += d.day.trimpHour[h];
         if (so > 0) in.loadSoFar = so;
         double[] u = new double[d.dayLoads.size()]; int k = 0;
         for (DayLoad.Row r : d.dayLoads) {
             if (r.nRec <= 0 || r.loadH == null || r.loadH.length != 24 || r.day >= ds - 7200L) continue;
-            double s = 0; for (int h = 0; h <= hNow; h++) s += r.loadH[h]; u[k++] = s;
+            // was: double s = 0; for (int h = 0; h <= hNow; h++) s += r.loadH[h]; u[k++] = s;      // 0.155.0 SAMEHOUR (was)
+            double s = 0; for (int h = 0; h <= hNow; h++) s += r.loadH[h] * (h < hNow ? 1.0 : Math.min(1.0, Math.max(0L, now - ds - hNow * 3600L) / 3600.0)); u[k++] = s;      // 0.155.0 SAMEHOUR
         }
         if (k >= MIN_USUAL_DAYS) in.loadUsualSoFar = DailySphere.median(u, k);
     }
@@ -183,7 +191,8 @@ final class DailyData {
     private static void days(HealthModel.Data d, DailySphere.In in, long a0, long now, long ds, TimeZone tz) {
         in.dayA.label = "Yesterday"; in.dayB.label = "Today";
         for (DayLoad.Row r : d.dayLoads) if (Math.abs(r.day - a0) < 7200L) { in.dayA.steps = r.steps; in.dayA.effort = r.effort; in.dayA.stress = r.stressMean; }
-        if (d.day != null && Math.abs(d.day.dayStart - ds) < 7200L) { in.dayB.steps = d.day.steps; in.dayB.effort = d.day.effort; }
+        // was: if (d.day != null && Math.abs(d.day.dayStart - ds) < 7200L) { in.dayB.steps = d.day.steps; in.dayB.effort = d.day.effort; }      // 0.155.0 LATEWAKE (was)
+        if (d.day != null && sameDay155(d.day, ds)) { in.dayB.steps = d.day.steps; in.dayB.effort = d.day.effort; }      // 0.155.0 LATEWAKE
         if (d.stress3 != null) {
             double s = 0; int n = 0;
             for (StressV3.Minute m : d.stress3.all) if (m.t >= ds && m.t <= now && m.scored()) { s += m.score; n++; }

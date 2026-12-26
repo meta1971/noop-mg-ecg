@@ -34,6 +34,8 @@ final class H10Row {
         LinearLayout left = new LinearLayout(a); left.setOrientation(LinearLayout.VERTICAL);
         final TextView name = HeartGraph.label(a, H10RowRule.NAME, 14, HealthViews.INK, 600), st = HeartGraph.label(a, "", 12.5f, HealthViews.MUT, 400); st.setLineSpacing(0, 1.15f);
         left.addView(name, new LinearLayout.LayoutParams(-1, -2)); left.addView(st, HeartGraph.lp(a, -1, -2, 2));
+        TextView see = HeartGraph.label(a, "See it live  \u203a", 14, HealthViews.BLUE, 600); left.addView(see, HeartGraph.lp(a, -1, -2, 6)); left.setMinimumHeight(dp(a, 48)); HealthActivity.asButton(left);      // 0.155.0 BELTLIVE
+        left.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { try { BeltLiveActivity.open(a); } catch (Throwable ignored) { } } });      // 0.155.0 BELTLIVE
         row.addView(left, new LinearLayout.LayoutParams(0, -2, 1f));
         final TextView btn = HeartGraph.pill(a, "START", HealthViews.BLUE, 0xFF05131E); btn.setGravity(Gravity.CENTER); btn.setMinHeight(dp(a, 48)); btn.setMinWidth(dp(a, 92)); btn.setSingleLine(true); HealthActivity.asButton(btn);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2); bp.leftMargin = dp(a, 12); row.addView(btn, bp);

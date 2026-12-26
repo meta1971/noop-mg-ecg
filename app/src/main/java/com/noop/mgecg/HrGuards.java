@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.155.0 (25 Dec 2026): (HALFTWIN) every second beat very small: a small copy of the beat in the middle of the average gap hides the halved rate too.      // 0.155.0 HALFTWIN
 // FILE VERSION 0.151.1 (23 Dec 2026): (READFIX) FASTPART checks only pieces with electrode contact, so a lifted finger is no longer called very fast. Nothing changes where there is contact.
 // FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) strips the beat finder can read as an ordinary heart while they are not (HALFRATE, FASTPART, FASTREST) and QTMAX. (KEEPAF) an AF-like word is never taken away. Pure Java, no Android.
 
@@ -61,12 +62,21 @@ final class HrGuards {
         if (SignalQuality.overMaxSamples(recs)) return null;      // over 20 minutes: not checked, as the signal quality
         double[] x = samples(recs);
         if (!Double.isNaN(r.hr) && half(x) > HALF_MAX) return T_HALF;      // no beats counted = no rate that could be half: the reading's own reason (no clean seconds, finger off) stays
-        if (r.hr <= SLOW_HR && half(x, SLOW_GAP_MAX) > SLOW_HALF_MAX) return T_HALF;
+        // was: if (r.hr <= SLOW_HR && half(x, SLOW_GAP_MAX) > SLOW_HALF_MAX) return T_HALF;      // 0.155.0 HALFTWIN (was)
+        if (r.hr <= SLOW_HR && (half(x, SLOW_GAP_MAX) > SLOW_HALF_MAX || twin155(x))) return T_HALF;      // 0.155.0 HALFTWIN
         // was: if (fastPart(x, PART_SKIP_S)) return T_PART;      // 0.151.1 READFIX (was)
         if (fastPart(x, PART_SKIP_S, Contact1511.off(recs))) return T_PART;      // 0.151.1 READFIX
         return "Regular".equals(EcgReport.rhythmTile(r)[0]) && r.hr >= FAST_REST && !active(recs) ? T_REST : null;
     }
 
+    // 0.155.0 GUARDLATE begin
+    /** The word can turn "Regular" only after the early beats were checked on the trace: the even-but-fast rule once more. */
+    static void again155(EcgR16Analyzer.Result r, long startUnix) {
+        if (!ON || r == null || r.hrGuard != null || r.notHeart != null || !(r.hr >= FAST_REST) || !"Regular".equals(EcgReport.rhythmTile(r)[0])) return;
+        Active a = activity; try { if (a != null && a.before(startUnix)) return; } catch (RuntimeException ignored) { }
+        double hr = EcgReport.reportHr(r); hide(r, T_REST); r.bandHr151 = hr;
+    }
+    // 0.155.0 GUARDLATE end
     /** One app-log line when the checks themselves failed (no numbers of the reading in it). */
     static void failed(Throwable e, int records) {
         try { MainActivity.appLog("HR_GUARDS_FAILED records=" + records + " " + e.getClass().getSimpleName() + ": this reading was not checked, it stands as in the build before"); } catch (Throwable ignored) { }
@@ -83,16 +93,19 @@ final class HrGuards {
     private static final String[] CODE = { "half", "part", "rest" }, TEXT = { T_HALF, T_PART, T_REST };
     /** The report's ecg-guard tag ("part/163": which guard, the rate it hid), only when one fired. */
     static String meta(EcgR16Analyzer.Result r) {
+        if (r.notHeart != null) return "<meta name=\"ecg-guard\" content=\"heart/-\">";      // 0.155.0 NOTHEART
         for (int i = 0; i < CODE.length; i++) if (TEXT[i].equals(r.hrGuard))
             return "<meta name=\"ecg-guard\" content=\"" + CODE[i] + "/" + (r.bandHr151 == null || Double.isNaN(r.bandHr151) ? "-" : String.valueOf(Math.round(r.bandHr151))) + "\">";
         return "";
     }
     /** The guard's words from that tag, null when there is none. */
     static String textOf(String tag) {
+        if (tag != null && tag.startsWith("heart")) return "This record could not be read as a heartbeat (a test signal, or a signal that is too small). If it was you, press steadily on the clasp and repeat the reading.";      // 0.155.0 NOTHEART
         if (tag != null) for (int i = 0; i < CODE.length; i++) if (tag.startsWith(CODE[i])) return TEXT[i];
         return null;
     }
-    static void into(RhythmStatement.Input in, EcgR16Analyzer.Result r) { in.guard151 = r.hrGuard; in.bandHr151 = r.bandHr151 == null ? Double.NaN : r.bandHr151; }
+    // was: static void into(RhythmStatement.Input in, EcgR16Analyzer.Result r) { in.guard151 = r.hrGuard; in.bandHr151 = r.bandHr151 == null ? Double.NaN : r.bandHr151; }      // 0.155.0 NOTHEART (was)
+    static void into(RhythmStatement.Input in, EcgR16Analyzer.Result r) { in.guard151 = r.hrGuard != null ? r.hrGuard : r.notHeart; in.bandHr151 = r.bandHr151 == null ? Double.NaN : r.bandHr151; }      // 0.155.0 NOTHEART
     static void into(RhythmStatement.Input in, String tag) {
         in.guard151 = textOf(tag);
         if (in.guard151 != null) try { in.bandHr151 = Double.parseDouble(tag.substring(tag.indexOf('/') + 1)); } catch (NumberFormatException e) { in.bandHr151 = Double.NaN; }
@@ -157,6 +170,36 @@ final class HrGuards {
         return nr > 5 ? EcgR16Analyzer.medianOf(Arrays.copyOf(r, nr)) : 0;
     }
 
+    // 0.155.0 HALFTWIN begin
+    /** HALFTWIN: a small copy of the beat in the middle of the averaged gap: how alike (1 = the same shape) and how high against the beat. A replayed run with every second beat at a quarter of its height read 35 for 70. */
+    static final double TWIN_LIKE = 0.85, TWIN_HIGH = 0.12;
+    static boolean twin155(double[] x) { double[] t = twinOf155(x); return t[0] >= TWIN_LIKE && t[1] >= TWIN_HIGH; }
+    /** {likeness, height share} of the best match of the average beat (8 to 25 Hz, 60 ms each side) near the middle of the average gap; {0, 0} with fewer than 8 gaps of a like length.
+     *  The average is used, not single gaps: noise in one gap can look like anything, noise over many gaps goes away. A slow heart has nothing there: its T wave is over before 40 % of the gap. */
+    static double[] twinOf155(double[] x) {
+        int n = x.length, H = 30; double[] none = { 0, 0 };
+        if (n < 1500) return none;
+        double[] y = filtfilt(x, SOS_8_25, ZI_8_25, 21), c = new double[n + 1], e = new double[n];
+        for (int i = 0; i < n; i++) c[i + 1] = c[i] + y[i] * y[i];
+        for (int i = 0; i < n; i++) e[i] = (c[Math.min(n, i + 15)] - c[Math.max(0, i - 15)]) / 30;
+        int m = 0; double[] bm = new double[n / 750 + 1];
+        for (int i = 0; i < n - 750; i += 750) { double v = 0; for (int j = i; j < i + 750; j++) v = Math.max(v, e[j]); bm[m++] = v; }
+        double th = 0.3 * EcgR16Analyzer.medianOf(Arrays.copyOf(bm, m));
+        int[] p = peaks(e, 0, n, 165); int k = 0; for (int q : p) if (e[q] > th) p[k++] = q;
+        double[] g = new double[Math.max(0, k)]; int ng = 0; for (int i = 1; i < k; i++) { int d = p[i] - p[i - 1]; if (d >= 165 && d <= SLOW_GAP_MAX) g[ng++] = d; }
+        if (ng < 8) return none;
+        double med = EcgR16Analyzer.medianOf(Arrays.copyOf(g, ng)); int W = (int) (0.1 * med) + H; double[] mid = new double[2 * W + 1], beat = new double[2 * H + 1]; int used = 0;
+        for (int i = 1; i < k; i++) {
+            int a = p[i - 1], d = p[i] - a, h = a + d / 2; if (Math.abs(d - med) > 0.1 * med || a < H || h - W < 0 || h + W >= n) continue;
+            double big = 0; for (int j = h - W; j <= h + W; j++) big = Math.max(big, Math.abs(y[j])); if (big > 0.8 * Math.sqrt(2 * e[a])) continue;      // a jolt in this gap
+            used++; for (int j = -W; j <= W; j++) mid[j + W] += y[h + j]; for (int j = -H; j <= H; j++) beat[j + H] += y[a + j];
+        }
+        if (used < 8) return none;
+        double bb = 0; for (double v : beat) bb += v * v; double like = 0, high = 0;
+        for (int s = 0; s + 2 * H < mid.length; s++) { double mm = 0, mb = 0; for (int j = 0; j <= 2 * H; j++) { mm += mid[s + j] * mid[s + j]; mb += mid[s + j] * beat[j]; } if (mm > 0 && mb / Math.sqrt(mm * bb) > like) { like = mb / Math.sqrt(mm * bb); high = mb / bb; } }
+        return new double[] { like, high };
+    }
+    // 0.155.0 HALFTWIN end
     // ------------------------------------------------------------------ FASTPART
     static final double[][] SOS_1_20 = {{0.1906166000974976, 0.3812332001949952, 0.1906166000974976, 1.0, -0.42353116456830175, 0.2257098675420977}, {1.0, -2.0, 1.0, 1.0, -1.9115512375082104, 0.9156533004832735}};
     static final double[][] ZI_1_20 = {{0.7598778440499396, -0.02391937499052027}, {-0.9504944441474373, 0.9504944441474373}};

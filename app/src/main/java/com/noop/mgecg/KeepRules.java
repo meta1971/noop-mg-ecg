@@ -312,6 +312,7 @@ final class KeepRules {
         long archMs, weeklyMs, weeklyBytes, weeklyTryMs, shareMs, nowMs, nextNightMs; int runHour = 3, runMinute = 30;
         String archNote = "", weeklyName = "", weeklyNote = "", shareName = "", shareApp = "", root = "MGbackup";
         String copyName = ""; long copyBytes;      // the newest checked full zip to copy off the phone (weekly or made by hand); "" = the weekly one
+        boolean weeklyGone;                        // the weekly zip is no longer where the app made it: moved off the phone or deleted by him      // 0.155.0 ZIPMOVED
         long weeklyNeed;                           // > 0: the last weekly zip could not be made for room; this much was needed
         boolean noOutside;                         // Android 9 or older: nothing can be written outside the app folder
         boolean weeklyChecked;
@@ -329,7 +330,8 @@ final class KeepRules {
     }
     /** The low-space warning, or "" when there is room. */
     static String lowSpaceText(Card c) {
-        if (c.weeklyNeed > 0 && !c.weeklyName.isEmpty())
+        // was: if (c.weeklyNeed > 0 && !c.weeklyName.isEmpty())      // 0.155.0 ZIPMOVED (was)
+        if (c.weeklyNeed > 0 && !c.weeklyName.isEmpty() && !c.weeklyGone)      // 0.155.0 ZIPMOVED
             return "This week's backup could not be made: it needs about " + size(c.weeklyNeed) + " free and " + size(Math.max(0L, c.free)) + " is free. The newest backup on the phone is "
                     + c.weeklyName + ". Safe steps, in this order: share it off the phone (Share this week's backup) and check it arrived; then delete it yourself in Files > Download > " + c.root
                     + " > zip, with any full zips you made by hand (" + MANUAL_PREFIX + "...). The next weekly backup is made the first night there is room. The app never deletes your data.";
@@ -374,6 +376,7 @@ final class KeepRules {
     }
     static final String T_SHARE = "COPY THIS WEEK'S BACKUP OFF THE PHONE";
     static String shareText(Card c, TimeZone tz) {
+        if (c.weeklyGone && c.copyName.isEmpty()) return c.weeklyName + " is no longer in Download/" + c.root + "/zip: it was moved or deleted. If you moved it, keep that copy. The next weekly backup is made as usual.\n" + WEEKLY_WHY;      // 0.155.0 ZIPMOVED
         String name = c.copyName.isEmpty() ? c.weeklyName : c.copyName; long bytes = c.copyName.isEmpty() ? c.weeklyBytes : c.copyBytes;
         StringBuilder s = new StringBuilder();
         if (name.isEmpty()) s.append("No weekly backup zip yet. The first one is made tonight; then copy it to Google Drive, a computer or another place you trust.");

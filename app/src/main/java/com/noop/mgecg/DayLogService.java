@@ -66,6 +66,7 @@ public class DayLogService extends Service {
         @Override public void run() {
             tryHost(getApplicationContext());
             refresh(getApplicationContext());
+            try { BeltLiveRead.tick(getApplicationContext()); } catch (Throwable ignored) { }      // 0.155.0 BELTLIVE
             watchdog.postDelayed(this, 60L * 1000L);
         }
     };

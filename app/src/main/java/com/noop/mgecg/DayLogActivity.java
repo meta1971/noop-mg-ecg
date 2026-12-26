@@ -700,6 +700,7 @@ final class PolarH10 {
         log("STOP pressed");
         wanted = false;
         wakeTick();
+        H.removeCallbacks(connectTimeout); H.removeCallbacks(autoTimeout);      // 0.154.0 H10STOP: the old connection's limits must not end the next START
         H.removeCallbacks(notifyTick); H.removeCallbacks(scanTimeout); H.removeCallbacks(reconnect); H.removeCallbacks(watchdog);
         stopScan();
         if (gatt != null && cpChar != null && recording) {
@@ -1551,6 +1552,7 @@ final class PolarH10 {
     private static void failStop(String msg) {
         if (H10Retry.keep(wanted, frames > 0L, msg)) { retrySetup(msg); return; }      // 0.140.0 H10RETRY: a session that has received ECG is not ended by a failed link step: link dropped, reconnect with backoff (review 140 M4: first frame, not storage)
         log("FAIL " + msg);
+        H.removeCallbacks(connectTimeout); H.removeCallbacks(autoTimeout);      // 0.154.0 H10STOP
         wanted = false;
         H.removeCallbacks(notifyTick); H.removeCallbacks(scanTimeout); H.removeCallbacks(reconnect); H.removeCallbacks(watchdog);
         stopScan();

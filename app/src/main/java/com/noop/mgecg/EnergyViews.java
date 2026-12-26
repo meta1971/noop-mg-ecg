@@ -170,8 +170,9 @@ final class EnergyViews {
         int pad = dpi(a, 16); root.setPadding(pad, dpi(a, 30), pad, dpi(a, 14));
         LinearLayout top = new LinearLayout(a); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(HeartGraph.label(a, "Energy", 22, INK, 300));
-        top.addView(HeartGraph.label(a, "  estimate · " + new SimpleDateFormat("EEE d MMM", Locale.UK).format(new Date((o.dayStart + 6 * 3600L) * 1000L)), 12, MUT, 400));
-        top.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
+        // was: top.addView(HeartGraph.label(a, "  estimate · " + new SimpleDateFormat("EEE d MMM", Locale.UK).format(new Date((o.dayStart + 6 * 3600L) * 1000L)), 12, MUT, 400));      // 0.155.0 SCREENS (was)
+        top.addView(HeartGraph.label(a, "  estimate · " + new SimpleDateFormat("EEE d MMM", Locale.UK).format(new Date((o.dayStart + 6 * 3600L) * 1000L)), 12, MUT, 400), new LinearLayout.LayoutParams(0, -2, 1f));      // 0.155.0 SCREENS
+        // was: top.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));      // 0.155.0 SCREENS (was)
         TextView close = HeartGraph.pill(a, "Close", 0x1AFFFFFF, INK);
         close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dlg.dismiss(); } });
         top.addView(close);

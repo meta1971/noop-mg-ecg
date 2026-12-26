@@ -438,7 +438,8 @@ final class LaneRingLayout {
             for (int q = i; q < j; q++) { mins[lane]++; load[lane] += z[q]; }
             i = j;
         }
-        double tot = Math.max(1.0, day.trimp);
+        // was: double tot = Math.max(1.0, day.trimp);      // 0.155.0 SHARE100 (was)
+        double tot = Math.max(1.0, Math.max(day.trimp, load[0] + load[1] + load[2] + load[3]));      // 0.155.0 SHARE100
         m.chip = new String[4]; for (int k = 0; k < 4; k++) m.chip[k] = hm(mins[k] * 60L) + " · " + Math.round(100.0 * load[k] / tot) + " %";
         m.big = String.format(Locale.UK, "%.1f", day.effort); m.label = "EFFORT"; m.sub = "of 21 today"; m.frac = (float) Math.max(0.0, Math.min(1.0, day.effort / 21.0)); m.col = DailyViews.RING_EFFORT;
         int z1 = (int) Math.round(0.50 * day.maxHr);

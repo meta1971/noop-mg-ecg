@@ -111,6 +111,7 @@ public final class EcgOpinion {
         StringBuilder sum = new StringBuilder();
         boolean irregular = r.afState == AfScreen.IRREGULAR || r.afState == AfScreen.AF_LIKE
                 || (r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR);
+        final String word155 = EcgReport.rhythmTile(r)[0]; final boolean early155 = "Early beats".equals(word155); if (early155) irregular = false; else if ("Inconclusive".equals(word155) && !r.shapeBlocked) irregular = true;      // the words follow the tile      // 0.155.0 SAMEWORD
         boolean regular = !irregular && r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.REGULAR;
 
         // was: trend(r, o);      // 0.151.0 HRFIX (was)
@@ -151,6 +152,11 @@ public final class EcgOpinion {
                             + "One reading is not a finding: repeat it, still and rested."));
             sum.append(sum.length() > 0 ? ", " : "").append("uneven beat timing that needs repeating");
             o.ask.add("An uneven result that repeats on different days is worth showing to a doctor, together with the saved strip image.");
+        // 0.155.0 SAMEWORD begin
+        } else if (early155) {
+            o.items.add(new Item("Rhythm timing", "regular with early beats", NOTE, "The beat-to-beat timing was regular apart from early beats. Early beats are common; a short recording can miss a rhythm that comes and goes. Repeat it, still and rested.")); o.ask.add("Early beats that show on repeat readings, or that you feel often, are worth showing to a doctor, together with the saved strip image.");
+            sum.append(sum.length() > 0 ? ", " : "").append("regular beat timing with early beats");
+        // 0.155.0 SAMEWORD end
         } else if (regular) {
             String d = "";
             if (r.af != null && r.af.dash != null && r.af.window > 0) {
@@ -173,8 +179,10 @@ public final class EcgOpinion {
         }
 
         // ---- early beats
-        if (r.early > 0) {
-            o.items.add(new Item("Early beats", String.valueOf(r.early), NOTE,
+        // was: if (r.early > 0) {      // 0.155.0 EARLYSAME (was)
+        if (EcgReport.earlyCount148(r) > 0) {      // 0.155.0 EARLYSAME
+            // was: o.items.add(new Item("Early beats", String.valueOf(r.early), NOTE,      // 0.155.0 EARLYSAME (was)
+            o.items.add(new Item("Early beats", String.valueOf(EcgReport.earlyCount148(r)), NOTE,      // 0.155.0 EARLYSAME
                     "Beats that came clearly sooner than the pattern. Occasional early beats are very common in healthy people and are usually harmless; they become worth a conversation if they are frequent, you feel them as skipped beats, or they come with symptoms."));
         } else {
             // was: o.items.add(new Item("Early beats", "0", OK, "No beats arrived clearly early in the clean stretches."));      // 0.151.0 SAFELINE (was)
@@ -219,10 +227,13 @@ public final class EcgOpinion {
         }
         if (!Double.isNaN(qtcHead)) {
             MetricMeaning mq = MetricMeaning.qtcFor(female);
-            double qtc = mq.forRange(qtcHead), lim = mq.high;      // 0.122.0: compared as QTc + lead-I offset with the limit of the sex set in the app
+            // was: double qtc = mq.forRange(qtcHead), lim = mq.high;      // 0.122.0: compared as QTc + lead-I offset with the limit of the sex set in the app      // 0.155.0 SEGFIX (was)
+            double qEst = mq.forRange(qtcHead, r.leadI155), qtc = mq.forHigh(qtcHead, r.leadI155), lim = mq.high;      // 0.122.0: compared as QTc + lead-I offset with the limit of the sex set in the app      // 0.155.0 SEGFIX
             String v = Math.round(qtcHead) + " ms corrected" + (useBands ? " (middle of " + EcgReport.okBands(r.qtBands) + " heart-rate bands, spread " + Math.round(spread) + " ms)" : " (QT " + Math.round(qtHead) + " ms)");
-            String base = MetricMeaning.QTC_REF + " " + String.format(Locale.UK, "Compared as %d ms (this reading plus %.1f ms: lead I through this strap reads QTc about that much shorter than a 12-lead, public PTB-XL records) against the %s limit of %.0f ms. ",
-                    Math.round(qtc), mq.leadOffset, female ? "women's" : "men's", lim);      // REV122: no rounded sum in words (a 441.3 ms reading printed '441 ms plus 8 ms' compared as 450: a wrong sum on about 3 readings in 10)      // 0.117.0 (B1): one QTc range text; 0.122.0: + the offset sentence
+            // was: String base = MetricMeaning.QTC_REF + " " + String.format(Locale.UK, "Compared as %d ms (this reading plus %.1f ms: lead I through this strap reads QTc about that much shorter than a 12-lead, public PTB-XL records) against the %s limit of %.0f ms. ",      // 0.155.0 SEGFIX (was)
+            String base = MetricMeaning.QTC_REF + " " + (r.leadI155 ? String.format(Locale.UK, "With wrist and ankle together it would be about %d ms, an estimate (this reading plus %.0f ms: on your own runs with both at once, the wrist read QT about that much short). ",      // 0.155.0 SEGFIX
+                    // was: Math.round(qtc), mq.leadOffset, female ? "women's" : "men's", lim);      // REV122: no rounded sum in words (a 441.3 ms reading printed '441 ms plus 8 ms' compared as 450: a wrong sum on about 3 readings in 10)      // 0.117.0 (B1): one QTc range text; 0.122.0: + the offset sentence      // 0.155.0 SEGFIX (was)
+                    Math.round(qEst), mq.leadOffset) : "") + String.format(Locale.UK, "Checked as %d ms against the %s limit of %.0f ms: this reading plus %.1f ms, the larger step from public records, to be on the safe side. ", Math.round(qtc), female ? "women's" : "men's", lim, LeadEstimate.QTC_SAFE);      // 0.155.0 SEGFIX
             base += QTC_CHEST147;      // 0.147.0 QTC: the chest-strap comparison, as MetricMeaning's QTc range (FIX-B NEEDS, optional)
             { String lag = qtLagNote148(r.hrMove2m148); if (!lag.isEmpty()) base += lag + " "; }      // 0.148.0 F: QT lags a change of heart rate (Malik 2008)
             if (qtc >= 500) {
@@ -234,8 +245,10 @@ public final class EcgOpinion {
                 o.items.add(new Item("Corrected QT (Fridericia)", v, NOTE, base + qtcAtLimit148(qtc, lim, female)));      // 0.148.0 F: FIX ROUND S4 (REVIEW148C SHOULD-4): the words follow the 25 ms single-lead band (over the limit only when more than 25 ms over)
                 // was: sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT near the upper limit on this single-lead method");      // 0.148.0 F (was)
                 sum.append(sum.length() > 0 ? "; " : "").append(qtc > lim + MetricMeaning.QTC_BAND ? "a corrected QT more than 25 ms over the upper limit on this single-lead method" : "a corrected QT near the upper limit on this single-lead method");      // 0.148.0 F: FIX ROUND S4 (REVIEW148C SHOULD-4)
-                o.ask.add(String.format(Locale.UK, "If this stays at or above %.0f ms on repeat readings (after the app's %.1f ms lead offset), ask for a 12-lead ECG with a measured QT.", lim, mq.leadOffset));
-            } else if (qtc > 390) {
+                // was: o.ask.add(String.format(Locale.UK, "If this stays at or above %.0f ms on repeat readings (after the app's %.1f ms lead offset), ask for a 12-lead ECG with a measured QT.", lim, mq.leadOffset));      // 0.155.0 SEGFIX (was)
+                o.ask.add(String.format(Locale.UK, "If this stays at or above %.0f ms on repeat readings (after the app adds %.1f ms, to be on the safe side), ask for a 12-lead ECG with a measured QT.", lim, LeadEstimate.QTC_SAFE));      // 0.155.0 SEGFIX
+            // was: } else if (qtc > 390) {      // 0.155.0 RVFIX (was)
+            } else if (qEst > 390) {      // 0.155.0 RVFIX
                 o.items.add(new Item("Corrected QT (Fridericia)", v, OK, base + "That is inside the usual range."));
                 sum.append(sum.length() > 0 ? "; " : "").append("a corrected QT of ").append(Math.round(qtcHead)).append(" ms, inside the usual range");
             } else {

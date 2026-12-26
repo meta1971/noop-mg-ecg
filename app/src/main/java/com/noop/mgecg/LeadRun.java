@@ -53,7 +53,8 @@ final class LeadRun {
     static final int CAP_S = 240;
     static final long NO_CONTACT_MS = 60000L, COUNT_STEP_MS = 1500L;
     /** The hard cap of a run of this length: CAP_S, or twice the length when that is longer. */
-    static int capS(int stopSeconds) { return Math.max(CAP_S, 2 * stopSeconds); }
+    // was: static int capS(int stopSeconds) { return Math.max(CAP_S, 2 * stopSeconds); }      // 0.155.0 CHEST3 (was)
+    static int capS(int stopSeconds) { return LeadClip.capS(stopSeconds, Math.max(CAP_S, 2 * stopSeconds)); }      // 0.155.0 CHEST3
     private static Handler uiH;      // made at first use: the pure part below loads without Android (tested off the phone)
     private static Handler ui() { if (uiH == null) uiH = new Handler(Looper.getMainLooper()); return uiH; }
 
@@ -241,6 +242,7 @@ final class LeadRun {
         if (startMs / 1000L != startSec) { clear(); restoreIfIdle(a); return false; }      // a run left over from an earlier reading
         final String fRun = run, fLetter = letter, fRole = role, fHome = home; final long fTri = triAt, fStart = startMs, fFired = firedMs;
         final String fLaunched = launched; final long fContact = contactMs; final String fWhy = stopWhy.isEmpty() ? "hand" : stopWhy;      // 0.108.0
+        final String[] fPlan = RunCheckLog.places(a, d, startSec, fRun, fTri);      // 0.155.0 CHEST3
         try {                                                                          // 0.107.0: the contact of this strap in the run, and its own settings back
             ReadingNotes.put(d, startSec, "lead_contact_s", firstContactMs > 0L ? String.format(Locale.US, "%.1f", Math.max(0L, firstContactMs - firedMs) / 1000.0) : "-1");
             ReadingNotes.put(d, startSec, "lead_contact_losses", String.valueOf(losses));
@@ -274,7 +276,8 @@ final class LeadRun {
                     File bin = ProReportMaker.findBin(d, startSec);
                     if (bin == null || bin.length() > 80L * 1024 * 1024) { LeadBeat.why = bin == null ? "no live raw file" : "live raw file too large"; continue; }
                     List<byte[]> fr = LeadBeat.frames(Files.readAllBytes(bin.toPath()));
-                    p = HandLeads.isFloor(fRole) ? LeadBeat.buildFloor(fr, fRun, fLetter, fRole, fTri, fStart) : LeadBeat.build(fr, fRun, fLetter, fRole, fTri, fStart);      // 0.119.0: the floor packet of L10 B / C
+                    // was: p = HandLeads.isFloor(fRole) ? LeadBeat.buildFloor(fr, fRun, fLetter, fRole, fTri, fStart) : LeadBeat.build(fr, fRun, fLetter, fRole, fTri, fStart);      // 0.119.0: the floor packet of L10 B / C      // 0.155.0 CHEST3 (was)
+                    if (LeadClip.guided(fRun)) { List<LeadPacket> l155 = LeadClip.build(fr, fRun, fLetter, fTri, fStart, fPlan); for (int i = 1; i < l155.size(); i++) { LeadPacket q = l155.get(i); LeadLink.log(app, "LEAD_PACKET_BUILT ok=1 " + LeadBeat.line(q) + " stored=" + LeadLink.keep(app, q)); LeadLink.send(app, q, fHome.isEmpty() ? null : fHome); } p = l155.isEmpty() ? null : l155.get(0); } else if (LeadClip.TEST.equals(fRun)) p = LeadClip.buildTest(fr, fLetter, fTri, fStart); else p = HandLeads.isFloor(fRole) ? LeadBeat.buildFloor(fr, fRun, fLetter, fRole, fTri, fStart) : LeadBeat.build(fr, fRun, fLetter, fRole, fTri, fStart);      // 0.119.0: the floor packet of L10 B / C      // 0.155.0 CHEST3
                 }
                 if (p == null) { LeadLink.log(app, "LEAD_PACKET_BUILT ok=0 run=" + fRun + " copy=" + fLetter + " why=" + LeadBeat.why); ReadingNotes.put(d, startSec, "lead_packet", "0"); ReadingNotes.put(d, startSec, "lead_packet_why", LeadBeat.why); toast(a, "Lead run: no packet from this strap (" + LeadBeat.why + ")."); LeadLink.sendStatus(app, fHome, fRun, fTri, "done", 0, 0, 0, elS(fFired), 0); ui().post(ask); return; }
                 boolean kept = LeadLink.keep(app, p);
@@ -324,7 +327,8 @@ final class LeadRun {
     }
 
     // ------------------------------------------------------------------ 0.107.0
-    static final long STATUS_MS = 2000L, RESTORE_AFTER_MS = 600000L;
+    // was: static final long STATUS_MS = 2000L, RESTORE_AFTER_MS = 600000L;      // 0.155.0 CHEST3 (was)
+    static final long STATUS_MS = 2000L, RESTORE_AFTER_MS = 900000L;      // 0.155.0 CHEST3
     static final String PREFS = "labrador_ecg_control", SAVED_MS = "lead_saved_ms";
     private static int elS(long fired) { return fired > 0L ? (int) Math.max(0L, (System.currentTimeMillis() - fired) / 1000L) : 0; }
     private static boolean isHome(android.content.Context c) { return home.isEmpty() || home.equals(c.getPackageName()); }
@@ -446,6 +450,7 @@ final class LeadRun {
 
     /** Puts the user's own values back (nothing when none are kept). a = the screen whose position tag follows (null = none). */
     static void restoreSettings(android.content.Context c, NewLookActivity a, String why) {
+        LeadClip.want(null);      // a start that was cancelled or dropped, or a run that ended: its short plan goes with it      // 0.155.0 CHEST3
         try {
             android.content.SharedPreferences pr = c.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
             long saved = pr.getLong(SAVED_MS, 0L); if (saved <= 0L) return;

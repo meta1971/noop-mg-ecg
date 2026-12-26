@@ -122,7 +122,8 @@ public class BodyActivity extends Activity implements BodyFlow.Out {
     private final Runnable step = new Runnable() { @Override public void run() {
         if (gone) return; long t0 = System.currentTimeMillis();
         try { round(t0); } catch (Throwable t) { log("BODY_VIEW step " + t); }
-        work.postDelayed(this, Math.max(10L, STEP_MS - (System.currentTimeMillis() - t0)));
+        // was: work.postDelayed(this, Math.max(10L, STEP_MS - (System.currentTimeMillis() - t0)));      // 0.155.0 AWAYSLOW (was)
+        work.postDelayed(this, away155 && (flow == null || !flow.on()) ? 1000L : Math.max(10L, STEP_MS - (System.currentTimeMillis() - t0)));      // 0.155.0 AWAYSLOW
     } };
 
     private void round(long now) {
@@ -291,7 +292,12 @@ public class BodyActivity extends Activity implements BodyFlow.Out {
     @Override protected void onResume() { super.onResume(); resumed = true; resumedAt = android.os.SystemClock.uptimeMillis(); try { if (web != null) web.onResume(); } catch (Throwable ignored) { } if (!pageReady && stick == null) late(); }
     @Override protected void onPause() { resumed = false; try { if (web != null) web.onPause(); } catch (Throwable ignored) { } super.onPause(); }
     /** Left, or the screen went off: the straps go back to normal. */
-    @Override protected void onStop() { super.onStop(); if (work != null) work.post(new Runnable() { @Override public void run() { try { if (flow != null && flow.on()) flow.stop(System.currentTimeMillis(), "Stopped, because you left this page."); } catch (Throwable t) { log("BODY_VIEW stop " + t); } } }); try { if (tts != null) tts.stop(); } catch (Throwable ignored) { } }
+    // was: @Override protected void onStop() { super.onStop(); if (work != null) work.post(new Runnable() { @Override public void run() { try { if (flow != null && flow.on()) flow.stop(System.currentTimeMillis(), "Stopped, because you left this page."); } catch (Throwable t) { log("BODY_VIEW stop " + t); } } }); try { if (tts != null) tts.stop(); } catch (Throwable ignored) { } }      // 0.155.0 AWAYSLOW (was)
+    // 0.155.0 AWAYSLOW begin
+    private volatile boolean away155;
+    @Override protected void onStart() { super.onStart(); away155 = false; }
+    // 0.155.0 AWAYSLOW end
+    @Override protected void onStop() { super.onStop(); away155 = true; if (work != null) work.post(new Runnable() { @Override public void run() { try { if (flow != null && flow.on()) flow.stop(System.currentTimeMillis(), "Stopped, because you left this page."); } catch (Throwable t) { log("BODY_VIEW stop " + t); } } }); try { if (tts != null) tts.stop(); } catch (Throwable ignored) { } }      // 0.155.0 AWAYSLOW
     @Override protected void onDestroy() {
         gone = true; final Handler w = work; if (w != null) w.post(new Runnable() { @Override public void run() { try { if (flow != null && flow.on()) flow.stop(System.currentTimeMillis(), ""); } catch (Throwable ignored) { } try { unregisterReceiver(ear); } catch (Throwable ignored) { } thread.quit(); } });
         ui.removeCallbacksAndMessages(null); try { if (box2 != null) box2.dismiss(); } catch (Throwable ignored) { } drop(); try { if (tts != null) tts.shutdown(); } catch (Throwable ignored) { } super.onDestroy();

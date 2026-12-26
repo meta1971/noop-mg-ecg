@@ -546,7 +546,8 @@ public final class EcgReport {
             String why = StrapDecode.verdictWhy(strip.strapResult, strip.strapMask);
             // was: b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT (was)
             // was: b.append(row("Band's own check", esc(StrapVerdict.category(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why) + Labels.strapHrNote(strip.strapHr, showHr ? (int) Math.round(hrShown) : 0))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT: the report's own heart rate beside the band's; 0.144.0 REVIEWFIX: only when the report shows it (showHr; no sentence on a grade-D reading)      // 0.148.0 C (was)
-            b.append(row("Band's own check", esc(StrapWords.label(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why) + Labels.strapHrNote(strip.strapHr, showHr ? (int) Math.round(hrShown) : 0))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT: the report's own heart rate beside the band's; 0.144.0 REVIEWFIX: only when the report shows it (showHr; no sentence on a grade-D reading)      // 0.148.0 C: the IFU-aligned label
+            // was: b.append(row("Band's own check", esc(StrapWords.label(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr > 0 ? ", heart rate " + strip.strapHr + " bpm" : "") + ")" + (why.isEmpty() ? "" : ". " + why) + Labels.strapHrNote(strip.strapHr, showHr ? (int) Math.round(hrShown) : 0))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT: the report's own heart rate beside the band's; 0.144.0 REVIEWFIX: only when the report shows it (showHr; no sentence on a grade-D reading)      // 0.148.0 C: the IFU-aligned label      // 0.155.0 STRAPCODE1 (was)
+            b.append(row("Band's own check", esc(StrapWords.label(strip.strapResult, Math.max(0, strip.strapHr)) + " (result code " + strip.strapResult + (strip.strapHr >= RhythmStatement.CODE_MAX155 ? ", heart rate " + strip.strapHr + " bpm" : strip.strapHr > 0 ? ", " + RhythmStatement.TOO_SLOW155 : "") + ")" + (why.isEmpty() ? "" : ". " + why) + Labels.strapHrNote(strip.strapHr, showHr ? (int) Math.round(hrShown) : 0))));      // 0.117.0 (B1): result code and the band's heart rate      // 0.144.0 HRTEXT: the report's own heart rate beside the band's; 0.144.0 REVIEWFIX: only when the report shows it (showHr; no sentence on a grade-D reading)      // 0.148.0 C: the IFU-aligned label      // 0.155.0 STRAPCODE1
             b.append(row("Strap's own check covers", esc(StrapBeatCheck.progressReset(strip) ? StrapBeatCheck.LAST_WIN + ": " + StrapBeatCheck.TWO_WINDOWS : StrapBeatCheck.VERDICT_WINDOW)));      // 0.147.0 V1: the verdict / HR byte always labelled with its own window
         }
         if (strip != null && strip.strapResult != 0) try {      // 0.109.0 (B4): the trust headline only when the level is low
@@ -659,6 +660,7 @@ public final class EcgReport {
             java.util.List<Baseline.Reading> hist = appCtx != null && dir != null ? BaselineStore.load(appCtx, dir) : java.util.Collections.<Baseline.Reading>emptyList();
             mn.target = MeaningBridge.target(r, mn.x, start, java.util.TimeZone.getDefault(), notes, posture, BaselineStore.appCopy(), tagMeta);
             try { mn.x.wristLead147 = mn.target == null || Baseline.LEAD_I_WRIST.equals(mn.target.lead); } catch (Throwable ignored) { }      // 0.147.0 PR: a short PR is a note on the wrist lead
+            try { mn.x.leadI155 = r.leadI155 = LeadEstimate.leadI(mn.target == null ? null : mn.target.lead, notes, CopyB.C); } catch (Throwable ignored) { }      // 0.155.0 SEGFIX
             Baseline.Options o = new Baseline.Options(); o.trends = false;
             for (Baseline.Metric m : new Baseline.Metric[] { Baseline.HR, Baseline.HRV, Baseline.QT, Baseline.NOISE, Baseline.R }) mn.bands.put(m.key, Baseline.band(hist, mn.target, m, o));
             mn.sum = ReadingSummary.build(mn.x, MeaningBridge.usual(hist, mn.target));
@@ -886,7 +888,8 @@ public final class EcgReport {
         if (s.sqiWhy != null) return esc(s.sqiWhy);      // 0.109.0 (X7b-4)
         if (Double.isNaN(s.qtMs)) return "the T wave end was not found on the averaged beat";
         StringBuilder w = new StringBuilder();
-        if (!Double.isNaN(s.qtHwMs) && s.qtHwMs > EcgSegments.MAX_HALF_WIDTH_MS) w.append(String.format(Locale.US, "the 95%% range is &plusmn;%.0f ms (it needs &plusmn;%.0f or less)", s.qtHwMs, EcgSegments.MAX_HALF_WIDTH_MS));
+        // was: if (!Double.isNaN(s.qtHwMs) && s.qtHwMs > EcgSegments.MAX_HALF_WIDTH_MS) w.append(String.format(Locale.US, "the 95%% range is &plusmn;%.0f ms (it needs &plusmn;%.0f or less)", s.qtHwMs, EcgSegments.MAX_HALF_WIDTH_MS));      // 0.155.0 SEGFIX (was)
+        if (!Double.isNaN(s.qtHwMs) && s.qtHwMs > EcgSegments.MAX_HALF_WIDTH_MS) w.append(String.format(Locale.US, "the 95%% range is &plusmn;%.0f ms (it needs &plusmn;%.0f or less; up to &plusmn;%.0f is enough only in an even, complete reading)", s.qtHwMs, EcgSegments.MAX_HALF_WIDTH_MS, EcgIntervals.QT_WIDE_MS));      // 0.155.0 SEGFIX
         if (!Double.isNaN(s.tToNoise) && s.tToNoise < EcgSegments.MIN_T_TO_NOISE) w.append(w.length() > 0 ? " and " : "").append(String.format(Locale.US, "the T wave is %.1f&times; the noise (it needs %.0f&times;)", s.tToNoise, EcgSegments.MIN_T_TO_NOISE));
         return w.length() > 0 ? w.toString() : "the T wave end was not found in enough of the resamples";
     }
@@ -978,8 +981,10 @@ public final class EcgReport {
             int a = Math.max(0, i - MISS_SIDE), b = Math.min(g.length, i + 1 + MISS_SIDE), k = 0;
             double[] nb = new double[b - a - 1];
             for (int j = a; j < b; j++) if (j != i) nb[k++] = g[j];
-            double q = g[i] / EcgR16Analyzer.medianOf(nb);
-            if (Math.abs(q - 2) <= MISS_TOL || Math.abs(q - 3) <= MISS_TOL) continue;
+            // was: double q = g[i] / EcgR16Analyzer.medianOf(nb);      // 0.155.0 BIGEMINY (was)
+            double md = EcgR16Analyzer.medianOf(nb), q = g[i] / md; int alike = 0; for (double v : nb) if (v / md >= 1.5) alike++;      // a missed beat stands alone; long gaps every second beat are early beats, and dropping them doubled the rate      // 0.155.0 BIGEMINY
+            // was: if (Math.abs(q - 2) <= MISS_TOL || Math.abs(q - 3) <= MISS_TOL) continue;      // 0.155.0 BIGEMINY (was)
+            if (alike <= 0.2 * nb.length && (Math.abs(q - 2) <= MISS_TOL || Math.abs(q - 3) <= MISS_TOL)) continue;      // 0.155.0 BIGEMINY
             sum += g[i]; n++;
         }
         return n >= 10 ? 60000.0 / (sum / n) : Double.NaN;
@@ -1014,6 +1019,7 @@ public final class EcgReport {
         }
         boolean irregular = r.afState == AfScreen.IRREGULAR || r.afState == AfScreen.AF_LIKE
                 || (r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.IRREGULAR);
+        final String word155 = rhythmTile(r)[0]; final boolean early155 = "Early beats".equals(word155); if (early155) irregular = false; else if ("Inconclusive".equals(word155) && !r.shapeBlocked) irregular = true;      // the words follow the tile      // 0.155.0 SAMEWORD
         boolean regular = !irregular && r.rhythm != null && r.rhythm.verdict == EcgRhythm.Verdict.REGULAR;
         // was: if (irregular) {      // 0.151.0 HRFIX (was)
         if (r.hrGuard != null && r.afKept151 == null) s.append(r.hrGuard);      // 0.151.0 HRFIX
@@ -1023,6 +1029,10 @@ public final class EcgReport {
                 s.append("The pattern can also be seen with atrial fibrillation; this research screen cannot tell the difference. ");
             }
             s.append("Speak to a doctor if it keeps happening or you feel unwell.");
+        // 0.155.0 SAMEWORD begin
+        } else if (early155) {
+            s.append("The beats were regular apart from some early beats, which are common. A short reading can miss a rhythm that comes and goes, so repeat it. Speak to a doctor if it keeps happening, if you feel the early beats often or if you feel unwell.");
+        // 0.155.0 SAMEWORD end
         } else if (regular) {
             s.append("The timing between your beats looked steady.");
         } else {
@@ -1179,9 +1189,20 @@ public final class EcgReport {
      *  (html, OnePage.from, DoctorPage.rhythmInput), so the report, the one-page PDF and the doctor page agree. Only on a heart reading of grade A-C (FIX ROUND F3, SMOKE148 issue 3). Never throws. */
     static void checkEarly148(EcgR16Analyzer.Result r, EcgR16Analyzer.Strip strip) {
         // was: try { if (r != null && strip != null && r.early148 == null && r.timing != null && r.notHeart == null && grade(r).letter != 'D') r.early148 = EarlyType.check(strip.mv, r.rrMs, r.rrTimeS, r.timing.early, r.usableSeconds); }      // 0.150.0 E1 (was)
-        try { if (r != null && strip != null && r.early148 == null && r.timing != null && r.notHeart == null && (grade(r).letter != 'D' || poorFromShapes150(r))) r.early148 = EarlyType.check(strip.mv, r.rrMs, r.rrTimeS, r.timing.early, r.usableSeconds); }      // 0.150.0 E1: also on a grade-D reading made D only by odd-shaped beats
+        // was: try { if (r != null && strip != null && r.early148 == null && r.timing != null && r.notHeart == null && (grade(r).letter != 'D' || poorFromShapes150(r))) r.early148 = EarlyType.check(strip.mv, r.rrMs, r.rrTimeS, r.timing.early, r.usableSeconds); }      // 0.150.0 E1: also on a grade-D reading made D only by odd-shaped beats      // 0.155.0 GUARDLATE (was)
+        try { if (r != null && strip != null && r.early148 == null && r.timing != null && r.notHeart == null && (grade(r).letter != 'D' || poorFromShapes150(r))) { r.early148 = early155(r, strip); HrGuards.again155(r, strip.startUnix); } }      // 0.150.0 E1: also on a grade-D reading made D only by odd-shaped beats      // 0.155.0 GUARDLATE
         catch (Throwable t) { r.early148 = null; }
     }
+    // 0.155.0 STRIPCLOCK begin
+    /** Seconds the strip starts before the analysed beats (the research switch "from 12.8 s" leaves the start out of the analysis, not out of the strip); 0 without the switch. */
+    static int stripOff155(EcgR16Analyzer.Result r, EcgR16Analyzer.Strip s) { return r.settleDroppedS > 0 && s != null && s.mv != null && r.secondStates.length > 0 ? Math.max(0, s.mv.length / 500 - r.secondStates.length) : 0; }
+    private static EarlyType.Result early155(EcgR16Analyzer.Result r, EcgR16Analyzer.Strip strip) {
+        int off = stripOff155(r, strip); double[] tS = r.rrTimeS; if (off > 0) { tS = tS.clone(); for (int i = 0; i < tS.length; i++) tS[i] += off; }
+        EarlyType.Result e = EarlyType.check(strip.mv, r.rrMs, tS, r.timing.early, r.usableSeconds);
+        if (off > 0 && e != null) for (EarlyType.Beat b : e.beats) b.tS -= off;      // back to the analyser's clock
+        return e;
+    }
+    // 0.155.0 STRIPCLOCK end
     /** The early-beat count shown (tile, one-page row): the analyser's count less the beats ruled out on the trace. */
     static int earlyCount148(EcgR16Analyzer.Result r) { return r.early148 == null ? r.early : r.early - r.early148.notEarly; }
     /** The Early beats tile caption: the checked types in a few words. */
@@ -1685,10 +1706,12 @@ public final class EcgReport {
         b.append(prow("S wave depth", f0(Math.abs(s.sUv)) + " &micro;V", "not checked"));
         b.append(prow("T wave", Double.isNaN(s.tAmpUv) ? no : String.format(Locale.US, "%s &micro;V (%s), %.0f%% of raw R", sgn(s.tAmpUv), s.tAmpUv >= 0 ? "upright" : "inverted", 100.0 * Math.abs(s.tOverR)),
                 "height not checked; peak time checked: typical error 8 ms. The share uses this reading's R as measured, not moved for the time of day: R rises through the day and T does not follow it, so the share is lower later in the day"));      // 0.122.0 (AUD-ECG 8)
-        b.append(prow("U wave", s.uPresent ? String.format(Locale.US, "seen, %.0f &micro;V, %.0f ms after the T wave ends", s.uAmpUv, s.uAfterTEndMs) : "not seen",
+        // was: b.append(prow("U wave", s.uPresent ? String.format(Locale.US, "seen, %.0f &micro;V, %.0f ms after the T wave ends", s.uAmpUv, s.uAfterTEndMs) : "not seen",      // 0.155.0 SEGFIX (was)
+        b.append(prow("U wave", s.uPresent ? String.format(Locale.US, "seen, %.0f &micro;V, %.0f ms after the T wave ends", s.uAmpUv, s.uAfterTEndMs) : EcgSegments.uWords(s),      // 0.155.0 SEGFIX
                 "found in about half of the cases a cardiologist marks one, 17 of 32 below 70 bpm; timing within 40 ms in 95% of those"));
         b.append("<p class=\"hint\"><b>QRS complex</b></p>");
-        b.append(prow("QRS duration", s.qrsOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qrsMs, s.qrsHwMs) : no, "checked against 104 annotated ECGs: typical error 8 ms"));
+        // was: b.append(prow("QRS duration", s.qrsOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qrsMs, s.qrsHwMs) : no, "checked against 104 annotated ECGs: typical error 8 ms"));      // 0.155.0 SEGFIX (was)
+        b.append(prow("QRS duration", s.qrsOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qrsMs, s.qrsHwMs) + LeadEstimate.tail(MetricMeaning.QRS, s.qrsMs, res.leadI155) : no, "checked against 104 annotated ECGs: typical error 8 ms" + (res.leadI155 ? ". " + LeadEstimate.WHY_QRS : "")));      // 0.155.0 SEGFIX
         b.append(prow("QRS start to R peak", f0(s.rPeakTimeMs) + " ms", "not checked"));
         b.append(prow("R / S ratio", Double.isNaN(s.rsRatio) ? "no clear S wave" : String.format(Locale.US, "%.1f", s.rsRatio), "not checked"));
         b.append(prow("QRS area (net)", f0(s.qrsAreaUvMs) + " &micro;V&middot;ms", "not checked"));
@@ -1705,9 +1728,11 @@ public final class EcgReport {
         b.append(prow("PR drift between blocks", Double.isNaN(s.pBlockLagSdMs) ? "n/a" : String.format(Locale.US, "&plusmn;%.1f ms", s.pBlockLagSdMs),
                 "spread of the P timing between 10-beat averages; includes measurement noise (median about 4 ms on our recordings)"));
         // was: b.append(prow("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) : no, "typical error 10 ms, but about one in four values is off by more than 20 ms. " + P_LEAD_TIP));      // 0.147.0 T2 (was)
-        b.append(prow("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) : no, "typical error 10 ms, but about one in four values is off by more than 20 ms " + PR_WRIST_NOTE + ". " + P_LEAD_TIP));      // 0.147.0 T2
+        // was: b.append(prow("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) : no, "typical error 10 ms, but about one in four values is off by more than 20 ms " + PR_WRIST_NOTE + ". " + P_LEAD_TIP));      // 0.147.0 T2      // 0.155.0 SEGFIX (was)
+        b.append(prow("PR interval", s.prOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.prMs, s.prHwMs) + LeadEstimate.tail(MetricMeaning.PR, s.prMs, res.leadI155) : no, "typical error 10 ms, but about one in four values is off by more than 20 ms " + (res.leadI155 ? PR_WRIST_NOTE + ". " + LeadEstimate.WHY_PR : "") + ". " + P_LEAD_TIP));      // 0.147.0 T2      // 0.155.0 SEGFIX
         // was: b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no, qtBasis));      // 0.147.0 T2 (was)
-        b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no, qtBasis + "; " + QT_WRIST_NOTE));      // 0.147.0 T2: the QT offset against a chest strap (audit S7)
+        // was: b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) : no, qtBasis + "; " + QT_WRIST_NOTE));      // 0.147.0 T2: the QT offset against a chest strap (audit S7)      // 0.155.0 SEGFIX (was)
+        b.append(prow("QT interval", s.qtOk ? String.format(Locale.US, "%.0f ms (&plusmn;%.0f)", s.qtMs, s.qtHwMs) + LeadEstimate.tail(MetricMeaning.QT, s.qtMs, res.leadI155) : no, qtBasis + (res.leadI155 ? ". " + LeadEstimate.WHY_QT : "") + "; " + QT_WRIST_NOTE));      // 0.147.0 T2: the QT offset against a chest strap (audit S7)      // 0.155.0 SEGFIX
         if (s.qtOk) {
             // was: b.append(prow("QTc Fridericia", f0(s.qtcFMs) + " ms (&plusmn;" + f0(s.qtcFHwMs) + ")", "the most reliable across heart rates in a study of 22,000 healthy people. In 51 healthy adults measured with this same code, lead I (what a wrist gives) has a median of 400 ms, middle half 390-412 ms"));      // 0.150.0 T (was)
             b.append(prow("QTc Fridericia", f0(s.qtcFMs) + " ms (&plusmn;" + f0(s.qtcFHwMs) + ")", "Fridericia corrects for heart rate better than Bazett (Luo 2004, 10,303 normal ECGs; Vandenberk 2016). In 51 healthy adults measured with this same code, lead I (what a wrist gives) has a median of 400 ms, middle half 390-412 ms"));      // 0.150.0 T: P3-10 (the same unsourced '22,000 healthy people' claim as OnePage's QTcF row, the same fix)
@@ -1720,18 +1745,22 @@ public final class EcgReport {
             b.append(prow("Tp-Te / QT", String.format(Locale.US, "%.2f", s.tpeOverQt), "median about 0.18 in a study of 1,485 healthy people (chest leads)"));
             b.append(prow("QT / RR", String.format(Locale.US, "%.2f", s.qtOverRr), "not checked"));
         } else {
-            b.append(prow("QTc (5 formulas), QTp, Tp-Te, Tp-Te/QT", no, "they need a QT that passes the &plusmn;10 ms range"));
+            // was: b.append(prow("QTc (5 formulas), QTp, Tp-Te, Tp-Te/QT", no, "they need a QT that passes the &plusmn;10 ms range"));      // 0.155.0 SEGFIX (was)
+            b.append(prow("QTc (5 formulas), QTp, Tp-Te, Tp-Te/QT", no, "they need a QT that passes its range check"));      // 0.155.0 SEGFIX
         }
         b.append("<p class=\"hint\"><b>Segments</b></p>");
         b.append(prow("PR segment", s.prOk ? f0(s.prSegMs) + " ms" : no, "not checked"));
         b.append(prow("ST at the J point / 60 ms / 80 ms (against the PR baseline)", String.format(Locale.US, "%s / %s / %s &micro;V", sgn(s.stJUv), sgn(s.st60Uv), sgn(s.st80Uv)),
                 "measurement only; between readings on the same person the 60 ms value varied with an SD of about 16 &micro;V"));
         b.append(prow("ST against the TP baseline", Double.isNaN(s.st60TpUv) ? "n/a" : String.format(Locale.US, "%s / %s &micro;V at 60 / 80 ms", sgn(s.st60TpUv), sgn(s.st80TpUv)),
-                "the standard reference is the TP segment (the PR segment when TP is not clear); on our recordings the two differed by about 9 &micro;V on average"));
+                // was: "the standard reference is the TP segment (the PR segment when TP is not clear); on our recordings the two differed by about 9 &micro;V on average"));      // 0.155.0 SEGFIX (was)
+                "the standard reference is the TP segment (the PR segment when TP is not clear); on your recordings the TP level usually sits a little above the PR level. Both levels here come from the beat with the strap's filter undone over the whole reading, so this is not exactly the row above minus the TP row"));      // 0.155.0 SEGFIX
         b.append(prow("ST slope and shape", String.format(Locale.US, "%+.2f &micro;V per ms (%s)", Math.abs(s.stSlopeUvPerMs) < 0.005 ? 0.0 : s.stSlopeUvPerMs, s.stShape), "slope between 20 and 80 ms after J; measurement only"));
         b.append(prow("ST area (J to J + 80 ms)", f0(s.stAreaUvMs) + " &micro;V&middot;ms", "not checked"));
-        b.append(prow("TP segment level (against the PR baseline)", Double.isNaN(s.tpLevelUv) ? "n/a (needs a longer pause between beats)" : sgn(s.tpLevelUv) + " &micro;V (flatness &plusmn;" + String.format(Locale.US, "%.1f", s.tpFlatSdUv) + ")",
-                "flattest 40 ms between the T or U wave and the next P wave; not checked"));
+        // was: b.append(prow("TP segment level (against the PR baseline)", Double.isNaN(s.tpLevelUv) ? "n/a (needs a longer pause between beats)" : sgn(s.tpLevelUv) + " &micro;V (flatness &plusmn;" + String.format(Locale.US, "%.1f", s.tpFlatSdUv) + ")",      // 0.155.0 SEGFIX (was)
+        b.append(prow("TP segment level (against the PR baseline)", Double.isNaN(s.tpLevelUv) ? "not measurable (no quiet stretch before the P wave)" : sgn(s.tpLevelUv) + " &micro;V (flatness &plusmn;" + String.format(Locale.US, "%.1f", s.tpFlatSdUv) + ")",      // 0.155.0 SEGFIX
+                // was: "flattest 40 ms between the T or U wave and the next P wave; not checked"));      // 0.155.0 SEGFIX (was)
+                "the 40 ms just before the P wave starts, after the T and U waves have ended; not checked"));      // 0.155.0 SEGFIX
         b.append(prow("TP segment duration", s.prOk && !Double.isNaN(s.tpDurMs) ? f0(s.tpDurMs) + " ms" : "n/a", "needs a clear P wave to find the next beat's start"));
         b.append("<p class=\"hint\"><b>Rate and variability</b></p>");
         // was: b.append(prow("Heart rate", String.format(Locale.US, "%.0f per minute", Double.isNaN(reportHr(res)) ? s.hrBpm : reportHr(res)),      // 0.109.0 (X7-10, X3 I5): = the headline      // 0.151.0 HRFIX (was)
@@ -1760,7 +1789,8 @@ public final class EcgReport {
         EcgSegments.Result s = q.seg;
         String no = "not reliable on this recording";
         StringBuilder b = new StringBuilder("<section class=\"card\"><h2>Every part of the heartbeat</h2><p class=\"hint\">");
-        b.append(s.beats).append(" clean beats averaged. A number is shown only when its 95% range is within &plusmn;10 ms.</p>");
+        // was: b.append(s.beats).append(" clean beats averaged. A number is shown only when its 95% range is within &plusmn;10 ms.</p>");      // 0.155.0 SEGFIX (was)
+        b.append(s.beats).append(" clean beats averaged. A number is shown only when its 95% range is within &plusmn;10 ms (QT: &plusmn;15 in an even, complete reading). A steadier beat counts for more in the heights, T, ST and QT.</p>");      // 0.155.0 SEGFIX
         b.append(beatPanel(s, res));      // 0.101.0: the clinical panel (mm grid, markers, amplitude / interval / mean-value tables) replaces the chart and the ten rows that followed
         // 0.7.0: every measured value, for anyone who wants the detail (times are in ms from the R peak; heights in microvolts above the PR-segment baseline)
         b.append("<details><summary>All measurements</summary>");
@@ -1801,6 +1831,7 @@ public final class EcgReport {
         StringBuilder b = new StringBuilder();
         double[] a = s.avg;
         if (a != null && a.length > 100) b.append(beatPanelChart(s));
+        final boolean lead1 = res == null || res.leadI155;      // 0.155.0 SEGFIX
         String no = "not reliable";
         // ---- amplitudes
         b.append("<table class=\"bt\"><tr><th>Heights, microvolts</th><th></th><th></th></tr>");
@@ -1817,11 +1848,14 @@ public final class EcgReport {
         // was: b.append(bt("RR", f0(s.rrMs), "79 of 79 within 6 ms of a chest strap"));      // 0.151.0 HRFIX (was)
         b.append(bt("RR", res != null && res.hrGuard != null ? "not shown" : f0(s.rrMs), "79 of 79 within 6 ms of a chest strap"));      // 0.151.0 HRFIX
         // was: b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms"));      // 0.147.0 T2 (was)
-        b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms " + PR_WRIST_NOTE));      // 0.147.0 T2
-        b.append(bt("QRS", s.qrsOk ? f0(s.qrsMs) + " &plusmn;" + f0(s.qrsHwMs) : no, "typical error 8 ms"));
+        // was: b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, "typical error 10 ms " + PR_WRIST_NOTE));      // 0.147.0 T2      // 0.155.0 SEGFIX (was)
+        b.append(bt("PR", s.prOk ? f0(s.prMs) + " &plusmn;" + f0(s.prHwMs) : no, (s.prOk ? LeadEstimate.brief(MetricMeaning.PR, s.prMs, lead1) : "") + "typical error 10 ms " + PR_WRIST_NOTE));      // 0.147.0 T2      // 0.155.0 SEGFIX
+        // was: b.append(bt("QRS", s.qrsOk ? f0(s.qrsMs) + " &plusmn;" + f0(s.qrsHwMs) : no, "typical error 8 ms"));      // 0.155.0 SEGFIX (was)
+        b.append(bt("QRS", s.qrsOk ? f0(s.qrsMs) + " &plusmn;" + f0(s.qrsHwMs) : no, (s.qrsOk ? LeadEstimate.brief(MetricMeaning.QRS, s.qrsMs, lead1) : "") + "typical error 8 ms"));      // 0.155.0 SEGFIX
         // was: b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "typical error 12 ms"));      // 0.147.0 T2 (was)
         // was: b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "typical error 12 ms; " + QT_WRIST_NOTE));      // 0.147.0 T2      // 0.149.0 Q (was)
-        b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "median error about 11 ms, about 1 in 10 readings more than 50 ms off; " + QT_WRIST_NOTE));      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)
+        // was: b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, "median error about 11 ms, about 1 in 10 readings more than 50 ms off; " + QT_WRIST_NOTE));      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)      // 0.155.0 SEGFIX (was)
+        b.append(bt("QT", s.qtOk ? f0(s.qtMs) + " &plusmn;" + f0(s.qtHwMs) : no, (s.qtOk ? LeadEstimate.brief(MetricMeaning.QT, s.qtMs, lead1) : "") + "median error about 11 ms, about 1 in 10 readings more than 50 ms off; " + QT_WRIST_NOTE));      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)      // 0.155.0 SEGFIX
         b.append(bt("QTc Fridericia", s.qtOk ? f0(s.qtcFMs) + " &plusmn;" + f0(s.qtcFHwMs) : no, "from QT and RR"));
         b.append(bt("QTc Bazett", s.qtOk ? f0(s.qtcBMs) : no, "over-corrects at fast rates"));
         if (s.qtOk) b.append(bt("T peak to T end", f0(s.tpeMs), "typical error 11 ms"));

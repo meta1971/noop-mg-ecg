@@ -423,7 +423,8 @@ final class ExportAll {
             out = pending(c, EcgExport.FOLDER, name);
             if (out == null) throw new IllegalStateException("android_below_10_or_no_entry");
             sp.edit().putString("pending_uri", out.toString()).apply();
-            Index ix = new Index(); StringBuilder copies = new StringBuilder(), noService = new StringBuilder();
+            // was: Index ix = new Index(); StringBuilder copies = new StringBuilder(), noService = new StringBuilder();      // 0.155.0 SINCEKEEP (was)
+            Index ix = new Index(); StringBuilder miss155 = new StringBuilder(); StringBuilder copies = new StringBuilder(), noService = new StringBuilder();      // 0.155.0 SINCEKEEP
             try (OutputStream os = c.getContentResolver().openOutputStream(out); ZipOutputStream z = new ZipOutputStream(os)) {
                 z.setLevel(Deflater.BEST_SPEED);      // once, before the first entry (audit M6)
                 sendSet(c, z, "A/", send, ix);
@@ -439,12 +440,15 @@ final class ExportAll {
                 }
                 java.util.TreeMap<String, Reply> fin; synchronized (REPLIES) { fin = new java.util.TreeMap<String, Reply>(REPLIES); }
                 for (Map.Entry<String, Reply> e : fin.entrySet()) {
-                    String l = e.getKey(); Reply r = e.getValue(); String st = afterWait(r.state, r.ackAtMs, reqMs);
+                    // was: String l = e.getKey(); Reply r = e.getValue(); String st = afterWait(r.state, r.ackAtMs, reqMs);      // 0.155.0 SINCEKEEP (was)
+                    String l = e.getKey(), got155 = ""; Reply r = e.getValue(); String st = afterWait(r.state, r.ackAtMs, reqMs);      // 0.155.0 SINCEKEEP
                     copies.append(l).append(": ").append(st).append(r.why.isEmpty() ? "" : " (" + r.why + ")").append(r.ver.isEmpty() ? "" : ", " + r.ver).append(r.newest > 0 ? ", newest strap record " + whenUtc(r.newest) : "");
                     if (READY.equals(st)) { copies.append(", ").append(r.name).append(", ").append(r.files).append(" files, ").append(r.bytes).append(" bytes, md5 ").append(r.md5).append(", ");
                         long fr = SafeKeep.free(c);
-                        copies.append(fits(fr, r.bytes) ? transfer(c, z, l, r, ix) : "left out: not enough free space for its " + (r.bytes >> 20) + " MB part");      // FIX-A (REVIEW RISK-8)
+                        // was: copies.append(fits(fr, r.bytes) ? transfer(c, z, l, r, ix) : "left out: not enough free space for its " + (r.bytes >> 20) + " MB part");      // FIX-A (REVIEW RISK-8)      // 0.155.0 SINCEKEEP (was)
+                        got155 = fits(fr, r.bytes) ? transfer(c, z, l, r, ix) : "left out: not enough free space for its " + (r.bytes >> 20) + " MB part"; copies.append(got155);      // FIX-A (REVIEW RISK-8)      // 0.155.0 SINCEKEEP
                         copies.append("; its part zip stays in copy ").append(l).append("'s ").append(partFolder(l)).append(" (copy ").append(l).append(" keeps it: nothing is removed)"); }      // FIX-A (REVIEW F3)
+                    if (!NOT_INSTALLED.equals(st) && !(READY.equals(st) && got155.endsWith("md5 checked"))) miss155.append(miss155.length() == 0 ? "" : ", ").append(l);      // 0.155.0 SINCEKEEP
                     if (FAILED.equals(st) && r.why.startsWith("no_service")) noService.append(noService.length() == 0 ? "" : " ").append("Copy ").append(l).append(": set MG Heart ").append(l).append(" > Battery > Unrestricted, then export again.");      // FIX-A (REVIEW RISK-5)
                     copies.append('\n');
                     LeadLink.log(c, "EXPORT_ALL_COPY part=" + l + " state=" + clean(st));
@@ -457,8 +461,10 @@ final class ExportAll {
             Uri done = out; out = null;      // FIX-A (REVIEW F1 / NIT-9): nothing after this point (nor the next run's stale-pending clean-up) may delete the published zip
             sp.edit().remove("pending_uri").commit();
             publish(c, done);
-            line = "Saved " + name + " in Download/" + EcgExport.FOLDER + ": " + ix.files + " files, " + (ix.bytes >> 10) + " KB before zipping." + (noService.length() == 0 ? "" : " " + noService);
-            sp.edit().putLong("last_ok_t1_s", t1).putString("last_name", name).putString("last_uri", done.toString()).putString("last_line", line).apply();
+            // was: line = "Saved " + name + " in Download/" + EcgExport.FOLDER + ": " + ix.files + " files, " + (ix.bytes >> 10) + " KB before zipping." + (noService.length() == 0 ? "" : " " + noService);      // 0.155.0 SINCEKEEP (was)
+            line = "Saved " + name + " in Download/" + EcgExport.FOLDER + ": " + ix.files + " files, " + (ix.bytes >> 10) + " KB before zipping." + (miss155.length() == 0 ? "" : " Copy " + miss155 + " is missing from it. The next 'Since last export' starts from the same time again, so nothing is lost.") + (noService.length() == 0 ? "" : " " + noService);      // 0.155.0 SINCEKEEP
+            // was: sp.edit().putLong("last_ok_t1_s", t1).putString("last_name", name).putString("last_uri", done.toString()).putString("last_line", line).apply();      // 0.155.0 SINCEKEEP (was)
+            if (miss155.length() == 0) sp.edit().putLong("last_ok_t1_s", t1).apply(); sp.edit().putString("last_name", name).putString("last_uri", done.toString()).putString("last_line", line).apply();      // 0.155.0 SINCEKEEP
             logApp(c, "EXPORT_ALL_DONE name=" + name + " files=" + ix.files);
         } catch (Throwable t) {
             dropPending(c, out); sp.edit().remove("pending_uri").apply();

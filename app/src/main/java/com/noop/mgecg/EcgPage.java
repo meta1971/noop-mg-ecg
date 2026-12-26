@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) a lying gel-pad run starts without the cuff question.
 // FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST) labRun(): the Scale lab's Wire check or Cell steps started from 'Runs to do' on this page's own scale-lab sheet.
 // FILE VERSION 0.151.0 (23 Dec 2026): (SAFELINE) one line under a result that gives no answer (the result card, the latest reading).
 // FILE VERSION 0.148.0 (21 Dec 2026): (C) the result card adds the cool-down hint (StrapWords.COOL_DOWN) after three failed tries in 15 minutes.
@@ -180,15 +181,38 @@ final class EcgPage {
         try {
             if (running) return;
             a.cancelAutoCountdown();      // 0.107.0 review fix: first, so a cancelled lead-run start puts its settings back BEFORE this run reads and forces live raw
-            simAutoBefore = pr.getBoolean("auto_stop", true); simRun = true;
-            int lrNow = pr.getInt("ecg_liveraw_mode", 1); simLiveRawBefore = lrNow != 1 ? lrNow : -1;
+            // was: simAutoBefore = pr.getBoolean("auto_stop", true); simRun = true;      // 0.155.0 LABUNDO (was)
+            if (simRun) simUndo155(false); else { simLeft155 = false; simLeftover155(); } simAutoBefore = pr.getBoolean("auto_stop", true); simRun = true; pr.edit().putBoolean("sim_auto_before", simAutoBefore).apply();      // 0.155.0 LABUNDO
+            // was: int lrNow = pr.getInt("ecg_liveraw_mode", 1); simLiveRawBefore = lrNow != 1 ? lrNow : -1;      // 0.155.0 LABUNDO (was)
+            int lrNow = pr.getInt("ecg_liveraw_mode", 1); simLiveRawBefore = lrNow != 1 ? lrNow : -1; if (simLiveRawBefore >= 0) pr.edit().putInt("sim_lr_before", simLiveRawBefore).apply();      // 0.155.0 LABUNDO
             if (lrNow != 1) { pr.edit().putInt("ecg_liveraw_mode", 1).apply(); a.toast("Live raw 500 Hz set to On at start for this run; it goes back afterwards."); }
             pr.edit().putBoolean("auto_stop", false).putString("run_id", "").apply();
             readyCancelled = true; readyLeft = 0;
-            if (start != null && start.getText().toString().startsWith("START")) start.performClick(); else { simRun = false; pr.edit().putBoolean("auto_stop", simAutoBefore).apply(); simLiveRawRestore(); if (sim != null) sim.active = false; a.toast("The reading could not start."); }
+            // was: if (start != null && start.getText().toString().startsWith("START")) start.performClick(); else { simRun = false; pr.edit().putBoolean("auto_stop", simAutoBefore).apply(); simLiveRawRestore(); if (sim != null) sim.active = false; a.toast("The reading could not start."); }      // 0.155.0 LABUNDO (was)
+            if (start != null && start.getText().toString().startsWith("START")) { start.performClick(); if (sim != null && sim.mode != BatteryRunner.MODE) h.postDelayed(simCheck155, 1500L); } else { simRun = false; pr.edit().putBoolean("auto_stop", simAutoBefore).remove("sim_auto_before").apply(); simLiveRawRestore(); if (sim != null) sim.active = false; a.toast("The reading could not start."); }      // 0.155.0 LABUNDO
         } catch (Throwable e) { fail("scale lab start", e); }
     }
-    private void simLiveRawRestore() { if (simLiveRawBefore >= 0) { pr.edit().putInt("ecg_liveraw_mode", simLiveRawBefore).apply(); simLiveRawBefore = -1; } }
+    // was: private void simLiveRawRestore() { if (simLiveRawBefore >= 0) { pr.edit().putInt("ecg_liveraw_mode", simLiveRawBefore).apply(); simLiveRawBefore = -1; } }      // 0.155.0 LABUNDO (was)
+    private void simLiveRawRestore() { if (simLiveRawBefore >= 0) { pr.edit().putInt("ecg_liveraw_mode", simLiveRawBefore).remove("sim_lr_before").apply(); simLiveRawBefore = -1; } }      // 0.155.0 LABUNDO
+    // 0.155.0 LABUNDO begin
+    /** A Lab start that never became a reading (strap not linked, the wait cancelled) is undone: before, the next reading of this copy was taken for the wire check and stopped at 25 s, and
+     *  Auto-stop stayed off. sheet false = a new Lab start follows at once: its sheet stays active. */
+    private void simUndo155(boolean sheet) { simRun = false; pr.edit().putBoolean("auto_stop", simAutoBefore).remove("sim_auto_before").apply(); simLiveRawRestore(); if (sheet && sim != null) sim.active = false; }
+    private final Runnable simCheck155 = new Runnable() { @Override public void run() {
+        try {
+            if (!simRun || running || start == null || start.getText().toString().startsWith("STOP")) return;
+            if (MainActivity.readingWaiting155()) { h.postDelayed(this, 1500L); return; }
+            simUndo155(true); a.toast("The run did not start: the strap is not linked, or the start was cancelled.");
+        } catch (Throwable e) { fail("scale lab check", e); }
+    } };
+    private boolean simLeft155;
+    /** The app was closed during a Lab run: its forced settings go back once, when no reading runs. */
+    private void simLeftover155() {
+        if (simLeft155 || simRun) return; simLeft155 = true;
+        if (pr.contains("sim_auto_before")) pr.edit().putBoolean("auto_stop", pr.getBoolean("sim_auto_before", true)).remove("sim_auto_before").apply();
+        if (pr.contains("sim_lr_before")) pr.edit().putInt("ecg_liveraw_mode", pr.getInt("sim_lr_before", 1)).remove("sim_lr_before").apply();
+    }
+    // 0.155.0 LABUNDO end
     // 0.146.0 GLUE begin
     /** 0.146.0 (reading-waits-for-catch): MainActivity's wait message on the cue pill; null takes it away again (only when it is still ours). Main thread. */
     static void showWait(String text) {
@@ -327,6 +351,7 @@ final class EcgPage {
     void build(FrameLayout container, LinearLayout col, View top, TextView status, TextView verdict, LinearLayout waveCard, LinearLayout stats, Button startBtn) {
         current = this;      // 0.146.0 GLUE
         start = startBtn; waveCardRef = waveCard; colRef = col;
+        if (!MainActivity.readingRunning() && !MainActivity.readingWaiting155()) simLeftover155();      // 0.155.0 LABUNDO
         // 0.45.0 (n): while a reading runs a tap on STOP does not stop at once: it starts a 3 s "Stopping, tap to cancel" bar (a thumb brushing the button while scrolling stopped the 22:00 reading on 5 Nov; the 1 s hold of 0.42.3 is gone). Timed, guided and auto stops click the button directly.
         start.setOnTouchListener(new View.OnTouchListener() { @Override public boolean onTouch(final View v, MotionEvent e) {
             if (!start.getText().toString().startsWith("STOP")) {      // 0.104.0: a tap on START asks for a cuff reading first when none was logged in the last 10 minutes; otherwise (and with the switch off) the tap is the plain click it always was. Timed and shared starts click the button directly and are never asked.
@@ -1132,7 +1157,8 @@ final class EcgPage {
                 LinearLayout mid = new LinearLayout(a); mid.setOrientation(LinearLayout.VERTICAL);
                 mid.addView(t(TriGo.runTitle(lrun), 15, INK, 400), new LinearLayout.LayoutParams(-2, -2));
                 needLine(mid, RunNeeds.of(lrun));      // 0.119.0
-                TextView pl = t(TriGo.runHow(lrun) + " Starts all copies together 30 s after the tap." + LeadCue.sheetLine(LeadRun.CONTACT_TIMED, LeadPull.AUTO, TriGo.STOP_S, LeadRun.capS(TriGo.STOP_S)), 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));      // 0.108.0: the run's length and the automatic pulls (LeadCue.sheetLine)
+                // was: TextView pl = t(TriGo.runHow(lrun) + " Starts all copies together 30 s after the tap." + LeadCue.sheetLine(LeadRun.CONTACT_TIMED, LeadPull.AUTO, TriGo.STOP_S, LeadRun.capS(TriGo.STOP_S)), 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));      // 0.108.0: the run's length and the automatic pulls (LeadCue.sheetLine)      // 0.155.0 CHEST3 (was)
+                TextView pl = t(TriGo.runHow(lrun) + " Starts all copies together 30 s after the tap." + LeadCue.sheetLine(LeadRun.CONTACT_TIMED, LeadPull.AUTO, LeadClip.stopS(lrun), LeadRun.capS(LeadClip.stopS(lrun))), 12, MUT, 400); pl.setLineSpacing(0, 1.2f); mid.addView(pl, lp(-2, -2, 3));      // 0.108.0: the run's length and the automatic pulls (LeadCue.sheetLine)      // 0.155.0 CHEST3
                 row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1f));
                 TextView go = pill("Start", BLUE, DARK); go.setPadding(dp(18), 0, dp(18), 0);
                 go.setOnClickListener(v -> { if (dd[0] != null) dd[0].dismiss(); leadStart(lrun); });
@@ -1165,6 +1191,8 @@ final class EcgPage {
 
     /** 0.98.0: a lead run from the Lab. L6 asks for the chest site first (V1 to V6); every run asks for a cuff reading first when there is none from the last 20 minutes. 0.119.0: L12 asks for the chest pair. */
     void leadStart(final String lrun) {
+        // was: if (LeadPads.chest(lrun)) { a.triGo(lrun); return; }      // wired up and lying down: no cuff question      // 0.154.0 PADS      // 0.155.0 RVFIX (was)
+        if (LeadPads.is(lrun)) { a.triGo(lrun); return; }      // wired up (and, after the wire check, lying down): no cuff question      // 0.154.0 PADS      // 0.155.0 RVFIX
         if ("LB".equals(lrun)) {      // 0.136.0: the Bridge, lying down: where B is taped (LBV1 .. LBV6); "LB" alone is never a run
             final String[] items = new String[TriGo.LB_RUNS.length];
             for (int i = 0; i < items.length; i++) items[i] = TriGo.lbWhere("V" + (i + 1));
@@ -1369,7 +1397,8 @@ final class EcgPage {
     void update(boolean isRunning, boolean live) {
         try {
             if (isRunning != running) onRunning(isRunning);
-            if (!isRunning) return;
+            // was: if (!isRunning) return;      // 0.155.0 LABUNDO (was)
+            if (!isRunning) { simLeftover155(); return; }      // 0.155.0 LABUNDO
             long now = System.currentTimeMillis(); long el = now - Live500.startMs;
             if (simRun && sim != null && sim.active) { try { if (sim.tick(el, startMs) && start != null && start.getText().toString().startsWith("STOP")) { stopReason = 2; start.performClick(); return; } } catch (Throwable e) { fail("scale lab tick", e); } }
             double[] b = LiveBands.rms(); lastBands = b;
@@ -1389,7 +1418,8 @@ final class EcgPage {
             String[] ct = coachText(coachKind); txt = "\u25cf  " + ct[0]; colr = coachColour(coachKind);
             final boolean resU = UxKit.research(a);
             { String[] cq = cueText(coachKind, Live500.CUE.showing(), resU, Live500.CUE.decidedMedian); if (cq != null) { txt = "\u25cf  " + cq[0]; colr = ROSE; } }      // 0.144.0 EARLYCUE: the early cue over NOISY or calmer hints
-            { String[] c7 = cue147(coachKind, resU); if (c7 != null) { txt = "\u25cf  " + c7[0]; colr = cueColour147(c7); } }      // 0.147.0 C2: ONE start cue (no contact / likely fail / unreadable) over the early cue's words
+            // was: { String[] c7 = cue147(coachKind, resU); if (c7 != null) { txt = "\u25cf  " + c7[0]; colr = cueColour147(c7); } }      // 0.147.0 C2: ONE start cue (no contact / likely fail / unreadable) over the early cue's words      // 0.155.0 PADWORDS (was)
+            { String[] c7 = LeadPads.is(LeadRun.runNow()) ? null : cue147(coachKind, resU); if (c7 != null) { txt = "\u25cf  " + c7[0]; colr = cueColour147(c7); } }      // 0.147.0 C2: ONE start cue (no contact / likely fail / unreadable) over the early cue's words      // 0.155.0 PADWORDS
             int pg = Live500.lastProgress, cd = Live500.lastCode; String strap = "";
             // was: if (cd != 0 && pg == 100) strap = resU ? "Strap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask) : Labels.strapCheck(cd, Live500.lastAvgHr, Live500.lastMask);      // 0.144.0 HRTEXT (was)
             if (cd != 0 && pg == 100) strap = resU ? "Strap's own check (research): " + StrapVerdict.describe(cd, Live500.lastAvgHr, Live500.lastMask, Labels.ecgHr(Live500.medianRrS())) : Labels.strapCheck(cd, Live500.lastAvgHr, Live500.lastMask, Labels.ecgHr(Live500.medianRrS()));      // 0.144.0 HRTEXT: the ECG's heart rate beside the strap's byte
@@ -1558,6 +1588,15 @@ final class EcgPage {
         }
     }
 
+    // 0.155.0 CONTACTOHM begin
+    /** The rough contact line under the live hint, looked at every 5 seconds while there is contact; nothing for a good contact. True when it changed. It never stops or delays a reading. */
+    private String live2Co155 = ""; private long live2CoMs155 = 0L;
+    private boolean contact155(long now, boolean show) {
+        if (show && Math.abs(now - live2CoMs155) < 5000L) return false;
+        live2CoMs155 = now; double[] z = Live500.recentIQ155(); int k = show ? ContactOhm.kind(z[0], z[1], BaselineStore.appCopy()) : ContactOhm.UNKNOWN;
+        String s = k == ContactOhm.ABOUT || k == ContactOhm.DRY || k == ContactOhm.WEAK ? ContactOhm.line(z, BaselineStore.appCopy()) : ""; boolean ch = !s.equals(live2Co155); live2Co155 = s; return ch;
+    }
+    // 0.155.0 CONTACTOHM end
     private void live2Update(long el, boolean live, double n825, double nz, double rrS) {
         if (live2 == null || live2.getVisibility() != View.VISIBLE) return;
         long now = System.currentTimeMillis();
@@ -1580,16 +1619,19 @@ final class EcgPage {
         setStat(live2Hrv, LiveScreenLogic.hrv(Live500.hrvMs, Live500.hrvVal), "ms");
         int kind = coachKind;      // 0.117.0 (F6): the coach's hint (stepped once a second in update()), in place of LiveScreenLogic.tip
         String[] cq = cueText(kind, Live500.CUE.showing(), UxKit.research(a), Live500.CUE.decidedMedian); if (cq != null) kind = CUE_KIND;      // 0.144.0 EARLYCUE: the cue takes the card (a key of its own, so the card is redrawn when it comes and goes; coachColour gives rose, the icon '!')
-        { String[] c7 = cue147(coachKind, UxKit.research(a)); if (c7 != null) { cq = new String[] { c7[0], c7[1] }; kind = Integer.parseInt(c7[2]); } }      // 0.147.0 C2: the one start cue takes the card (its own key per cue)
+        // was: { String[] c7 = cue147(coachKind, UxKit.research(a)); if (c7 != null) { cq = new String[] { c7[0], c7[1] }; kind = Integer.parseInt(c7[2]); } }      // 0.147.0 C2: the one start cue takes the card (its own key per cue)      // 0.155.0 PADWORDS (was)
+        { String[] c7 = LeadPads.is(LeadRun.runNow()) ? null : cue147(coachKind, UxKit.research(a)); if (c7 != null) { cq = new String[] { c7[0], c7[1] }; kind = Integer.parseInt(c7[2]); } }      // 0.147.0 C2: the one start cue takes the card (its own key per cue)      // 0.155.0 PADWORDS
         if (live2Restart != null) { boolean rs = restartShown147(running, guide.active(), LeadRun.active(), Live500.CONTACT.restartState(), coachKind); int vis = rs ? View.VISIBLE : View.GONE; if (live2Restart.getVisibility() != vis) live2Restart.setVisibility(vis); }      // 0.147.0 C2: Restart only while the reading will probably fail with no contact, never in a guided or lead run (review BUG-3)
-        if (kind != live2TipKind) {
+        // was: if (kind != live2TipKind) {      // 0.155.0 CONTACTOHM (was)
+        boolean new155 = contact155(now, cq == null && contact); if (kind != live2TipKind || new155) {      // 0.155.0 CONTACTOHM
             live2TipKind = kind;
             // was: int c = coachColour(kind);      // 0.147.0 B1 (was)
             int c = kind == (int) LiveCue.KEY_GUIDED ? BLUE : coachColour(kind);      // 0.147.0 B1 (review NIT 2): a guided phase cue is not a warning
             live2TipIcon.setText(kind == CoachRules.GOOD || kind == CoachRules.ENOUGH ? "✓" : kind == CoachRules.SETTLING || kind == CoachRules.NONE ? "…" : "!"); live2TipIcon.setTextColor(c);
             GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor((c & 0x00FFFFFF) | 0x1A000000); g.setStroke(Math.max(1, dp(1)), (c & 0x00FFFFFF) | 0x66000000); live2TipIcon.setBackground(g);
             // was: String[] ct = coachText(kind); live2TipT.setText(ct[0]); live2TipB.setText(ct[1]); live2TipB.setVisibility(ct[1].isEmpty() ? View.GONE : View.VISIBLE);      // 0.144.0 EARLYCUE (was)
-            String[] ct = cq != null ? cq : coachText(kind); live2TipT.setText(ct[0]); live2TipB.setText(ct[1]); live2TipB.setVisibility(ct[1].isEmpty() ? View.GONE : View.VISIBLE);      // 0.144.0 EARLYCUE
+            // was: String[] ct = cq != null ? cq : coachText(kind); live2TipT.setText(ct[0]); live2TipB.setText(ct[1]); live2TipB.setVisibility(ct[1].isEmpty() ? View.GONE : View.VISIBLE);      // 0.144.0 EARLYCUE      // 0.155.0 CONTACTOHM (was)
+            String[] ct = cq != null ? cq : coachText(kind); if (cq == null && !live2Co155.isEmpty()) ct = new String[] { ct[0], ct[1].isEmpty() ? live2Co155 : ct[1] + "\n" + live2Co155 }; live2TipT.setText(ct[0]); live2TipB.setText(ct[1]); live2TipB.setVisibility(ct[1].isEmpty() ? View.GONE : View.VISIBLE);      // 0.144.0 EARLYCUE      // 0.155.0 CONTACTOHM
         }
         if (now - live2LinkMs > 2000L) {
             live2LinkMs = now;
@@ -1818,7 +1860,9 @@ final class EcgPage {
     private void finishReading() {
         long endMs = System.currentTimeMillis(); final long startSec = startMs / 1000L; File d = dir();
         double dur = (endMs - startMs) / 1000.0; lastDur = dur;
-        final boolean cuffAsk = !simRun && !cuffRecv;      // 0.104.0: read before simRun is cleared below
+        // was: final boolean cuffAsk = !simRun && !cuffRecv;      // 0.104.0: read before simRun is cleared below      // 0.154.0 PADS (was)
+        // was: final boolean cuffAsk = !simRun && !cuffRecv && !LeadPads.chest(LeadRun.runNow());      // 0.104.0: read before simRun is cleared below      // 0.154.0 PADS      // 0.155.0 RVFIX (was)
+        final boolean cuffAsk = !simRun && !cuffRecv && !LeadPads.is(LeadRun.runNow());      // 0.104.0: read before simRun is cleared below      // 0.154.0 PADS      // 0.155.0 RVFIX
         // FIRST: the one-button pull. Own guard, before anything that could throw (the 20:30 reading of 6 Nov never got its refresh notes).
         try { SendFlow.begin(a.getApplicationContext(), d, startSec, endMs, (long) dur, new Runnable() { @Override public void run() { pullSoon(); } }, new Runnable() { @Override public void run() { a.toast("Report updated with the strap's own beat counts."); } }); }
         catch (Throwable e) { fail("send prepare", e); }
@@ -1885,6 +1929,7 @@ final class EcgPage {
             if ((vc == 2 || vc == 0) && StrapWords.coolDownNow(a, startSec, true)) t.append(t.length() > 0 ? "\n" : "").append(StrapWords.COOL_DOWN);      // 0.148.0 C: W11 cool-down after three failed tries in 15 min (from the saved history, read only)
             { String nc = SafeWords151.underStrap(vc); if (!nc.isEmpty()) t.append(t.length() > 0 ? "\n" : "").append(nc); }      // 0.151.0 SAFELINE
             if (Live500.WEAK_CONTACT_LINE && Live500.contactWeak()) { int[] wc = Live500.weakContact(); t.append(t.length() > 0 ? "\n" : "").append(String.format(Locale.UK, "Contact weak in %d of %d s: press the fingertip flat on the sensor and keep it still (the strap's own quality drops in half of such seconds).", wc[1], wc[0])); }      // 0.109.0 (X7-11, X12 I6)
+            { String co = Labels.poorContact(Live500.offSec, (int) Math.round(dur)) != null ? "" : ContactOhm.line(Live500.medianIQ(), BaselineStore.appCopy()); if (!co.isEmpty()) t.append(t.length() > 0 ? "\n" : "").append(co); }      // 0.155.0 CONTACTOHM
             String line1 = t.toString();
             stTitle.setText(verdict); stTitle.setTextColor(INK); stSub.setText(line1); stSub.setVisibility(line1.isEmpty() ? View.GONE : View.VISIBLE);
             boolean haveNoise = !Double.isNaN(b[1]);
@@ -1909,7 +1954,8 @@ final class EcgPage {
         } catch (Throwable e) { fail("result", e); }
         try { startResearchNotes(startSec, d, dur); } catch (Throwable e) { fail("research notes", e); }      // 0.51.0: items 2, 3, 5 of the build brief (notes only)
         if (simRun) {
-            simRun = false; pr.edit().putBoolean("auto_stop", simAutoBefore).apply(); simLiveRawRestore();
+            // was: simRun = false; pr.edit().putBoolean("auto_stop", simAutoBefore).apply(); simLiveRawRestore();      // 0.155.0 LABUNDO (was)
+            simRun = false; pr.edit().putBoolean("auto_stop", simAutoBefore).remove("sim_auto_before").apply(); simLiveRawRestore();      // 0.155.0 LABUNDO
             try { if (cuePill != null) cuePill.setVisibility(View.GONE); if (sim != null) sim.finished(startSec, d); } catch (Throwable e) { fail("scale lab end", e); }
         }
         if (guidedThisRun && "G".equals(pref("run_id", ""))) { try { standResult(startSec, d); } catch (Throwable e) { fail("stand test", e); } }      // 0.54.0 idea 4

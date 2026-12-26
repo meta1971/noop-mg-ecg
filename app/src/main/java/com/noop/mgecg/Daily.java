@@ -108,7 +108,8 @@ final class Daily {
         StringBuilder s = new StringBuilder();
         if (Double.isNaN(d.recovery)) s.append("Recovery shows after ").append(TodayModel.recoveryNeeds()).append(" nights (").append(d.baselineNights).append(" so far). ");
         else s.append("Recovery ").append(Math.round(d.recovery)).append("%. ");
-        s.append("Slept ").append(HealthModel.hm(n.tstH)).append(" (goal ").append(Math.round(goalH)).append(" h).");
+        // was: s.append("Slept ").append(HealthModel.hm(n.tstH)).append(" (goal ").append(Math.round(goalH)).append(" h).");      // 0.155.0 GOALHALF (was)
+        s.append("Slept ").append(HealthModel.hm(n.tstH)).append(" (goal ").append(String.format(Locale.UK, goalH == Math.rint(goalH) ? "%.0f" : "%.1f", goalH)).append(" h).");      // 0.155.0 GOALHALF
         if (n.partial) s.append(' ').append(SleepNight.partialNote(n));                    // 0.122.0 (F5)
         if (!Double.isNaN(n.hrLow5)) s.append(" Lowest five-minute heart rate ").append(Math.round(n.hrLow5)).append(".");
         if (!Double.isNaN(n.rmssd) && n.rmssd > 0) s.append(" HRV ").append(Math.round(n.rmssd)).append(" ms (optical).");

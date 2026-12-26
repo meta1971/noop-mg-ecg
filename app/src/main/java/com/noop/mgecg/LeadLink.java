@@ -141,13 +141,15 @@ final class LeadLink {
     private static final java.util.Map<String, long[]> CONTACT = new java.util.HashMap<>();      // letter -> { tri_at, contact_s, received ms }
     /** One copy's automatic Full pull of one shared start. */
     static final class Pull { String letter = "", name = "", why = ""; long triAt, bytes, rxMs; boolean ok; }
-    private static final java.util.Map<String, Pull> PULLS = new java.util.HashMap<>();
+    // was: private static final java.util.Map<String, Pull> PULLS = new java.util.HashMap<>();      // 0.155.0 PULLKEEP (was)
+    private static final java.util.Map<String, Pull> PULLS = new java.util.LinkedHashMap<String, Pull>() { @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Pull> x) { return size() > 96; } };      // 0.155.0 PULLKEEP
 
     /** The newest contact seconds another copy sent for this shared start; -1 = none (an older copy, or none yet). */
     static int contactS(String letter, long triAt) { synchronized (PEERS) { long[] v = CONTACT.get(letter); return v != null && triAt > 0L && v[0] == triAt ? (int) v[1] : -1; } }
 
     /** The Full pull another copy reported for this shared start, or null. */
-    static Pull pulled(String letter, long triAt) { synchronized (PEERS) { Pull p = PULLS.get(letter); return p != null && triAt > 0L && p.triAt == triAt ? p : null; } }
+    // was: static Pull pulled(String letter, long triAt) { synchronized (PEERS) { Pull p = PULLS.get(letter); return p != null && triAt > 0L && p.triAt == triAt ? p : null; } }      // 0.155.0 PULLKEEP (was)
+    static Pull pulled(String letter, long triAt) { synchronized (PEERS) { Pull p = PULLS.get(letter + "|" + triAt); return p != null && triAt > 0L && p.triAt == triAt ? p : null; } }      // 0.155.0 PULLKEEP
 
     /** A copy of a run tells the home copy its automatic Full pull is saved (ok, the zip's file name and size) or failed (why). Same action, permission and receiver as the status. Never throws. */
     static void sendPulled(Context c, String homePkg, String run, long triAt, boolean ok, String name, long bytes, String why) {
@@ -170,7 +172,8 @@ final class LeadLink {
             log(c, "LEAD_PULL_RX_REFUSED from=" + l + " ok=" + (ok ? 1 : 0) + " name=" + name + " tri_at=" + at); return;
         }
         Pull p = new Pull(); p.letter = l; p.triAt = at; p.ok = ok; p.name = ok ? name : ""; p.bytes = in.getLongExtra(X_PULL_BYTES, 0L); p.why = why == null ? "" : why.replace(' ', '_'); p.rxMs = System.currentTimeMillis();
-        synchronized (PEERS) { PULLS.put(l, p); }
+        // was: synchronized (PEERS) { PULLS.put(l, p); }      // 0.155.0 PULLKEEP (was)
+        synchronized (PEERS) { PULLS.put(l + "|" + p.triAt, p); }      // 0.155.0 PULLKEEP
         log(c, "LEAD_PULL_RX from=" + l + " ok=" + (ok ? 1 : 0) + " name=" + (ok ? name : "-") + " bytes=" + p.bytes + " run=" + (run.isEmpty() ? "-" : run) + " tri_at=" + at + (ok ? "" : " why=" + p.why));
     }
 

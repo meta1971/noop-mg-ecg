@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) the gel-pad session row and its chips, the picture of the pads, the words before a run with no hands. The fingertip procedure's row is hidden here.
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -79,15 +80,24 @@ final class LeadPage {
         ch.setBackground(round(a, HealthViews.alpha(LeadDraw.colour(l), 0.08f), radius, HealthViews.alpha(LeadDraw.colour(l), 0.40f))); ch.setPadding(dp(a, 8), dp(a, 8), dp(a, 6), dp(a, 9));
         LinearLayout r1 = hrow(a);
         r1.addView(badge(a, l, badgeDp + 2), new LinearLayout.LayoutParams(dp(a, badgeDp), dp(a, badgeDp)));
-        TextView w = t(a, "…", wordSp, INK, 600); w.setSingleLine(true); w.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        // was: TextView w = t(a, "…", wordSp, INK, 600); w.setSingleLine(true); w.setEllipsize(android.text.TextUtils.TruncateAt.END);      // 0.155.0 SCREENS (was)
+        TextView w = t(a, "…", wordSp, INK, 600); w.setMaxLines(2); w.setEllipsize(android.text.TextUtils.TruncateAt.END); w.addOnLayoutChangeListener(new View.OnLayoutChangeListener() { @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) { if (r - l != or - ol) v.post(new Runnable() { @Override public void run() { fitWord((TextView) v, ((TextView) v).getText().toString()); } }); } });      // 0.155.0 SCREENS
         LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(0, -2, 1f); wl.leftMargin = dp(a, 6); r1.addView(w, wl);
         ch.addView(r1, new LinearLayout.LayoutParams(-1, -2));
-        TextView d = t(a, "", 10.5f, MUT, 400); d.setSingleLine(true); d.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        // was: TextView d = t(a, "", 10.5f, MUT, 400); d.setSingleLine(true); d.setEllipsize(android.text.TextUtils.TruncateAt.END);      // 0.155.0 SCREENS (was)
+        TextView d = t(a, "", 10.5f, MUT, 400); d.setMaxLines(4); d.setEllipsize(android.text.TextUtils.TruncateAt.END);      // 0.155.0 SCREENS
         ch.addView(d, lp(a, -1, -2, 5));
         out[0] = w; out[1] = d;
         return ch;
     }
     static boolean voiceOn(Context c) { try { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(K_VOICE, true); } catch (Throwable e) { return true; } }
+    // 0.155.0 SCREENS begin
+    /** A state word in a copy's box: two lines when needed, and small enough that its longest word is not broken. */
+    static void fitWord(TextView w, String s) {
+        float base = w.getTag() instanceof Float ? (Float) w.getTag() : w.getTextSize(), most = 0; w.setTag(base); android.graphics.Paint p = new android.graphics.Paint(w.getPaint()); p.setTextSize(base); for (String x : s.split(" ")) most = Math.max(most, p.measureText(x));
+        int room = w.getWidth(); float z = room <= 0 || most <= room ? base : Math.max(base * 0.62f, base * (room - 1) / most); if (Math.abs(z - w.getTextSize()) > 0.5f) w.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, z); w.setText(s);
+    }
+    // 0.155.0 SCREENS end
     private static String me(Context c) { return LeadLink.letter(c); }
 
     // ------------------------------------------------------------------ what the card and the page show, gathered on a worker thread
@@ -122,6 +132,7 @@ final class LeadPage {
                     s.dirSig = sig;
                     s.pick = LeadNext.pick(s.sums, now, tz); s.set = LeadNext.set(s.sums, now, tz);
                     RunsAskStore.load(app);      // 0.151.1 ASK
+                    if (s.sumsMs == now) try { LeadPadsPage.read(app); } catch (Throwable ignored) { }      // 0.154.0 PADS
                 }
                 s.ms = now; snap = s;
             } catch (Throwable ignored) { } finally { gathering = false; }
@@ -165,7 +176,8 @@ final class LeadPage {
                 for (int i = 0; i < 3; i++) {
                     String l = TriGo.LETTERS[i];
                     TextView[] o = new TextView[2]; LinearLayout ch = copyBox(a, l, 14, 22, 12.5f, o); w[i] = o[0]; dt[i] = o[1];
-                    LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) cl.leftMargin = dp(a, 6); band.addView(ch, cl);
+                    // was: LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) cl.leftMargin = dp(a, 6); band.addView(ch, cl);      // 0.155.0 SCREENS (was)
+                    LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -1, 1f); if (i > 0) cl.leftMargin = dp(a, 6); band.addView(ch, cl);      // 0.155.0 SCREENS
                 }
                 c.addView(band, lp(a, -1, -2, 12));
                 // was: c.addView(caps(a, "MOST USEFUL NEXT", MUT), lp(a, -2, -2, 14));      // 0.151.1 ASK (was)
@@ -209,7 +221,8 @@ final class LeadPage {
                     c.setVisibility(show ? View.VISIBLE : View.GONE);
                     if (!show) return;
                     if (isA) {
-                        for (int i = 0; i < 3; i++) { String[] r = readyOf(a, TriGo.LETTERS[i]); w[i].setText(r[0]); w[i].setTextColor("1".equals(r[2]) ? INK : GOLD); dt[i].setText(r[1]); }
+                        // was: for (int i = 0; i < 3; i++) { String[] r = readyOf(a, TriGo.LETTERS[i]); w[i].setText(r[0]); w[i].setTextColor("1".equals(r[2]) ? INK : GOLD); dt[i].setText(r[1]); }      // 0.155.0 SCREENS (was)
+                        for (int i = 0; i < 3; i++) { String[] r = readyOf(a, TriGo.LETTERS[i]); fitWord(w[i], r[0]); w[i].setTextColor("1".equals(r[2]) ? INK : GOLD); dt[i].setText(r[1]); }      // 0.155.0 SCREENS
                         String ln = s.pick == null || s.pick.code.isEmpty() ? "" : LeadNext.shortCode(s.pick.code) + "  ·  " + LeadNext.title(s.pick.code);
                         String sn = setNext();
                         if (!sn.isEmpty()) { next.setText("Your set: " + LeadNext.shortCode(sn) + "  ·  " + LeadNext.title(sn)); why.setText(setLeftText() + ". Tap to see where the straps go."); }
@@ -270,7 +283,8 @@ final class LeadPage {
             if (s == PostureCheck.MOVING) return "";
             if (s == PostureCheck.TILT && w.isEmpty()) w = RunsToDo.tiltDone(PostureCheck.siteOf(f.run, l), pp[1]);
         }
-        return RunsToDo.recordedWell(st, cs, TriGo.STOP_S) ? w : "";
+        // was: return RunsToDo.recordedWell(st, cs, TriGo.STOP_S) ? w : "";      // 0.155.0 CHEST3 (was)
+        return RunsToDo.recordedWell(st, cs, LeadClip.is(f.run) ? LeadRun.armedStopS() : TriGo.STOP_S) ? w : "";      // 0.155.0 CHEST3
     }
     // 0.151.0 TILTWORD end
     static String lastFailRun = "", lastFail = "";      // the newest run whose posture check failed, and why (the page offers it again)
@@ -288,7 +302,8 @@ final class LeadPage {
     private static void schedule(long ms) { h().removeCallbacks(TICK); ticking = true; h().postDelayed(TICK, ms); }
 
     private static boolean matches(String code, String run) { return run != null && (run.equals(code) || ("L6".equals(code) && "L6".equals(TriGo.base(run)))); }
-    private static String spoken(String code) { return !TriGo.pair(code).isEmpty() ? "L12, " + TriGo.pairText(code).replace(" + ", " and ") : !TriGo.lbSite(code).isEmpty() ? "L B, chest " + TriGo.lbSite(code) : TriGo.base(code); }      // 0.136.0: LB
+    // was: private static String spoken(String code) { return !TriGo.pair(code).isEmpty() ? "L12, " + TriGo.pairText(code).replace(" + ", " and ") : !TriGo.lbSite(code).isEmpty() ? "L B, chest " + TriGo.lbSite(code) : TriGo.base(code); }      // 0.136.0: LB      // 0.154.0 PADS (was)
+    private static String spoken(String code) { return LeadPads.is(code) ? LeadPads.title(code) : !TriGo.pair(code).isEmpty() ? "L12, " + TriGo.pairText(code).replace(" + ", " and ") : !TriGo.lbSite(code).isEmpty() ? "L B, chest " + TriGo.lbSite(code) : TriGo.base(code); }      // 0.136.0: LB      // 0.154.0 PADS
 
     private static void say(Flight f, String s, boolean flush) {
         try { EcgPage p = f.p.get(); NewLookActivity a = f.a.get(); if (p == null || a == null || s == null || s.isEmpty() || !voiceOn(a)) return; p.speak(s, flush); } catch (Throwable ignored) { }
@@ -307,7 +322,9 @@ final class LeadPage {
                     if (at > 0L && at >= f.tapMs && matches(f.code, r)) {
                         f.triAt = at; f.run = r; f.phase = ARMED; f.letters = TriGo.straps(r); f.observe = !TriGo.uses(r, me(a));
                         if (!f.procStep.isEmpty()) LeadEveningPage.armed(a, f.procStep, at);      // review L (low L1): the procedure's R2 / R4 time = this armed shared start
-                        say(f, "Run " + spoken(r) + ". Hands on the clasps. Starting in " + Math.max(1L, (at - now + 999L) / 1000L) + " seconds.", true);
+                        // was: say(f, "Run " + spoken(r) + ". Hands on the clasps. Starting in " + Math.max(1L, (at - now + 999L) / 1000L) + " seconds.", true);      // 0.154.0 PADS (was)
+                        // was: say(f, "Run " + spoken(r) + (LeadPads.chest(r) ? ". Hands relaxed, lie still. Starting in " : ". Hands on the clasps. Starting in ") + Math.max(1L, (at - now + 999L) / 1000L) + " seconds.", true);      // 0.154.0 PADS      // 0.155.0 CHEST3 (was)
+                        say(f, "Run " + spoken(r) + (LeadPads.handsOff(r) ? ". Hands relaxed, lie still. Starting in " : ". Hands on the clasps. Starting in ") + Math.max(1L, (at - now + 999L) / 1000L) + " seconds.", true);      // 0.154.0 PADS      // 0.155.0 CHEST3
                     } else if (now - f.tapMs > 600000L) { fl = null; f = null; }
                 }
                 if (f != null && f.phase == ARMED) {
@@ -323,7 +340,9 @@ final class LeadPage {
                     for (int i = 0; i < n; i++) {
                         String l = String.valueOf(f.letters.charAt(i));
                         LeadLive.In in = inOf(a, f, l, now);
-                        LeadLive.Row r = LeadLive.step(f.rows.get(l), in, l, TriGo.role(f.run, l), now, f.triAt, TriGo.STOP_S);
+                        // was: LeadLive.Row r = LeadLive.step(f.rows.get(l), in, l, TriGo.role(f.run, l), now, f.triAt, TriGo.STOP_S);      // 0.155.0 CHEST3 (was)
+                        LeadLive.Row r = LeadLive.step(f.rows.get(l), in, l, TriGo.role(f.run, l), now, f.triAt, LeadClip.stopS(f.run));      // 0.155.0 CHEST3
+                        if (l.equals(me(a)) && !f.observe && !f.sawOwn && !LeadRun.active() && a.leadTriAt() != f.triAt && now > f.triAt + 8000L) { r.state = LeadLive.DROPPED; r.text = "did not start: strap " + l + " was not linked"; }      // 0.155.0 OWNDROP
                         f.rows.put(l, r); st[i] = r.state; cs[i] = r.contactS;
                         double[] pp = LeadLive.postureOf(in); f.post.put(l, pp);
                         String site = PostureCheck.siteOf(f.run, l); ps[i] = site.isEmpty() ? -2 : (int) pp[0]; ph[i] = PostureCheck.msgFor(l, site, ps[i], pp[1], pp[2]);
@@ -332,9 +351,11 @@ final class LeadPage {
                         if (r.state != LeadLive.DONE && r.state != LeadLive.DROPPED && r.state != LeadLive.OFF) allEnd = false;
                     }
                     if (f.phase == RUN) {
-                        for (String s : f.voice.run(f.letters, st, cs)) say(f, s, false);
+                        // was: for (String s : f.voice.run(f.letters, st, cs)) say(f, s, false);      // 0.155.0 CHEST3 (was)
+                        if (!LeadClip.is(f.run)) for (String s : f.voice.run(f.letters, st, cs)) say(f, s, false);      // 0.155.0 CHEST3
                         for (String s : f.voice.posture(f.letters, ps, ph)) say(f, s, false);
-                        boolean late = now > f.triAt + LeadRun.capS(TriGo.STOP_S) * 1000L + 90000L;
+                        // was: boolean late = now > f.triAt + LeadRun.capS(TriGo.STOP_S) * 1000L + 90000L;      // 0.155.0 CHEST3 (was)
+                        boolean late = now > f.triAt + LeadRun.capS(LeadClip.stopS(f.run)) * 1000L + 90000L;      // 0.155.0 CHEST3
                         if (allEnd || late) { f.phase = DONE; f.doneMs = now; runEnded(f); }
                     } else if (!f.placeSaid && now - f.doneMs > 3500L) {
                         f.placeSaid = true;
@@ -412,6 +433,7 @@ final class LeadPage {
     static void wantEvening() { eveningWantedMs = System.currentTimeMillis(); }
     private static void eveningIfWanted(EcgPage p, NewLookActivity a) {
         long w = eveningWantedMs, now = System.currentTimeMillis(); eveningWantedMs = 0L;
+        long pw154 = LeadPadsPage.wantedMs; LeadPadsPage.wantedMs = 0L; if (pw154 > 0L && now >= pw154 && now - pw154 <= EVENING_WANTED_MS) { LeadPadsPage.open(p, a); return; }      // 0.154.0 PADS
         if (w <= 0L || now < w || now - w > EVENING_WANTED_MS) return;
         try { LeadEveningPage.open(p, a); } catch (Throwable ignored) { }
     }
@@ -454,6 +476,7 @@ final class LeadPage {
         final TextView[] cw = new TextView[3], cd = new TextView[3];
         TextView nextLine, nextWhy, setLine, runCode, runTitle, runBadge, runWhy, runNeed, posture, howText, howBtn, moveHead, moveText, contactHead, voicePill, startBtn, startSub, setBtn, pickBtn;
         TextView eveLine;      // 0.136.0: the procedure row's line
+        TextView padLine; LeadPadsView padView;      // 0.154.0 PADS
         RunsAskUi.Box ask1511;      // 0.151.1 ASK
         TextView line151;      // 0.151.0 RUNCHECK: the run before, the H10, the breath-hold cue
         LinearLayout setBox, moveBox, rowsBox, diagRow, setEnd, sitBox;
@@ -501,7 +524,8 @@ final class LeadPage {
             for (int i = 0; i < 3; i++) {
                 String l = TriGo.LETTERS[i];
                 TextView[] o = new TextView[2]; LinearLayout ch = copyBox(a, l, 16, 26, 13, o); cw[i] = o[0]; cd[i] = o[1];
-                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) cl.leftMargin = dp(a, 6); band.addView(ch, cl);
+                // was: LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) cl.leftMargin = dp(a, 6); band.addView(ch, cl);      // 0.155.0 SCREENS (was)
+                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -1, 1f); if (i > 0) cl.leftMargin = dp(a, 6); band.addView(ch, cl);      // 0.155.0 SCREENS
             }
             col.addView(band, lp(a, -1, -2, 16));
             // next run / the set
@@ -533,6 +557,11 @@ final class LeadPage {
             col.addView(RunsToDoPage.row(a, p), lp(a, -1, -2, 12));
             col.addView(RunUi.button(a, "Compare runs  ›", false, new Runnable() { @Override public void run() { LeadComparePage.open(a); } }), lp(a, -1, -2, 8));
             // 0.151.0 COMPARE end
+            // 0.154.0 PADS begin
+            LinearLayout gp = glass(a, 18, 14); gp.addView(t(a, LeadPads.TITLE, 15, INK, 600)); padLine = t(a, "", 12, TEAL, 500); gp.addView(padLine, lp(a, -1, -2, 4)); gp.addView(t(a, LeadPads.WHY, 11.5f, MUT, 400), lp(a, -1, -2, 3));
+            gp.setContentDescription(LeadPads.TITLE + ". Double-tap to open."); gp.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LeadPadsPage.open(p, a); } });
+            gp.setBackground(round(a, HealthViews.alpha(TEAL, 0.07f), 18, HealthViews.alpha(TEAL, 0.5f))); col.addView(gp, lp(a, -1, -2, 12));
+            // 0.154.0 PADS end
             // 0.136.0: the 4-device evening (the procedure)
             LinearLayout ev = glass(a, 18, 14); LinearLayout er = hrow(a);
             LinearLayout et = new LinearLayout(a); et.setOrientation(LinearLayout.VERTICAL);
@@ -543,9 +572,14 @@ final class LeadPage {
             er.addView(t(a, "›", 24, BLUE, 400));
             ev.addView(er, new LinearLayout.LayoutParams(-1, -2));
             ev.setContentDescription(LeadEvening.TITLE + ". Double-tap to open.");
+            ev.setVisibility(View.GONE);      // the fingertip procedure gave way to the gel-pad session; it stays in Earlier runs, results and Send again      // 0.154.0 PADS
             ev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { LeadEveningPage.open(p, a); } });
             col.addView(ev, lp(a, -1, -2, 12));
             // the chips
+            // 0.154.0 PADS begin
+            col.addView(caps(a, "GEL PADS", TEAL), lp(a, -2, -2, 18));
+            col.addView(chipRow(LeadPads.CODES), lp(a, -1, -2, 8));
+            // 0.154.0 PADS end
             col.addView(caps(a, RunNeeds.groupHead(RunNeeds.HANDS), TEAL), lp(a, -2, -2, 18));
             col.addView(chipRow(LeadNext.HANDS), lp(a, -1, -2, 8));
             col.addView(caps(a, RunNeeds.groupHead(RunNeeds.WIRE), GOLD), lp(a, -2, -2, 14));
@@ -570,6 +604,7 @@ final class LeadPage {
             diagRow.addView(body, new LinearLayout.LayoutParams(0, dp(a, 196), 0.345f));
             LinearLayout.LayoutParams cpl = new LinearLayout.LayoutParams(0, dp(a, 196), 0.655f); cpl.leftMargin = dp(a, 8); diagRow.addView(clasp, cpl);
             rc.addView(diagRow, lp(a, -1, -2, 12));
+            padView = new LeadPadsView(a); padView.setVisibility(View.GONE); rc.addView(padView, lp(a, -1, LeadPadsView.heightFor(a.getResources().getDisplayMetrics().widthPixels - dp(a, 68)), 12));      // 0.154.0 PADS
             posture = t(a, "", 11.5f, MUT, 400); rc.addView(posture, lp(a, -1, -2, 8));
             sitBox = new LinearLayout(a); sitBox.setOrientation(LinearLayout.VERTICAL); rc.addView(sitBox, lp(a, -1, -2, 12));
             rc.addView(caps(a, "STRAPS  ·  LIVE CONTACT FROM EACH COPY", MUT), lp(a, -2, -2, 14));
@@ -700,15 +735,21 @@ final class LeadPage {
                 runBadge.setText(need.label.replace("Needs a ", "").replace("wire + foil", "Wire + foil")); int bc = need.kind == RunNeeds.HANDS ? TEAL : GOLD;
                 runBadge.setTextColor(bc); runBadge.setBackground(round(a, HealthViews.alpha(bc, 0.10f), 14, HealthViews.alpha(bc, 0.5f)));
                 String why = LeadText.menuWhy(twelve ? "12" : b); if (why.isEmpty()) why = whyOf(b);
-                if (TriGo.isBridgeRun(code) && s != null) why = why + "\n" + LeadNext.lbHint(s.lbTonight);      // 0.136.0: the evening's next run
+                // was: if (TriGo.isBridgeRun(code) && s != null) why = why + "\n" + LeadNext.lbHint(s.lbTonight);      // 0.136.0: the evening's next run      // 0.154.0 PADS (was)
+                if (TriGo.isBridgeRun(code) && !LeadPads.is(code) && s != null) why = why + "\n" + LeadNext.lbHint(s.lbTonight);      // 0.136.0: the evening's next run      // 0.154.0 PADS
                 runWhy.setText(why);
                 if (fl == null && !twelve && RunsAsk.enough(code)) runWhy.setText(RunsAsk.enoughLine(code) + "\n" + why);      // 0.151.1 ASK
                 if (eveLine != null) eveLine.setText(LeadEveningPage.progress(a));
+                if (padLine != null) padLine.setText(LeadPadsPage.progress(a));      // 0.154.0 PADS
                 runNeed.setText(need.need.isEmpty() ? "" : "you need: " + need.need); runNeed.setTextColor(bc);
-                diagRow.setVisibility(twelve ? View.GONE : View.VISIBLE);
+                // was: diagRow.setVisibility(twelve ? View.GONE : View.VISIBLE);      // 0.154.0 PADS (was)
+                diagRow.setVisibility(twelve || LeadPads.is(code) ? View.GONE : View.VISIBLE);      // 0.154.0 PADS
                 body.setRun(twelve ? "" : code); clasp.setRun(twelve ? "" : code);
+                if (padView != null) { padView.setVisibility(LeadPads.chest(code) ? View.VISIBLE : View.GONE); if (LeadPads.chest(code)) padView.setRun(code); }      // 0.154.0 PADS
                 LeadPlace.Plan plan = LeadPlace.of(code);
                 posture.setText(twelve ? "Seven runs with a chest strap at V1 to V6, in their own screen, with cuff readings before and after." : "R right fingertip  ·  L left fingertip  ·  hatched: " + (plan.towel ? "towel" : "cloth"));
+                // was: if (LeadPads.is(code)) posture.setText(LeadPads.chest(code) ? "White boxes are gel pads. " + LeadPads.HANDS_OFF + "." : "One pad, on the back of the left forearm.");      // 0.154.0 PADS      // 0.155.0 CHEST3 (was)
+                if (LeadPads.is(code)) posture.setText(LeadPads.handsOff(code) ? "White boxes are gel pads. " + LeadPads.HANDS_OFF + "." : "One pad, on the back of the left forearm.");      // 0.154.0 PADS      // 0.155.0 CHEST3
                 howText.setText(twelve ? "" : TriGo.runHow(code)); howBtn.setVisibility(twelve ? View.GONE : View.VISIBLE);
                 if (!code.equals(rowsFor)) {
                     buildRows(); rowsFor = code;
@@ -766,7 +807,8 @@ final class LeadPage {
         void update() {
             try {
                 long now = System.currentTimeMillis();
-                for (int i = 0; i < 3; i++) { String[] r = readyOf(a, TriGo.LETTERS[i]); cw[i].setText(r[0]); cw[i].setTextColor("1".equals(r[2]) ? INK : GOLD); cd[i].setText(r[1]); }
+                // was: for (int i = 0; i < 3; i++) { String[] r = readyOf(a, TriGo.LETTERS[i]); cw[i].setText(r[0]); cw[i].setTextColor("1".equals(r[2]) ? INK : GOLD); cd[i].setText(r[1]); }      // 0.155.0 SCREENS (was)
+                for (int i = 0; i < 3; i++) { String[] r = readyOf(a, TriGo.LETTERS[i]); fitWord(cw[i], r[0]); cw[i].setTextColor("1".equals(r[2]) ? INK : GOLD); cd[i].setText(r[1]); }      // 0.155.0 SCREENS
                 Flight f = fl; boolean mine = f != null && (f.phase >= ARMED ? matches(code, f.run) : f.code.equals(code));
                 // 0.151.0 RUNCHECK begin
                 String l151 = f == null || !mine || f.phase < ARMED ? "" : RunCheckLog.pageLine(a, f.phase == ARMED, f.triAt);
@@ -778,14 +820,17 @@ final class LeadPage {
                 String straps = TriGo.straps("12".equals(code) ? "" : code);
                 if (f != null && mine && f.phase == ARMED) {
                     long left = Math.max(0L, f.triAt - now);
-                    contactHead.setText(TriGo.names(f.letters) + " start by themselves at " + TriGo.clock(f.triAt, TimeZone.getDefault()) + "  ·  in " + (left + 999L) / 1000L + " s\nHands on the clasps now. Live contact shows from the start: no strap sends ECG before it.");
+                    // was: contactHead.setText(TriGo.names(f.letters) + " start by themselves at " + TriGo.clock(f.triAt, TimeZone.getDefault()) + "  ·  in " + (left + 999L) / 1000L + " s\nHands on the clasps now. Live contact shows from the start: no strap sends ECG before it.");      // 0.154.0 PADS (was)
+                    // was: contactHead.setText(TriGo.names(f.letters) + " start by themselves at " + TriGo.clock(f.triAt, TimeZone.getDefault()) + "  ·  in " + (left + 999L) / 1000L + " s\n" + (LeadPads.chest(f.run) ? LeadPads.HANDS_OFF + "." : "Hands on the clasps now.") + " Live contact shows from the start: no strap sends ECG before it.");      // 0.154.0 PADS      // 0.155.0 CHEST3 (was)
+                    contactHead.setText(TriGo.names(f.letters) + " start by themselves at " + TriGo.clock(f.triAt, TimeZone.getDefault()) + "  ·  in " + (left + 999L) / 1000L + " s\n" + (LeadPads.handsOff(f.run) ? LeadPads.HANDS_OFF + "." : "Hands on the clasps now.") + " Live contact shows from the start: no strap sends ECG before it.");      // 0.154.0 PADS      // 0.155.0 CHEST3
                     contactHead.setTextColor(GOLD);
                     startBtn.setText("Cancel the start (" + (left + 999L) / 1000L + " s)"); startBtn.setBackground(round(a, 0x24FFFFFF, 29, 0)); startBtn.setTextColor(INK);
                     startSub.setText("A tap on the countdown pill also cancels. B and C hear it and put their settings back.");
                     for (String l : rowView.keySet()) { paintRow(l, LeadLive.WAITING, "waiting for the start", ready(l)); paintPosture(l, f.run, now - f.triAt, null, false); }
                 } else if (f != null && mine && f.phase >= RUN) {
                     boolean done = f.phase == DONE;
-                    contactHead.setText(done ? "Run complete: the result opens by itself when every packet is in (and the Full pulls are made)." : "Recording: each strap stops by itself at " + TriGo.lenText(TriGo.STOP_S) + " of contact (4 minutes at most).");
+                    // was: contactHead.setText(done ? "Run complete: the result opens by itself when every packet is in (and the Full pulls are made)." : "Recording: each strap stops by itself at " + TriGo.lenText(TriGo.STOP_S) + " of contact (4 minutes at most).");      // 0.155.0 CHEST3 (was)
+                    contactHead.setText(done ? "Run complete: the result opens by itself when every packet is in (and the Full pulls are made)." : LeadClip.is(f.run) ? (LeadClip.TEST.equals(f.run) ? "Recording the test, one minute. The voice says when to lift the clip and when to put it back." : "Recording. The voice says where the clip goes. It stops by itself after about 10 minutes.") : "Recording: each strap stops by itself at " + TriGo.lenText(TriGo.STOP_S) + " of contact (4 minutes at most).");      // 0.155.0 CHEST3
                     contactHead.setTextColor(done ? TEAL : INK);
                     for (String l : rowView.keySet()) { LeadLive.Row r = f.rows.get(l); if (r != null) paintRow(l, r.state, LeadLive.word(r.state), LeadLive.detail(r)); paintPosture(l, f.run, now - f.triAt, f.post.get(l), r != null && r.state == LeadLive.OLD); }
                     // was: if (done && !f.postFail.isEmpty()) { contactHead.setText("Posture check failed: " + f.postFail + ". The run's notes say so; run it again when the posture is right."); contactHead.setTextColor(ROSE); }      // 0.151.0 TILTWORD (was)
@@ -806,7 +851,8 @@ final class LeadPage {
                     String sn = setNext();
                     startBtn.setText(twelve ? "Open the 12-lead session" : "Start " + LeadNext.shortCode(code) + " on " + TriGo.names(straps) + (sn.equals(code) ? "  (" + (setIdx + 1) + " of " + setRuns.size() + ")" : ""));
                     startBtn.setBackground(round(a, GOLD, 29, 0)); startBtn.setTextColor(DARK);
-                    startSub.setText(twelve ? "Chest runs V1 to V6 with cuff readings before and after." : "The cuff question comes once, here in A. Then 30 s to sit: " + TriGo.lenText(TriGo.STOP_S) + " of contact each; " + TriGo.names(TriGo.without(straps, me(a))) + (TriGo.without(straps, me(a)).length() == 1 ? " starts" : " start") + " and stop by themselves.");
+                    // was: startSub.setText(twelve ? "Chest runs V1 to V6 with cuff readings before and after." : "The cuff question comes once, here in A. Then 30 s to sit: " + TriGo.lenText(TriGo.STOP_S) + " of contact each; " + TriGo.names(TriGo.without(straps, me(a))) + (TriGo.without(straps, me(a)).length() == 1 ? " starts" : " start") + " and stop by themselves.");      // 0.155.0 CHEST3 (was)
+                    startSub.setText(twelve ? "Chest runs V1 to V6 with cuff readings before and after." : LeadClip.is(code) ? "Start it from the gel-pad session: the steps are there." : "The cuff question comes once, here in A. Then 30 s to sit: " + TriGo.lenText(TriGo.STOP_S) + " of contact each; " + TriGo.names(TriGo.without(straps, me(a))) + (TriGo.without(straps, me(a)).length() == 1 ? " starts" : " start") + " and stop by themselves.");      // 0.155.0 CHEST3
                 }
             } catch (Throwable ignored) { }
         }

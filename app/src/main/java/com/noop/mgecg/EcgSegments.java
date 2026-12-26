@@ -48,11 +48,15 @@ public final class EcgSegments {
         public double qtMs = Double.NaN, qtHwMs = Double.NaN, qtcFMs = Double.NaN, qtcFHwMs = Double.NaN, qtcBMs = Double.NaN;
         public double noiseUv = Double.NaN, tToNoise = Double.NaN;
         public boolean qrsOk, prOk, qtOk;
+        /** The QT range is within EcgIntervals.QT_WIDE_MS (15 ms) though not within 10: shown only in an even, complete reading (EcgR16Analyzer.openQt155), then qtWideShown. */      // 0.155.0 SEGFIX
+        public boolean qtWide, qtWideShown;      // 0.155.0 SEGFIX
         /** 0.109.0 (X7b-4): the signal-quality gate's reason when it turned qtOk (and on R-negative leads qrsOk) off; null otherwise. */
         public String sqiWhy;
         /** U wave: a small same-polarity bump after the T wave. uPresent only when it passes the peak, size and split-half checks. */
         public boolean uPresent;
         public double uAmpUv = Double.NaN, uPeakMs = Double.NaN, uAfterTEndMs = Double.NaN, uPromUv = Double.NaN;
+        /** When not seen: why. uBumpUv = the mean of the averaged beat where the U wave sits (150 ms after the T end) above the two places 100 ms either side; uBumpSeUv = its error from the spread between beats; uMore = beats missing. */      // 0.155.0 SEGFIX
+        public int uState = U_NONE, uMore; public double uBumpUv = Double.NaN, uBumpSeUv = Double.NaN;      // 0.155.0 SEGFIX
         // 0.7.1: TP segment (level against the PR baseline, flatness, window, duration when the P wave is clear), ST against the TP baseline, ST shape and area,
         // QRS shape numbers, Tp-Te / QTp, more QTc formulas. None of these except Tp-Te and the T peak has been validated against annotations.
         public double tpLevelUv = Double.NaN, tpFlatSdUv = Double.NaN, tpStartMs = Double.NaN, tpEndMs = Double.NaN, tpDurMs = Double.NaN;
@@ -66,6 +70,8 @@ public final class EcgSegments {
         public double pBlockLagSdMs = Double.NaN, ppDiffMs = Double.NaN;   // spread of the P timing between blocks; typical PP-minus-RR difference
         public double[] avg;            // mean beat in uV
         public int rIdx;                // index of the R peak in avg
+        public boolean weighted;        // avg and the heights, T, ST, TP and U come from the weighted mean (WeightBeat); the QRS edges and the P start and end always from the plain mean      // 0.155.0 WEIGHTBEAT
+        double[] bootQt, bootSt;        // the resampled QT and ST60 values, so EcgIntervals need not make the same 200 resamples again      // 0.155.0 WEIGHTBEAT
         public String note = "";
     }
 
@@ -127,8 +133,18 @@ public final class EcgSegments {
     /** b = mean beat (R positive), i0 = index of the R peak. Returns null if the QRS cannot be delineated. */
     static Fid fid(double[] b, int i0, double rrMs) { return fid(b, i0, rrMs, STEP1_WINDOWS); }
 
+    // 0.155.0 WEIGHTBEAT begin
+    /** Times of the QRS and the P edges on the plain mean, everything else on the weighted mean w of the same beats (w null = all on the plain mean).
+     *  Checked on real readings: QRS and PR did not repeat better on the weighted mean, the heights, ST, T and QT did. */
+    static Fid fid2(double[] plain, double[] w, int i0, double rrMs, boolean s1) {
+        Fid p = fid(plain, i0, rrMs, s1); if (p == null || w == null) return p;
+        Fid f = fid(w, i0, rrMs, s1, p); return f == null ? p : f;
+    }
+    // 0.155.0 WEIGHTBEAT end
     /** s1 = the X9 step 1 windows (false for the live path: LiveMeasure keeps the 0.108.2 notes, X7b-7). */
-    static Fid fid(double[] b, int i0, double rrMs, boolean s1) {
+    // was: static Fid fid(double[] b, int i0, double rrMs, boolean s1) {      // 0.155.0 WEIGHTBEAT (was)
+    static Fid fid(double[] b, int i0, double rrMs, boolean s1) { return fid(b, i0, rrMs, s1, null); }      // 0.155.0 WEIGHTBEAT
+    static Fid fid(double[] b, int i0, double rrMs, boolean s1, Fid edge) {      // edge = the QRS start and end (and P start and end) to use, found on the plain mean of the same beats; null = found here      // 0.155.0 WEIGHTBEAT
         int n = b.length;
         double[] bs = smooth(b, 3);
         double[] d = gradient(bs, DT);
@@ -149,9 +165,11 @@ public final class EcgSegments {
             if (big[i] && t >= 0 && t <= 120) lastSteep = i;
         }
         if (firstSteep < 0 || lastSteep < 0) return null;
-        int onset = consec(lowm, firstSteep - 1, -1, 3);
+        // was: int onset = consec(lowm, firstSteep - 1, -1, 3);      // 0.155.0 WEIGHTBEAT (was)
+        int onset = edge != null ? i0 + (int) Math.rint(edge.qrsOn / DT) : consec(lowm, firstSteep - 1, -1, 3);      // 0.155.0 WEIGHTBEAT
         if (onset < 0) return null;
-        int J = consec(lowm, lastSteep + 1, 1, 3);
+        // was: int J = consec(lowm, lastSteep + 1, 1, 3);      // 0.155.0 WEIGHTBEAT (was)
+        int J = edge != null ? i0 + (int) Math.rint(edge.qrsOff / DT) : consec(lowm, lastSteep + 1, 1, 3);      // 0.155.0 WEIGHTBEAT
         if (J < 0) return null;
         Fid f = new Fid();
         int bsA = Math.max(onset - 20, 0), bsE = Math.max(onset - 5, 1);
@@ -211,6 +229,7 @@ public final class EcgSegments {
             f.pOn = ((on149 >= 0 ? on149 : a + l) - i0) * DT; f.pPeak = (a + pk - i0) * DT; f.pOff = (a + rr - i0) * DT;      // 0.149.0 Q: the slope walk's onset; P peak and P offset (12 % walk) unchanged
             f.pr = f.qrsOn - f.pOn; f.prSeg = f.qrsOn - f.pOff;
             f.pEdge = (l == 0 || rr == len - 1);
+            if (edge != null && edge.hasP) { f.pOn = edge.pOn; f.pOff = edge.pOff; f.pr = edge.pr; f.prSeg = edge.prSeg; f.pEdge = edge.pEdge; }      // 0.155.0 WEIGHTBEAT
         }
         return f;
     }
@@ -255,16 +274,23 @@ public final class EcgSegments {
     /** beats = the beats that passed the shape gate (R positive, R at index pre); rrS = median RR in seconds; noiseUv from the odd/even split. */
     public static Result measure(List<double[]> beats, double rrS, double noiseUv, int pre) { return measure(beats, rrS, noiseUv, pre, STEP1_WINDOWS); }
 
-    public static Result measure(List<double[]> beats, double rrS, double noiseUv, int pre, boolean s1) {
+    // was: public static Result measure(List<double[]> beats, double rrS, double noiseUv, int pre, boolean s1) {      // 0.155.0 WEIGHTBEAT (was)
+    public static Result measure(List<double[]> beats, double rrS, double noiseUv, int pre, boolean s1) { return measure(beats, rrS, noiseUv, pre, s1, true); }      // 0.155.0 WEIGHTBEAT
+    /** ranges false = no resamples: no 95 % ranges and nothing "ok" (used where only the heights are taken). */      // 0.155.0 WEIGHTBEAT
+    static Result measure(List<double[]> beats, double rrS, double noiseUv, int pre, boolean s1, boolean ranges) {      // 0.155.0 WEIGHTBEAT
         Result r = new Result();
         if (beats == null || beats.size() < 10 || !(rrS > 0.3)) { r.note = "too few beats"; return r; }
         r.beats = beats.size();
         r.rrMs = rrS * 1000.0; r.hrBpm = 60.0 / rrS; r.noiseUv = noiseUv;
-        double[] avg = meanOf(beats, null);
+        // was: double[] avg = meanOf(beats, null);      // 0.155.0 WEIGHTBEAT (was)
+        final WeightBeat wb = s1 ? new WeightBeat(beats, pre, r.rrMs) : null; final WeightBeat.Work wk = wb == null ? null : wb.work(beats.size()); final double[] plain = meanOf(beats, null), avg = wb == null ? plain : wb.mean();      // 0.155.0 WEIGHTBEAT
         int ri = pre;
-        for (int i = Math.max(pre - 12, 0); i <= Math.min(pre + 12, avg.length - 1); i++) if (avg[i] > avg[ri]) ri = i;
+        // was: for (int i = Math.max(pre - 12, 0); i <= Math.min(pre + 12, avg.length - 1); i++) if (avg[i] > avg[ri]) ri = i;      // 0.155.0 WEIGHTBEAT (was)
+        for (int i = Math.max(pre - 12, 0); i <= Math.min(pre + 12, avg.length - 1); i++) if (plain[i] > plain[ri]) ri = i;      // 0.155.0 WEIGHTBEAT
         r.avg = avg; r.rIdx = ri;
-        Fid f = fid(avg, ri, r.rrMs, s1);
+        r.weighted = wb != null;      // 0.155.0 WEIGHTBEAT
+        // was: Fid f = fid(avg, ri, r.rrMs, s1);      // 0.155.0 WEIGHTBEAT (was)
+        Fid f = fid2(plain, wb == null ? null : avg, ri, r.rrMs, s1);      // 0.155.0 WEIGHTBEAT
         if (f == null) { r.note = "QRS not delineated"; return r; }
         r.valid = true;
         r.rUv = f.r; r.qUv = f.q; r.sUv = f.s;
@@ -278,6 +304,7 @@ public final class EcgSegments {
             r.tToNoise = noiseUv > 0 ? Math.abs(f.tAmp) / noiseUv : Double.NaN;
         }
         try { uWave(r, beats, f, r.rrMs, noiseUv, ri); } catch (RuntimeException e) { r.uPresent = false; }
+        if (wb != null) try { uPlace(r, beats, wb.weights(), f, r.rrMs, ri); } catch (RuntimeException e) { r.uState = U_NONE; }      // 0.155.0 SEGFIX
         try { extras(r, f, r.rrMs, noiseUv, ri); } catch (RuntimeException e) { /* extras stay NaN */ }
         try { pBlocks(r, beats, r.rrMs, pre); } catch (RuntimeException e) { r.pBlocksTotal = 0; r.pBlocksFound = 0; }
         // bootstrap
@@ -285,10 +312,12 @@ public final class EcgSegments {
         double[] qrs = new double[BOOTSTRAPS], pr = new double[BOOTSTRAPS], qt = new double[BOOTSTRAPS], qtc = new double[BOOTSTRAPS], st = new double[BOOTSTRAPS];
         int nq = 0, np = 0, nt = 0, ns = 0;
         int[] pick = new int[beats.size()];
-        for (int b = 0; b < BOOTSTRAPS; b++) {
+        // was: for (int b = 0; b < BOOTSTRAPS; b++) {      // 0.155.0 WEIGHTBEAT (was)
+        for (int b = ranges ? 0 : BOOTSTRAPS; b < BOOTSTRAPS; b++) {      // 0.155.0 WEIGHTBEAT
             for (int i = 0; i < pick.length; i++) pick[i] = rng.nextInt(beats.size());
             double[] ba = meanOf(beats, pick);
-            Fid g = fid(ba, ri, r.rrMs, s1);
+            // was: Fid g = fid(ba, ri, r.rrMs, s1);      // 0.155.0 WEIGHTBEAT (was)
+            Fid g = fid2(ba, wb == null ? null : wb.mean(pick, wk), ri, r.rrMs, s1);      // 0.155.0 WEIGHTBEAT
             if (g == null) continue;
             qrs[nq++] = g.qrsMs;
             st[ns++] = g.st60;
@@ -300,6 +329,7 @@ public final class EcgSegments {
         r.qtHwMs = halfWidth(qt, nt);
         r.qtcFHwMs = halfWidth(qtc, nt);
         if (ns >= 20) r.st60SdUv = sd(Arrays.copyOf(st, ns));
+        r.bootQt = Arrays.copyOf(qt, nt); r.bootSt = Arrays.copyOf(st, ns);      // 0.155.0 WEIGHTBEAT
         r.qrsOk = nq >= 0.9 * BOOTSTRAPS && r.qrsHwMs <= MAX_HALF_WIDTH_MS;
         r.prOk = r.pPresent && np >= 0.9 * BOOTSTRAPS && r.prHwMs <= MAX_HALF_WIDTH_MS;
         r.qtOk = f.hasT && !Double.isNaN(r.qtMs) && nt >= 0.9 * BOOTSTRAPS && r.qtHwMs <= MAX_HALF_WIDTH_MS && r.tToNoise >= MIN_T_TO_NOISE;
@@ -315,34 +345,52 @@ public final class EcgSegments {
         return "downsloping";
     }
 
+    // 0.155.0 SEGFIX begin
+    /** The quiet level before the P wave, against the PR level: the last 70 to 30 ms before P starts (P not found: 300 to 225 ms before R). It is read BEFORE this beat, where the average is not smeared by the changing gap.
+     *  It must start at least TP_CLEAR_MS after the T end of the beat before, else there is no quiet stretch (a fast heart) and nothing is given. */
+    static final double TP_FROM = 70.0, TP_TO = 30.0, TP_FAR = 300.0, TP_NEAR = 225.0, TP_CLEAR_MS = 60.0;
+    static void tpLevel(Result r, Fid f, double[] y, double rrMs, int i0) {
+        if (!f.hasT || Double.isNaN(f.tEnd) || !(rrMs > 0)) return;
+        double free = f.tEnd - rrMs + TP_CLEAR_MS; boolean pOk = f.hasP && !f.pEdge;
+        double a = pOk ? f.pOn - TP_FROM : -TP_FAR, b = pOk ? f.pOn - TP_TO : -TP_NEAR;
+        int ia = (int) Math.rint(a / DT) + i0, ib = (int) Math.rint(b / DT) + i0;
+        if (a < free || ia < 2 || ib - ia < 10 || ib > y.length) return;
+        double m = 0; for (int k = ia; k < ib; k++) m += y[k]; m /= ib - ia;
+        double v = 0; for (int k = ia; k < ib; k++) v += (y[k] - m) * (y[k] - m);
+        r.tpLevelUv = median(y, ia, ib); r.tpFlatSdUv = Math.sqrt(v / (ib - ia)); r.tpStartMs = a; r.tpEndMs = b;
+        r.tpDurMs = pOk ? rrMs + f.pOn - f.tEnd : Double.NaN;
+        r.st60TpUv = f.st60 - r.tpLevelUv; r.st80TpUv = f.st80 - r.tpLevelUv;
+    }
+    // 0.155.0 SEGFIX end
     static void extras(Result r, Fid f, double rrMs, double noise, int i0) {
         double[] y = smooth(r.avg, 5);
         for (int i = 0; i < y.length; i++) y[i] -= f.base;
-        // TP segment: the flattest 40 ms between the T wave tail (and the U wave) and the next P wave
-        if (f.hasT && !Double.isNaN(f.tEnd)) {
-            double start = f.tEnd + 60.0;
-            if (r.uPresent && !Double.isNaN(r.uPeakMs)) start = Math.max(start, r.uPeakMs + 50.0);
-            boolean pOk = f.hasP && !f.pEdge;
-            double end = Math.min(pOk ? rrMs + f.pOn - 25.0 : rrMs - 260.0, 700.0);
-            if (end - start >= 60) {
-                int ia = (int) Math.rint(start / DT) + i0, ib = (int) Math.rint(end / DT) + i0;
-                double bestSd = Double.NaN, bestMed = Double.NaN;
-                for (int i = ia; i < ib - 20; i++) {
-                    double m = 0;
-                    for (int k = 0; k < 20; k++) m += y[i + k];
-                    m /= 20;
-                    double v = 0;
-                    for (int k = 0; k < 20; k++) v += (y[i + k] - m) * (y[i + k] - m);
-                    double sd = Math.sqrt(v / 20);
-                    if (Double.isNaN(bestSd) || sd < bestSd) { bestSd = sd; bestMed = median(y, i, i + 20); }
-                }
-                if (!Double.isNaN(bestSd)) {
-                    r.tpLevelUv = bestMed; r.tpFlatSdUv = bestSd; r.tpStartMs = start; r.tpEndMs = end;
-                    r.tpDurMs = pOk ? rrMs + f.pOn - f.tEnd : Double.NaN;
-                    r.st60TpUv = f.st60 - bestMed; r.st80TpUv = f.st80 - bestMed;
-                }
-            }
-        }
+        // was: // TP segment: the flattest 40 ms between the T wave tail (and the U wave) and the next P wave      // 0.155.0 SEGFIX (was)
+        // was: if (f.hasT && !Double.isNaN(f.tEnd)) {      // 0.155.0 SEGFIX (was)
+            // was: double start = f.tEnd + 60.0;      // 0.155.0 SEGFIX (was)
+            // was: if (r.uPresent && !Double.isNaN(r.uPeakMs)) start = Math.max(start, r.uPeakMs + 50.0);      // 0.155.0 SEGFIX (was)
+            // was: boolean pOk = f.hasP && !f.pEdge;      // 0.155.0 SEGFIX (was)
+            // was: double end = Math.min(pOk ? rrMs + f.pOn - 25.0 : rrMs - 260.0, 700.0);      // 0.155.0 SEGFIX (was)
+            // was: if (end - start >= 60) {      // 0.155.0 SEGFIX (was)
+                // was: int ia = (int) Math.rint(start / DT) + i0, ib = (int) Math.rint(end / DT) + i0;      // 0.155.0 SEGFIX (was)
+                // was: double bestSd = Double.NaN, bestMed = Double.NaN;      // 0.155.0 SEGFIX (was)
+                // was: for (int i = ia; i < ib - 20; i++) {      // 0.155.0 SEGFIX (was)
+                    // was: double m = 0;      // 0.155.0 SEGFIX (was)
+                    // was: for (int k = 0; k < 20; k++) m += y[i + k];      // 0.155.0 SEGFIX (was)
+                    // was: m /= 20;      // 0.155.0 SEGFIX (was)
+                    // was: double v = 0;      // 0.155.0 SEGFIX (was)
+                    // was: for (int k = 0; k < 20; k++) v += (y[i + k] - m) * (y[i + k] - m);      // 0.155.0 SEGFIX (was)
+                    // was: double sd = Math.sqrt(v / 20);      // 0.155.0 SEGFIX (was)
+                    // was: if (Double.isNaN(bestSd) || sd < bestSd) { bestSd = sd; bestMed = median(y, i, i + 20); }      // 0.155.0 SEGFIX (was)
+                // was: }      // 0.155.0 SEGFIX (was)
+                // was: if (!Double.isNaN(bestSd)) {      // 0.155.0 SEGFIX (was)
+                    // was: r.tpLevelUv = bestMed; r.tpFlatSdUv = bestSd; r.tpStartMs = start; r.tpEndMs = end;      // 0.155.0 SEGFIX (was)
+                    // was: r.tpDurMs = pOk ? rrMs + f.pOn - f.tEnd : Double.NaN;      // 0.155.0 SEGFIX (was)
+                    // was: r.st60TpUv = f.st60 - bestMed; r.st80TpUv = f.st80 - bestMed;      // 0.155.0 SEGFIX (was)
+                // was: }      // 0.155.0 SEGFIX (was)
+            // was: }      // 0.155.0 SEGFIX (was)
+        // was: }      // 0.155.0 SEGFIX (was)
+        tpLevel(r, f, y, rrMs, i0);      // the level just before this beat's P wave, not the flattest 40 ms after T, which was often the U wave      // 0.155.0 SEGFIX
         r.stShape = stShape(f.stSlope);
         int jk = (int) Math.rint(f.qrsOff / DT) + i0, ok = (int) Math.rint(f.qrsOn / DT) + i0;
         double sa = 0;
@@ -506,6 +554,39 @@ public final class EcgSegments {
         return best;
     }
 
+    // 0.155.0 SEGFIX begin
+    /** U wave states: not checked / seen (the rule above, unchanged) / too noisy (uMore more beats) / a small bump, not sure / quiet enough and nothing there / the next P wave comes too soon. */
+    static final int U_NONE = 0, U_SEEN = 1, U_NOISY = 2, U_MAYBE = 3, U_ABSENT = 4, U_FAST = 5;
+    /** The usual U wave by this measure (7 uV, lead I; checked on real readings) and how many errors it must stand above zero to be found 4 times in 5 (3 + 0.84). */
+    static final double U_USUAL_UV = 7.0, U_NEED = 3.84;
+    /** The fixed-place check: no peak search, so noise cannot pose as a wave; it tells how much a longer reading would help. weights = the beats' weights behind r.avg. */
+    static void uPlace(Result r, List<double[]> beats, double[] weights, Fid f, double rrMs, int i0) {
+        if (!f.hasT || Double.isNaN(f.tEnd)) return;
+        if (r.uPresent) { r.uState = U_SEEN; return; }
+        int c = i0 + (int) Math.rint((f.tEnd - TEND_OFF_MS + 150.0) / DT), n = beats.size();
+        if (c + 62 > i0 + (int) Math.rint((rrMs - 180.0) / DT) || c + 62 >= r.avg.length) { r.uState = U_FAST; return; }
+        double pol = f.tAmp < 0 ? -1 : 1, m = 0, sw = 0; double[] u = new double[n];
+        for (int i = 0; i < n; i++) {
+            double[] b = beats.get(i); double s = 0; for (int j = c - 12; j <= c + 12; j++) s += b[j] - 0.5 * (b[j - 50] + b[j + 50]);
+            u[i] = pol * s / 25.0; m += weights[i] * u[i]; sw += weights[i];
+        }
+        m /= sw; double q = 0; for (int i = 0; i < n; i++) q += weights[i] * weights[i] * (u[i] - m) * (u[i] - m);
+        r.uBumpUv = m; r.uBumpSeUv = Math.sqrt(q) / sw * Math.sqrt(n / (n - 1.0));
+        double need = U_USUAL_UV / U_NEED;
+        if (r.uBumpSeUv > need) { r.uState = U_NOISY; r.uMore = (int) Math.ceil(n * (r.uBumpSeUv * r.uBumpSeUv / (need * need) - 1)); }
+        else r.uState = m > 3 * r.uBumpSeUv ? U_MAYBE : U_ABSENT;
+    }
+    /** What stands in place of "seen, ...". Always starts with a plain word. */
+    static String uWords(Result r) {
+        switch (r.uState) {
+            case U_NOISY: { int m = r.uMore <= 100 ? 10 * (int) Math.ceil(r.uMore / 10.0) : 50 * (int) Math.ceil(r.uMore / 50.0); return "too noisy to see: needs " + (m > 1000 ? "a much quieter reading" : "about " + m + " more beats like these"); }
+            case U_MAYBE: return "maybe: a small bump in the right place, but not clear enough to be sure";
+            case U_ABSENT: return "not seen, though the reading was quiet enough to show one of your usual size";
+            case U_FAST: return "cannot be judged: the next beat comes too soon after the T wave";
+            default: return "not seen";
+        }
+    }
+    // 0.155.0 SEGFIX end
     static void uWave(Result r, List<double[]> beats, Fid f, double rrMs, double noise, int i0) {
         double promMin = Math.max(U_PROM_K * noise, U_MIN_PROM_UV);
         double[] u = uOne(r.avg, f, rrMs, promMin, i0);
@@ -516,8 +597,10 @@ public final class EcgSegments {
         int n = beats.size();
         int[] odd = new int[(n + 1) / 2], even = new int[n / 2];
         for (int i = 0; i < n; i++) { if (i % 2 == 0) odd[i / 2] = i; else even[i / 2] = i; }
-        double[] u1 = uOne(meanOf(beats, odd), f, rrMs, U_HALF_K * noise, i0);
-        double[] u2 = uOne(meanOf(beats, even), f, rrMs, U_HALF_K * noise, i0);
+        // was: double[] u1 = uOne(meanOf(beats, odd), f, rrMs, U_HALF_K * noise, i0);      // 0.155.0 WEIGHTBEAT (was)
+        double[] u1 = uOne(r.weighted ? WeightBeat.half(beats, 0, i0, rrMs) : meanOf(beats, odd), f, rrMs, U_HALF_K * noise, i0);      // 0.155.0 WEIGHTBEAT
+        // was: double[] u2 = uOne(meanOf(beats, even), f, rrMs, U_HALF_K * noise, i0);      // 0.155.0 WEIGHTBEAT (was)
+        double[] u2 = uOne(r.weighted ? WeightBeat.half(beats, 1, i0, rrMs) : meanOf(beats, even), f, rrMs, U_HALF_K * noise, i0);      // 0.155.0 WEIGHTBEAT
         r.uPresent = u1 != null && u2 != null && Math.abs(u1[1] - u[1]) <= 40 && Math.abs(u2[1] - u[1]) <= 40;
     }
 

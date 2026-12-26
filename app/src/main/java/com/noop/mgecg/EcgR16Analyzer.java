@@ -141,6 +141,10 @@ public final class EcgR16Analyzer {
         public boolean fallback0108; public String fallbackWhy = "";
         /** 0.109.0 (X7b-4, X12 R-X12-10): the gated search-back inserted hidden beats into the runs (SQI hidden share >= 0.20). */
         public boolean searchBackRuns;
+        /** Beats the search-back added and the sharpness rule kept. */      // 0.155.0 SBTRUE
+        public transient int sbKept;      // 0.155.0 SBTRUE
+        /** Lead I (wrist to finger): PR, QRS and QT may be given as an estimate for wrist and ankle together. Set by the report from the reading's lead note; true = the usual way. No measurement reads it. */      // 0.155.0 SEGFIX
+        public transient boolean leadI155 = true;      // 0.155.0 SEGFIX
         /** 0.109.0 (X7-13, X11 H1 registered, B1 NnFilter): the one NN set behind RMSSD, SDNN, pNN50, SD1/SD2, min/max HR; null with < 10 intervals. */
         public NnFilter.Stats nn;
         /** 0.109.0 (X7-14, X11 E1 / E2 registered, B1 RhythmRule): early-beat flags per interval, uneven count. */
@@ -174,6 +178,8 @@ public final class EcgR16Analyzer {
         public double tone10Counts = Double.NaN;
         /** 0.80.0: median over the full seconds of the peak-to-peak of the record after a 100 ms moving average is removed and a 20 ms average applied (50 Hz cancels), uV. A heartbeat gives its R-to-S height here. */
         public double fastPpUv = Double.NaN;
+        /** The same over pairs of seconds: at 32 bpm or less more than half of the single seconds hold no beat. */      // 0.155.0 SLOWBEAT
+        public transient double fastPp2Uv = Double.NaN;      // 0.155.0 SLOWBEAT
         /** 0.83.0 (decode log 423.2, 425): this reading's own start-up decay, when the start-up stayed inside the range: time constant in seconds (NaN when not measurable) and the step in counts. */
         public double startTauS = Double.NaN, startStepCounts = Double.NaN;
         /** 0.89.0 (decode log 438): the slow-tone scale check found in this reading, or null. */
@@ -279,7 +285,8 @@ public final class EcgR16Analyzer {
                                 "finger contact and try again.").append(rhythmHtml()).append(qtHtml()).append(sqiHtml()).toString();
             }
             // was: b.append("Heart rate <b>").append(num0(hr)).append("</b> bpm &middot; HRV (RMSSD) <b>").append(num0(rmssd)).append("</b> ms<br>");      // 0.109.0 round 4 (X7e-4, R1 N11): a dash, never "NaN", on not-heart records      // 0.151.0 HRHOLD (was)
-            b.append("Heart rate <b>").append(num0(hr)).append("</b> bpm &middot; HRV (RMSSD) ").append(EcgReport.hrvShown(this) ? "<b>" + num0(rmssd) + "</b> ms<br>" : "not shown<br>");      // 0.109.0 round 4 (X7e-4, R1 N11): a dash, never "NaN", on not-heart records      // 0.151.0 HRHOLD
+            // was: b.append("Heart rate <b>").append(num0(hr)).append("</b> bpm &middot; HRV (RMSSD) ").append(EcgReport.hrvShown(this) ? "<b>" + num0(rmssd) + "</b> ms<br>" : "not shown<br>");      // 0.109.0 round 4 (X7e-4, R1 N11): a dash, never "NaN", on not-heart records      // 0.151.0 HRHOLD      // 0.155.0 SAMERATE (was)
+            b.append("Heart rate <b>").append(num0(EcgReport.reportHr(this))).append("</b> bpm &middot; HRV (RMSSD) ").append(EcgReport.hrvShown(this) ? "<b>" + num0(rmssd) + "</b> ms<br>" : "not shown<br>");      // 0.109.0 round 4 (X7e-4, R1 N11): a dash, never "NaN", on not-heart records      // 0.151.0 HRHOLD      // 0.155.0 SAMERATE
             if (afState == AfScreen.AF_LIKE) {
                 b.append(afLikeHtml());
             } else if (afState == AfScreen.IRREGULAR) {
@@ -379,7 +386,8 @@ public final class EcgR16Analyzer {
             EcgSegments.Result g = qt.seg;
             String no = "n/a";
             StringBuilder s = new StringBuilder("<br><br><b>Heartbeat segments</b> <small>(" + g.beats
-                    + " beats averaged; a number shows only when its range is within &plusmn;10 ms; the ranges are for this reading only" + (g.beats < ReadingRules.FEW_BEATS ? "; fewer than 60 beats, so ST and T are rougher" : "") + ")</small><br>");
+                    // was: + " beats averaged; a number shows only when its range is within &plusmn;10 ms; the ranges are for this reading only" + (g.beats < ReadingRules.FEW_BEATS ? "; fewer than 60 beats, so ST and T are rougher" : "") + ")</small><br>");      // 0.155.0 SEGFIX (was)
+                    + " beats averaged; a number shows only when its range is within &plusmn;10 ms, QT up to 15 in an even, complete reading; the ranges are for this reading only" + (g.beats < ReadingRules.FEW_BEATS ? "; fewer than 60 beats, so ST and T are rougher" : "") + ")</small><br>");      // 0.155.0 SEGFIX
             s.append(String.format(Locale.UK, "Heart rate <b>%.0f</b> &middot; QRS <b>%s</b><br>", g.hrBpm,
                     g.qrsOk ? String.format(Locale.UK, "%.0f ms</b> (&plusmn;%.0f)<b>", g.qrsMs, g.qrsHwMs) : no));
             s.append("P wave <b>").append(g.pPresent ? String.format(Locale.UK, "%.0f &micro;V", Math.abs(g.pAmpUv)) : "not clear").append("</b> &middot; PR <b>")
@@ -394,7 +402,9 @@ public final class EcgR16Analyzer {
                 s.append("TP segment <b>").append(Double.isNaN(g.tpLevelUv) ? "n/a" : String.format(Locale.UK, "%+.0f &micro;V", g.tpLevelUv))
                         .append("</b> &middot; Tp-Te <b>").append(g.qtOk && !Double.isNaN(g.tpeMs) ? String.format(Locale.UK, "%.0f ms", g.tpeMs) : "n/a").append("</b><br>");
             }
-            s.append("U wave <b>").append(g.uPresent ? String.format(Locale.UK, "seen, %.0f &micro;V, %.0f ms after the T wave ends", g.uAmpUv, g.uAfterTEndMs) : "not seen").append("</b>");
+            // was: s.append("U wave <b>").append(g.uPresent ? String.format(Locale.UK, "seen, %.0f &micro;V, %.0f ms after the T wave ends", g.uAmpUv, g.uAfterTEndMs) : "not seen").append("</b>");      // 0.155.0 SEGFIX (was)
+            s.append("U wave <b>").append(g.uPresent ? String.format(Locale.UK, "seen, %.0f &micro;V, %.0f ms after the T wave ends", g.uAmpUv, g.uAfterTEndMs) : EcgSegments.uWords(g)).append("</b>");      // 0.155.0 SEGFIX
+            if (leadI155 && (g.prOk || g.qrsOk || g.qtOk)) s.append("<br><small>With wrist and ankle together, about:").append(g.prOk ? " PR " + Math.round(LeadEstimate.pr(g.prMs)) + " ms." : "").append(g.qrsOk ? " QRS " + Math.round(LeadEstimate.qrs(g.qrsMs)) + " ms." : "").append(g.qtOk ? " QT " + Math.round(LeadEstimate.qt(g.qtMs)) + " ms." : "").append(" Estimates: one wrist lead reads them short.</small>");      // 0.155.0 SEGFIX
             if (!g.uPresent) s.append(" <small>(found in about half of cases where a cardiologist marks one, less often above 70 bpm; not seeing it does not mean it is absent)</small>");
             // was: s.append("<br><small>Research only. Tested against 104 annotated ECGs: typical error 8 ms for QRS, 10 for PR, 12 for QT; ST is a measurement only.</small>");      // 0.149.0 Q (was)
             s.append("<br><small>Research only. Tested against 104 annotated ECGs: typical error 8 ms for QRS and 10 for PR; QT median error about 11 ms, about 1 in 10 readings more than 50 ms off; ST is a measurement only.</small>");      // 0.149.0 Q: text only (coordinator's Q3 sweep): the QT gap depends on how the T end is measured; a median error, not a typical one (ECGDELIN C / G)
@@ -797,13 +807,16 @@ public final class EcgR16Analyzer {
         if (g0 != null) try { res.word0108 = EcgReport.rhythmTile0108(g0); } catch (RuntimeException ex) { res.word0108 = null; }
         if (fellBack) { res.sqi = null; res.sqiReading = null; res.searchBackRuns = false; }      // the fallback carries nothing of the 0.109 analysis
         else { res.sqi = sq; res.sqiReading = sqRd; res.searchBackRuns = sb; }
+        if (sb && !fellBack && res.sbKept == 0) try { SignalQuality.Result q1 = SignalQuality.analyse(sqRd, sq.detected, false, SignalQuality.FLOOR_FRAC); q1.reasons.remove(SignalQuality.MISSED_BEATS); sq = q1; res.sqi = q1; res.searchBackRuns = false; } catch (RuntimeException ignored) { }      // none was kept: the words "recomputed with them" and the score of that pass do not belong to this reading      // 0.155.0 SBTRUE
         readingId(all, res);      // 0.109.0 round 4 (X7e-6, R1 N3): which reading this is, so EcgAux.attach never mixes a Result and a Strip of different readings
         if (!fellBack && sq != null && sq.valid) {
             if (SQI_SEG_QT) try { res.sqiSegQt = sqiSegmentQt(sqRd, sq); if (res.sqiSegQt != null) sq.setSegmentQt(res.sqiSegQt); } catch (Throwable t) { res.sqiSegQt = null; }
             try { sqiQtGate(res); } catch (RuntimeException ignored) { }
         }
         if (settle) { res.settleDroppedS = all.size() - records.size(); res.recordsIn = all.size(); }      // recordsIn stays the full count so strip() still matches it
+        if (res.qt != null && res.qt.seg != null && res.qt.seg.qtOk && res.qt.status != EcgIntervals.Status.OK) { res.qt.seg.qtOk = false; if (res.qt.seg.sqiWhy == null) res.qt.seg.sqiWhy = res.qt.reason; }      // a QT the tile calls "not measured" was printed as a number in the table below it      // 0.155.0 QTONEGATE
         try { HrGuards.apply(res, all); } catch (Throwable e) { HrGuards.failed(e, all.size()); }      // 0.151.0 HRFIX
+        try { openQt155(res); } catch (RuntimeException ignored) { }      // 0.155.0 SEGFIX
         lastResult = res;
         OWN151.set(new java.lang.ref.WeakReference<Result>(res));      // 0.151.0 LIGHT
         return res;
@@ -883,7 +896,8 @@ public final class EcgR16Analyzer {
                     || EcgWhoopSpec.r16LeadOffMeanI(f) > EcgWhoopSpec.LEAD_OFF_I_THRESHOLD) r.leadOffSeconds++;
         }
         r.tone10Counts = tone10(recs);
-        r.fastPpUv = fastPp(recs);
+        // was: r.fastPpUv = fastPp(recs);      // 0.155.0 SLOWBEAT (was)
+        r.fastPpUv = fastPp(recs, false); r.fastPp2Uv = fastPp(recs, true);      // 0.155.0 SLOWBEAT
         double[] su = startupDecay(recs); if (su != null) { r.startTauS = su[0]; r.startStepCounts = su[1]; }
         try { r.slowTone = SlowTone.find(SlowTone.counts(recs)); } catch (Throwable ignored) { }      // 0.89.0
         List<Double> ampAll = new ArrayList<>(), noiseAll = new ArrayList<>();
@@ -965,6 +979,7 @@ public final class EcgR16Analyzer {
             final List<Integer> pkMorph = pk;      // 0.109.0 round 3 (X7d): the run's beats before the search-back, for the averaged-beat windows (SB_COUNT_ONLY)
             // was: if (sb && v109) pk = searchBackRun(y, pk);      // 0.109.0 (X7b-4, R-X12-10): gated by the whole reading's hidden share (SQI); never fires on his heart (X12 max 0.097)      // 0.151.0 HRFIX (was)
             if (sb && v109) pk = SHARP_SEARCH_BACK > 0 ? sharpOnly(x, pk, searchBackRun(y, pk)) : searchBackRun(y, pk);      // 0.109.0 (X7b-4, R-X12-10): gated by the whole reading's hidden share (SQI); never fires on his heart (X12 max 0.097)      // 0.151.0 HRFIX
+            if (sb && v109) r.sbKept += pk.size() - pkMorph.size();      // 0.155.0 SBTRUE
             int h = 50;
             List<Integer> ok = new ArrayList<>();
             for (int p : pk) if (p - h >= 0 && p + h < n) ok.add(p);
@@ -1368,6 +1383,18 @@ public final class EcgR16Analyzer {
         return out;
     }
 
+    // 0.155.0 SEGFIX begin
+    /** A QT whose 95 % range is 10 to 15 ms, or whose second, older check was wider than 10, is shown when the reading itself gives no reason for doubt: rhythm word Regular, not one early beat, no seconds lost (80 % of
+     *  them usable), hardly any beat of an odd shape or disturbed in the ST / T part (3 % and 5 %), upright lead, 40 beats, heart-rate checks passed. Everything else stays withheld as before. */
+    static final double QT155_USABLE = 0.80, QT155_ODD = 0.03, QT155_LATE = 0.05;
+    static void openQt155(Result r) {
+        EcgSegments.Result s = r.qt == null ? null : r.qt.seg;
+        if (s == null || !s.valid || s.qtOk || !s.qtWide || s.sqiWhy != null || r.qt.sqiVeto != null || r.qt.status != EcgIntervals.Status.OK || r.qt.beatsUsed < EcgIntervals.MIN_BEATS) return;
+        if (r.hrGuard != null || r.notHeart != null || r.inverted || r.early != 0 || r.shapeBlocked || r.shapeBlocked0 || r.blockedUneven || r.inconclusive || !(r.usableSeconds >= QT155_USABLE * r.recordsIn)) return;
+        if (r.shapeOdd > QT155_ODD * r.shapeBeats || r.lateChecked <= 0 || r.lateArt > QT155_LATE * r.lateChecked || !"Regular".equals(EcgReport.rhythmTile(r)[0])) return;
+        s.qtOk = true; s.qtWideShown = true;
+    }
+    // 0.155.0 SEGFIX end
     /** X12 I3 + lead rule on the stored QT: the table's qtOk off and the reason kept (EcgReport.qtReliable / qtVetoWhy follow it everywhere). */
     static void sqiQtGate(Result r) {
         SignalQuality.Result q = r.sqi;
@@ -1446,7 +1473,8 @@ public final class EcgR16Analyzer {
         return new double[]{bTau, bA, sd / Math.abs(bA)};
     }
 
-    static double fastPp(List<byte[]> recs) {
+    // was: static double fastPp(List<byte[]> recs) {      // 0.155.0 SLOWBEAT (was)
+    static double fastPp(List<byte[]> recs, boolean pairs) {      // 0.155.0 SLOWBEAT
         List<Double> a = new ArrayList<>();
         double uv = ScaleSetting.uv();
         for (byte[] f : recs) {
@@ -1460,6 +1488,7 @@ public final class EcgR16Analyzer {
             a.add(mx - mn);
         }
         if (a.size() < 8) return Double.NaN;
+        if (pairs) for (int i = 0; i + 1 < a.size(); i++) a.set(i, Math.max(a.get(i), a.get(i + 1)));      // 0.155.0 SLOWBEAT
         java.util.Collections.sort(a);
         return a.get(a.size() / 2);
     }
@@ -1482,7 +1511,8 @@ public final class EcgR16Analyzer {
     static void notHeartGate(Result r) {
         if (!Double.isNaN(r.tone10Counts) && r.tone10Counts >= TONE_GATE_COUNTS)
             r.notHeart = String.format(Locale.UK, "A 10 Hz test tone is in this record (%.0f counts), so it is not read as a heartbeat.", r.tone10Counts);
-        else if (!Double.isNaN(r.fastPpUv) && r.fastPpUv < MIN_HEART_PP_UV)
+        // was: else if (!Double.isNaN(r.fastPpUv) && r.fastPpUv < MIN_HEART_PP_UV)      // 0.155.0 SLOWBEAT (was)
+        else if (!Double.isNaN(r.fastPpUv) && r.fastPpUv < MIN_HEART_PP_UV && !(r.hr <= 40 && r.fastPp2Uv >= MIN_HEART_PP_UV))      // 0.155.0 SLOWBEAT
             r.notHeart = String.format(Locale.UK, "The fast part of this record is only %.0f uV peak to peak, too small to be read as a heartbeat.", r.fastPpUv);
         if (r.notHeart == null) return;
         r.afState = AfScreen.INCONCLUSIVE; r.afLike = false; r.screenRun = false; r.dash = null; r.rhythm = null;

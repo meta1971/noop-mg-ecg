@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) the words for a clasp wired to a gel pad, and the Lewis lead.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -29,7 +30,8 @@ final class LeadText {
         String lead = leadName(role);
         if (!contactOk) return "Strap " + letter + ": no contact for " + lead + ": " + where(role);
         if (live == 0) return expected == 0 ? "" : "Strap " + letter + ": no steady beats yet for " + lead + ": keep still, check the contact";
-        if (expected != 0 && live != expected) return "Strap " + letter + ": R points the wrong way for " + lead + ": check which hand touches the clasp";
+        // was: if (expected != 0 && live != expected) return "Strap " + letter + ": R points the wrong way for " + lead + ": check which hand touches the clasp";      // 0.155.0 PADWORDS (was)
+        if (expected != 0 && live != expected) return "Strap " + letter + ": R points the wrong way for " + lead + (LeadPads.pad(role).isEmpty() ? ": check which hand touches the clasp" : ": check its lead and pad");      // 0.155.0 PADWORDS
         return "";
     }
 
@@ -46,7 +48,9 @@ final class LeadText {
     static String handLead(String role) {
         if (role == null) return "";
         int k = role.indexOf(':'); String head = (k < 0 ? role : role.substring(0, k)).trim();
+        if (head.equals("Lewis")) return "the Lewis lead";      // 0.154.0 PADS
         if (head.equals("aVF")) return "lead aVF";
+        if (!LeadClip.placeOfRole(role).isEmpty()) return "the chest pad";      // 0.155.0 CHEST3
         if (head.equals("floor")) return "no lead (the floor)";
         if (head.endsWith(" minus RA") || (head.endsWith(" minus LA") && head.matches("V[1-6](, V[1-6])*( or V[1-6])? minus LA"))) return "the chest lead";
         return "";
@@ -70,6 +74,7 @@ final class LeadText {
     static final String[] MENU = { "L1", "L7", "L8", "L3", "LS", "L9", "L10", "L11", "L12", "LB", "L5", "12" };      // 0.136.0: LB (the Bridge, lying down) after L12      // 0.114.0: L7, L8 after L5; 0.119.0: grouped by RunNeeds (hands only first, then the wired L5 and 12-lead), L9 to L12 added
 
     static String menuTitle(String code) {
+        if (LeadPads.is(code)) return LeadPads.title(code);      // 0.154.0 PADS
         if ("LB".equals(code)) return "Bridge lying down: 3 straps + H10 (chest V1 to V6)";      // 0.136.0
         if (!TriGo.lbSite(code).isEmpty()) return "Bridge lying down, chest " + TriGo.lbSite(code) + " (3 straps + H10)";
         if ("L1".equals(code)) return "Six leads: wrist + ankle";
@@ -87,6 +92,7 @@ final class LeadText {
     }
 
     static String menuWhy(String code) {
+        if (LeadPads.is(code)) return LeadPads.why(code);      // 0.154.0 PADS
         if ("LB".equals(code) || !TriGo.lbSite(code).isEmpty()) return LB_WHY;      // 0.136.0
         if ("L1".equals(code)) return "Two straps measure leads I and III; II, aVR, aVL and aVF are worked out from them.";
         if ("L5".equals(code)) return "Three straps measure I, II and III together, so I + III can be set against II and the straps against each other.";
@@ -121,6 +127,7 @@ final class LeadText {
     /** What touches this strap's clasp in its role: "RIGHT", "LEFT" (a fingertip), "TOE" (the wire to the toe foil, A in L4 / L5 / L6), "" (not known). */
     static String hand(String role) {
         if (role == null) return "";
+        if (!LeadPads.pad(role).isEmpty()) return "PAD";      // 0.154.0 PADS
         if (role.contains("right and left fingertips")) return "BOTH";      // 0.119.0: L9 C
         if (role.contains("clasp on bare ")) return "SKIN";                 // 0.119.0: L10 B / C, L11
         if (role.contains("right INDEX") || role.contains("right THUMB") || role.contains("right MIDDLE")) return "RIGHT";      // 0.136.0 (13 Dec placement): the Bridge roles of A and B
@@ -133,6 +140,7 @@ final class LeadText {
     /** "RIGHT fingertip on C's clasp", "toe foil on, its wire on A's clasp". */
     static String touchOn(String role, String letter) {
         String h = hand(role);
+        if ("PAD".equals(h)) return letter + "'s lead on the pad on " + LeadPads.pad(role);      // 0.154.0 PADS
         if ("BOTH".equals(h)) return "RIGHT and LEFT fingertips on " + letter + "'s clasp";      // 0.119.0
         if ("SKIN".equals(h)) return letter + "'s clasp on bare " + skinPart(role) + " skin";
         if ("TOE".equals(h)) return "toe foil on, its wire on " + letter + "'s clasp";
@@ -142,6 +150,7 @@ final class LeadText {
     /** "LEFT fingertip back on C's clasp", "toe foil back on, its wire on A's clasp". */
     static String backOn(String role, String letter) {
         String h = hand(role);
+        if ("PAD".equals(h)) return "check " + letter + "'s lead, foil and pad (" + LeadPads.pad(role) + ")";      // 0.154.0 PADS
         if ("BOTH".equals(h)) return "RIGHT and LEFT fingertips back on " + letter + "'s clasp";      // 0.119.0
         if ("SKIN".equals(h)) return letter + "'s clasp back on bare " + skinPart(role) + " skin";
         if ("TOE".equals(h)) return "toe foil back on, its wire on " + letter + "'s clasp";
@@ -171,6 +180,7 @@ final class LeadText {
         StringBuilder f = new StringBuilder(), toe = new StringBuilder();
         for (int i = 0; i < letters.length(); i++) {
             String l = String.valueOf(letters.charAt(i)), ro = TriGo.role(run, l), h = hand(ro);
+            if ("PAD".equals(h)) { toe.append(toe.length() > 0 ? ", " : "").append(l).append(": lead on its pad"); continue; }      // 0.154.0 PADS
             if ("TOE".equals(h)) toe.append(toe.length() > 0 ? ", " : "").append(l).append(": toe foil on");
             else if ("SKIN".equals(h)) toe.append(toe.length() > 0 ? ", " : "").append(l).append(": clasp on bare ").append(skinPart(ro));      // 0.119.0
             else if ("BOTH".equals(h)) f.append(f.length() > 0 ? ", " : "").append("RIGHT + LEFT on ").append(l).append("'s clasp");

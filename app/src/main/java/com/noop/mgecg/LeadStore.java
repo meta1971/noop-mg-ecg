@@ -17,7 +17,8 @@ final class LeadStore {
     private LeadStore() { }
 
     static final String DIR = "lead_packets";
-    static final int KEEP = 60;
+    // was: static final int KEEP = 60;      // 0.155.0 CHEST3 (was)
+    static final int KEEP = 120;      // 0.155.0 CHEST3
     static final long MAX_FILE = 600000L;      // 0.108.0 (was 300000)
 
     private static String safe(String s) { return s == null ? "" : s.replaceAll("[^A-Za-z0-9]", ""); }

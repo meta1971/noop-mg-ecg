@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.155.0 (25 Dec 2026): (H10STAMP) the sample times inside a frame of the CSV follow the belt's real rate, from the end stamps of neighbouring frames. Only the file's time column changes.      // 0.155.0 H10STAMP
 // FILE VERSION 0.151.1 (23 Dec 2026): (DATAFIX) lostNs: the time missing between two frames by the H10's own clock.
 // FILE VERSION 0.137.0 (13 Dec 2026, H10 accelerometer): NEW, the owner's request of 13 Dec 15:09. The Polar H10's accelerometer (measurement type 2 = ACC) over the same measurement
 // service, control point and data characteristic as its ECG: the 'get measurement settings' request (01 02), its reply (sample rates, resolutions, ranges: [type][count][count values,
@@ -232,12 +233,28 @@ final class H10Acc {
         return PREFIX + d + SUFFIX;
     }
 
+    // 0.155.0 H10STAMP begin
+    /** H10STAMP: this belt sends about 25.58 samples a second when 25 is asked for, so 40 ms steps back from a frame's end stamp put its first samples up to 31 ms too early. The step inside a frame is
+     *  the time between the end stamps of this frame and the one before it, shared over its samples; for a first frame, or after a gap, the rate measured so far (25.6 a second when nothing is measured yet). */
+    private static long endNs155 = 0L; private static double sumNs155 = 0; private static long sumN155 = 0L;
+    /** Forget what was measured (a new belt; the tests). */
+    static synchronized void restart155() { endNs155 = 0L; sumNs155 = 0; sumN155 = 0L; }
+    /** Nanoseconds between two samples of this frame. Call once for each frame, in order. */
+    static synchronized double stepNs155(Frame f, int hz) {
+        double nom = 1e9 / Math.max(1, hz), first = hz == 25 ? 1e9 / 25.6 : nom, d = endNs155 > 0L ? (f.tsNs - endNs155) / (double) f.n : -1;
+        endNs155 = f.tsNs;
+        if (d > 0.9 * nom && d < 1.1 * nom) { sumNs155 += d * f.n; sumN155 += f.n; return d; }
+        double m = sumN155 > 0 ? sumNs155 / sumN155 : first; return m > 0.9 * nom && m < 1.1 * nom ? m : first;
+    }
+    // 0.155.0 H10STAMP end
     /** The CSV lines of one frame (phone_ms of its arrival on every line, as the ECG file): phone_ms,sample_time_ns,x_mg,y_mg,z_mg. Empty for a frame that is not OK. */
     static String rows(long phoneMs, Frame f, int hz) {
         if (f == null || f.why != OK) return "";
         StringBuilder sb = new StringBuilder(f.n * 48);
+        double step155 = stepNs155(f, hz);      // 0.155.0 H10STAMP
         for (int i = 0; i < f.n; i++)
-            sb.append(phoneMs).append(',').append(sampleNs(f.tsNs, f.n, i, hz)).append(',').append(f.x[i]).append(',').append(f.y[i]).append(',').append(f.z[i]).append('\n');
+            // was: sb.append(phoneMs).append(',').append(sampleNs(f.tsNs, f.n, i, hz)).append(',').append(f.x[i]).append(',').append(f.y[i]).append(',').append(f.z[i]).append('\n');      // 0.155.0 H10STAMP (was)
+            sb.append(phoneMs).append(',').append(f.tsNs - Math.round((f.n - 1 - i) * step155)).append(',').append(f.x[i]).append(',').append(f.y[i]).append(',').append(f.z[i]).append('\n');      // 0.155.0 H10STAMP
         return sb.toString();
     }
 

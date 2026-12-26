@@ -369,6 +369,7 @@ final class HrvScreen {
         go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!on[0]) { on[0] = true; t0[0] = System.currentTimeMillis(); go.setText("Stop"); step[0].run(); } else { on[0] = false; ui.removeCallbacksAndMessages(null); circle.animate().cancel(); go.setText("Start"); word.setText("Stopped"); } } });
         cl2.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { on[0] = false; ui.removeCallbacksAndMessages(null); dlg.dismiss(); } });
         root.addView(go, HeartGraph.lp(a, -2, -2, 20)); root.addView(cl2, HeartGraph.lp(a, -2, -2, 12));
-        dlg.setContentView(root); dlg.show();
+        // was: dlg.setContentView(root); dlg.show();      // 0.155.0 PACERSTOP (was)
+        dlg.setContentView(root); dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() { @Override public void onDismiss(android.content.DialogInterface d) { on[0] = false; ui.removeCallbacksAndMessages(null); circle.animate().cancel(); } }); dlg.show();      // 0.155.0 PACERSTOP
     }
 }
