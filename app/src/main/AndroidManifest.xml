@@ -149,6 +149,16 @@
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:exported="false" />
         <!-- 0.153.0 BODYVIEW end -->
+        <!-- 0.155.0 BELTLIVE begin -->
+        <!-- Belt live: the chest belt's ECG as it comes in; reads the recorder's files, not exported, no new permission -->
+        <activity
+            android:name=".BeltLiveActivity"
+            android:label="Belt live"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:exported="false" />
+        <!-- 0.155.0 BELTLIVE end -->
         <!-- 0.44.0: landscape full screen of the live 500 Hz graph; no new permission -->
         <activity
             android:name=".StripActivity"
