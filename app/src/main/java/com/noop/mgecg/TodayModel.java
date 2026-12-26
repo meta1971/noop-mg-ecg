@@ -96,7 +96,8 @@ final class TodayModel {
         c.set(GregorianCalendar.MINUTE, 0);
         c.set(GregorianCalendar.HOUR_OF_DAY, 4);
         long s = c.getTimeInMillis() / 1000L;
-        if (s > nowSec) s -= 86400L;
+        // was: if (s > nowSec) s -= 86400L;      // 0.155.0 DSTDAY (was)
+        if (s > nowSec) { c.add(GregorianCalendar.DAY_OF_MONTH, -1); s = c.getTimeInMillis() / 1000L; }      // the calendar day before, not 24 hours: right on the two clock-change nights      // 0.155.0 DSTDAY
         return s;
     }
 

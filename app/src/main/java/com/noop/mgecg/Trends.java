@@ -122,7 +122,8 @@ final class Trends {
         String steady = sd <= 30 ? "steady" : sd <= 60 ? "fairly steady" : "irregular";
         SleepDebt.Out dbt = SleepDebt.of(all, goalH, all.get(n - 1).bed + 12 * 3600L);      // 0.122.0: the one sleep debt (the week up to the newest night)
         debt = dbt.totalH;
-        return String.format(Locale.UK, "Average %s over %d nights. Sleep debt against the %.0f h goal: %s%s. Bedtime spread about %d min (%s).",
+        // was: return String.format(Locale.UK, "Average %s over %d nights. Sleep debt against the %.0f h goal: %s%s. Bedtime spread about %d min (%s).",      // 0.155.0 GOALHALF (was)
+        return String.format(Locale.UK, "Average %s over %d nights. Sleep debt against the " + (goalH == Math.rint(goalH) ? "%.0f" : "%.1f") + " h goal: %s%s. Bedtime spread about %d min (%s).",      // 0.155.0 GOALHALF
                 HealthModel.hm(sum / k), k, goalH, HealthModel.hm(debt), dbt.skippedPartial > 0 ? " (" + dbt.skippedPartial + " partial night" + (dbt.skippedPartial == 1 ? "" : "s") + " left out)" : "", Math.round(sd), steady);
     }
 

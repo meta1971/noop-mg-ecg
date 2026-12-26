@@ -297,10 +297,12 @@ final class LightData {
         if (gd != null) return miss(ECG, title, st != null && st.kind != RhythmStatement.REGULAR && st.kind != RhythmStatement.EARLY_BEATS ? st.headline : "Rhythm not judged", "The beats could not be counted safely, so they are not drawn. " + gd + " " + SafeWords151.NOT_CLEAR);
         int n = Math.min(r.rrMs.length, r.rrTimeS.length); double[] g = new double[n]; int m = 0, early = 0; StringBuilder rows = new StringBuilder("[");
         for (int i = 0; i < n; i++) {
-            double d = r.rrMs[i], t1 = r.rrTimeS[i] * 1000.0; if (!(d >= 300 && d <= 2000) || (r.rrBad != null && i < r.rrBad.length && r.rrBad[i]) || t1 - d < 0) continue;
+            // was: double d = r.rrMs[i], t1 = r.rrTimeS[i] * 1000.0; if (!(d >= 300 && d <= 2000) || (r.rrBad != null && i < r.rrBad.length && r.rrBad[i]) || t1 - d < 0) continue;      // 0.155.0 STRIPCLOCK (was)
+            double d = r.rrMs[i], t1 = r.rrTimeS[i] * 1000.0 + EcgReport.stripOff155(r, s) * 1000.0; if (!(d >= 300 && d <= 2000) || (r.rrBad != null && i < r.rrBad.length && r.rrBad[i]) || t1 - d < 0) continue;      // 0.155.0 STRIPCLOCK
             double a = peak(s.mv, t1 - d), b = peak(s.mv, t1); if (Double.isNaN(a) || Double.isNaN(b)) continue;
             double soon = 0; boolean e = false;
-            if (r.early148 != null) for (EarlyType.Beat x : r.early148.beats) if (checked(x) && Math.abs(x.tS * 1000.0 - t1) < 20) { e = true; soon = x.p > 0 && x.p < 1 ? d * (1 / x.p - 1) : 0; }
+            // was: if (r.early148 != null) for (EarlyType.Beat x : r.early148.beats) if (checked(x) && Math.abs(x.tS * 1000.0 - t1) < 20) { e = true; soon = x.p > 0 && x.p < 1 ? d * (1 / x.p - 1) : 0; }      // 0.155.0 STRIPCLOCK (was)
+            if (r.early148 != null) for (EarlyType.Beat x : r.early148.beats) if (checked(x) && Math.abs(x.tS * 1000.0 - r.rrTimeS[i] * 1000.0) < 20) { e = true; soon = x.p > 0 && x.p < 1 ? d * (1 / x.p - 1) : 0; }      // 0.155.0 STRIPCLOCK
             if (e) early++; g[m++] = d;
             if (rows.length() > 1) rows.append(','); rows.append('['); num(rows, t1 - d, 0); rows.append(','); num(rows, d, 0); rows.append(',').append(e ? 1 : 0).append(','); num(rows, soon, 0); rows.append(','); num(rows, a, 0); rows.append(','); num(rows, b, 0); rows.append(']');
         }

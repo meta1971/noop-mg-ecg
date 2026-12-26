@@ -99,8 +99,9 @@ final class Rockport {
         LinearLayout root = new LinearLayout(a); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG);
         int pad = Math.round(dp(a, 16)); root.setPadding(pad, Math.round(dp(a, 30)), pad, Math.round(dp(a, 14)));
         LinearLayout top = new LinearLayout(a); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(HeartGraph.label(a, "Rockport walk test", 22, INK, 300));
-        top.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
+        // was: top.addView(HeartGraph.label(a, "Rockport walk test", 22, INK, 300));      // 0.155.0 SCREENS (was)
+        top.addView(HeartGraph.label(a, "Rockport walk test", 22, INK, 300), new LinearLayout.LayoutParams(0, -2, 1f));      // 0.155.0 SCREENS
+        // was: top.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));      // 0.155.0 SCREENS (was)
         TextView close = HeartGraph.pill(a, "Close", 0x1AFFFFFF, INK);
         top.addView(close); root.addView(top);
         final LinearLayout col = new LinearLayout(a); col.setOrientation(LinearLayout.VERTICAL);

@@ -117,7 +117,8 @@ final class SleepResearch {
             col.addView(text(a, "The day log could not be read" + (b != null && !b.error.isEmpty() ? " (" + b.error + ")" : "") + ".", 14, MUT), HeartGraph.lp(a, -1, -2, 14));
             return;
         }
-        SleepRegularity.Result r = b.sri;
+        // was: SleepRegularity.Result r = b.sri;      // 0.155.0 RESTSAME (was)
+        SleepRegularity.Result r = SleepRegularity.withNights(b.sri, b.nights);      // 0.155.0 RESTSAME
         // ---- regularity
         LinearLayout rc = card(a, "SLEEP REGULARITY");
         if (Double.isNaN(r.sri)) {
@@ -160,7 +161,8 @@ final class SleepResearch {
                 String d = f.format(new Date((dayMid - java.util.TimeZone.getDefault().getOffset(dayMid * 1000L) / 1000L + 12 * 3600L) * 1000L));
                 kv(a, nc, d, clock(n.bedMin) + " to " + clock(n.wakeMin) + "  ·  " + String.format(Locale.UK, "%.1f h", n.asleepMin / 60.0));
             }
-            nc.addView(text(a, "The main sleep of each evening: the longest run between 18:00 and 12:00 of at least 3 hours, awake gaps of up to 30 minutes kept inside it.", 11, MUT), HeartGraph.lp(a, -1, -2, 10));
+            // was: nc.addView(text(a, "The main sleep of each evening: the longest run between 18:00 and 12:00 of at least 3 hours, awake gaps of up to 30 minutes kept inside it.", 11, MUT), HeartGraph.lp(a, -1, -2, 10));      // 0.155.0 RESTSAME (was)
+            nc.addView(text(a, "The main sleep of each evening, with the bed, wake and asleep times of the Rest page.", 11, MUT), HeartGraph.lp(a, -1, -2, 10));      // 0.155.0 RESTSAME
             col.addView(nc, HeartGraph.lp(a, -1, -2, 12));
         }
 

@@ -126,6 +126,7 @@ final class RunCheck {
         if (!cur.missing.isEmpty()) return true;
         if (prev == null || cur.triAt - prev.triAt > NEAR_MS) return false;
         if (cur.h10 == 0 && prev.h10 == 1) return true;
+        if (LeadPads.is(cur.run)) return false; // 0.155.0 GELREPEAT: the session itself turns the wrists and the belt
         for (String l : TriGo.LETTERS) {
             double d = turn(prev, cur, l); String s = cur.site(l); boolean strict = PostureCheck.ANKLE_L.equals(s) || "ANKLE_R".equals(s) || PostureCheck.THIGH_L.equals(s);
             if (d > (strict ? PostureCheck.REF_ANKLE_MAX : PostureCheck.REF_WRIST_MAX)) return true;

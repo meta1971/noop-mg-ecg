@@ -187,6 +187,7 @@ final class StorageScreen {
     private static void fill(final Activity a, final Handler ui, final LinearLayout col, Sizes s, final Runnable reload) {
         if (s == null) { col.addView(text(a, "Could not measure.", 13, ROSE)); return; }
         final KeepRules.Card k = s.card; final TimeZone tz = TimeZone.getDefault();
+        { View dm = KeepDb.card(a, reload); if (dm != null) col.addView(dm, HeartGraph.lp(a, -1, -2, 12)); }      // 0.155.0 KEEPDB
 
         LinearLayout c0 = card(a); c0.addView(HeartGraph.label(a, KeepRules.T_SPACE, 11, MUT, 400));
         StringBuilder rows = new StringBuilder(); for (String r : KeepRules.spaceRows(k)) rows.append(r).append('\n');
@@ -199,7 +200,8 @@ final class StorageScreen {
         final Intent share = SafeKeep.shareIntent(a);
         TextView sh = HeartGraph.pill(a, "Share this week's backup", share != null ? BLUE : 0x1AFFFFFF, share != null ? 0xFF05131E : MUT);
         sh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
-            if (share == null) { Toast.makeText(a, k.weeklyName.isEmpty() && k.copyName.isEmpty() ? "No weekly backup zip yet: make one below, or wait for tonight." : "This Android version cannot share it from here: copy it with the Files app.", Toast.LENGTH_LONG).show(); return; }
+            // was: if (share == null) { Toast.makeText(a, k.weeklyName.isEmpty() && k.copyName.isEmpty() ? "No weekly backup zip yet: make one below, or wait for tonight." : "This Android version cannot share it from here: copy it with the Files app.", Toast.LENGTH_LONG).show(); return; }      // 0.155.0 ZIPMOVED (was)
+            if (share == null) { Toast.makeText(a, k.weeklyName.isEmpty() && k.copyName.isEmpty() ? "No weekly backup zip yet: make one below, or wait for tonight." : k.weeklyGone ? "That zip was moved or deleted. The next one can be shared from here." : "This Android version cannot share it from here: copy it with the Files app.", Toast.LENGTH_LONG).show(); return; }      // 0.155.0 ZIPMOVED
             try { a.startActivity(share); } catch (Throwable t) { Toast.makeText(a, "Could not open the share sheet: " + t.getMessage(), Toast.LENGTH_LONG).show(); } } });
         c1.addView(sh, HeartGraph.lp(a, -2, -2, 12));
         col.addView(c1, HeartGraph.lp(a, -1, -2, 12));
@@ -264,12 +266,21 @@ final class StorageScreen {
     }
 
     interface Job { String run(Say say) throws Exception; }
+    // 0.155.0 LATEDIALOG begin
+    /** The wait window goes; true = the page was rebuilt or closed meanwhile (dark theme, text size), so the result came as a short message: a window on a page that is gone ends the app. */
+    static boolean late155(Activity a, AlertDialog d, String text) {
+        boolean gone = a.isFinishing() || a.isDestroyed(); try { d.dismiss(); } catch (RuntimeException ignored) { }
+        if (gone) try { Toast.makeText(a.getApplicationContext(), text, Toast.LENGTH_LONG).show(); } catch (RuntimeException ignored) { }
+        return gone;
+    }
+    // 0.155.0 LATEDIALOG end
     private static void runLong(final Activity a, final Handler ui, String title, final Job job, final Runnable reload) {
         final AlertDialog[] dlg = new AlertDialog[1]; final TextView msg = new TextView(a); msg.setPadding(48, 32, 48, 8); msg.setText("Working... keep the app open."); msg.setTextSize(15);
         dlg[0] = new AlertDialog.Builder(a).setTitle(title).setView(msg).setCancelable(false).create(); dlg[0].show();
         new Thread(new Runnable() { @Override public void run() {
             String out; try { out = job.run(new Say() { @Override public void on(final String s) { ui.post(new Runnable() { @Override public void run() { msg.setText(s); } }); } }); } catch (Throwable t) { out = "Failed: " + t; }
-            final String o = out; ui.post(new Runnable() { @Override public void run() { dlg[0].dismiss(); new AlertDialog.Builder(a).setMessage(o).setPositiveButton("OK", null).show(); reload.run(); } }); } }, "storage-long").start();
+            // was: final String o = out; ui.post(new Runnable() { @Override public void run() { dlg[0].dismiss(); new AlertDialog.Builder(a).setMessage(o).setPositiveButton("OK", null).show(); reload.run(); } }); } }, "storage-long").start();      // 0.155.0 LATEDIALOG (was)
+            final String o = out; ui.post(new Runnable() { @Override public void run() { if (!late155(a, dlg[0], o)) { new AlertDialog.Builder(a).setMessage(o).setPositiveButton("OK", null).show(); reload.run(); } } }); } }, "storage-long").start();      // 0.155.0 LATEDIALOG
     }
 
     private static void makeZip(final Activity a, final Handler ui, final Runnable reload) {
@@ -334,15 +345,19 @@ final class StorageScreen {
             else try {
                 File root = a.getExternalFilesDir(null); File dbIn = new File(a.getCacheDir(), "restore_daylog.db"); File prefsIn = new File(a.getCacheDir(), "restore_prefs"); SafeKeep.dropTemp(dbIn);
                 File[] stale = prefsIn.listFiles(); if (stale != null) for (File f : stale) SafeKeep.dropTemp(f);                  // settings left by an earlier restore
+                strapCheck155(a, uri);      // 0.155.0 OTHERSTRAP
                 Restored r; try (InputStream in = a.getContentResolver().openInputStream(uri)) { r = readZip(in, root, dbIn, prefsIn); }
+                SafeKeep.privateCopy(a, false);      // 0.155.0 PRIVATEKEEP
                 StringBuilder sb = new StringBuilder("Files put back: " + r.files + ", already there: " + r.skipped + (r.beside > 0 ? ", different from the one here (saved in the restored folder): " + r.beside : "") + ". ");
                 if (r.db || r.prefs > 0) {
                     long n = 0;
-                    if (r.db) { SQLiteDatabase t = SQLiteDatabase.openDatabase(dbIn.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY); try { Cursor q = t.rawQuery("SELECT COUNT(*) FROM r18", null); try { if (q.moveToFirst()) n = q.getLong(0); } finally { q.close(); } } finally { t.close(); } }
+                    // was: if (r.db) { SQLiteDatabase t = SQLiteDatabase.openDatabase(dbIn.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY); try { Cursor q = t.rawQuery("SELECT COUNT(*) FROM r18", null); try { if (q.moveToFirst()) n = q.getLong(0); } finally { q.close(); } } finally { t.close(); } }      // 0.155.0 KEEPDB (was)
+                    if (r.db) { SQLiteDatabase t = SQLiteDatabase.openDatabase(dbIn.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY, KeepDb.CHECK); try { Cursor q = t.rawQuery("SELECT COUNT(*) FROM r18", null); try { if (q.moveToFirst()) n = q.getLong(0); } finally { q.close(); } } finally { t.close(); } }      // 0.155.0 KEEPDB
                     String kept = Backup.snapshotBefore(a);                                                       // the database AND the settings on this phone, checked
                     if (kept == null) { SafeKeep.dropTemp(dbIn); throw new Exception("a checked copy of the database and settings on this phone could not be saved first, so neither was replaced (" + sb.toString().trim() + ")"); }
                     if (r.db) {
-                        replaceDb(a, dbIn); replaced = true;
+                        // was: replaceDb(a, dbIn); replaced = true;      // 0.155.0 KEEPDB (was)
+                        replaceDb(a, dbIn); replaced = true; KeepDb.hide(a);      // 0.155.0 KEEPDB
                         sb.append("Database restored (").append(n).append(" seconds of records); the one it replaced is in Download/").append(Backup.ROOT).append("/db/").append(kept).append(". ");
                         File dx = new File(prefsIn, DayLog.PREFS + ".xml");
                         if (dx.isFile()) { int back = SafeKeep.putBackUnread(a, KeepRules.ingMarks(new String(java.nio.file.Files.readAllBytes(dx.toPath()), "UTF-8")));
@@ -354,14 +369,32 @@ final class StorageScreen {
             } catch (Throwable t) { failed = true; out = "Restore failed: " + t + (replaced ? ". Part of it was already done: the database and settings that were on the phone are in Download/" + Backup.ROOT + "/db and /prefs (before_restore). The app has closed; open it again." : ""); }
             finally { SafeKeep.unlockRestore(); }
             if (replaced) {                                                                                      // at once: no live setting may be written over the restored ones
-                try { android.app.NotificationManager nm = (android.app.NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE); BackupService.channel(a); if (nm != null) nm.notify(4107, BackupService.build(a, failed ? "MG restore FAILED part way" : "MG restore done", out, false, true)); } catch (Throwable ignored) { }      // review S2 (R4): the title follows the outcome
+                // was: try { android.app.NotificationManager nm = (android.app.NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE); BackupService.channel(a); if (nm != null) nm.notify(4107, BackupService.build(a, failed ? "MG restore FAILED part way" : "MG restore done", out, false, true)); } catch (Throwable ignored) { }      // review S2 (R4): the title follows the outcome      // 0.155.0 NOTEIDS (was)
+                try { android.app.NotificationManager nm = (android.app.NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE); BackupService.channel(a); if (nm != null) nm.notify(4131, BackupService.build(a, failed ? "MG restore FAILED part way" : "MG restore done", out, false, true)); } catch (Throwable ignored) { }      // review S2 (R4): the title follows the outcome      // 0.155.0 NOTEIDS
                 android.os.Process.killProcess(android.os.Process.myPid());
                 return;
             }
             final String o = out;
-            ui.post(new Runnable() { @Override public void run() { dlg[0].dismiss(); new AlertDialog.Builder(a).setMessage(o).setPositiveButton("OK", null).show(); } }); } }, "storage-restore").start();
+            // was: ui.post(new Runnable() { @Override public void run() { dlg[0].dismiss(); new AlertDialog.Builder(a).setMessage(o).setPositiveButton("OK", null).show(); } }); } }, "storage-restore").start();      // 0.155.0 LATEDIALOG (was)
+            ui.post(new Runnable() { @Override public void run() { if (!late155(a, dlg[0], o)) new AlertDialog.Builder(a).setMessage(o).setPositiveButton("OK", null).show(); } }); } }, "storage-restore").start();      // 0.155.0 LATEDIALOG
     }
 
+    // 0.155.0 OTHERSTRAP begin
+    private static String again155 = ""; private static long againAt155;
+    /** The strap address in a backup zip's day-log settings (they come before the files), "" when it holds none. */
+    static String zipStrap(InputStream in) throws Exception {
+        java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(in); java.util.zip.ZipEntry e;
+        try { while ((e = z.getNextEntry()) != null) { if (e.getName().startsWith("files/")) break; if (!e.getName().equals("prefs/" + DayLog.PREFS + ".xml")) continue;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("name=\"addr\">([^<]+)<").matcher(new String(ArchiveRead.readAll(z), "UTF-8")); return m.find() ? m.group(1).trim() : ""; } } finally { z.close(); }
+        return "";
+    }
+    /** A, B and C name their zips alike: a zip of another strap is not mixed into this copy's records. The same zip picked again within 10 minutes is taken as meant. */
+    private static void strapCheck155(Context c, Uri uri) throws Exception {
+        String theirs = zipStrap(c.getContentResolver().openInputStream(uri)), mine = DayLog.lastAddr(c); if (mine == null || theirs.isEmpty() || theirs.equalsIgnoreCase(mine)) return;
+        long now = System.currentTimeMillis(); String k = uri.toString(); if (k.equals(again155) && now - againAt155 < 600000L) { again155 = ""; return; }
+        again155 = k; againAt155 = now; throw new Exception("this zip is from another strap, so it probably belongs in another copy of the app. Nothing was changed. If you do mean this one, pick it again within 10 minutes");
+    }
+    // 0.155.0 OTHERSTRAP end
     /** Restore only, after Backup.snapshotBefore: the zip's database is copied next to the live one (.restore.tmp, same length checked), the live journal files go,
      *  and the copy is renamed over the database in one step (a stop half way leaves the old database or the new one, never half of one). */
     private static void replaceDb(Context a, File dbIn) throws Exception {
@@ -378,6 +411,7 @@ final class StorageScreen {
     /** Restore only, after Backup.snapshotBefore: each settings file of the zip is written next to the live one (.tmp) and renamed over it. */
     private static void replacePrefs(Context a, File prefsIn) throws Exception {
         File sp = new File(a.getApplicationInfo().dataDir, "shared_prefs"); sp.mkdirs(); File[] fs = prefsIn.listFiles();
+        if (fs != null) java.util.Arrays.sort(fs, new java.util.Comparator<File>() { @Override public int compare(File x, File y) { boolean p = x.getName().equals(DayLog.PREFS + ".xml"), q = y.getName().equals(DayLog.PREFS + ".xml"); return p == q ? x.getName().compareTo(y.getName()) : p ? 1 : -1; } });      // the day-log settings last: a live write has the least time to land over them      // 0.155.0 PREFSLAST
         if (fs != null) for (File f : fs) { if (!f.isFile() || !f.getName().endsWith(".xml")) continue; File tmp = new File(sp, f.getName() + ".restore.tmp"); copy(f, tmp);
             if (tmp.length() != f.length() || !tmp.renameTo(new File(sp, f.getName()))) { SafeKeep.dropTemp(tmp); throw new Exception("could not write the setting " + f.getName()); } }
     }

@@ -4326,6 +4326,7 @@ public class MainActivity extends NewLookActivity {
                 r.put("screenRun", stored.screenRun);
                 r.put("afLike", stored.afLike);
                 r.put("afState", stored.afState);
+                try { r.put("afWord", EcgReport.rhythmTile(stored)[0].startsWith("AF-like")); } catch (Throwable ignored) { }      // 0.155.0 HISTAF
                 if (stored.shapeBlocked) r.put("shapeBlocked", true);
                 if (stored.blockedUneven) r.put("blockedUneven", true);              // 0.84.0
                 if (stored.notHeart != null) r.put("notHeart", stored.notHeart);      // 0.80.0
@@ -4397,9 +4398,11 @@ public class MainActivity extends NewLookActivity {
             org.json.JSONObject r = e.optJSONObject("stored");
             if (r == null) {
                 b.append("<br><small>Stored 500 Hz: not analysed</small>");
-            } else if (r.has("hrGuard") && r.optInt("afState") != AfScreen.AF_LIKE) {      // 0.151.0 HRFIX
+            // was: } else if (r.has("hrGuard") && r.optInt("afState") != AfScreen.AF_LIKE) {      // 0.151.0 HRFIX      // 0.155.0 HISTAF (was)
+            } else if (r.has("hrGuard") && r.optInt("afState") != AfScreen.AF_LIKE && !r.optBoolean("afWord")) {      // 0.151.0 HRFIX      // 0.155.0 HISTAF
                 b.append("<br><small>Stored 500 Hz: rhythm not judged, heart rate not shown. ").append(r.optString("hrGuard")).append(" ").append(SafeWords151.NOT_CLEAR).append("</small>");      // 0.151.0 HRFIX
-            } else if (r.optInt("afState") == AfScreen.AF_LIKE) {
+            // was: } else if (r.optInt("afState") == AfScreen.AF_LIKE) {      // 0.155.0 HISTAF (was)
+            } else if (r.optInt("afState") == AfScreen.AF_LIKE || r.optBoolean("afWord")) {      // 0.155.0 HISTAF
                 b.append("<br><small>Stored 500 Hz: <font color='#FF5555'>AF-like pattern</font> (research screen)</small>");
             } else if (r.optInt("afState") == AfScreen.IRREGULAR) {
                 b.append("<br><small>Stored 500 Hz: <font color='#FFB020'>irregular rhythm, cause unclear</font></small>");
@@ -12926,6 +12929,10 @@ public class MainActivity extends NewLookActivity {
         if (why.startsWith("tap on START")) { try { Toast.makeText(this, "Reading start cancelled", Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) { } }
     }
 
+    // 0.155.0 LABUNDO begin
+    /** A tapped reading start still waits for a catch (EcgPage: a Lab start is undone only when nothing waits). */
+    static boolean readingWaiting155() { MainActivity m = link146(); return m != null && m.readingWaitUntilMs > 0L; }
+    // 0.155.0 LABUNDO end
     /** EcgPage's cue pill: cancels a waiting reading start; true when there was one. Main thread. */
     static boolean readingWaitCancel() {
         MainActivity m = link146();
@@ -14383,7 +14390,9 @@ public class MainActivity extends NewLookActivity {
                 else synchronized (ecgSessionR17Frames) { r17copy = new java.util.ArrayList<>(ecgSessionR17Frames); }
                 logRaw(EcgR17Fit.fit(mine, r17copy).toLog());
                 logRaw("R20_CONFIG " + EcgAux.configWords(mineAux));
+                final boolean guarded155 = r.hrGuard != null;      // 0.155.0 GUARDLATE
                 saveEcgStripPng(strip, r, timing);
+                if (!guarded155 && r.hrGuard != null) saveEcgHistoryEntry(r, startUnix, stopUnix);      // the report took the rate and the rhythm word away after the check on the trace: the history row (same start) says the same      // 0.155.0 GUARDLATE
             } catch (Throwable t) {
                 logRaw("ECG_STRIP_PNG_FAILED " + t);
             }
@@ -14403,8 +14412,10 @@ public class MainActivity extends NewLookActivity {
                 if (ecgStoredResultText != null) ecgStoredResultText.setText(
                         android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_LEGACY));
                 line("*** STORED 500 Hz ECG: " + (r.inconclusive ? "inconclusive" :
-                        (Double.isNaN(r.hr) ? "not enough data" :
-                                (EcgReport.hrvShown(r) ? String.format(Locale.UK, "HR %.0f, RMSSD %.0f ms", r.hr, r.rmssd) : String.format(Locale.UK, "HR %.0f, RMSSD not shown", r.hr)))) +      // 0.122.0 (REV122): the report's HRV gate
+                        // was: (Double.isNaN(r.hr) ? "not enough data" :      // 0.155.0 SAMERATE (was)
+                        (Double.isNaN(EcgReport.reportHr(r)) ? "not enough data" :      // 0.155.0 SAMERATE
+                                // was: (EcgReport.hrvShown(r) ? String.format(Locale.UK, "HR %.0f, RMSSD %.0f ms", r.hr, r.rmssd) : String.format(Locale.UK, "HR %.0f, RMSSD not shown", r.hr)))) +      // 0.122.0 (REV122): the report's HRV gate      // 0.155.0 SAMERATE (was)
+                                (EcgReport.hrvShown(r) ? String.format(Locale.UK, "HR %.0f, RMSSD %.0f ms", EcgReport.reportHr(r), r.rmssd) : String.format(Locale.UK, "HR %.0f, RMSSD not shown", EcgReport.reportHr(r))))) +      // 0.122.0 (REV122): the report's HRV gate      // 0.155.0 SAMERATE
                         (r.afState == AfScreen.AF_LIKE ? ", AF-LIKE pattern (research screen)"
                                 : r.afState == AfScreen.IRREGULAR ? ", irregular rhythm, cause unclear"
                                 : r.afState == AfScreen.NOT_AF_LIKE ? ", no AF-like pattern"

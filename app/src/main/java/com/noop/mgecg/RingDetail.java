@@ -203,7 +203,8 @@ final class RingDetail {
             if (newest <= 0) newest = d.now;
             List<TodayModel.NightStat> nights = DayLog.nightStats(c); double[] low = new double[nights.size()], rm = new double[nights.size()];
             for (int i = 0; i < low.length; i++) { low[i] = nights.get(i).hrLow5; rm[i] = nights.get(i).rmssd; }
-            List<StressModel.Bin> bins = new ArrayList<StressModel.Bin>(); try { StressModel.Result sr = StressV3.inUse(db, newest, nights);      /* 0.123.0: the model in use (v3) */ bins = sr.bins; } catch (Throwable t) { d.error += " stress bins: " + t; }
+            // was: List<StressModel.Bin> bins = new ArrayList<StressModel.Bin>(); try { StressModel.Result sr = StressV3.inUse(db, newest, nights);      /* 0.123.0: the model in use (v3) */ bins = sr.bins; } catch (Throwable t) { d.error += " stress bins: " + t; }      // 0.155.0 DAYS14 (was)
+            List<StressModel.Bin> bins = new ArrayList<StressModel.Bin>(); try { StressModel.Result sr = StressV3.inUse(db, newest, nights);      /* 0.123.0: the model in use (v3) */ bins = sr.all; } catch (Throwable t) { d.error += " stress bins: " + t; }      // 0.155.0 DAYS14
             d.hr = hr(bins, newest, tz, DAYS, low);
             List<double[]> wins = new ArrayList<double[]>(); try { extendHrvBins(db, newest); wins = loadHrvBins(db, newest - DAYS * 86400L); } catch (Throwable t) { d.error += " hrv windows: " + t; }
             d.hrv = hrv(d.readings, wins, rm, tz, newest, DAYS);

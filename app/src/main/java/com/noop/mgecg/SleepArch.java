@@ -140,7 +140,8 @@ final class SleepArch {
         for (TodayModel.NightStat s : ns) {
             if (cnt++ >= max) break;
             try {
-                Cursor cu = DayLog.db(c).rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] { String.valueOf(s.bed - 7200L), String.valueOf(s.bed + 13 * 3600L) });
+                // was: Cursor cu = DayLog.db(c).rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] { String.valueOf(s.bed - 7200L), String.valueOf(s.bed + 13 * 3600L) });      // 0.155.0 TWOSLEEPS (was)
+                Cursor cu = DayLog.db(c).rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] { String.valueOf(s.bed - 7200L), String.valueOf(s.end > s.bed ? s.end + 600L : s.bed + 13 * 3600L) });      // 0.155.0 TWOSLEEPS
                 List<byte[]> recs = new ArrayList<byte[]>(); try { while (cu.moveToNext()) { byte[] b = cu.getBlob(0); if (b != null) recs.add(b); } } finally { cu.close(); }
                 Night n = analyse(recs, c); if (n == null) continue;      // 0.120.0 review: the Rest page's V3 inputs
                 noteRemLatency(c, n.bed, n.arch.remLatency);      // 0.146.0 E1REM: each night staged here fills the REM latency cache (the same stages and rule as the Rest page)
@@ -190,7 +191,8 @@ final class SleepArch {
             double dp = 100.0 * d.stageSecs[DEEP] / 60.0 / sleep, rp = 100.0 * d.stageSecs[REM] / 60.0 / sleep;
             // was: r.add(new String[] { "Share of sleep: deep / REM", String.format(Locale.UK, "%.0f %% / %.0f %%", dp, rp) });      // 0.146.0 E1REM (was)
             List<double[]> prior = priorNights(d.nights, shownBed(d));      // 0.146.0 E1REM: the stored nights before this one (V3 stage minutes, not partial)
-            Week wk = week(prior, d.stageSecs[DEEP] / 60.0, d.stageSecs[REM] / 60.0, sleep);      // 0.146.0 E2DEEP: this night and the 6 stored before it
+            // was: Week wk = week(prior, d.stageSecs[DEEP] / 60.0, d.stageSecs[REM] / 60.0, sleep);      // 0.146.0 E2DEEP: this night and the 6 stored before it      // 0.155.0 PARTWEEK (was)
+            Week wk = week(prior, d.day != null && d.day.night != null && d.day.night.partial ? Double.NaN : d.stageSecs[DEEP] / 60.0, d.stageSecs[REM] / 60.0, sleep);      // 0.146.0 E2DEEP: this night and the 6 stored before it      // 0.155.0 PARTWEEK
             r.addAll(stageRows(prior, wk, dp, rp));      // 0.146.0 E1REM: REM and deep as estimates, REM against your usual, the 7-night median / mean
             // 0.119.0 (SL8 / SL9): AASM-scored ranges, men and women together (SL8 expected_n3: deep 10-30 % under 40, 3-28 % at 40-59, 1-22 % from 60; HMC lab nights at
             // age ~54: deep median 24 %, REM 19 % [14-23]); REM 12-28 % (SL9). Was 20 - 0.375 x (age - 22.5) +- 3.5 for deep (5-12 % at 53, out of date) and 20-25 % for REM. Flags only.
@@ -232,7 +234,8 @@ final class SleepArch {
         final Dialog dlg = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen); dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout root = new LinearLayout(a); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BG); int pad = Math.round(dp(a, 16)); root.setPadding(pad, Math.round(dp(a, 30)), pad, Math.round(dp(a, 14)));
         LinearLayout top = new LinearLayout(a); top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(HeartGraph.label(a, "Sleep architecture", 22, INK, 300)); top.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));
+        // was: top.addView(HeartGraph.label(a, "Sleep architecture", 22, INK, 300)); top.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1f));      // 0.155.0 SCREENS (was)
+        top.addView(HeartGraph.label(a, "Sleep architecture", 22, INK, 300), new LinearLayout.LayoutParams(0, -2, 1f));      // 0.155.0 SCREENS
         TextView close = HeartGraph.pill(a, "Close", 0x1AFFFFFF, INK); close.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dlg.dismiss(); } }); top.addView(close); root.addView(top);
         final LinearLayout col = new LinearLayout(a); col.setOrientation(LinearLayout.VERTICAL); ScrollView sv = new ScrollView(a); sv.addView(col); root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         final TextView status = HeartGraph.label(a, "Staging the last nights from the day logger...", 13, MUT, 400); col.addView(status, HeartGraph.lp(a, -1, -2, 14)); dlg.setContentView(root); dlg.show();
@@ -325,7 +328,8 @@ final class SleepArch {
     static final class Week { int n; double remMedMin = Double.NaN, remMedPct = Double.NaN, remMeanPct = Double.NaN, deepMeanMin = Double.NaN, deepMeanPct = Double.NaN; }
     static Week week(List<double[]> prior, double deep, double rem, double sleep) {
         Week w = new Week(); List<double[]> s = new ArrayList<double[]>();
-        if (prior != null) for (int i = Math.max(0, prior.size() - (WEEK_NIGHTS - 1)); i < prior.size(); i++) s.add(prior.get(i));
+        // was: if (prior != null) for (int i = Math.max(0, prior.size() - (WEEK_NIGHTS - 1)); i < prior.size(); i++) s.add(prior.get(i));      // 0.155.0 PARTWEEK (was)
+        if (prior != null) for (int i = Math.max(0, prior.size() - (sleep > 60 && !Double.isNaN(deep) && !Double.isNaN(rem) ? WEEK_NIGHTS - 1 : WEEK_NIGHTS)); i < prior.size(); i++) s.add(prior.get(i));      // this night left out: the 7 before it      // 0.155.0 PARTWEEK
         if (sleep > 60 && !Double.isNaN(deep) && !Double.isNaN(rem)) s.add(new double[] { 0, deep, rem, sleep });
         w.n = s.size(); if (w.n < WEEK_NIGHTS) return w;
         List<Double> rm = new ArrayList<Double>(), rp = new ArrayList<Double>(); double dm = 0, dpc = 0, rpc = 0;

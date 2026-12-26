@@ -71,8 +71,10 @@ public class StressFullActivity extends Activity {
                 android.database.sqlite.SQLiteDatabase db = DayLog.db(StressFullActivity.this); long newest = 0; android.database.Cursor m = db.rawQuery("SELECT MAX(ts) FROM r18", null);
                 try { if (m.moveToFirst() && !m.isNull(0)) newest = m.getLong(0); } finally { m.close(); }
                 if (newest <= 0) newest = System.currentTimeMillis() / 1000L;
-                final StressModel.Result r = StressV3.inUse(db, newest, DayLog.nightStats(StressFullActivity.this));      // 0.123.0: the model in use (v3)
-                runOnUiThread(new Runnable() { @Override public void run() { show(r); } });
+                // was: final StressModel.Result r = StressV3.inUse(db, newest, DayLog.nightStats(StressFullActivity.this));      // 0.123.0: the model in use (v3)      // 0.155.0 STRESSWHY (was)
+                List<TodayModel.NightStat> nights = DayLog.nightStats(StressFullActivity.this); StressV3.Result q = null; if (RingRules.STRESS_V3) try { q = StressV3.load(db, newest, nights); } catch (Throwable ignored) { } final StressV3.Result v3 = q; final StressModel.Result r = q != null ? StressV3.asV2(q) : StressModel.load(db, newest, nights);      // 0.155.0 STRESSWHY
+                // was: runOnUiThread(new Runnable() { @Override public void run() { show(r); } });      // 0.155.0 STRESSWHY (was)
+                runOnUiThread(new Runnable() { @Override public void run() { show(r); why155(v3); } });      // 0.155.0 STRESSWHY
             } catch (final Throwable e) { runOnUiThread(new Runnable() { @Override public void run() { status.setText("Could not read the day log: " + e); } }); }
         } });
         th.setDaemon(true); th.start();
@@ -86,8 +88,14 @@ public class StressFullActivity extends Activity {
         setMode(mode);
     }
 
+    // 0.155.0 STRESSWHY begin
+    /** The line of StressWhy under the graph; TIME only. */
+    private View why;
+    private void why155(StressV3.Result v) { try { if (v == null || res == null || res.all.size() < 6 || isFinishing()) return; why = StressWhyRow.build(this, v, true); LinearLayout h = new LinearLayout(this); h.addView(why, new LinearLayout.LayoutParams(-1, -2)); h.setVisibility(mode == MODE_TIME ? View.VISIBLE : View.GONE); why = h; ((LinearLayout) info.getParent()).addView(h, new LinearLayout.LayoutParams(-1, -2)); } catch (Throwable ignored) { } }
+    // 0.155.0 STRESSWHY end
     private void setMode(int m) {
-        mode = m; if (res == null) return; chartHost.removeAllViews();
+        // was: mode = m; if (res == null) return; chartHost.removeAllViews();      // 0.155.0 STRESSWHY (was)
+        mode = m; if (res == null || timeView == null) return; if (why != null) why.setVisibility(m == MODE_TIME ? View.VISIBLE : View.GONE); chartHost.removeAllViews();      // 0.155.0 STRESSWHY
         if (m == MODE_TIME) { chartHost.addView(timeView, new FrameLayout.LayoutParams(-1, -1)); title.setText("Stress through time"); modeBtn.setText("Days"); presets.setVisibility(View.VISIBLE); info.setText(timeView.windowText()); }
         else { chartHost.addView(daysView, new FrameLayout.LayoutParams(-1, -1)); title.setText("Stress by day"); modeBtn.setText("Time"); presets.setVisibility(View.GONE); info.setText("Minutes at each level per day (scored time). Tap a day for its numbers."); }
     }

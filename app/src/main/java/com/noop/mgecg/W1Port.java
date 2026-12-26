@@ -343,7 +343,8 @@ public final class W1Port {
             if (restoredKept == null || cleanKept == null || restoredKept.size() != cleanKept.size()) { bad.why = "beat lists differ"; return bad; }
             if (restoredKept.size() < 10) { bad.why = "fewer than 10 beats"; return bad; }
             if (!(rrS > 0) || Double.isInfinite(rrS)) { bad.why = "no RR"; return bad; }
-            double[] a = meanOf(restoredKept), e = meanOf(cleanKept);
+            // was: double[] a = meanOf(restoredKept), e = meanOf(cleanKept);      // 0.155.0 WEIGHTBEAT (was)
+            double[] a = weighted(restoredKept, rrS), e = weighted(cleanKept, rrS);      // 0.155.0 WEIGHTBEAT
             if (a == null || e == null) { bad.why = "bad window"; return bad; }
             return delin(a, rrS * 1000.0, true, e);
         } catch (RuntimeException ex) {
@@ -351,6 +352,13 @@ public final class W1Port {
         }
     }
 
+    // 0.155.0 WEIGHTBEAT begin
+    /** WeightBeat's mean; null if a window is missing or not LEN long. */
+    static double[] weighted(List<double[]> ws, double rrS) {
+        for (double[] w : ws) if (w == null || w.length != LEN) return null;
+        return WeightBeat.of(ws, PRE, rrS * 1000.0);
+    }
+    // 0.155.0 WEIGHTBEAT end
     /** Sample-wise mean (sum in list order, then divide); null if a window is missing or not LEN long. */
     static double[] meanOf(List<double[]> ws) {
         if (ws == null || ws.isEmpty()) return null;

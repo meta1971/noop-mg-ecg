@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) the gel-pad session comes first and counts its six runs; its runs are kept.
 // FILE VERSION 0.151.1 (23 Dec 2026): (ASK) the app asks for the run that is missing. The list of open questions (what is wanted, how many, how many are held, why, MISSING / OPTIONAL / ENOUGH), counted from what
 //   the app already holds: finished lead runs (every strap's packet in, enough clean beats), the 4-device evening's own ticks and the cell-step readings with their rung. His own tick wins both ways: a tick
 //   counts as done, an undo starts the count again from that moment. Also the rule for the one line on Today. No Android classes; tested off the phone (RunsAsk1511Test).
@@ -21,8 +22,10 @@ final class RunsAsk {
     static final long EVENING_MS = LeadEvening.TONIGHT_MS, PAIR_WINDOW_MS = 6L * 3600000L;
 
     // ------------------------------------------------------------------ the questions
-    /** The cards of Runs to do in the order they are asked, as places in RunsToDo.CARDS: step test, 4-device evening, then right ankle and breath-hold (optional). */
-    static final int[] ORDER = { 1, 3, 0, 2 };
+    // was: /** The cards of Runs to do in the order they are asked, as places in RunsToDo.CARDS: step test, 4-device evening, then right ankle and breath-hold (optional). */      // 0.155.0 RVFIX (was)
+    /** The cards of Runs to do in the order they are asked, as places in RunsToDo.CARDS: the gel-pad evening, step test, then right ankle and breath-hold (optional). */      // 0.155.0 RVFIX
+    // was: static final int[] ORDER = { 1, 3, 0, 2 };      // 0.154.0 PADS (was)
+    static final int[] ORDER = { 3, 1, 0, 2 };      // 0.154.0 PADS
     static boolean optional(String id) { return "ankle".equals(id) || "breath".equals(id); }
     static int place(int card) { for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == card) return i + 1; return 0; }
     static int cardIndex(String id) { for (int i = 0; i < RunsToDo.CARDS.length; i++) if (RunsToDo.CARDS[i].id.equals(id)) return i; return -1; }
@@ -86,7 +89,9 @@ final class RunsAsk {
     /** The finished runs among the packets: every strap of the run delivered, each with the app's own minimum of clean beats. recs = the run log (which button started a run). */
     static List<Run> finished(List<LeadPacket> all, List<RunCheck.Rec> recs) {
         Map<String, List<LeadPacket>> by = new java.util.LinkedHashMap<>(); List<Run> o = new ArrayList<>();
-        if (all != null) for (LeadPacket p : all) { if (p == null || p.triAt <= 0L || !TriGo.isRun(p.run)) continue; List<LeadPacket> l = by.get(p.key()); if (l == null) { l = new ArrayList<>(); by.put(p.key(), l); } l.add(p); }
+        // was: if (all != null) for (LeadPacket p : all) { if (p == null || p.triAt <= 0L || !TriGo.isRun(p.run)) continue; List<LeadPacket> l = by.get(p.key()); if (l == null) { l = new ArrayList<>(); by.put(p.key(), l); } l.add(p); }      // 0.155.0 CHEST3 (was)
+        if (all != null) for (LeadPacket p : all) { if (p == null || p.triAt <= 0L || !TriGo.isRun(p.run) || LeadClip.part(p.run)) continue; List<LeadPacket> l = by.get(p.key()); if (l == null) { l = new ArrayList<>(); by.put(p.key(), l); } l.add(p); }      // 0.155.0 CHEST3
+        o.addAll(LeadClip.finished(all, recs));      // a guided recording: one run, six chest places or more with all three straps      // 0.155.0 CHEST3
         for (Map.Entry<String, List<LeadPacket>> e : by.entrySet()) {
             List<LeadPacket> l = e.getValue(); String run = l.get(0).run; boolean ok = LeadStore.waiting(run, l).isEmpty();
             for (LeadPacket p : l) if (!HandLeads.isFloor(p.role) && p.cleanBeats < ReadingEnd.CLEAN_BEATS) ok = false;
@@ -99,7 +104,8 @@ final class RunsAsk {
     /** What must outlive the 60 newest packets: the runs started from this list, and a complete evening. One line each. */
     static String keep(String old, List<Run> runs, long eveningAt) {
         List<Run> l = kept(old); java.util.LinkedHashMap<String, Run> m = new java.util.LinkedHashMap<>();
-        if (runs != null) for (Run r : runs) if (r.step.startsWith("td_")) l.add(r);
+        // was: if (runs != null) for (Run r : runs) if (r.step.startsWith("td_")) l.add(r);      // 0.154.0 PADS (was)
+        if (runs != null) for (Run r : runs) if (r.step.startsWith("td_") || r.step.startsWith("pd_") || LeadPads.is(r.code)) l.add(r);      // 0.154.0 PADS
         if (eveningAt > 0L) l.add(new Run(EVE, "", eveningAt));
         for (Run r : l) m.put(r.code + ";" + r.step + ";" + r.ms, r);
         List<String> k = new ArrayList<>(m.keySet()); StringBuilder sb = new StringBuilder(); for (int i = Math.max(0, k.size() - 80); i < k.size(); i++) sb.append(sb.length() == 0 ? "" : "\n").append(k.get(i));
@@ -159,20 +165,26 @@ final class RunsAsk {
     static int heldOf(In in, String card, long now) {
         long from = in.from(card); int n = 0;
         if ("step".equals(card)) { for (int i = 0; i < RUNGS_WANTED; i++) if (rungHeld(in, RUNGS[i])) n++; return n; }
-        if ("evening".equals(card)) return evening(in.runs, in.evening, from, now);
+        // was: if ("evening".equals(card)) return evening(in.runs, in.evening, from, now);      // 0.154.0 PADS (was)
+        // was: if ("evening".equals(card)) return LeadPads.held(in.runs, from, now);      // 0.154.0 PADS      // 0.155.0 CHEST3 (was)
+        if ("evening".equals(card)) return LeadPads.guided(in.runs, from) ? LeadPads.WANT : LeadPads.held(in.runs, from, now);      // 0.154.0 PADS      // 0.155.0 CHEST3
         if ("ankle".equals(card)) return pair(in.runs, RunsToDo.RA1, RunsToDo.RA2, from, now);
         return pair(in.runs, RunsToDo.BOUT, RunsToDo.BIN, from, now);
     }
-    static int wantOf(String card) { return "step".equals(card) ? RUNGS_WANTED : "evening".equals(card) ? 3 : 2; }
+    // was: static int wantOf(String card) { return "step".equals(card) ? RUNGS_WANTED : "evening".equals(card) ? 3 : 2; }      // 0.154.0 PADS (was)
+    static int wantOf(String card) { return "step".equals(card) ? RUNGS_WANTED : "evening".equals(card) ? LeadPads.WANT : 2; }      // 0.154.0 PADS
 
     /** The four cards in the order they are asked, then the runs he has enough of. */
     static List<Item> items(In in, long now) {
         List<Item> l = new ArrayList<>();
         for (int c : ORDER) {
-            RunsToDo.Card k = RunsToDo.CARDS[c]; Item i = new Item(); i.id = k.id; i.name = k.title; i.want = wantOf(k.id); i.held = Math.min(i.want, heldOf(in, k.id, now)); i.ticked = in.on(k.id) > 0L;
+            // was: RunsToDo.Card k = RunsToDo.CARDS[c]; Item i = new Item(); i.id = k.id; i.name = k.title; i.want = wantOf(k.id); i.held = Math.min(i.want, heldOf(in, k.id, now)); i.ticked = in.on(k.id) > 0L;      // 0.155.0 CHEST3 (was)
+            RunsToDo.Card k = RunsToDo.CARDS[c]; Item i = new Item(); i.id = k.id; i.name = k.title; i.want = wantOf(k.id); i.held = Math.min(i.want, heldOf(in, k.id, now)); i.ticked = in.on(k.id) > 0L; if ("evening".equals(k.id)) { int[] hw = LeadPads.heldWant(in.runs, in.from(k.id), now); i.held = hw[0]; i.want = hw[1]; }      // 0.155.0 CHEST3
             i.state = i.ticked || i.held >= i.want ? ENOUGH : optional(k.id) ? OPTIONAL : MISSING;
             if ("step".equals(k.id)) { String r = nextRung(in); i.runs = "cell steps"; i.why = "A known voltage gives the true size of the ECG on each strap." + (r.isEmpty() ? "" : " Next: " + rungLong(r) + "."); }
-            else if ("evening".equals(k.id)) { i.runs = "L1, LBV3, LBV3"; i.why = "All three straps and the H10 on one heartbeat, lying down. It starts with its own L1."; }
+            // was: else if ("evening".equals(k.id)) { i.runs = "L1, LBV3, LBV3"; i.why = "All three straps and the H10 on one heartbeat, lying down. It starts with its own L1."; }      // 0.154.0 PADS (was)
+            // was: else if ("evening".equals(k.id)) { i.runs = "L1, PDL1, PDV1, PDLW, PDV1, PDV2"; i.why = "The P wave at V1 and the Lewis lead, the S dip at V2, with gel pads. It starts with its own L1."; }      // 0.154.0 PADS      // 0.155.0 WORDS (was)
+            else if ("evening".equals(k.id)) { i.runs = i.want == 1 ? "PDT, PDX" : "L1, PDL1, PDV1, PDLW, PDV1, PDV2"; i.why = "All 12 leads, the P wave in the Lewis lead and the S dip at V2, with gel pads, lying down."; }      // 0.154.0 PADS      // 0.155.0 WORDS
             else if ("ankle".equals(k.id)) { i.runs = "L1, L1"; i.why = "Both ankles read the same lead. Only the size, side by side, is open."; }
             else { i.runs = "L1, L1"; i.why = "What it does to your heart rate is known. Only the axis is open."; }
             l.add(i);

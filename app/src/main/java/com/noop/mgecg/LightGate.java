@@ -59,8 +59,10 @@ final class LightGate {
         if (!on(a) || !has(d)) return null;
         LinearLayout r = row(a); r.setBackground(glass(a, 18)); int p = Math.round(dp(a, 12)); r.setPadding(p, 0, p, 0);
         r.addView(new Orb(a), new LinearLayout.LayoutParams(Math.round(dp(a, 30)), Math.round(dp(a, 30))));
-        TextView t = HeartGraph.label(a, OPEN, 15, INK, 500); t.setPadding(p, 0, 0, 0); t.setSingleLine(true); r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView s = HeartGraph.label(a, "your day in one picture  \u203a", 12, MUT, 400); s.setSingleLine(true); r.addView(s);
+        // was: TextView t = HeartGraph.label(a, OPEN, 15, INK, 500); t.setPadding(p, 0, 0, 0); t.setSingleLine(true); r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));      // 0.155.0 SCREENS (was)
+        TextView t = HeartGraph.label(a, OPEN, 15, INK, 500); t.setPadding(p, 0, 0, 0); t.setSingleLine(true); r.addView(t);      // 0.155.0 SCREENS
+        // was: TextView s = HeartGraph.label(a, "your day in one picture  \u203a", 12, MUT, 400); s.setSingleLine(true); r.addView(s);      // 0.155.0 SCREENS (was)
+        TextView s = HeartGraph.label(a, "your day in one picture  \u203a", 12, MUT, 400); s.setSingleLine(true); s.setEllipsize(android.text.TextUtils.TruncateAt.END); s.setGravity(Gravity.END); s.setPadding(p, 0, 0, 0); r.addView(s, new LinearLayout.LayoutParams(0, -2, 1f));      // 0.155.0 SCREENS
         tap(a, r, d, "today"); return r;
     }
     /** A page's own small round button with its words beside it, at the right edge. Null = not shown. */

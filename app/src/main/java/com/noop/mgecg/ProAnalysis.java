@@ -175,6 +175,7 @@ final class ProAnalysis {
         for (int s = 0; s < sec; s++) {
             boolean ok = OWN_SELECTION ? (q[s] >= 1 && s >= 13) : q[s] == 3; if (ok) for (int k = 0; k < 500; k++) if (Double.isNaN(x[s * 500 + k])) { ok = false; break; }      // 0.45.0 (e): any second with samples and no flagged ones; the beats are picked by shape and size below, not by the strap's quality byte
             if (ok && rejectUnix != null && rejectUnix.contains(u32(fr.get(s), 15))) { ok = false; R.motionDropped++; }
+            if (cur >= 0 && Math.abs(recT[s] - recT[s - 1] - 1.0) > 0.5) { int aa = cur * 500 + 250, bb = s * 500 - 250; if (curFlag >= 0) aa = Math.max(aa, (curFlag + 1 + FLAG_GUARD_S) * 500); if (bb - aa >= 7 * 500) segs.add(new int[] {aa, bb}); cur = -1; }      // a lost second ends the stretch: joined up it made one false beat gap      // 0.155.0 LOSTSEC
             if (ok && cur < 0) { cur = s; curFlag = lastFlag; }
             if ((!ok || s == sec - 1) && cur >= 0) { int e = s + (ok && s == sec - 1 ? 1 : 0); int a0 = cur * 500 + 250, b0 = e * 500 - 250; if (curFlag >= 0) a0 = Math.max(a0, (curFlag + 1 + FLAG_GUARD_S) * 500);      // 0.116.0: 3 s after the last flagged second (was 0.5 s)
                 if (b0 - a0 >= 7 * 500) segs.add(new int[] {a0, b0}); cur = -1; }      // 7 s of trace = the old 8 seconds less 0.5 s at each end

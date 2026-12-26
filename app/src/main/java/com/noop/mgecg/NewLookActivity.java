@@ -152,6 +152,7 @@ public class NewLookActivity extends Activity {
         ActivityBefore151.install(this);      // 0.151.0 ACTIVE
         try { EcgReminder.schedule(getApplicationContext()); EcgWidget.refreshAll(getApplicationContext()); publishShortcuts(); } catch (Throwable ignored) { }      // 0.42.0
         try { LeadLink.attach(this); LeadRun.restoreIfStale(this); } catch (Throwable ignored) { }      // 0.107.0: a lead run's settings still held 10 minutes after it was armed go back (crash, force stop)
+        LeadRebuild.auto(this);      // copies B and C: their part of a guided recording that was cut off goes to copy A      // 0.155.0 CHEST3
         try {
             getWindow().setStatusBarColor(BG);
         } catch (Throwable ignored) {
@@ -361,7 +362,8 @@ public class NewLookActivity extends Activity {
             triAtMs = at; triHome = self;
             triObserve = observe; triTapMs = now; triBuzz10 = false; triReadySent = true; triChainLetters = launch; triMissing = missing; triNoAnswer = "";
             triLetters = TriGo.sorted((observe ? "" : me) + launch);
-            LeadRun.arm(at, TriGo.STOP_S, self);      // 0.104.0: one fixed length for every copy of a lead run
+            // was: LeadRun.arm(at, TriGo.STOP_S, self);      // 0.104.0: one fixed length for every copy of a lead run      // 0.155.0 CHEST3 (was)
+            LeadRun.arm(at, LeadClip.stopS(triLead), self);      // 0.104.0: one fixed length for every copy of a lead run      // 0.155.0 CHEST3
             LeadRun.launched(launch);                 // 0.107.0: note lead_launch of the home copy's reading
             triLog("TRI_GO_TAP at_ms=" + at + " copy=" + TriGo.suffix(self) + " chain=" + chain + " run=" + triLead);
             triLog("TRI_GO_PLAN at_ms=" + at + " run=" + (triLead.isEmpty() ? "-" : triLead) + " straps=" + (straps.isEmpty() ? "all" : straps) + " launch=" + (launch.isEmpty() ? "none" : launch) + " observe=" + (observe ? 1 : 0) + " missing=" + (missing.isEmpty() ? "none" : missing));
@@ -1257,9 +1259,11 @@ public class NewLookActivity extends Activity {
             boolean live = Live500.isLive(System.currentTimeMillis());          // 0.25.3: no alerts when live raw frames are not coming (live raw switched off)
             updateQuality(true, live);      // 0.27.0
             int run = live ? Live500.openRun : 0;
-            if (live && run >= 3 && lastWarnRun < 3 && !(ecgPage != null && ecgPage.liftStopArmed())) contactAlert("Fingers are off the clasp: put them back");      // 0.45.0 (b): when the reading is about to stop on the lift, the page says so
+            // was: if (live && run >= 3 && lastWarnRun < 3 && !(ecgPage != null && ecgPage.liftStopArmed())) contactAlert("Fingers are off the clasp: put them back");      // 0.45.0 (b): when the reading is about to stop on the lift, the page says so      // 0.155.0 PADWORDS (was)
+            if (!LeadPads.is(LeadRun.runNow()) && live && run >= 3 && lastWarnRun < 3 && !(ecgPage != null && ecgPage.liftStopArmed())) contactAlert("Fingers are off the clasp: put them back");      // 0.45.0 (b): when the reading is about to stop on the lift, the page says so      // 0.155.0 PADWORDS
             lastWarnRun = run;
-            if (live && !Live500.everOn && System.currentTimeMillis() - Live500.startMs > 14000L && !warnedNoContact) { warnedNoContact = true; contactAlert("No finger contact yet: put two fingers on the clasp"); }
+            // was: if (live && !Live500.everOn && System.currentTimeMillis() - Live500.startMs > 14000L && !warnedNoContact) { warnedNoContact = true; contactAlert("No finger contact yet: put two fingers on the clasp"); }      // 0.155.0 PADWORDS (was)
+            if (!LeadPads.is(LeadRun.runNow()) && live && !Live500.everOn && System.currentTimeMillis() - Live500.startMs > 14000L && !warnedNoContact) { warnedNoContact = true; contactAlert("No finger contact yet: put two fingers on the clasp"); }      // 0.155.0 PADWORDS
             ui.postDelayed(this, 1000L);
         }
     };

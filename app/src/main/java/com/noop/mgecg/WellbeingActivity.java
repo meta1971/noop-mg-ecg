@@ -89,6 +89,16 @@ public class WellbeingActivity extends Activity {
           + "- Lines: Marcus Aurelius, Meditations, translated by George Long (1862); Epictetus, Enchiridion, translated by Elizabeth Carter (1758). Both are in the public domain.\n\n"
           + "Research only. Not medical advice; nothing here diagnoses anything.";
 
+    // 0.155.0 LASTNIGHT begin
+    /** Last night not in the log (strap off, not synced yet): the words say which night they are about. */
+    static WellbeingModel.Out dated155(WellbeingModel.Out o, java.util.List<SleepRegularity.Night> nights, long baseEpochDay, long today) {
+        if (o == null || !o.enough || nights == null || nights.isEmpty()) return o;
+        long day = baseEpochDay + nights.get(nights.size() - 1).day; if (day + 1 >= today) return o;
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.UK); f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        o.evidence = "Last night is not in the log yet. This is the night of " + f.format(new java.util.Date(day * 86400000L)) + ".\n" + o.evidence.replace(" last night;", " that night;");
+        return o;
+    }
+    // 0.155.0 LASTNIGHT end
     /** The page's numbers from the day log. Call off the main thread. Null if the log cannot be read. */
     static WellbeingModel.Out load(Context c) {
         try {
@@ -98,7 +108,8 @@ public class WellbeingActivity extends Activity {
             int planBed = p.getInt("plan_bed_min", -1);
             long planFrom = p.getLong("plan_from_day", 0L);
             long baseEpochDay = Math.floorDiv(b.s.baseLocalSec, 86400L);
-            return WellbeingModel.compute(b.nights, b.sri.sri, baseEpochDay, planBed, planFrom);
+            // was: return WellbeingModel.compute(b.nights, b.sri.sri, baseEpochDay, planBed, planFrom);      // 0.155.0 LASTNIGHT (was)
+            return dated155(WellbeingModel.compute(b.nights, b.sri.sri, baseEpochDay, planBed, planFrom), b.nights, baseEpochDay, todayLocalEpochDay());      // 0.155.0 LASTNIGHT
         } catch (Throwable t) {
             return null;
         }
@@ -123,7 +134,8 @@ public class WellbeingActivity extends Activity {
             long planFrom = p.getLong("plan_from_day", 0L);
             long baseEpochDay = Math.floorDiv(b.s.baseLocalSec, 86400L);
             Pack k = new Pack();
-            k.o = WellbeingModel.compute(b.nights, b.sri.sri, baseEpochDay, planBed, planFrom);
+            // was: k.o = WellbeingModel.compute(b.nights, b.sri.sri, baseEpochDay, planBed, planFrom);      // 0.155.0 LASTNIGHT (was)
+            k.o = dated155(WellbeingModel.compute(b.nights, b.sri.sri, baseEpochDay, planBed, planFrom), b.nights, baseEpochDay, todayLocalEpochDay());      // 0.155.0 LASTNIGHT
             k.sc = WellbeingExtra.scatter(b.nights);
             k.bars = WellbeingExtra.bars(b.nights, baseEpochDay);
             k.bests = WellbeingExtra.bests(b.nights, baseEpochDay);
@@ -209,6 +221,15 @@ public class WellbeingActivity extends Activity {
         reload();
     }
 
+    // 0.155.0 NEWDAY begin
+    private long drawnDay155;
+    /** Reopened on another day: the page is made again (it stayed on yesterday, and good things were saved under it), unless words stand in a field. */
+    @Override protected void onResume() {
+        super.onResume(); View f = getCurrentFocus(); boolean typing = f instanceof android.widget.EditText && ((android.widget.EditText) f).getText().length() > 0;
+        if (gtFields != null) for (EditText e : gtFields) if (e != null && e.isAttachedToWindow() && e.getText().toString().trim().length() > 0) typing = true;
+        if (lastPack != null && todayLocalEpochDay() != drawnDay155 && !typing) reload();
+    }
+    // 0.155.0 NEWDAY end
     @Override protected void onPause() {
         super.onPause();
         if (breath != null) breath.stop(false);
@@ -252,6 +273,7 @@ public class WellbeingActivity extends Activity {
     private void render(final Pack pk) {
         final WellbeingModel.Out o = pk.o;
         lastPack = pk;
+        drawnDay155 = todayLocalEpochDay();      // 0.155.0 NEWDAY
         if (breath != null) breath.stop(false);
         breath = null;
         col.removeAllViews();

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.155.0 (25 Dec 2026): (TWOWORDS) the statement never says more than the app's own rhythm word: 'Not judged' with a strap that says regular is 'not judged', a strap that saw a pattern like AF keeps its headline and every word; beside 'Inconclusive' one sentence says why the two differ. (STRAPCODE1) the strap's heart-rate code 1 is 'too slow for the strap to count', never '1 bpm'.      // 0.155.0 TWOWORDS
 // FILE VERSION 0.151.0 (23 Dec 2026): (HRFIX) a record HrGuards stopped is never "Regular rhythm" on the strap's word alone; its reason is the detail. (KEEPAF) the AF-rate band uses the hidden rate.
 // FILE VERSION 0.150.0 (22 Dec 2026): (U2) REVIEW149 SHOULD-1: twoChecks149 prints 'MG Heart's own beat-timing check: not judged on this reading.' for the word 'Not judged' (no 'N beat gaps judged' count). (U4) REVIEW149 NIT-3: the neutral AF line says '51 to 150 bpm', as its rule; NIT-9: oneLine's javadoc back above oneLine. Text only.
 // FILE VERSION 0.149.0 (21 Dec 2026): (P) DOCREPORT D7 / D1: when MG Heart's own AF-like check disagrees with the strap's classified result, or comes at a heart rate outside 50-150 bpm, the headline is neutral and amber, not red (neutral149; the kind, and so every count, unchanged); the strap's own possible AFib keeps its words and red; twoChecks149: the two labelled rhythm lines for the clinician pages.
@@ -148,6 +149,13 @@ final class RhythmStatement {
         }
     }
 
+    // 0.155.0 TWOWORDS begin
+    /** The strap's heart-rate byte below this is a code, not a rate (StrapDecode.HR_CODE_MAX): 1 = too slow for it. */
+    static final int CODE_MAX155 = 30;
+    static final String TOO_SLOW155 = "too slow for the strap to count";
+    /** TWOWORDS: the app looked and did not judge. Its caution stands: the strap's "regular" alone does not make the statement "Regular rhythm". No word at all (no analysis) is not this. */
+    static boolean notJudged155(String word) { return word != null && word.trim().equals("Not judged"); }
+    // 0.155.0 TWOWORDS end
     // ------------------------------------------------------------------ the statement
     static Statement of(Input in) {
         Statement s = new Statement();
@@ -163,12 +171,14 @@ final class RhythmStatement {
         else if (ac == A_UNEVEN) s.kind = sc == S_AF ? AF_LIKE : UNEVEN;
         else s.kind = sc == S_AF ? AF_LIKE : sc == S_REGULAR ? REGULAR : NOT_JUDGED;
         if (in.guard151 != null && s.kind == REGULAR) s.kind = NOT_JUDGED;      // 0.151.0 HRFIX: never "Regular rhythm" from the strap alone on such a record
+        boolean strapOnly155 = s.kind == REGULAR && notJudged155(in.appWord); if (strapOnly155) s.kind = NOT_JUDGED;      // 0.155.0 TWOWORDS
         // ---- rate
         if (!Double.isNaN(in.appHr) && in.appHr > 0) {
             if (in.appHr >= 100) s.rate = "fast heart rate (about " + Math.round(in.appHr) + " bpm)";
             else if (in.appHr < 50) s.rate = "slow heart rate (about " + Math.round(in.appHr) + " bpm)";
         // was: } else if (in.strapHr > 0 && in.strapCode != 2 && (in.strapHr >= 100 || in.strapHr < 50)) s.rate = (in.strapHr >= 100 ? "fast" : "slow") + " heart rate (about " + in.strapHr + " bpm, band)";      // 0.147.0 TN (was)
-        } else if (in.strapHr > 0 && in.strapCode != 2 && (in.strapHr >= 100 || in.strapHr < 50)) s.rate = (in.strapHr >= 100 ? "fast" : "slow") + " heart rate (about " + in.strapHr + " bpm, strap)";      // 0.147.0 TN: strap, not band
+        // was: } else if (in.strapHr > 0 && in.strapCode != 2 && (in.strapHr >= 100 || in.strapHr < 50)) s.rate = (in.strapHr >= 100 ? "fast" : "slow") + " heart rate (about " + in.strapHr + " bpm, strap)";      // 0.147.0 TN: strap, not band      // 0.155.0 STRAPCODE1 (was)
+        } else if (in.strapHr > 0 && in.strapHr < CODE_MAX155 && in.strapCode != 2 && sc != S_FAST) s.rate = TOO_SLOW155; else if (in.strapHr > 0 && in.strapCode != 2 && (in.strapHr >= 100 || in.strapHr < 50)) s.rate = (in.strapHr >= 100 ? "fast" : "slow") + " heart rate (about " + in.strapHr + " bpm, strap)";      // 0.147.0 TN: strap, not band      // 0.155.0 STRAPCODE1
         // was: else if (sc == S_FAST) s.rate = "fast heart rate (band)";      // 0.147.0 TN (was)
         else if (sc == S_FAST) s.rate = "fast heart rate (strap)";      // 0.147.0 TN: strap, not band
         // was: else if (sc == S_SLOW) s.rate = "slow heart rate (band)";      // 0.147.0 TN (was)
@@ -193,6 +203,7 @@ final class RhythmStatement {
                         // was: + (sc == S_REGULAR ? " The band's own check called it regular, so treat it with care." : "")      // 0.147.0 TN (was)
                         + (sc == S_REGULAR ? " The strap's own check called it regular, so treat it with care." : "")      // 0.147.0 TN: strap, not band
                         + " A research screen cannot diagnose AF: repeat the reading; if this rhythm is new to you and shows again on the repeat, it is worth showing to a doctor.";      // 0.119.0 (S2): the condition of SAFETY
+                if (ac == A_UNEVEN) s.detail += " The app found the beats uneven but could not judge this reading for certain, so the app itself says Inconclusive.";      // 0.155.0 TWOWORDS
                 if (!s.tips.contains(TIP_REPEAT)) s.tips.add(0, TIP_REPEAT);
                 break;
             case EARLY_BEATS:
@@ -201,7 +212,8 @@ final class RhythmStatement {
                 break;
             case UNEVEN:
                 s.headline = "Not clearly regular" + rt;
-                s.detail = "The gaps between beats were uneven, but not in the pattern seen with AF. Movement, contact or early beats can cause this.";
+                // was: s.detail = "The gaps between beats were uneven, but not in the pattern seen with AF. Movement, contact or early beats can cause this.";      // 0.155.0 NOTRULEDOUT (was)
+                s.detail = "The gaps between beats were uneven. This check did not call it a pattern like AF, but it cannot rule one out. Movement, contact or early beats can cause this.";      // 0.155.0 NOTRULEDOUT
                 break;
             case MIXED:
                 s.headline = "Mixed result: please check again" + rt;
@@ -212,6 +224,7 @@ final class RhythmStatement {
             default:
                 s.headline = "Rhythm not judged" + rt;
                 s.detail = s.why.isEmpty() ? "Neither check could judge the rhythm on this reading." : "Neither check could judge the rhythm: " + join(s.why) + ".";
+                if (strapOnly155) s.detail = "The app could not judge the rhythm on this reading" + (s.why.isEmpty() ? "" : ": " + join(s.why)) + ". The strap's own check found it regular, but that is one check only, so this is not called regular. Repeat the reading.";      // 0.155.0 TWOWORDS
         }
         // 0.149.0 P begin
         s.in149 = in;
@@ -250,7 +263,8 @@ final class RhythmStatement {
             }
         } else if (sc == S_UNREADABLE) {
             // was: if (in.strapCode >= 1 && in.strapCode <= 6) s.why.add(in.strapHr == 0 ? "the band found no heart rate" : "the band's heart rate (" + in.strapHr + " bpm) was outside the range its check works in");      // 0.147.0 TN (was)
-            if (in.strapCode >= 1 && in.strapCode <= 6) s.why.add(in.strapHr == 0 ? "the strap found no heart rate" : "the strap gave result " + in.strapCode + " at " + in.strapHr + " bpm, which WHOOP's app shows as unreadable");      // 0.147.0 TN: strap, not band
+            // was: if (in.strapCode >= 1 && in.strapCode <= 6) s.why.add(in.strapHr == 0 ? "the strap found no heart rate" : "the strap gave result " + in.strapCode + " at " + in.strapHr + " bpm, which WHOOP's app shows as unreadable");      // 0.147.0 TN: strap, not band      // 0.155.0 STRAPCODE1 (was)
+            if (in.strapCode >= 1 && in.strapCode <= 6) s.why.add(in.strapHr == 0 ? "the strap found no heart rate" : in.strapHr > 0 && in.strapHr < CODE_MAX155 ? "the heart rate was " + TOO_SLOW155 : "the strap gave result " + in.strapCode + " at " + in.strapHr + " bpm, which WHOOP's app shows as unreadable");      // 0.147.0 TN: strap, not band      // 0.155.0 STRAPCODE1
             // was: else s.why.add("the band gave a result code this app does not know (" + in.strapCode + ")");      // 0.147.0 TN (was)
             else s.why.add("the strap gave a result code this app does not know (" + in.strapCode + ")");      // 0.147.0 TN: strap, not band
         }
@@ -269,7 +283,8 @@ final class RhythmStatement {
 
     /** Confidence: from the quality (A or B 3, C 2, D 1, unknown 2; under 20 clean seconds at most 1; under 30 clean gaps at most 2), then one less with one source only or a soft disagreement, 1 when the two contradict. */
     private static void confidence(Statement s, Input in, int sc, int ac) {
-        if (s.kind == NOT_JUDGED) { s.confidenceLevel = 0; s.confidence = "none"; s.confidenceWhy = "no check could judge this reading"; return; }
+        // was: if (s.kind == NOT_JUDGED) { s.confidenceLevel = 0; s.confidence = "none"; s.confidenceWhy = "no check could judge this reading"; return; }      // 0.155.0 TWOWORDS (was)
+        if (s.kind == NOT_JUDGED) { s.confidenceLevel = 0; s.confidence = "none"; s.confidenceWhy = sc == S_REGULAR && notJudged155(in.appWord) ? "only the strap's check judged it" : "no check could judge this reading"; return; }      // 0.155.0 TWOWORDS
         int q = in.grade == 'A' || in.grade == 'B' ? 3 : in.grade == 'C' ? 2 : in.grade == 'D' ? 1 : 2;
         List<String> w = new ArrayList<String>();
         if (in.grade == 'A' || in.grade == 'B') w.add("clean signal"); else if (in.grade == 'C') w.add("fair signal"); else if (in.grade == 'D') w.add("poor signal");
@@ -308,7 +323,8 @@ final class RhythmStatement {
     static String[] twoChecks149(Statement s) {
         Input in = s == null ? null : s.in149;
         int code = in == null ? -1 : in.strapCode, hr = in == null ? -1 : in.strapHr;
-        String strap = code <= 0 ? "Strap's own result: none saved for this reading." : "Strap's own result: " + StrapWords.label(code, Math.max(0, hr)) + (hr > 0 ? ", " + hr + " bpm" : "") + " (result code " + code + ").";
+        // was: String strap = code <= 0 ? "Strap's own result: none saved for this reading." : "Strap's own result: " + StrapWords.label(code, Math.max(0, hr)) + (hr > 0 ? ", " + hr + " bpm" : "") + " (result code " + code + ").";      // 0.155.0 STRAPCODE1 (was)
+        String strap = code <= 0 ? "Strap's own result: none saved for this reading." : "Strap's own result: " + StrapWords.label(code, Math.max(0, hr)) + (hr >= CODE_MAX155 ? ", " + hr + " bpm" : hr > 0 ? ", " + TOO_SLOW155 : "") + " (result code " + code + ").";      // 0.155.0 STRAPCODE1
         String w = in == null || in.appWord == null ? "" : in.appWord.trim();
         int n = in == null ? -1 : in.intervals;
         // was: String app = w.isEmpty() || w.equals("-") ? "MG Heart's own beat-timing check: not judged on this reading." : "MG Heart's own beat-timing check: " + w + (n > 0 ? " (" + n + (appClass(w) == A_REGULAR ? " even beat gaps)" : " beat gaps judged)") : "") + ".";      // 0.150.0 U2 (was)

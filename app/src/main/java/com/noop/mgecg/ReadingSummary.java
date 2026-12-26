@@ -87,7 +87,8 @@ final class ReadingSummary {
         String intervalsWhy;
         String guard151;      // 0.151.0 HRFIX: HrGuards' words when the beats could not be counted safely; null = none
         boolean female;
-        boolean wristLead147 = true;      // 0.147.0 PR: the reading is lead I on the wrist (the usual way; EcgReport sets it from the reading's lead class)
+        // was: boolean wristLead147 = true;      // 0.147.0 PR: the reading is lead I on the wrist (the usual way; EcgReport sets it from the reading's lead class)      // 0.155.0 SEGFIX (was)
+        boolean wristLead147 = true, leadI155 = true;      // 0.147.0 PR: the reading is lead I on the wrist (the usual way; EcgReport sets it from the reading's lead class)      // 0.155.0 SEGFIX
     }
 
     // ------------------------------------------------------------------ one number judged
@@ -104,18 +105,23 @@ final class ReadingSummary {
         String clause = "";
     }
 
-    static Line judge(MetricMeaning m, double raw, Own own) {
+    // was: static Line judge(MetricMeaning m, double raw, Own own) {      // 0.155.0 SEGFIX (was)
+    static Line judge(MetricMeaning m, double raw, Own own) { return judge(m, raw, own, true); }      // 0.155.0 SEGFIX
+    static Line judge(MetricMeaning m, double raw, Own own, boolean leadI) {      // leadI false = no estimate for wrist and ankle together: compared as measured      // 0.155.0 SEGFIX
         Line l = new Line(); l.id = m.id;
         if (Double.isNaN(raw)) { l.clause = m.label + " not measured"; l.text = l.clause + "."; return l; }
         double v = Double.parseDouble(String.format(Locale.US, "%." + m.dec + "f", raw));      // judge the number as shown
         l.value = v; l.u = own != null && !Double.isNaN(own.u) ? own.u : m.uncAt(v);
         // adult range (MetricMeaning's edges and uncertainty); 0.122.0: the value plus the lead-I offset (PR, QRS, QTc) is what is compared, the shown value stays as measured
-        double va = m.forRange(v);
+        // was: double va = m.forRange(v);      // 0.155.0 SEGFIX (was)
+        double va = m.forRange(v, leadI), vh = m.forHigh(v, leadI);      // 0.155.0 SEGFIX
         if (!m.hasRange()) l.adult = AD_NONE;
         else if (!Double.isNaN(m.redLow) && va < m.redLow) l.adult = AD_OUT_LO;
-        else if (!Double.isNaN(m.redHigh) && va > m.redHigh) l.adult = AD_OUT_HI;
+        // was: else if (!Double.isNaN(m.redHigh) && va > m.redHigh) l.adult = AD_OUT_HI;      // 0.155.0 RVFIX (was)
+        else if (!Double.isNaN(m.redHigh) && vh > m.redHigh) l.adult = AD_OUT_HI;      // 0.155.0 RVFIX
         else if (!Double.isNaN(m.low) && va < m.low) l.adult = AD_EDGE_LO;
-        else if (!Double.isNaN(m.high) && va > m.high) l.adult = AD_EDGE_HI;
+        // was: else if (!Double.isNaN(m.high) && va > m.high) l.adult = AD_EDGE_HI;      // 0.155.0 RVFIX (was)
+        else if (!Double.isNaN(m.high) && vh > m.high) l.adult = AD_EDGE_HI;      // 0.155.0 RVFIX
         else l.adult = AD_IN;
         // your own usual: the Baseline call as given
         if (own == null || own.code == NONE || own.code == Baseline.NO_VALUE) l.own = OWN_NONE;
@@ -133,7 +139,8 @@ final class ReadingSummary {
         boolean out = l.adult == AD_OUT_LO || l.adult == AD_OUT_HI, edge = l.adult == AD_EDGE_LO || l.adult == AD_EDGE_HI;
         if (out && CONFIRM.contains(m.id)) {
             int k = 1, n = 1;
-            if (own != null && own.recent != null) for (double x : own.recent) { if (Double.isNaN(x)) continue; n++; if (l.adult == AD_OUT_HI ? m.forRange(x) > m.redHigh : m.forRange(x) < m.redLow) k++; }      // 0.122.0: + lead offset
+            // was: if (own != null && own.recent != null) for (double x : own.recent) { if (Double.isNaN(x)) continue; n++; if (l.adult == AD_OUT_HI ? m.forRange(x) > m.redHigh : m.forRange(x) < m.redLow) k++; }      // 0.122.0: + lead offset      // 0.155.0 SEGFIX (was)
+            if (own != null && own.recent != null) for (double x : own.recent) { if (Double.isNaN(x)) continue; n++; if (l.adult == AD_OUT_HI ? m.forHigh(x, leadI) > m.redHigh : m.forRange(x, leadI) < m.redLow) k++; }      // 0.122.0: + lead offset      // 0.155.0 SEGFIX
             l.confirmK = k; l.confirmN = n;
             if (k >= 2) { l.colour = RED; l.confirmed = true; } else { l.colour = AMBER; l.single = true; }
         } else if (out) l.colour = RED;                                              // a red edge outside CONFIRM (none since review)
@@ -142,7 +149,8 @@ final class ReadingSummary {
         else if (l.own == OWN_CLEAR_LO || l.own == OWN_CLEAR_HI) l.colour = AMBER;
         else l.colour = edge ? AMBER : l.adult == AD_IN ? GREEN : GREY;
         // words
-        String ownW = ownPhrase(m, l, own), adult = adultPhrase(m, l);
+        // was: String ownW = ownPhrase(m, l, own), adult = adultPhrase(m, l);      // 0.155.0 SEGFIX (was)
+        String ownW = ownPhrase(m, l, own), adult = adultPhrase(m, l, leadI);      // 0.155.0 SEGFIX
         StringBuilder c = new StringBuilder(m.say).append(' ').append(m.fmt(v));
         if (l.adult >= AD_EDGE_LO) { c.append(" is ").append(adult); if (!ownW.isEmpty()) c.append("; ").append(ownW); }
         else if (!ownW.isEmpty() && !adult.isEmpty()) c.append(" is ").append(ownW).append(", and ").append(adult);
@@ -201,8 +209,10 @@ final class ReadingSummary {
         }
     }
 
-    private static String adultPhrase(MetricMeaning m, Line l) {
-        String off = m.leadOffset == 0 || Double.isNaN(l.value) ? "" : ", compared as " + m.fmt(Math.round(m.forRange(l.value))) + " because lead I reads about " + (m.leadOffset == Math.rint(m.leadOffset) ? String.valueOf(Math.round(m.leadOffset)) : String.format(Locale.UK, "%.1f", m.leadOffset)) + " ms short of a 12-lead";      // REV122: QTc's 8.3, not 8      // 0.122.0
+    // was: private static String adultPhrase(MetricMeaning m, Line l) {      // 0.155.0 SEGFIX (was)
+    private static String adultPhrase(MetricMeaning m, Line l, boolean leadI) {      // 0.155.0 SEGFIX
+        // was: String off = m.leadOffset == 0 || Double.isNaN(l.value) ? "" : ", compared as " + m.fmt(Math.round(m.forRange(l.value))) + " because lead I reads about " + (m.leadOffset == Math.rint(m.leadOffset) ? String.valueOf(Math.round(m.leadOffset)) : String.format(Locale.UK, "%.1f", m.leadOffset)) + " ms short of a 12-lead";      // REV122: QTc's 8.3, not 8      // 0.122.0      // 0.155.0 SEGFIX (was)
+        String off = MetricMeaning.QTC.equals(m.id) && (l.adult == AD_EDGE_HI || l.adult == AD_OUT_HI) ? ", checked as " + m.fmt(Math.round(m.forHigh(l.value, leadI))) + " (8.3 ms added, to be on the safe side)" : m.leadOffset == 0 || !leadI || Double.isNaN(l.value) ? "" : ", compared as " + m.fmt(Math.round(m.forRange(l.value))) + ", an estimate for wrist and ankle together (the wrist alone reads about " + Math.round(m.forRange(l.value) - l.value) + " ms short)";      // 0.155.0 SEGFIX
         switch (l.adult) {
             case AD_IN: return "inside the usual adult range (" + m.rangeShort + ")" + off;
             case AD_EDGE_LO: return "below the usual adult range (" + m.rangeShort + ")" + off;
@@ -296,7 +306,8 @@ final class ReadingSummary {
         Line rhl = judge(mR, r.rMv, base.r);
         // was: if (rhl.colour == AMBER) rhl.clause += " (R height follows contact and the time of day, not the heart)";      // 0.147.0 S6 (was)
         if (rhl.colour == AMBER) rhl.clause += " (R height rises with hours awake, not with contact; on its own it is not a heart sign)";      // 0.147.0 S6
-        Line pl = judge(mPr, r.prMs, base.pr), ql = judge(mQrs, r.qrsMs, base.qrs), tl = judge(mQtc, r.qtcMs, base.qtc);
+        // was: Line pl = judge(mPr, r.prMs, base.pr), ql = judge(mQrs, r.qrsMs, base.qrs), tl = judge(mQtc, r.qtcMs, base.qtc);      // 0.155.0 SEGFIX (was)
+        Line pl = judge(mPr, r.prMs, base.pr, r.leadI155), ql = judge(mQrs, r.qrsMs, base.qrs, r.leadI155), tl = judge(mQtc, r.qtcMs, base.qtc, r.leadI155);      // 0.155.0 SEGFIX
         wristPr147(pl, r);      // 0.147.0 PR: a short PR on the wrist lead alone is a note, not amber
         res.lines.add(hl); res.lines.add(vl); res.lines.add(rhl); res.lines.add(pl); res.lines.add(ql); res.lines.add(tl);
 

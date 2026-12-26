@@ -109,7 +109,8 @@ public final class W1Beats {
             int[] idx = new int[k];
             k = 0;
             for (int i = 0; i < n; i++) if (keep[i]) { if (level.get(wRun[i]) == null) { r.why = "level chain failed"; return r; } idx[k++] = i; }
-            double[] avg = mean(idx, null);
+            // was: double[] avg = mean(idx, null);      // 0.155.0 WEIGHTBEAT (was)
+            final WeightBeat wb = weighted(idx, rrS * 1000.0); final WeightBeat.Work wk = wb.work(k); double[] avg = wb.mean();      // 0.155.0 WEIGHTBEAT
             double rrMs = rrS * 1000.0;
             W1Port.Fid f = W1Port.n2(avg, rrMs);
             r.avg = avg; r.rIdx = f.rIdx;
@@ -123,7 +124,8 @@ public final class W1Beats {
                 int[] pick = new int[idx.length];
                 for (int b = 0; b < W1Port.BOOTSTRAPS; b++) {
                     for (int i = 0; i < pick.length; i++) pick[i] = rng.nextInt(idx.length);
-                    W1Port.Fid g = W1Port.n2(mean(idx, pick), rrMs);
+                    // was: W1Port.Fid g = W1Port.n2(mean(idx, pick), rrMs);      // 0.155.0 WEIGHTBEAT (was)
+                    W1Port.Fid g = W1Port.n2(wb.mean(pick, wk), rrMs);      // 0.155.0 WEIGHTBEAT
                     if (g.qtMs > 150 && g.qtMs < 600) qts[nv++] = g.qtMs;
                 }
                 r.validBootstraps = nv;
@@ -141,6 +143,13 @@ public final class W1Beats {
         return r;
     }
 
+    // 0.155.0 WEIGHTBEAT begin
+    /** The kept level windows as weighted beats (WeightBeat). */
+    private WeightBeat weighted(int[] idx, double rrMs) {
+        List<double[]> w = new ArrayList<>(idx.length); for (int i : idx) w.add(window(i));
+        return new WeightBeat(w, W1Port.PRE, rrMs);
+    }
+    // 0.155.0 WEIGHTBEAT end
     /** Mean of the level windows idx[pick[g]] (pick null = all of idx), summed in order then divided (numpy mean over axis 0). */
     private double[] mean(int[] idx, int[] pick) {
         double[] s = new double[W1Port.LEN];

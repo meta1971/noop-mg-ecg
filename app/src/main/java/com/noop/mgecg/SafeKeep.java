@@ -102,6 +102,7 @@ final class SafeKeep {
             s.append("archive: ").append(a.summary());
             int copied = ensureOutsideLocked(c, l);
             if (copied > 0) s.append("; outside copies made: ").append(copied);
+            int kept155 = KeepDb.copyOut(c); if (kept155 > 0) s.append("; copies of a damaged day log: ").append(kept155);      // 0.155.0 KEEPDB
             String w = weeklyLocked(c, l, false);
             if (!w.isEmpty()) s.append("; weekly: ").append(w);
         } catch (Throwable t) {
@@ -333,13 +334,34 @@ final class SafeKeep {
         }
         sp.edit().putLong("weekly_ok_ms", now).putString("weekly_name", r.name).putString("weekly_uri", r.uri.toString()).putLong("weekly_bytes", r.bytes)
                 .putBoolean("weekly_checked", true).putString("weekly_note", "").putLong("weekly_need", 0L).apply();
-        int dropped = dropOlderWeekly(c, r.name, r.checked);                            // only the newest weekly zip stays (KeepRules.weeklyToDrop)
+        // was: int dropped = dropOlderWeekly(c, r.name, r.checked);                            // only the newest weekly zip stays (KeepRules.weeklyToDrop)      // 0.155.0 KEEPDB (was)
+        int dropped = KeepDb.open(c) ? 0 : dropOlderWeekly(c, r.name, r.checked);                            // only the newest weekly zip stays (KeepRules.weeklyToDrop)      // 0.155.0 KEEPDB
         try { DayLog.addEvent(c, "storage", "weekly backup " + r.name + ", " + size(r.bytes) + ", " + r.entries + " entries read back; older weekly zips replaced: " + dropped); } catch (Throwable ignored) { }
         notifyWeekly(c, r);
         return "";
     }
 
     static long folderBytes(File d, int depth) { long n = 0; File[] fs = d == null || depth > 4 ? null : d.listFiles(); if (fs != null) for (File f : fs) n += f.isDirectory() ? (f.getName().equals(Backup.ROOT) ? 0 : folderBytes(f, depth + 1)) : f.length(); return n; }
+    // 0.155.0 PRIVATEKEEP begin
+    /** What he taught, marked and tested, the lead packets and the strap gains live in the app's private folder, which neither the daily mirror nor the zips read: a copy of them is kept in
+     *  files/private, so both carry it. After a restore they go back (only what is missing). */
+    static final String PRIV = "private";
+    static boolean privKeep(String rel) { return (rel.startsWith("body_") || rel.startsWith("lead_packets/") || rel.startsWith("lab_board/") || rel.equals("lead_link_log.txt")) && !rel.endsWith(".new") && !rel.endsWith(".tmp") && !rel.endsWith(".part"); }
+    static void privateCopy(Context c, boolean out) { try { File ext = root(c); if (ext != null) privateCopy(c.getFilesDir(), new File(ext, PRIV), out); } catch (Throwable ignored) { } }
+    /** out true: in -> ext, new or changed files; false: ext -> in, only files that are not there. Written beside and renamed; returns how many were copied. */
+    static int privateCopy(File in, File ext, boolean out) {
+        File from = out ? in : ext, to = out ? ext : in; List<File> fs = new ArrayList<File>(); int n = 0; File[] top = from.listFiles(); if (top == null) return 0;
+        for (File f : top) { if (f.isFile()) fs.add(f); else { File[] s = f.listFiles(); if (s != null) for (File x : s) if (x.isFile()) fs.add(x); } }
+        for (File f : fs) try {
+            String rel = f.getPath().substring(from.getPath().length() + 1).replace('\\', '/'); if (!privKeep(rel)) continue;
+            File t = new File(to, rel); long len = f.length(), mt = f.lastModified(); if (t.exists() && (!out || (t.length() == len && t.lastModified() == mt))) continue;
+            t.getParentFile().mkdirs(); File p = new File(t.getPath() + ".part");
+            java.nio.file.Files.copy(f.toPath(), p.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (p.length() >= len && p.renameTo(t)) { t.setLastModified(mt); n++; }
+        } catch (Throwable ignored) { }
+        return n;
+    }
+    // 0.155.0 PRIVATEKEEP end
 
     /** Database (a consistent copy), settings and every file of the app folder in Download/MGbackup/zip/MG_backup_full_<stamp>.zip, then read back from there entry by
      *  entry (ZipInputStream checks every CRC). A zip that does not read back whole is dropped (unfinished output; everything it held is still in the app). */
@@ -347,6 +369,7 @@ final class SafeKeep {
         ZipResult r = new ZipResult(); Uri u = null; File tmp = new File(c.getCacheDir(), "zip_daylog.db");
         try {
             File root = root(c); dropTemp(tmp);
+            privateCopy(c, true);      // 0.155.0 PRIVATEKEEP
             say(l, "Copying the database for the backup zip…");
             SQLiteDatabase d = DayLog.db(c);
             try { d.execSQL("VACUUM INTO '" + tmp.getAbsolutePath().replace("'", "''") + "'"); }
@@ -392,12 +415,18 @@ final class SafeKeep {
 
     // ================================================================ share: the Android share sheet, and what he picked
 
+    // 0.155.0 ZIPMOVED begin
+    /** The file behind a kept address is still there: he may have moved the zip to the SD card or deleted it. */
+    static boolean there155(Context c, String uri) { return uri != null && !uri.isEmpty() && statSize(c, Uri.parse(uri)) > 0L; }
+    // 0.155.0 ZIPMOVED end
     /** The share sheet for the newest checked full zip (this week's, or a newer one made by hand), or null when there is none (or before Android 10, where the zip has
      *  no shareable address). */
     static Intent shareIntent(Context c) {
-        SharedPreferences sp = p(c); boolean man = sp.getLong("manual_ms", 0L) > sp.getLong("weekly_ok_ms", 0L);
+        // was: SharedPreferences sp = p(c); boolean man = sp.getLong("manual_ms", 0L) > sp.getLong("weekly_ok_ms", 0L);      // 0.155.0 ZIPMOVED (was)
+        SharedPreferences sp = p(c); boolean man = sp.getLong("manual_ms", 0L) > sp.getLong("weekly_ok_ms", 0L) && there155(c, sp.getString("manual_uri", ""));      // 0.155.0 ZIPMOVED
         String us = sp.getString(man ? "manual_uri" : "weekly_uri", ""), name = sp.getString(man ? "manual_name" : "weekly_name", "");
-        if (us.isEmpty()) return null;
+        // was: if (us.isEmpty()) return null;      // 0.155.0 ZIPMOVED (was)
+        if (!there155(c, us)) return null;      // 0.155.0 ZIPMOVED
         Uri u = Uri.parse(us); if (!"content".equals(u.getScheme())) return null;
         Intent send = new Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, u).putExtra(Intent.EXTRA_SUBJECT, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         send.setClipData(ClipData.newRawUri(name, u));
@@ -448,7 +477,9 @@ final class SafeKeep {
         k.weeklyMs = sp.getLong("weekly_ok_ms", 0L); k.weeklyName = sp.getString("weekly_name", ""); k.weeklyBytes = sp.getLong("weekly_bytes", 0L);
         k.weeklyChecked = sp.getBoolean("weekly_checked", false); k.weeklyNote = sp.getString("weekly_note", ""); k.weeklyTryMs = sp.getLong("weekly_try_ms", 0L);
         k.shareMs = sp.getLong("share_ms", 0L); k.shareName = sp.getString("share_name", ""); k.shareApp = sp.getString("share_app", "");
-        if (sp.getLong("manual_ms", 0L) > k.weeklyMs) { k.copyName = sp.getString("manual_name", ""); k.copyBytes = sp.getLong("manual_bytes", 0L); }
+        // was: if (sp.getLong("manual_ms", 0L) > k.weeklyMs) { k.copyName = sp.getString("manual_name", ""); k.copyBytes = sp.getLong("manual_bytes", 0L); }      // 0.155.0 ZIPMOVED (was)
+        if (sp.getLong("manual_ms", 0L) > k.weeklyMs && there155(c, sp.getString("manual_uri", ""))) { k.copyName = sp.getString("manual_name", ""); k.copyBytes = sp.getLong("manual_bytes", 0L); }      // 0.155.0 ZIPMOVED
+        k.weeklyGone = !k.weeklyName.isEmpty() && !there155(c, sp.getString("weekly_uri", ""));      // 0.155.0 ZIPMOVED
         k.weeklyNeed = sp.getLong("weekly_need", 0L); k.noOutside = Build.VERSION.SDK_INT < 29;
         try { k.runHour = Backup.hour(c); k.runMinute = Backup.minute(c); k.nextNightMs = Backup.nextRun(k.nowMs, k.runHour, k.runMinute, TimeZone.getDefault()); } catch (Throwable ignored) { }
         return k;
@@ -525,7 +556,8 @@ final class SafeKeep {
     }
 
     /** (e) Our own unfinished copy outside the app (a pending MediaStore item, or a copy that did not read back); never a finished, checked one. */
-    private static void dropPending(Context c, Uri u) {
+    // was: private static void dropPending(Context c, Uri u) {      // 0.155.0 SPACECHECK (was)
+    static void dropPending(Context c, Uri u) {      // 0.155.0 SPACECHECK
         try { if ("file".equals(u.getScheme())) new File(u.getPath()).delete(); else c.getContentResolver().delete(u, null, null); } catch (Throwable ignored) { }
     }
 }

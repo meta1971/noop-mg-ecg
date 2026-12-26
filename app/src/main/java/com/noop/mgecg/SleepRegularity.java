@@ -52,12 +52,14 @@ final class SleepRegularity {
     /** The main sleep of each day: the longest run of sleep (awake gaps up to 30 min and missing gaps up to 10 min stay inside it) between 18:00 and 12:00 the next day, at least 3 h asleep. */
     private static void findNights(byte[] s, Result r) {
         int days = s.length / 1440;
+        int seen = s.length; while (seen > 0 && s[seen - 1] < 0) seen--;      // minutes still in the future are not missing: early in the morning last night was passed over and the night before was called "last night"      // 0.155.0 NIGHTNOW
         for (int d = 0; d < days; d++) {
             int w0 = d * 1440 + 18 * 60, w1 = Math.min(s.length, (d + 1) * 1440 + 12 * 60);
             if (w1 - w0 < 12 * 60) continue;
             int valid = 0;
             for (int i = w0; i < w1; i++) if (s[i] >= 0) valid++;
-            if (valid < 0.7 * (w1 - w0)) continue;
+            // was: if (valid < 0.7 * (w1 - w0)) continue;      // 0.155.0 NIGHTNOW (was)
+            int wv = Math.min(w1, seen); if (wv - w0 < 9 * 60 || valid < 0.7 * (wv - w0)) continue;      // 0.155.0 NIGHTNOW
             int bestA = 0, bestS = -1, bestE = -1;
             int i = w0;
             while (i < w1) {
@@ -120,6 +122,16 @@ final class SleepRegularity {
         return out;
     }
 
+    // 0.155.0 RESTSAME begin
+    /** r with other figures for its nights (the Rest page's, RhythmData.Bundle.nights): list, averages and spreads from them; the index and its pairs stay. */
+    static Result withNights(Result r, List<Night> nights) {
+        if (r == null || nights == null || nights.isEmpty() || nights == r.nights) return r;
+        Result o = new Result(); o.sri = r.sri; o.pairs = r.pairs; o.validMinutes = r.validMinutes; o.nights.addAll(nights);
+        double sa = 0; for (Night n : nights) sa += n.asleepMin; o.meanSleepH = sa / nights.size() / 60.0; o.bedMean = mean(nights, 0); o.wakeMean = mean(nights, 1);
+        if (nights.size() >= 4) { o.bedSd = sd(nights, 0); o.wakeSd = sd(nights, 1); o.midSd = sd(nights, 2); }
+        return o;
+    }
+    // 0.155.0 RESTSAME end
     private static double val(Night n, int what) { return what == 0 ? n.bedMin : what == 1 ? n.wakeMin : 0.5 * (n.bedMin + n.wakeMin); }
     private static double mean(List<Night> l, int what) { double s = 0; for (Night n : l) s += val(n, what); return s / l.size(); }
     private static double sd(List<Night> l, int what) {

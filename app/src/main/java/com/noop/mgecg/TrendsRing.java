@@ -138,7 +138,8 @@ final class TrendsRing {
         if (d.state == NONE) return "no values yet";
         if (d.state == LEARNING) return "learning your usual";
         String w = d.side > 0 ? "above your usual" : d.side < 0 ? "below your usual" : "inside your usual";
-        if (d.side != 0) w += String.format(Locale.UK, " by %.1f band width%s", d.over, Math.abs(d.over - 1.0) < 0.05 ? "" : "s") + (d.over > CLEAR ? ", clearly outside (counted)" : ", slightly outside (not counted)");
+        // was: if (d.side != 0) w += String.format(Locale.UK, " by %.1f band width%s", d.over, Math.abs(d.over - 1.0) < 0.05 ? "" : "s") + (d.over > CLEAR ? ", clearly outside (counted)" : ", slightly outside (not counted)");      // 0.155.0 DOTWORD (was)
+        if (d.side != 0) w += String.format(Locale.UK, " by %.1f band width%s", d.over, Math.abs(d.over - 1.0) < 0.05 ? "" : "s") + ((d.callClear >= 0 ? d.callClear == 1 : d.over > CLEAR) ? ", clearly outside" + (d.state == JUDGED ? " (counted)" : "") : ", slightly outside (not counted)");      // 0.155.0 DOTWORD
         return w;
     }
 
@@ -332,6 +333,7 @@ final class TrendsRing {
             h = 31 * h + r.file.getName().hashCode(); h = 31 * h + r.file.lastModified(); h = 31 * h + r.file.length();
         }
         try { File f = new File(c.getExternalFilesDir(null), "reading_notes.csv"); h = 31 * h + f.lastModified(); h = 31 * h + f.length(); } catch (Throwable ignored) { }
+        try { File f = new File(c.getExternalFilesDir(null), "reading_tags.csv"); h = 31 * h + f.lastModified(); h = 31 * h + f.length(); } catch (Throwable ignored) { }      // 0.155.0 TAGRING
         try { h = 31 * h + Double.doubleToLongBits(ScaleSetting.uv()); } catch (Throwable ignored) { }
         return n + ":" + h;
     }

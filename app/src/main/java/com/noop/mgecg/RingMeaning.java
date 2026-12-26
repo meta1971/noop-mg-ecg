@@ -185,7 +185,8 @@ final class RingMeaning {
         double[] load = new double[4]; int[] mins = new int[4];
         byte[] z = day.zoneByMin; int n = z == null ? 0 : z.length;
         for (int i = 0; i < n; i++) { int ln = LaneRingLayout.laneOfZone(z[i]); if (ln < 0) continue; mins[ln]++; load[ln] += z[i]; }
-        double tot = Math.max(1.0, day.trimp);
+        // was: double tot = Math.max(1.0, day.trimp);      // 0.155.0 SHARE100 (was)
+        double tot = Math.max(1.0, Math.max(day.trimp, load[0] + load[1] + load[2] + load[3]));      // 0.155.0 SHARE100
         String[] name = { "Zone 4–5", "Zone 3", "Zone 2", "Zone 1" }; int[] col = { LaneRingLayout.HOT, LaneRingLayout.MID, LaneRingLayout.CALM, LaneRingLayout.SAND };
         for (int k = 0; k < 4; k++) {
             int[] zz = laneZones(k);

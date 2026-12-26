@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) what the gel-pad runs need.
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +39,7 @@ final class RunNeeds {
         String c = code.trim();
         if (!TriGo.site(c).isEmpty()) return new Need(WIRE, "strap A's T clip, a wire and a foil on the left big toe; strap B with its pod on the chest at " + TriGo.site(c));
         if (!TriGo.pair(c).isEmpty()) return of("L12");
+        if (LeadPads.is(c)) return new Need(WIRE, LeadPads.need(c));      // 0.154.0 PADS
         if (!TriGo.lbSite(c).isEmpty() || "LB".equals(c)) return new Need(HANDS, "all three straps and the Polar H10; a bed, one pillow, shorts, a dry towel with a hole for B's clasp, a cloth, a second towel, tape (plaster or micropore) for B and C, and water; the skin at "
                 + (TriGo.lbSite(c).isEmpty() ? "the chest site" : TriGo.lbSite(c)) + " wet, hair clipped");      // 0.136.0
         switch (c) {

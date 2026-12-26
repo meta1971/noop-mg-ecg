@@ -104,6 +104,7 @@ final class ProReportMaker {
                         try { info.rhythm = RhythmStatement.oneLine(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr)); } catch (Throwable ignored) { info.rhythm = ""; }
                         try { info.safe151 = safe151(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr)); } catch (Throwable ignored) { info.safe151 = ""; }      // 0.151.0 SAFELINE
                         try { info.checks149 = RhythmStatement.twoChecks149(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr)); } catch (Throwable ignored) { info.checks149 = null; }      // 0.149.0 P: P1 (DOCREPORT D1): the two labelled checks for page 1
+                        try { info.hold155 = ProPdf.hold155(statementFor(a, html, r.strapCode, r.strapMask, r.strapHr), r); } catch (Throwable ignored) { info.hold155 = ""; }      // 0.155.0 PDFHOLD
                         info.note = ProAnalysis.methodNote(r) + " Source files: " + bin.getName() + (hf != null ? ", " + hf.getName() : "") + ". App build " + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName + ".";
                         ProPdfAndroid pen = new ProPdfAndroid(); ProPdf.render(pen, r, h, info);
                         String name = "MG_ECG_report_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmm", Locale.UK).format(new java.util.Date((long) (r.t0 * 1000))) + ".pdf";

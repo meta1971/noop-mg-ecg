@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) the card opens the gel-pad session.
 // FILE VERSION 0.151.1 (23 Dec 2026): (ASK) what is missing comes first (step test, 4-device evening), then the optional cards; every card counts its own finished runs (RunsAskStore) and his tick wins both ways; the step test shows its rungs; openAt opens the list at one card.
 // FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST) the page 'Runs to do' (words and rules in RunsToDo): four cards in their order, one open at a time, a Done tick that can be undone (own preferences
 //   'runs_to_do'), Start buttons that go through the existing doors only (LeadPage.startFromProcedure for lead runs, the Scale lab's own Wire check and Cell steps, the 4-device evening) and 'Send today's
@@ -154,7 +155,8 @@ final class RunsToDoPage {
             } else if ("breath".equals(k.id)) {
                 run(c, "Start run 1 (breathe out)", "L1", RunsToDo.BOUT); pairB = RunUi.t(a, "", 13, RunUi.GOLD, 600); c.addView(pairB, RunUi.lp(a, -1, -2, 10));
                 run(c, "Start run 2 (breathe in)", "L1", RunsToDo.BIN);
-            } else add(c, RunUi.button(a, "Open the 4-device evening", true, new Runnable() { @Override public void run() { d.dismiss(); LeadEveningPage.open(p, a); } }));
+            // was: } else add(c, RunUi.button(a, "Open the 4-device evening", true, new Runnable() { @Override public void run() { d.dismiss(); LeadEveningPage.open(p, a); } }));      // 0.154.0 PADS (was)
+            } else add(c, RunUi.button(a, "Open the gel-pad session", true, new Runnable() { @Override public void run() { d.dismiss(); LeadPadsPage.open(p, a); } }));      // 0.154.0 PADS
             if (pairA != null || pairB != null) paintPairs();
             return c;
         }

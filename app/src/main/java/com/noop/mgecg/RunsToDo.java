@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) the lying-down card is now the gel-pad session.
 // FILE VERSION 0.151.1 (23 Dec 2026): (ASK) the wanted number of runs in the words of two cards; the form after a step-test run asks for the rung first. The order of the cards is RunsAsk.ORDER.
 // FILE VERSION 0.151.0 (23 Dec 2026): (TESTLIST) the pure part of the page 'Runs to do' (RunsToDoPage): the four cards in their order with their exact words, the step ids their Start buttons use, the plain
 //   tag a run gets from the button that started it (right ankle, breath-hold), the ten-minute line between the two runs of a pair, and which card is open. No Android classes; tested off the phone (Runs151Test).
@@ -52,8 +53,11 @@ final class RunsToDo {
             "The screen and the voice tell you when. The page's 'no breath hold' line is for the other runs.",
             "Hold only as long as it is comfortable. Stop at once if dizzy."),
         // was: new Card("evening", "4-device evening", "All three straps and the H10 on one heartbeat, lying down.", "4 runs", "Straps A, B and C, the H10, tape, two towels, a cloth, a bed",      // 0.151.1 ASK (was)
-        new Card("evening", "4-device evening", "All three straps and the H10 on one heartbeat, lying down.", "3 runs, a 4th is optional", "Straps A, B and C, the H10, tape, two towels, a cloth, a bed",      // 0.151.1 ASK
-            "The procedure has its own screen with every step. Tap Open the 4-device evening."),
+        // was: new Card("evening", "4-device evening", "All three straps and the H10 on one heartbeat, lying down.", "3 runs, a 4th is optional", "Straps A, B and C, the H10, tape, two towels, a cloth, a bed",      // 0.151.1 ASK      // 0.154.0 PADS (was)
+            // was: "The procedure has its own screen with every step. Tap Open the 4-device evening."),      // 0.154.0 PADS (was)
+        // was: new Card("evening", "Gel-pad session", "The P wave at V1 and the Lewis lead, the S dip and U wave at V2, then a 12-lead. Hands off, lying down.", "6 main runs of 2 minutes, then 7 more for a 12-lead", "Straps A, B and C, the H10, gel pads, croc leads, foil, tape, a bed",      // 0.154.0 PADS      // 0.155.0 CHEST3 (was)
+        new Card("evening", "Gel-pad session", "The P wave at V1 and the Lewis lead, the S dip and U wave at V2, then a 12-lead. Hands off, lying down.", "A test of one minute, then 1 recording of about 10 minutes", "Straps A, B and C, the H10, gel pads, croc leads, foil, tape, a bed",      // 0.154.0 PADS      // 0.155.0 CHEST3
+            "The session has its own screen with every step. Tap Open the gel-pad session."),      // 0.154.0 PADS
     };
 
     static final String STEP_BC = "In MG Heart B, then in MG Heart C: ECG tab > Start ECG reading. Tap the countdown to cancel it. Then READING SETUP > Lab: tests A to F > S   Simulator and scale lab > Open. First 3   Wire check > Start, then B   Cell steps > Start.";
@@ -65,6 +69,8 @@ final class RunsToDo {
 
     /** The plain tag of a run started with this step id; "" = an ordinary run (run 1 of the ankle pair is an ordinary L1). */
     static String tagOf(String stepId) {
+        // was: if (LeadPads.S_HOLD.equals(stepId)) return "V2 breath held out"; if (LeadPads.S_SIT.equals(stepId)) return "V2 sitting up"; if (LeadPads.S_V2B.equals(stepId)) return "V2 again";      // 0.154.0 PADS      // 0.155.0 CHEST3 (was)
+        if (LeadPads.missingStep(stepId)) return "missing places"; if (LeadPads.X3.equals(stepId) || LeadPads.O3.equals(stepId)) return "same pads again"; if (LeadPads.S_HOLD.equals(stepId)) return "V2 breath held out"; if (LeadPads.S_SIT.equals(stepId)) return "V2 sitting up"; if (LeadPads.S_V2B.equals(stepId)) return "V2 again";      // 0.154.0 PADS      // 0.155.0 CHEST3
         if (RA2.equals(stepId)) return "right ankle";
         if (RA3.equals(stepId)) return "right ankle, right hand only";
         if (BOUT.equals(stepId)) return "breath held out";

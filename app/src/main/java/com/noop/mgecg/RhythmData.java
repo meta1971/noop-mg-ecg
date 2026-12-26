@@ -194,6 +194,21 @@ final class RhythmData {
         return SleepRegularity.reconciled(nights, m);
     }
 
+    // 0.155.0 LASTNIGHT begin
+    /** The nights with the Rest page's newest night in them. SleepRegularity finds one run of strap SLEEP of 3 h with no wake over 30 min on a well-logged evening; a night slept in pieces (it happens on real
+     *  nights) was passed over and the night before was called "last night". Only the newest one is added, and only a night: 3 h asleep, between 18:00 and 12:00. */
+    static List<SleepRegularity.Night> withLast155(Series s, List<SleepRegularity.Night> nights, List<long[]> rest) {
+        long[] r = null; for (long[] x : rest) if (x[2] >= 3 * 3600L && (r == null || x[1] > r[1])) r = x;
+        if (r == null) return nights;
+        int b = minuteIdx(s, r[0]), w = minuteIdx(s, r[1]), d = Math.floorDiv(b - 720, 1440);
+        if (d < 0 || b < d * 1440 + 18 * 60 || w > (d + 1) * 1440 + 720) return nights;
+        SleepRegularity.Night last = nights.isEmpty() ? null : nights.get(nights.size() - 1);
+        if (last != null && (last.day > d || last.day * 1440 + last.wakeMin > b && last.day * 1440 + last.bedMin < w || last.day == d && last.asleepMin >= r[2] / 60)) return nights;
+        List<SleepRegularity.Night> o = new ArrayList<SleepRegularity.Night>(nights); if (last != null && last.day == d) o.remove(o.size() - 1);
+        SleepRegularity.Night n = new SleepRegularity.Night(); n.day = d; n.bedMin = b - d * 1440; n.wakeMin = w - d * 1440; n.asleepMin = (int) Math.round(r[2] / 60.0); o.add(n);
+        return o;
+    }
+    // 0.155.0 LASTNIGHT end
     private static Bundle cachedB; private static long cachedAt;
 
     /** bundle(), reused for 5 minutes. */
@@ -211,7 +226,8 @@ final class RhythmData {
             b.s = s;
             b.sri = SleepRegularity.analyse(s.sleep);
             b.nights = b.sri.nights;
-            try { List<long[]> rn = restNights(c, s); b.nights = reconcile(s, b.sri.nights, rn); b.reconciled = !rn.isEmpty(); } catch (Throwable ignored) { }
+            // was: try { List<long[]> rn = restNights(c, s); b.nights = reconcile(s, b.sri.nights, rn); b.reconciled = !rn.isEmpty(); } catch (Throwable ignored) { }      // 0.155.0 LASTNIGHT (was)
+            try { List<long[]> rn = restNights(c, s); b.nights = withLast155(s, reconcile(s, b.sri.nights, rn), rn); b.reconciled = !rn.isEmpty(); } catch (Throwable ignored) { }      // 0.155.0 LASTNIGHT
             int from = Math.max(0, (s.days - HR_DAYS) * 1440);
             b.hrFit = RhythmFit.fitMinutes(s.hr, from, s.days * 1440);
             int usedDays = 0;

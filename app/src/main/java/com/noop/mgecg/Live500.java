@@ -184,9 +184,11 @@ final class Live500 {
     static double recentNoise(int k) { synchronized (NQ) { int s = nq.size(); if (s == 0) return Double.NaN; double[] x = new double[Math.min(k, s)]; for (int i = 0; i < x.length; i++) x[i] = nq.get(s - 1 - i); return med(x); } }
     /** Expected noise on the report's mean beat if the reading stopped now (uV): 1.30 x median live noise / sqrt(beats in clean seconds). */
     static double meanBeatNoiseEstimate() {
+        final long frNow, btNow; synchronized (LOCK) { frNow = frames; btNow = pkCount; }      // LOCK first and alone: the strap thread takes LOCK, then NQ; the other order could freeze both for good      // 0.155.0 TWOLOCKS
         synchronized (NQ) { int nb = bnoise.size(); if (nb >= 20) { double[] x = new double[nb]; for (int i = 0; i < nb; i++) x[i] = bnoise.get(i); return 1.10 * med(x) / Math.sqrt(nb); } }      // 0.27.2: measured per beat, like the report; x1.10 keeps it on the safe side (replays: -13 to +9 % before the factor)
         synchronized (NQ) { int s = nq.size(); if (s < 10) return Double.NaN; double[] x = new double[s]; for (int i = 0; i < s; i++) x[i] = nq.get(i);
-            double rate; synchronized (LOCK) { long fr = frames - frames0, bt = pkCount - beats0; rate = fr > 5 ? (double) bt / fr : 1.1; } rate = Math.max(0.6, Math.min(2.5, rate));
+            // was: double rate; synchronized (LOCK) { long fr = frames - frames0, bt = pkCount - beats0; rate = fr > 5 ? (double) bt / fr : 1.1; } rate = Math.max(0.6, Math.min(2.5, rate));      // 0.155.0 TWOLOCKS (was)
+            double rate; { long fr = frNow - frames0, bt = btNow - beats0; rate = fr > 5 ? (double) bt / fr : 1.1; } rate = Math.max(0.6, Math.min(2.5, rate));      // 0.155.0 TWOLOCKS
             return REPORT_PER_LIVE * med(x) / Math.sqrt(cleanSec * rate); }
     }
     /** 0.109.0 (X7-6): one session's end-of-reading counters and the strap verdict it saw. A reset in the middle of a page (0.108.0: a stale STOP started a new reading; the notes of both
@@ -614,6 +616,10 @@ final class Live500 {
     private static final java.util.ArrayList<Double> ziList = new java.util.ArrayList<>(), zqList = new java.util.ArrayList<>();
     /** Median lead-off I and Q over the reading ({NaN, NaN} when none). */
     static double[] medianIQ() { synchronized (ZL) { int s = ziList.size(); if (s == 0) return new double[]{Double.NaN, Double.NaN}; double[] a = new double[s], b = new double[s]; for (int i = 0; i < s; i++) { a[i] = ziList.get(i); b[i] = zqList.get(i); } return new double[]{med(a), med(b)}; } }
+    // 0.155.0 CONTACTOHM begin
+    /** The contact value pair of the last 5 seconds received ({NaN, NaN} when none, or after 20 minutes, where the list stops): the live line of ContactOhm. */
+    static double[] recentIQ155() { synchronized (ZL) { int s = ziList.size(), k = Math.min(5, s); if (s == 0 || s >= 1200) return new double[]{Double.NaN, Double.NaN}; double[] a = new double[k], b = new double[k]; for (int i = 0; i < k; i++) { a[i] = ziList.get(s - 1 - i); b[i] = zqList.get(s - 1 - i); } return new double[]{med(a), med(b)}; } }
+    // 0.155.0 CONTACTOHM end
     /** Median lead-off magnitude over the reading (NaN when none). */
     static double medianZ() { synchronized (ZL) { int s = zList.size(); if (s == 0) return Double.NaN; double[] x = new double[s]; for (int i = 0; i < s; i++) x[i] = zList.get(i); return med(x); } }
 

@@ -153,7 +153,8 @@ final class MgCalibrations {
         for (TodayModel.NightStat s : ns) {
             if (cnt++ >= 7) break;
             try {
-                Cursor q = DayLog.db(c).rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] { String.valueOf(s.bed - 600L), String.valueOf(s.bed + 13 * 3600L) });
+                // was: Cursor q = DayLog.db(c).rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] { String.valueOf(s.bed - 600L), String.valueOf(s.bed + 13 * 3600L) });      // 0.155.0 TWOSLEEPS (was)
+                Cursor q = DayLog.db(c).rawQuery("SELECT rec FROM r18 WHERE ts BETWEEN ? AND ? ORDER BY ts", new String[] { String.valueOf(s.bed - 600L), String.valueOf(s.end > s.bed ? s.end + 600L : s.bed + 13 * 3600L) });      // 0.155.0 TWOSLEEPS
                 List<byte[]> recs = new ArrayList<byte[]>(); try { while (q.moveToNext()) { byte[] b = q.getBlob(0); if (b != null) recs.add(b); } } finally { q.close(); }
                 SleepNight.Night nt = SleepNight.analyse(recs); if (nt == null) continue; NightH h = new NightH(); h.bed = nt.bedTs;
                 double[] f = hrv(recs, nt.bedTs, nt.bedTs + 3 * 3600L), l = hrv(recs, nt.endTs - 3 * 3600L, nt.endTs); h.rawFirst3 = f[0]; h.eqFirst3 = f[1]; h.eqLast3 = l[1]; r.nights.add(h);

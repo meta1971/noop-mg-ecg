@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) the gel-pad runs (LeadPads) are runs: title, words, roles; the lying ones use the chest result card. Older runs unchanged.
 // FILE VERSION 0.145.0 (17 Dec 2026): (COPYH) copy H (MG Heart H10) is never part of a TRI-GO: chain() gives no other copy in copy H, so it never makes another installed copy read its strap (copyhaudit fix). A no-op in A, B and C.
 // FILE VERSION 0.136.0 (12 Dec 2026, part L): run family LB, "Bridge, lying down" (leadmatrix/recommendation.md; the 4-device evening): codes LBV1 .. LBV6 (lbSite(), LB_RUNS; base() "LB"; isRun; isBridgeRun),
 //   PLACEMENT OF 13 DEC (decided; clasp on the pod, the wire-free "drawn-in bridge", ergo2/solution.md section 3): A = lead I from the left upper arm (band level with the nipple, pod turned toward the
@@ -52,7 +53,8 @@ final class TriGo {
     /** 0.136.0: the Bridge runs in site order. */
     static final String[] LB_RUNS = { "LBV1", "LBV2", "LBV3", "LBV4", "LBV5", "LBV6" };
     /** 0.136.0: true for the Bridge runs LBV1 .. LBV6 (their own result card, LeadBridge). */
-    static boolean isBridgeRun(String r) { return !lbSite(r).isEmpty(); }
+    // was: static boolean isBridgeRun(String r) { return !lbSite(r).isEmpty(); }      // 0.154.0 PADS (was)
+    static boolean isBridgeRun(String r) { return !lbSite(r).isEmpty() || LeadPads.chest(r); }      // 0.154.0 PADS
     /** 0.136.0: where B's pod goes for a Bridge run (the decided landmarks of 13 Dec; at V5 and V6 the H10 belt is in the way: B goes just above it). */
     static final String LB_COUNT = "the gap just below the 2nd rib (the bump at the top of the breastbone) is the 2nd space; count two more gaps";
     static String lbWhere(String v) {
@@ -93,6 +95,7 @@ final class TriGo {
         return "";
     }
     static String runTitle(String r) {
+        if (LeadPads.is(r)) return r + "   " + LeadPads.title(r);      // 0.154.0 PADS
         if (!lbSite(r).isEmpty()) return "LB   Bridge lying down, chest " + lbSite(r) + " (3 straps + H10)";      // 0.136.0
         if ("LB".equals(r)) return "LB   Bridge lying down, chest V1 to V6 (3 straps + H10)";
         if (!site(r).isEmpty()) return "L6   Seven leads, chest at " + site(r);
@@ -114,6 +117,7 @@ final class TriGo {
     }
     static final String L4_HOW = "Strap A on the left wrist, its wire (T clip on the clasp) to a foil on the left big toe, as in the 22 Nov toe reading, no tone playing. Strap C on the same wrist beside A, RIGHT fingertip on C's clasp. Sit. " + STILL + " A records minus lead III, C lead I; II, aVR, aVL and aVF follow from the two.";
     static String runHow(String r) {
+        if (LeadPads.is(r)) return LeadPads.how(r);      // 0.154.0 PADS
         if (!lbSite(r).isEmpty()) return lbHow(lbSite(r));      // 0.136.0
         if ("LB".equals(r)) return lbHow("");
         if (!site(r).isEmpty()) return L4_HOW + " Strap B with its pod on the chest at " + siteWhere(site(r)) + ", LEFT fingertip on B's clasp. Keep the left wrist and the foil off bare chest skin (cloth between). B records the chest against the left arm; the chest lead V follows from all three.";
@@ -155,6 +159,7 @@ final class TriGo {
     }
     /** What the copy with this letter records in a run; "" for an unknown run. */
     static String role(String r, String letter) {
+        if (LeadPads.is(r)) return LeadPads.role(r, letter);      // 0.154.0 PADS
         if ("LB".equals(base(r))) {      // 0.136.0: the Bridge, lying down (A = LA - RA = I, B = Vk - RA, C = LL - LA = III); "LB" alone: the menu's generic texts. 13 Dec: the decided drawn-in bridge
             String v = lbSite(r);
             if ("A".equals(letter)) return "V2".equals(v) ? "I: left upper arm, band slid up to just below the armpit fold, pod turned toward your breastbone; right MIDDLE on the clasp"      // R3 (LB_V2)
@@ -218,7 +223,8 @@ final class TriGo {
     }
     /** 0.114.0: true for a run whose straps all record the same lead (L8; 0.119.0: L11): the home copy shows the gain match (SixLead.sameLead) in place of the six-lead join. */
     static boolean sameLead(String r) { String b = base(r); return "L8".equals(b) || "L11".equals(b); }
-    static boolean isRun(String r) { if (r == null) return false; for (String k : RUNS) if (k.equals(r)) return true; return !site(r).isEmpty() || !pair(r).isEmpty() || !lbSite(r).isEmpty(); }      // 0.136.0: LBV1 .. LBV6
+    // was: static boolean isRun(String r) { if (r == null) return false; for (String k : RUNS) if (k.equals(r)) return true; return !site(r).isEmpty() || !pair(r).isEmpty() || !lbSite(r).isEmpty(); }      // 0.136.0: LBV1 .. LBV6      // 0.154.0 PADS (was)
+    static boolean isRun(String r) { if (r == null) return false; for (String k : RUNS) if (k.equals(r)) return true; return !site(r).isEmpty() || !pair(r).isEmpty() || !lbSite(r).isEmpty() || LeadPads.is(r); }      // 0.136.0: LBV1 .. LBV6      // 0.154.0 PADS
     /** 0.119.0: true for the hands-only runs L9 to L12 (their own result cards, HandLeads). */
     static boolean isHandRun(String r) { String b = base(r); return "L9".equals(b) || "L10".equals(b) || "L11".equals(b) || "L12".equals(b); }
     static final long LEAD_MS = 30000L;        // from the tap to the shared start: time to put both hands on the clasps

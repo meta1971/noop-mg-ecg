@@ -60,7 +60,8 @@ final class LightBeats {
     static String why(String page) { return "onebeat".equals(page) ? whyOne : whyEvery; }
 
     // ------------------------------------------------------------------ one averaged beat
-    static final class Rec { long ts; double[] g; double hr = Double.NaN, r = Double.NaN, noise = Double.NaN; String place = ""; }
+    // was: static final class Rec { long ts; double[] g; double hr = Double.NaN, r = Double.NaN, noise = Double.NaN; String place = ""; }      // 0.155.0 LIGHTECG (was)
+    static final class Rec { long ts; double[] g; double hr = Double.NaN, r = Double.NaN, noise = Double.NaN; String place = ""; boolean regular155; }      // 0.155.0 LIGHTECG
     private static int ix(double ms) { return (int) Math.round((ms - OwnBeat.G0) / OwnBeat.GSTEP); }
 
     /** The averaged beat of a report head on OwnBeat's grid, at the scale in use now; null = none, not whole, or not upright. */
@@ -137,7 +138,8 @@ final class LightBeats {
                 .s("foot", "Your " + rs.size() + " readings, " + ReadingsIndex.fmt("d MMM", t0, tz) + " to " + ReadingsIndex.fmt("d MMM", t1, tz) + ", " + where + " strap")
                 .sheet(new String[][] {
                     { "One strand", "One ECG reading: all its clean beats averaged into one. The tall point is the heartbeat's main spike." },
-                    { "Which ones", "Readings at rest, grade A or B, from the same place on your body. Tests, lead runs and readings after exercise are left out." },
+                    // was: { "Which ones", "Readings at rest, grade A or B, from the same place on your body. Tests, lead runs and readings after exercise are left out." },      // 0.155.0 RVFIX (was)
+                    { "Which ones", "Readings at rest, grade A or B, with a regular rhythm, from the same place on your body. Tests, lead runs and readings after exercise are left out." },      // 0.155.0 RVFIX
                     { "Depth", "The newest reading is in front. A wider gap means days without a reading." },
                     { "Colour", "The clock: gold is morning (04 to 11), teal is day, violet is evening and night." },
                     { "Faint", "A noisier reading. Its small wobbles are noise, so it is drawn fainter. That is not a change in your heart." },
@@ -313,7 +315,8 @@ final class LightBeats {
     }
     static Shot shot(String key, long ts, String head) {
         Shot s = new Shot(); s.key = key; s.ts = ts; String g = OwnRange.meta(head, "ecg-grade"); s.grade = g == null ? "" : g.trim();
-        String b = OwnRange.meta(head, "ecg-beat"); s.beat = b != null && (s.grade.startsWith("A") || s.grade.startsWith("B")) && rec(ts, head, 1.0) != null ? b : "";
+        // was: String b = OwnRange.meta(head, "ecg-beat"); s.beat = b != null && (s.grade.startsWith("A") || s.grade.startsWith("B")) && rec(ts, head, 1.0) != null ? b : "";      // 0.155.0 RVFIX (was)
+        String b = OwnRange.meta(head, "ecg-beat"); s.beat = b != null && (s.grade.startsWith("A") || s.grade.startsWith("B")) && regular155(OwnRange.meta(head, "ecg-rhythm")) && rec(ts, head, 1.0) != null ? b : "";      // 0.155.0 RVFIX
         s.uv = OwnBeat.num(OwnRange.meta(head, "ecg-uv")); s.hr = OwnBeat.num(OwnRange.meta(head, "ecg-hr")); s.pr = OwnBeat.num(OwnRange.meta(head, "ecg-pr")); return s;
     }
 
@@ -328,7 +331,8 @@ final class LightBeats {
     }
 
     // ------------------------------------------------------------------ the cache of worked-out readings (numbers only; the cache folder, which Android may empty)
-    static final int CACHE_V = 1, CACHE_MAX = 60;
+    // was: static final int CACHE_V = 1, CACHE_MAX = 60;      // 0.155.0 RVFIX (was)
+    static final int CACHE_V = 2, CACHE_MAX = 60;      // 0.155.0 RVFIX
     private static void wp(DataOutputStream o, Place p) throws IOException { o.writeBoolean(p != null); if (p == null) return; o.writeDouble(p.ms); o.writeDouble(p.q25); o.writeDouble(p.q75); o.writeInt(p.n); o.writeInt(p.w.length); for (double v : p.w) o.writeFloat((float) v); }
     private static Place rp(DataInputStream i) throws IOException { if (!i.readBoolean()) return null; Place p = new Place(); p.ms = i.readDouble(); p.q25 = i.readDouble(); p.q75 = i.readDouble(); p.n = i.readInt(); int n = i.readInt(); if (n != 0 && n != W_N) throw new IOException("len"); p.w = new double[n]; for (int k = 0; k < n; k++) p.w[k] = i.readFloat(); return p; }
     static void write(File f, List<Shot> l) {
@@ -358,12 +362,27 @@ final class LightBeats {
             if (!takes(it) || it.file == null) continue;
             String k = it.file.getName() + "|" + it.file.length() + "|" + it.file.lastModified() + "|" + uv; Rec r;
             if (HELD.containsKey(k)) r = HELD.get(k); else { r = rec(it.ts, OwnBeat.readHead(it.file, 16000), uv); HELD.put(k, r); }
-            if (r == null) continue; r.place = place(it.tag); if (r.place.isEmpty()) r.place = ReadingsIndex.s(it.pos).startsWith("Wrist") || ReadingsIndex.s(it.pos).startsWith("Ankle") ? it.pos.trim() : ""; o.add(r);
+            // was: if (r == null) continue; r.place = place(it.tag); if (r.place.isEmpty()) r.place = ReadingsIndex.s(it.pos).startsWith("Wrist") || ReadingsIndex.s(it.pos).startsWith("Ankle") ? it.pos.trim() : ""; o.add(r);      // 0.155.0 RVFIX (was)
+            if (r == null) continue; r.regular155 = "Regular".equals(ReadingsIndex.s(it.rhythm).trim()); r.place = place(it.tag); if (CopyB.C && ReadingsIndex.s(it.pos).trim().isEmpty()) r.place = ""; if (r.place.isEmpty()) r.place = ReadingsIndex.s(it.pos).startsWith("Wrist") || ReadingsIndex.s(it.pos).startsWith("Ankle") ? it.pos.trim() : ""; o.add(r);      // 0.155.0 RVFIX
         }
         return onePlace(o, CopyB.C);
     }
-    /** Ordinary, grade A or B, nothing LabMark keeps out, not after exercise. */
-    static boolean takes(ReadingsIndex.Item it) { return it != null && it.kind == ReadingsIndex.ORDINARY && it.ab() && ReadingsIndex.s(it.labWhy).isEmpty() && !ReadingsIndex.s(it.tag).contains("After exercise"); }
+    // was: /** Ordinary, grade A or B, nothing LabMark keeps out, not after exercise. */      // 0.155.0 RVFIX (was)
+    /** Ordinary, grade A or B, nothing LabMark keeps out, not after exercise, rhythm word Regular. */      // 0.155.0 RVFIX
+    // was: static boolean takes(ReadingsIndex.Item it) { return it != null && it.kind == ReadingsIndex.ORDINARY && it.ab() && ReadingsIndex.s(it.labWhy).isEmpty() && !ReadingsIndex.s(it.tag).contains("After exercise"); }      // 0.155.0 RVFIX (was)
+    static boolean takes(ReadingsIndex.Item it) { return it != null && it.kind == ReadingsIndex.ORDINARY && it.ab() && ReadingsIndex.s(it.labWhy).isEmpty() && !ReadingsIndex.s(it.tag).contains("After exercise") && regular155(it.rhythm); }      // 0.155.0 RVFIX
+    // 0.155.0 RVFIX begin
+    /** Only a reading whose rhythm word is Regular feeds an averaged beat or the QT rule: an average of uneven beats can show a P wave that is not there. */
+    static boolean regular155(String word) { return ReadingSummary.rhythmOf(word) == ReadingSummary.REGULAR; }
+    // 0.155.0 RVFIX end
+    // 0.155.0 LIGHT6 begin
+    /** The newest n readings these pages may use (worker thread). */
+    static List<Rec> newest155(Context c, int n) { synchronized (LOCK) { List<Rec> l = recs(c), o = new ArrayList<>(); for (int i = l.size() - 1; i >= 0 && o.size() < n; i--) o.add(l.get(i)); return o; } }
+    // 0.155.0 LIGHT6 end
+    // 0.155.0 LIGHTECG begin
+    /** The readings LightEcg's pages may use, oldest first (worker thread): these pages' rule and the rhythm word Regular. */
+    static List<Rec> regular155(Context c) { synchronized (LOCK) { List<Rec> o = new ArrayList<>(); for (Rec r : recs(c)) if (r.regular155) o.add(r); return o; } }
+    // 0.155.0 LIGHTECG end
 
     /** everybeat.html's data. Null = why("everybeat"). */
     static org.json.JSONObject everyBeat(Context c) {

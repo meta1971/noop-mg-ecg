@@ -244,8 +244,10 @@ public class ReadingsActivity extends Activity {
     private final Runnable typed = new Runnable() { @Override public void run() { String q = search.getText().toString(); if (!q.equals(f.query)) { f.query = q; limit = PAGE; apply(); } } };
 
     // ------------------------------------------------------------------ data in
+    private long drawnDay155 = -1L;      // 0.155.0 NEWDAY
     private void setData(ReadingsData.Snap s) {
-        if (s.items == items) return;
+        // was: if (s.items == items) return;      // 0.155.0 NEWDAY (was)
+        long now155 = System.currentTimeMillis(), day155 = Math.floorDiv(now155 + TimeZone.getDefault().getOffset(now155), 86400000L); if (s.items == items && day155 == drawnDay155) return; drawnDay155 = day155;      // "Today" moves on at midnight      // 0.155.0 NEWDAY
         items = s.items;
         landTs = landTsOf(items);      // 0.131.0 (ECGBAR)
         statusView.setVisibility(View.GONE);

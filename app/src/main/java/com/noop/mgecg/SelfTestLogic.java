@@ -249,7 +249,8 @@ final class SelfTestLogic {
     // 0.151.0 SIDEPROC begin
     /** The light pages (:light) and the self-check (:check) have processes of their own that Android closes once they are left: that is no end of the app. A crash there still counts. */
     static boolean sideExit(String process, int reason) {
-        return process != null && (process.endsWith(":light") || process.endsWith(":check")) && !(reason == R_CRASH || reason == R_CRASH_NATIVE || reason == R_ANR || reason == R_INIT_FAIL);
+        // was: return process != null && (process.endsWith(":light") || process.endsWith(":check")) && !(reason == R_CRASH || reason == R_CRASH_NATIVE || reason == R_ANR || reason == R_INIT_FAIL);      // 0.155.0 BODYPROC (was)
+        return process != null && (process.endsWith(":light") || process.endsWith(":check") || process.endsWith(":body")) && !(reason == R_CRASH || reason == R_CRASH_NATIVE || reason == R_ANR || reason == R_INIT_FAIL);      // 0.155.0 BODYPROC
     }
     // 0.151.0 SIDEPROC end
     // 0.151.0 REBUILDFLAG begin

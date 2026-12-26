@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.154.0 (24 Dec 2026): (PADS) the gel-pad card keeps its own Done tick, apart from the old fingertip evening's.
 // FILE VERSION 0.151.1 (23 Dec 2026): (ASK) what RunsAsk counts from, read on worker threads: the lead packets and the run log of copy A, the reading notes (cell steps, rung), the evening's own ticks and his
 //   marks. The packets and the notes are read again only when their files changed. Own preferences 'runs_ask' (marks, runs that must outlive the packet folder, Today's times). Copy A only. No strap command.
 
@@ -61,7 +62,8 @@ final class RunsAskStore {
         RunsAsk.In in = new RunsAsk.In(); if (s != null) { in.runs = s.runs; in.steps = s.steps; in.held = s.held; }
         try {
             SharedPreferences p = prefs(c), t = RunsToDoPage.prefs(c), e = LeadEveningPage.prefs(c); long now = System.currentTimeMillis();
-            for (RunsToDo.Card k : RunsToDo.CARDS) in.marks.put(k.id, new long[] { t.getBoolean(RunsToDo.K_DONE + k.id, false) ? 1L : 0L, p.getLong(K_FROM + k.id, 0L) });
+            // was: for (RunsToDo.Card k : RunsToDo.CARDS) in.marks.put(k.id, new long[] { t.getBoolean(RunsToDo.K_DONE + k.id, false) ? 1L : 0L, p.getLong(K_FROM + k.id, 0L) });      // 0.154.0 PADS (was)
+            for (RunsToDo.Card k : RunsToDo.CARDS) in.marks.put(k.id, new long[] { t.getBoolean(RunsToDo.K_DONE + LeadPads.cardKey(k.id), false) ? 1L : 0L, p.getLong(K_FROM + LeadPads.cardKey(k.id), 0L) });      // 0.154.0 PADS
             for (String r : RunsAsk.RUNGS) in.marks.put(r, new long[] { p.getLong(K_ON + r, 0L), p.getLong(K_FROM + r, 0L) });
             String[] st = { "r1", "r2", "r4" }; for (int i = 0; i < 3; i++) { long ms = e.getLong(LeadEvening.K_DONE_MS + st[i], 0L); in.evening[i] = e.getBoolean(LeadEvening.K_DONE + st[i], false) && LeadEvening.fresh(ms, now) ? ms : 0L; }
         } catch (Throwable ignored) { }
@@ -75,7 +77,8 @@ final class RunsAskStore {
     /** His tap on a card's Done. */
     static void tapCard(Context c, String id, boolean shownDone) {
         RunsAsk.In in = in(c); boolean byApp = RunsAsk.heldOf(in, id, System.currentTimeMillis()) >= RunsAsk.wantOf(id); long[] m = RunsAsk.tap(shownDone, byApp, in.marks.get(id), System.currentTimeMillis());
-        RunsToDoPage.prefs(c).edit().putBoolean(RunsToDo.K_DONE + id, m[0] > 0L).apply(); prefs(c).edit().putLong(K_FROM + id, m[1]).apply();
+        // was: RunsToDoPage.prefs(c).edit().putBoolean(RunsToDo.K_DONE + id, m[0] > 0L).apply(); prefs(c).edit().putLong(K_FROM + id, m[1]).apply();      // 0.154.0 PADS (was)
+        RunsToDoPage.prefs(c).edit().putBoolean(RunsToDo.K_DONE + LeadPads.cardKey(id), m[0] > 0L).apply(); prefs(c).edit().putLong(K_FROM + LeadPads.cardKey(id), m[1]).apply();      // 0.154.0 PADS
     }
     /** His tap on a rung of the step test. */
     static void tapRung(Context c, String id) {

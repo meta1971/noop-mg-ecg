@@ -173,6 +173,7 @@ final class SimDirect {
         boolean open = contactOpen(c), weak = !open && (c[0] < 0.95 || c[1] > 120);
         R.card.add(open ? "OPEN: the strap does not see a closed contact." : weak ? "WEAK: the contact comes and goes." : "GOOD: the strap sees a steady contact. The direct runs can start.");
         R.card.add("Leads on in " + f(100 * c[0], 0) + " % of the samples; contact value " + f(c[1], 0) + " (a finger gives about 78, an open electrode about 350); 50 Hz pick-up " + f(c[2], 0) + " uV.");
+        { String co = ContactOhm.line(ContactOhm.of(fr), BaselineStore.appCopy()); if (!co.isEmpty()) R.card.add(1, co); }      // 0.155.0 CONTACTOHM
         if (open || weak) R.card.add("Check, in this order: the clip on the clasp (bare metal on the clasp contact, clipped, not taped); the foil on the LEFT index fingertip (the strap arm), pressed flat; the strap snug on the left wrist; the plug fully in.");
         R.ok = true; return R;
     }

@@ -1,5 +1,6 @@
 package com.noop.mgecg;
 
+// FILE VERSION 0.155.0 (25 Dec 2026): (LIGHT6) six more pages (LightMore); a long reading stops when the pages are opened anew.      // 0.155.0 LIGHT6
 // FILE VERSION 0.151.0 (23 Dec 2026): (LIGHT) reads the phone for the light pages (main process, one worker thread) and hands each page over as a file: cacheDir/light/<token>/<page>.json, written whole
 //   and then renamed, so the other process never sees half a file. Every read is one an existing screen makes: HealthModel.Data (HealthActivity's), DayLog.sleepSeries (the Rest chart), DailyData.load
 //   (the Recovery sphere), TrendSeries (the Trends page), EcgR16Analyzer + EcgReport.checkEarly148 (the report). Read only: no table, no column, no strap, nothing kept after the next opening.
@@ -27,17 +28,28 @@ final class LightBuild {
         a.startActivity(new Intent(a, LightActivity.class).putExtra(X_PAGE, page).putExtra(X_TOKEN, token));
         new Thread(new Runnable() { @Override public void run() {
             try { sweep(new File(app.getCacheDir(), "light"), token); dir.mkdirs(); } catch (Throwable ignored) { }
-            Src s = new Src(app, d0);
-            for (int k = 0; k < LightPages.ALL.length && g == gen; k++) {
-                LightPages.Row r = LightPages.ALL[k == 0 ? first : k <= first ? k - 1 : k]; LightPages.Out o;
+            // was: Src s = new Src(app, d0);      // 0.155.0 LIGHT6 (was)
+            Src s = new Src(app, d0); s.g155 = g; s.dir155 = dir;      // 0.155.0 LIGHT6
+            // was: for (int k = 0; k < LightPages.ALL.length && g == gen; k++) {      // 0.155.0 LIGHTNEXT (was)
+                // was: LightPages.Row r = LightPages.ALL[k == 0 ? first : k <= first ? k - 1 : k]; LightPages.Out o;      // 0.155.0 LIGHTNEXT (was)
+            boolean[] done = new boolean[LightPages.ALL.length]; for (int k = 0; k < done.length && !s.stop(); k++) {      // 0.155.0 LIGHTNEXT
+                int at = k == 0 ? first : next(dir, done); done[at] = true; LightPages.Row r = LightPages.ALL[at]; LightPages.Out o;      // 0.155.0 LIGHTNEXT
                 try { o = r.b.build(s); } catch (Throwable t) { o = LightPages.Out.none("This picture could not be worked out just now. The normal screen has the numbers."); }
-                try { write(new File(dir, r.id + ".json"), LightPages.text(r, o)); } catch (Throwable ignored) { }
+                // was: try { write(new File(dir, r.id + ".json"), LightPages.text(r, o)); } catch (Throwable ignored) { }      // 0.155.0 LIGHT6 (was)
+                if (!s.stop()) try { write(new File(dir, r.id + ".json"), LightPages.text(r, o)); } catch (Throwable ignored) { }      // 0.155.0 LIGHT6
             }
         } }, "light-build").start();
     }
 
     static File dir(Context c, String token) { return new File(new File(c.getCacheDir(), "light"), token == null ? "none" : token.replaceAll("[^0-9a-z]", "")); }
 
+    // 0.155.0 LIGHTNEXT begin
+    /** The page he is looking at when it is not done yet, else the first one that is not. */
+    static int next(File dir, boolean[] done) {
+        try (java.io.InputStream in = new java.io.FileInputStream(new File(dir, LightNightRead.WANT))) { int i = LightPages.indexOf(new String(ArchiveRead.readAll(in), "UTF-8")); if (!done[i]) return i; } catch (java.io.IOException ignored) { }
+        for (int i = 0; i < done.length; i++) if (!done[i]) return i; return 0;
+    }
+    // 0.155.0 LIGHTNEXT end
     /** The files of earlier openings go. */
     static void sweep(File root, String keep) {
         File[] ds = root.listFiles(); if (ds == null) return;
@@ -53,6 +65,15 @@ final class LightBuild {
     static final class Src {
         final Context c; final TimeZone tz = TimeZone.getDefault(); private HealthModel.Data d; private boolean seriesRead, useRead; private SleepNight.Series series; private DailySphere.In use;
         Src(Context c, HealthModel.Data d) { this.c = c; this.d = d; }
+    // 0.155.0 LIGHT6 begin
+        List<LeadPacket> packs155; List<LightLeads.Run> runs155; int g155 = -1;      // LightMore's, read once an opening
+        List<LightEcg.Read> reads155; boolean wrist155;      // LightEcgRead's, worked out once an opening
+        /** True when the pages were opened anew: a long reading stops. */
+        boolean stop() { return g155 >= 0 && g155 != gen || dir155 != null && new File(dir155, LightNightRead.CLOSED).isFile(); }
+    // 0.155.0 LIGHT6 end
+    // 0.155.0 LIGHTNIGHT begin
+        List<LightNight.Sum> nights155; File dir155;      // LightNightRead's, read once an opening; the folder of this opening
+    // 0.155.0 LIGHTNIGHT end
         HealthModel.Data data() {
             if (d == null) { HealthSnap h = HealthSnap.get(System.currentTimeMillis(), HealthSnap.MAX_AGE_MS); if (h != null) d = h.data; }
             if (d == null) d = HealthModel.load(c, HrProfile.maxHr(c), c.getSharedPreferences("today", Context.MODE_PRIVATE).getFloat("goal", 8.0f));

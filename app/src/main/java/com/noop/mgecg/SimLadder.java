@@ -238,6 +238,7 @@ final class SimLadder {
         R.notes.putAll(CellStepFit.notes(cs, cellMv, r1Ohm, r2Read, offOhm, meterMv));
         R.card.addAll(CellStepFit.card(cs, cellMv, r1Ohm, r2Read, offOhm, meterMv, design()));
         addRung(R, cs, r2Read - offOhm, V);      // 0.127.0: the rail rung (R2 - OFFSET >= 400 ohm)
+        { StepFind.Res sf = StepFind.find(P, V); R.card.add(0, StepFind.card(sf, design())); R.card.add(1, StepFind.BELOW); R.notes.putAll(StepFind.notes(sf)); String dry = ContactOhm.line(ContactOhm.of(fr), BaselineStore.appCopy()); if (!dry.isEmpty()) R.card.add(1, dry); }      // 0.155.0 STEPFIND
         return R;
     }
 
