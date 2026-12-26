@@ -1,0 +1,11 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTBODY) Which side; every number comes from window.MG (LightBody); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Which side</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const Q=D.pos,CO={'Back':GOLD,'Left side':BLUE,'Right side':ROSE,'Front':TEAL},M=Q[0].w.length,ms=i=>D.ms0+i*D.step,x=i=>(i/(M-1)-.5)*2.8;let hi=1,lo=0;for(const q of Q)for(const v of q.w){hi=Math.max(hi,v);lo=Math.min(lo,v)}const Y=v=>(v-lo)/(hi-lo)*1.45-.62;
+Kit.page({say:'Your average heartbeat from the chest belt for each way you lay.',pitch:.12,seg:Q.map(q=>q.n),
+ draw(t,k){const g=k.g,h=k.still?1e6:(t*420)%1500-450;k.cam({yaw:k.yaw+k.sway(t,.3,.12),dist:6,fov:32,y:30});
+  Q.map((_,i)=>i).sort((a,b)=>(a===k.seg)-(b===k.seg)).forEach(i=>{const u=i===k.seg,z=u?.1:-.15-.12*i,c=CO[Q[i].n];g.line(Q[i].w.map((v,j)=>[x(j),Y(v),z]),{w:u?2.6:1.2,cols:Q[i].w.map((_,j)=>[...c,u?.95+(h>=ms(j)?1.6*Math.exp((ms(j)-h)/90):0):.4]),soft:.25})});
+  const q=Q[k.seg];k.big(mv(q.h),'spike, lying '+q.on+', '+q.beats.toLocaleString('en-GB')+' beats')}})
+});
+</script></body></html>

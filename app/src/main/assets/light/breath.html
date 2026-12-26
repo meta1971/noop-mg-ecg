@@ -1,0 +1,13 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHT6) Breath and beat; every number comes from window.MG (LightBelt); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Breath and beat</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const Q=D.runs.map(b=>{const L=b.t[b.t.length-1];let m=1;for(const w of b.w)for(const v of w)m=Math.max(m,Math.abs(v));let c=1e-6;for(const v of b.b)c=Math.max(c,Math.abs(v));return{L,K:Math.min(.0015,1.5/m),c,h:[]}});
+const a0=Math.round(-D.ms0/D.step),xs=j=>(D.ms0+j*D.step)/200*1.15-.25;
+Kit.page({say:'Every beat of the ankle strap in a row, with the lowest point of each joined by a line beside your chest movement.',yaw:-.62,pitch:.3,seg:D.runs.map(b=>b.n),text:k=>D.runs[k.seg],
+ draw(t,k){const g=k.g,B=D.runs[k.seg],q=Q[k.seg],N=B.t.length,Z=s=>(s-q.L/2)*6.2/q.L;k.cam({yaw:k.yaw+k.sway(t,.25,.06),dist:11,fov:30,ty:-.25,x:18,y:-6});const T=k.still?1e9:(t*9)%(q.L+12);
+  let last=0;const tip=[],tc=[];B.t.forEach((s,i)=>{const on=s<=T,b=Math.round((on?.28+.9*Math.exp((s-T)/3):.1)*25)/25,h=q.h[i]=q.h[i]||{};if(on)last=i;g.line(()=>[B.w[i].map((v,j)=>[xs(j),v*q.K,Z(s)])],{w:1.1,col:GOLD,a:b,soft:.1,bake:h,ver:b});let m=a0;for(let j=a0;j<a0+9;j++)if(B.w[i][j]<B.w[i][m])m=j;tip.push([xs(m),B.s[i]*q.K,Z(s)]);tc.push([...BLUE,on?1.5:.25])});
+  g.line(tip,{w:2.2,cols:tc,soft:.3});const br=B.b.map((v,i)=>[xs(18)+.95,-.8+v/q.c*.3,Z(B.bt[i])]);g.line(br,{w:2,cols:B.bt.map(s=>[...TEAL,s<=T?1.1:.2]),soft:.3});g.points([...tip[last],18,...BLUE,1.6]);const e=B.bt.findIndex(s=>s>=T);g.points([...br[e<0?br.length-1:e],18,...TEAL,1.4]);
+  k.lab('chest moving',br[br.length-1],0,16*k.z,20,'#7FE9D7');k.lab('S dip',tip[N-1],0,-24*k.z,20,'#8FCFFF');k.big(mv(B.s[last]),'S dip of this beat')}})
+});
+</script></body></html>

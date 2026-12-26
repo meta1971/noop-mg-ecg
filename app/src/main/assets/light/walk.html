@@ -1,0 +1,13 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHT6) Strap and belt; every number comes from window.MG (LightBelt); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Strap and belt</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const H=D.h,N=H.length,Y=b=>(b-(D.lo+D.hi)/2)/(D.hi-D.lo)*1.75,x=i=>(i/(N-1)-.5)*2.75,CO=[[TEAL,'#4EE3CB'],[ROSE,'#FF8CA2'],[VIO,'#A9AEF8']],zz=[.05,-.1,-.2],st=[],sc=[],tick=D.hi-D.lo>50?20:10;
+D.straps.forEach((s,n)=>{for(let i=0;i<N;i++){const a=s.v[i],h=H[i];if(a==null||h==null||Math.abs(a-h)<=10)continue;st.push([x(i),Y(h),zz[n]],[x(i),Y(a),zz[n]],null);const c=n===2?VIO:ROSE;sc.push([...c,.05],[...c,.4],[0,0,0,0])}});
+Kit.page({say:'Your heart rate on a walk from the strap and from the chest belt.',rng:[0,N-1],read:1,
+ draw(t,k){const g=k.g;if(k.play)k.slide(k.still?N>>1:Math.floor((t*14)%N));const i=k.val;k.cam({yaw:k.yaw+k.sway(t,.3,.05),dist:6.1,fov:32,y:34});g.line(st,{w:1.4,cols:sc,soft:.4});
+  D.straps.concat([{v:H,b:1}]).forEach((s,n)=>{const c=s.b?WH:CO[n][0],z=s.b?.1:zz[n];g.line(s.v.map((v,j)=>v==null?null:[x(j),Y(v),z]),{w:s.b?2.2:1.8,col:c,a:1,soft:.2});if(s.v[i]!=null)g.points([x(i),Y(s.v[i]),z,20,...c,1.6])});
+  for(let b=Math.ceil(D.lo/tick)*tick;b<=D.hi;b+=tick){g.line([[x(0),Y(b),-.25],[x(N-1),Y(b),-.25]],{w:1,col:WH,a:.09,soft:0});k.lab(String(b),[x(N-1),Y(b),-.25],0,16,0)}g.line([[x(i),Y(D.lo)-.08,.1],[x(i),Y(D.hi)+.08,.1]],{w:1,col:WH,a:.35,soft:0});
+  const w=v=>v==null?'\u2013':Math.round(v),m=(D.m0+Math.floor((D.s0+i*D.step+5)/60))%1440;k.big(w(H[i])+' bpm',String(m/60|0).padStart(2,'0')+':'+String(m%60).padStart(2,'0')+', chest belt');k.read(D.straps.map((s,n)=>`<span style="color:${CO[n][1]}">Strap ${s.n} ${w(s.v[i])} bpm</span>`).join(' '))}})
+});
+</script></body></html>

@@ -1,0 +1,13 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTECG) One lead; every number comes from window.MG (LightEcg); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>One lead</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const NM=Object.keys(D.lead),Q=NM.map(m=>{const w=D.lead[m],mx=Math.max(...w),mn=Math.min(...w);return{w,mx,mn,K:1.5/Math.max(60,mx-mn),parts:D.parts[m],h:[]}}),N=Q[0].w.length,x=j=>(j/(N-1)-.5)*2.7;
+Kit.page({say:'One view of your averaged heartbeat with its parts named.',yaw:-.2,pitch:.1,seg:NM,
+ draw(t,k){const g=k.g,q=Q[k.seg],w=q.w,m=NM[k.seg],Y=v=>(v-(q.mx+q.mn)/2)*q.K,P=j=>[x(j),Y(w[j]),0];k.cam({yaw:k.yaw+k.sway(t,.3,.12),dist:6,fov:32,y:34});
+  for(let z=1;z<9;z++)g.line(w.map((v,j)=>[x(j),Y(v),-z*.11]),{w:1,col:BLUE,a:.34/z,soft:.2});const h=k.still?-99:(t*60)%(N+60);g.line(w.map((_,j)=>P(j)),{w:2.4,cols:w.map((_,j)=>[...GOLD,.8+(h>=j?1.6*Math.exp((j-h)/16):0)]),soft:.25});g.line([[x(0),Y(0),0],[x(N-1),Y(0),0]],{w:1,col:WH,a:.16,soft:0});
+  for(const[s,j,c]of q.parts){g.points([...P(j),15,...Kit[c],1.2]);k.lab(s,P(j),1,0,w[j]>=0?-20*k.z:18)}
+  k.big(m,'up '+mv(q.mx)+', down '+mv(q.mn)+(D.when[m]?', from '+D.when[m]:''))}});
+Kit.press(Math.max(0,NM.indexOf(window.MGP&&D.lead[MGP]?MGP:D.first)));
+});
+</script></body></html>

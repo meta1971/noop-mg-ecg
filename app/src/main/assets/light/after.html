@@ -1,0 +1,12 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTNIGHT) After an early beat; every number comes from window.MG (LightNight); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>After an early beat</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const W=D.w,ix=m=>Math.round((m-D.ms0)/D.step),V=[[130,500],[-250,600]].map(([a,b])=>{const i=ix(a),j=ix(b);let hi=1,lo=0;for(const w of W)for(let q=i;q<=j;q++){hi=Math.max(hi,w[q]);lo=Math.min(lo,w[q])}return{i,j,x:q=>((q-i)/(j-i)-.5)*2.7,y:v=>(v-lo)/(hi-lo)*1.25-.68}}),sg=v=>{const r=Math.round(v);return(r>0?'+':r<0?'\u2212':'')+Math.abs(r)};
+Kit.page({say:'The average beat before an early beat in grey, and the beats after it in gold.',yaw:-.1,pitch:.12,seg:['T wave','Whole beat'],rng:[1,W.length-1],
+ draw(t,k){const g=k.g,u=V[k.seg];if(k.play)k.slide(k.still?1:1+Math.floor(t/1.6)%(W.length-1));const v=k.val,c=(w,z)=>{const l=[];for(let q=u.i;q<=u.j;q++)l.push([u.x(q),u.y(w[q]),z]);return l};k.cam({yaw:k.yaw+k.sway(t,.3,.06),dist:6,fov:32,y:36});
+  for(let i=W.length-1;i>0;i--)if(i!==v)g.line(c(W[i],-.14*i),{w:1.1,col:GOLD,a:.3-.02*i,soft:.2});g.line(c(W[0],0),{w:2.2,col:WH,a:.62,soft:.15});g.line(c(W[v],.01),{w:2.7,col:GOLD,a:1.5,soft:.25});
+  const m=u.j-(k.seg?40:24);k.lab('before',[u.x(m),u.y(W[0][m]),0],0,20,20*k.z,'#C6D0DA');if(k.seg)k.lab('spike',[u.x(ix(0)),u.y(W[0][ix(0)]),0],0,34*k.z,4);let p=ix(200);for(let q=p;q<ix(380);q++)if(W[v][q]>W[v][p])p=q;k.lab('T wave',[u.x(p),u.y(W[v][p]),0],1,0,-18*k.z,'#F2C98C');
+  const n=v===1?'1st beat after':v===2?'2nd beat after':v===3?'3rd beat after':v+'th beat after';k.big(sg(D.te[v-1])+' ms',n+': T wave end. Height '+sg(D.ta[v-1])+' %')}})
+});
+</script></body></html>

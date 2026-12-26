@@ -1,0 +1,11 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTBODY) Work and rest; every number comes from window.MG (LightBody); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Work and rest</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const B=D.busy,N=B.length,P=(f,r,z)=>[r*Math.sin(f*6.2832),r*Math.cos(f*6.2832),z],bk=B.map(()=>[{},{}]),W=Math.max(.35,Math.min(1.1,28/N));
+Kit.page({say:'One ring a day: the hours your heart was busy in gold, the hours it was at rest in blue.',pitch:-.62,rng:[0,N-1],read:1,
+ draw(t,k){const g=k.g;if(k.play)k.slide(k.still?N-1:Math.floor((t*4)%N));const v=k.val;k.cam({yaw:k.yaw+k.sway(t,.22,.12),dist:7,fov:32,y:20});
+  B.forEach((b,i)=>{const u=i===v,r=.42+(i+.5)/N*.95,z=(u?.06:0)-(1-i/N)*.7,f=b/24,arc=(a,e)=>{const l=[];for(let j=0;j<=48;j++)l.push(P(a+(e-a)*j/48,r,z));return l};g.line(()=>[arc(0,f),null],{w:u?3.2:W,col:GOLD,a:u?1.8:.3,soft:u?.2:0,bake:bk[i][0],ver:u?1:0});g.line(()=>[arc(f,1),null],{w:u?3.2:W,col:BLUE,a:u?1.5:.22,soft:u?.2:0,bake:bk[i][1],ver:u?1:0})});
+  k.lab('busy',P(.2,1.5,0),0,0,0,'#F2C98C');k.lab('at rest',P(.72,1.5,0),0,0,0,'#8FCFFF');const w=Math.round(B[v]*10)/10;k.big((24-w).toFixed(1)+' h','at rest, '+w.toFixed(1)+' h busy, '+D.beats[v].toLocaleString('en-GB')+' beats');k.read(D.d[v])}})
+});
+</script></body></html>

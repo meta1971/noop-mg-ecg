@@ -1,0 +1,12 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTECG) Every part named; every number comes from window.MG (LightEcg); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Every part named</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const S=D.sets.map(s=>{const N=s.w.length;return Object.assign(s,{N,mx:Math.max(...s.w),mn:Math.min(...s.w)})}),K=1.5/Math.max(100,...S.map(s=>s.mx-s.mn)),lo=Math.min(...S.map(s=>s.mn));
+const col=(s,m)=>s.pOn!==null&&m>=s.pOn&&m<=s.pOff?TEAL:m<s.on?WH:m<=s.off?GOLD:m<s.off+80?ROSE:m<=s.te?VIO:s.parts.some(p=>p[0]==='U wave')?BLUE:WH;
+Kit.page({say:'Your averaged heartbeat with every part named and sized.',yaw:-.16,pitch:.1,seg:S.map(s=>s.n),rng:[0,Math.max(...S.map(s=>s.parts.length))-1],text:k=>({title:S[k.seg].title,head:D.head,note:S[k.seg].note}),
+ draw(t,k){const g=k.g,s=S[k.seg],w=s.w,N=s.N,L=s.parts.length;if(k.play)k.slide(k.still?Math.min(2,L-1):Math.floor(t/2.6)%L);const f=Math.min(L-1,k.val),p=s.parts[f],x=j=>(j/(N-1)-.5)*2.75,Y=v=>(v-lo)*K-.8,J=m=>Math.max(0,Math.min(N-1,Math.round((m-D.ms0)/D.step)));k.cam({yaw:k.yaw+k.sway(t,.3,.1),dist:6,fov:32,y:36});
+  for(let z=1;z<8;z++)g.line(w.map((v,j)=>[x(j),Y(v),-z*.11]),{w:1,col:BLUE,a:.3/z,soft:.2});const at=J(p[1]);g.line(w.map((v,j)=>[x(j),Y(v),0]),{w:2.4,cols:w.map((_,j)=>[...col(s,D.ms0+j*D.step),.75+1.5*Math.exp(-(((j-at)/7)**2))]),soft:.25});g.line([[x(0),Y(0),0],[x(N-1),Y(0),0]],{w:1,col:WH,a:.14,soft:0});
+  s.parts.forEach((q,i)=>{const j=J(q[1]),o=[x(j),Y(w[j]),0],on=i===f,low=q[0]==='Q'||q[0]==='S dip',c=Kit[q[3]];g.points([...o,on?24:12,...c,on?1.7:.9]);k.lab(q[0],o,on,q[0]==='Q'?-8*k.z:q[0]==='S dip'?12*k.z:q[0]==='ST'?8*k.z:0,low?18:-22*k.z)});k.big(p[4],p[0]+': '+p[5])}});
+});
+</script></body></html>

@@ -1,0 +1,13 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTBODY) The thump; every number comes from window.MG (LightBody); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The thump</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const E=D.e,a=D.ms0,b=a+(E.length-1)*D.estep,x=m=>(m-(a+b)/2)/(b-a)*2.7,top=Math.max(...E),low=Math.min(...E),K=.95/Math.max(top-low,1),ey=v=>(v-low)*K+.2;
+const C=[D.z,D.x].map(w=>{let m=.01;for(const v of w)m=Math.max(m,Math.abs(v));const p=w.map((v,i)=>[a+i*D.step,v/m*.42-.6]);return{p,q:Array.from({length:7},(_,z)=>p.map(u=>[x(u[0]),u[1],-(z+1)*.1]))}}),el=E.map((v,i)=>[x(a+i*D.estep),ey(v),0]),zero=Math.round(-a/D.estep);
+Kit.page({say:'The electric signal of your heart above the movement of your chest in the same moments.',pitch:.08,seg:['Front to back','Head to foot'],
+ draw(t,k){const g=k.g,h=k.still?1e6:(t*300)%1250-300,lit=(m,q)=>q+(h>=m?1.8*Math.exp((m-h)/80):0),c=C[k.seg];k.cam({yaw:k.yaw+k.sway(t,.3,.1),dist:6.2,fov:32,y:30});
+  g.line(el,{w:2.1,cols:el.map((_,i)=>[...GOLD,lit(a+i*D.estep,.8)]),soft:.25});c.q.forEach((l,z)=>g.line(l,{w:1,col:TEAL,a:.35/(z+1),soft:.25}));g.line(c.p.map(u=>[x(u[0]),u[1],0]),{w:2.4,cols:c.p.map(u=>[...TEAL,lit(u[0],.9)]),soft:.25});
+  const at=(m,s,on)=>{if(m==null)return;const y=c.p[Math.round((m-a)/D.step)][1];g.line([[x(m),-1.12,0],[x(m),ey(E[Math.round((m-a)/D.estep)])-.03,0]],{w:1,col:WH,a:.2,soft:0});if(on)g.points([x(m),y,0,16,...TEAL,1.4]);k.lab(s,[x(m),-1.12,0],on,0,14)};at(D.one,D.two==null?'thump':'first',!k.seg||D.two==null);at(D.two,D.one==null?'thump':'second',k.seg||D.one==null);
+  k.lab('spike',el[zero],0,30*k.z,0);const both=D.one!=null&&D.two!=null,sec=D.one==null||k.seg&&both;k.big((sec?D.two:D.one)+' ms','spike to the '+(both?(sec?'second':'first')+' thump':'thump'))}})
+});
+</script></body></html>

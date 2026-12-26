@@ -1,0 +1,11 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTECG) The steady arrow; every number comes from window.MG (LightEcg); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The steady arrow</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const V=D.v,N=V.length,E=(a,d,z)=>[a*KS*Math.cos(d*Math.PI/180),-a*KS*Math.sin(d*Math.PI/180),z];let top=1;for(const v of V)top=Math.max(top,v[0],v[2],v[4]);const KS=1.35/top,sx=V.reduce((s,v)=>s+v[4]*Math.cos(v[5]*Math.PI/180),0)<0?-1:1;
+Kit.page({say:'Three arrows for each lead run: the spike, the T wave and their sum.',yaw:.1,pitch:.1,rng:[0,N-1],
+ draw(t,k){const g=k.g;if(k.play)k.slide(k.still?N-1:N-1-Math.floor(t*.8)%N);const f=k.val;k.cam({yaw:k.yaw+k.sway(t,.3,.22),dist:4.9,fov:32,x:-46*sx,y:-6,ty:-.25});g.line([[-.5*sx,0,0],[1.55*sx,0,0]],{w:1,col:WH,a:.18,soft:0});k.lab(sx>0?'your left':'your right',[1.5*sx,0,0],0,-14*sx,-14);let R=[];
+  V.forEach((v,i)=>{const z=N>1?(i/(N-1)-.5)*.9:0,u=i===f,e=[E(v[0],v[1],z),E(v[2],v[3],z),E(v[4],v[5],z)];e.forEach((p,q)=>{const c=[GOLD,VIO,WH][q];g.line([[0,0,z],p],{w:u?3:1.2,cols:[[...c,u?.5:.05],[...c,u?1.9:.4]],soft:.25});g.points([...p,u?20:7,...c,u?1.6:.6])});if(u)R=e});
+  const wd=['spike','T wave','sum'],cl=['#F7CE93','#BFC2FA','#fff'];R.map((p,q)=>[g.project(p)[1],p,q]).sort((a,b)=>a[0]-b[0]).forEach((r,i,A)=>{const y=i&&r[0]-A[i-1].y<18*k.z?A[i-1].y+18*k.z:r[0];r.y=y;k.lab(wd[r[2]],r[1],1,(r[2]===1?-34:30)*sx*k.z,y-r[0],cl[r[2]])});k.big(V[f][4].toFixed(0),'size of the sum, '+D.d[f])}});
+});
+</script></body></html>

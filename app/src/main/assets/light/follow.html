@@ -1,0 +1,15 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTNIGHT) QT follows the rate; every number comes from window.MG (LightNight); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>QT follows the rate</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+// F: the share reached n beats after the change, a smooth line through the measured points (beats b, shares s)
+const N=Math.min(240,Math.max(60,Math.ceil(D.most*1.5/20)*20)),P=-N*.12,x=n=>((n-P)/(N-P)-.5)*2.7,Y=s=>s*1.25-.62,U=D.b.map(Math.sqrt),G=U.slice(1).map((u,i)=>(D.s[i+1]-D.s[i])/(u-U[i])),K=U.map((_,i)=>i===0?G[0]:i===U.length-1?0:G[i-1]*G[i]<=0?0:2*G[i-1]*G[i]/(G[i-1]+G[i])),F=n=>{if(n<=0)return 0;const u=Math.sqrt(n);for(let i=1;i<U.length;i++)if(u<=U[i]){const h=U[i]-U[i-1],t=(u-U[i-1])/h,q=1-t;return D.s[i-1]*q*q*(1+2*t)+D.s[i]*t*t*(3-2*t)+h*t*q*(K[i-1]*q-K[i]*t)}return 1},R=[P,0,.01,N].map((n,i)=>[x(n),Y(i>1?1:0),0]),B=Array.from({length:N+1},(_,n)=>n);
+Kit.page({say:'Your heart rate jumps at once; the end of the T wave glides after it, beat by beat.',yaw:-.12,pitch:.1,rng:[0,N],read:1,
+ draw(t,k){const g=k.g;if(k.play)k.slide(k.still?D.half:Math.min(N,Math.floor((t*16)%(N*1.25))));const v=k.val,q=F(v);k.cam({yaw:k.yaw+k.sway(t,.3,.07),dist:6.2,fov:32,y:34});
+  const o=[];for(let n=0;n<N;n++){const a=n<v?.2:.045,c=[...VIO,a],d=[...VIO,a*.35];o.push(x(n),Y(F(n)),0,...d,x(n+1),Y(F(n+1)),0,...d,x(n),Y(1),0,...c,x(n+1),Y(F(n+1)),0,...d,x(n+1),Y(1),0,...c,x(n),Y(1),0,...c)}g.tris(o);
+  g.line(R,{w:2.4,col:BLUE,a:1.2,soft:.25});for(let z=1;z<5;z++)g.line(B.filter(n=>n%4===0).map(n=>[x(n),Y(F(n)),-z*.12]),{w:1,col:GOLD,a:.3/z,soft:.2});
+  g.line([[x(P),Y(0),0],...B.map(n=>[x(n),Y(F(n)),0])],{w:2.6,cols:[[...GOLD,1],...B.map(n=>[...GOLD,n<=v?1.1+1.2*Math.exp((n-v)/12):.3])],soft:.25});const p=[];for(let n=0;n<=v;n+=4)p.push(x(n),Y(F(n)),0,7,...GOLD,.8);p.push(x(v),Y(q),0,22,...GOLD,1.7);g.points(p);g.line([[x(v),Y(q),0],[x(v),Y(1),0]],{w:1,col:WH,a:.3,soft:0});
+  for(const[n,s]of[[D.half,'half'],[D.most,'90 %']])if(n<N){g.line([[x(n),Y(0)-.07,0],[x(n),Y(F(n))-.04,0]],{w:1,col:WH,a:.16,soft:0});k.lab(s,[x(n),Y(0)-.07,0],v>=n,0,14)}
+  k.lab('heart rate',[x(N*.86),Y(1),0],0,0,-16*k.z,'#8FCFFF');k.lab('QT',[x(N*.2),Y(F(N*.2)),0],0,14,18*k.z,'#F2C98C');k.big(Math.round(100*q)+' %','of the way, '+(v===1?'1 beat':v+' beats')+' after the change');k.read('beat '+v)}})
+});
+</script></body></html>

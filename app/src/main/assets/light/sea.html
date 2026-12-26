@@ -1,0 +1,13 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHT6) The sea; every number comes from window.MG (LightBelt); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The sea</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const R=D.rows,N=R.length,M=R[0].y.length,Z=i=>(i-N/2)*5.4/N,x=j=>(j/(M-1)-.5)*2.7,h=[],l=-.3,s=[.003,.011,.02,1],d=[.0021,.0028,.0038,1];
+// the dark water under each wave: sent as one block
+const cover=(o,r,i,k,z)=>{for(let j=0;j<M-1;j++){const a=x(j),b=x(j+1),p=r.y[j]*k,q=r.y[j+1]*k;o.push(a,p,z,...s,b,q,z,...s,a,l,z,...d,b,q,z,...s,b,l,z,...d,a,l,z,...d)}},all=[];R.forEach((r,i)=>cover(all,r,i,.075,Z(i)-.004));const sea=new Float32Array(all);
+Kit.page({say:'Your breathing through the night, one minute from every ten, as waves one behind the other.',yaw:-.18,pitch:.52,rng:[0,N-1],
+ draw(t,k){const g=k.g;if(k.play)k.slide(k.still?N>>1:Math.floor((t*2.2)%N));const v=k.val;k.cam({yaw:k.yaw+k.sway(t,.2,.07),dist:9.4,fov:30,y:10,tz:-.2});g.tris(sea,{add:false});const o=[];cover(o,R[v],v,.105,Z(v)-.002);g.tris(o,{add:false});
+  R.forEach((r,i)=>{const on=i===v,c=r.mv?GOLD:on?[.75,.95,1]:BLUE,n=.3+.7*i/N,b=h[i]=h[i]||{};g.line(()=>[r.y.map((q,j)=>[x(j),q*(on?.105:.075),Z(i)]),r.y.map((_,j)=>[...c,(on?2:.75*n)*(.15+.85*Math.min(1,j/7,(M-1-j)/7))])],{w:on?2.2:1.2,soft:.2,bake:b,ver:on?1:0});if(i%Math.max(6,Math.round(N/4))===4)k.lab(r.t,[x(0),0,Z(i)],on,-22*k.z,-10)});
+  k.big(R[v].b==null?'\u2013':R[v].b.toFixed(1),(R[v].b==null?'no clear rate at ':'breaths a minute at ')+R[v].t+(R[v].mv?', moving':''))}})
+});
+</script></body></html>

@@ -1,0 +1,15 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHT6) P wave; every number comes from window.MG (LightLeads); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>P wave</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const cum=[],bk=[],all=D.sets.map(s=>avg(s.w,s.w.length)),N0=D.sets[0].w.length;
+const sc=all.map(m=>{let b=1;for(let j=0;j<38;j++)b=Math.max(b,Math.abs(m[j]));return Math.max(.004,Math.min(.011,.45/b))}),x=j=>(D.ms0+j*D.step+145)/165*1.25,z0=-D.ms0/D.step;
+Kit.page({say:'Single heartbeats behind each other and their growing average, with the P wave marked.',yaw:-.28,pitch:.16,seg:D.sets.map(s=>s.n),rng:[1,Math.min(...D.sets.map(s=>s.w.length))],
+ draw(t,k){const g=k.g,q=D.sets[k.seg],A=q.w,N=Math.min(...D.sets.map(s=>s.w.length)),K=sc[k.seg],up=v=>v*K;if(k.play)k.slide(k.still?N:1+Math.floor(Math.min(1,(t%11)/7.5)**2*(N-1)));const val=k.val;k.cam({yaw:k.yaw+k.sway(t,.3,.08),dist:6.2,fov:32,y:26});
+  const ok=(v,p)=>up(v)>1.2||up(v)<-.62?null:p,fade=Math.round((.5/Math.sqrt(val)+.05)*40)/40;
+  for(let i=0;i<val;i++){const b=bk[i]=bk[i]||{};g.line(()=>[A[i].map((v,j)=>ok(v,[x(j),up(v)-.25,-i*.028]))],{w:1,col:k.seg?TEAL:BLUE,a:fade,soft:.1,bake:b,ver:k.seg+':'+fade})}
+  const m=avg(A,val);g.line(m.map((v,j)=>ok(v,[x(j),up(v)-.25,.12])),{w:2.6,col:GOLD,a:1.6,soft:.25});
+  const tp=[x(q.p),up(m[q.p])-.25,.12];if(q.sure){g.points([...tp,16,...GOLD,.8*Math.min(1,val/12)]);if(val>8||k.seg)k.lab(D.run?'bump':'P wave',tp,1,0,q.up*-22)}else if(val>8)k.lab('P wave?',tp,0,0,q.up*-22);
+  k.lab('spike',[x(z0),-.98,.12],0,0,6);k.lab((-D.ms0/1000)+' s before',[x(0),-.98,.12],0,26,6);g.line([[x(0),-.9,.12],[x(z0+4),-.9,.12]],{w:1,col:WH,a:.3,soft:0});k.big(String(val),val===1?'beat':'beats averaged')}})
+});
+</script></body></html>

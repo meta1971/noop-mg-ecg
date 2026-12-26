@@ -1,0 +1,13 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTBODY) Where the heat went; every number comes from window.MG (LightBody); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Where the heat went</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const S=D.straps,N=S[0].v.length,x=i=>(i/(N-1)-.5)*2.7,Y=v=>(v-(D.lo+D.hi)/2)/(D.hi-D.lo)*1.85+.05,K={A:[TEAL,'#4EE3CB',.12],B:[ROSE,'#FF8CA2',0],C:[VIO,'#A9AEF8',-.12]},F=-.98,step=D.hi-D.lo>7?2:1;
+const P=S.map(s=>s.v.map((v,i)=>v==null?null:[x(i),Y(v),K[s.n][2]])),V=P.map((p,n)=>{const l=[],c=[],q=K[S[n].n];p.forEach(a=>{if(a){l.push([a[0],F,q[2]],a,null);c.push([...q[0],0],[...q[0],.1],[0,0,0,0])}});return[l,c]}),tm=i=>MGX.clock(i);
+Kit.page({say:'Your skin temperature through the night, one line for each strap.',pitch:.08,rng:[0,N-1],read:1,
+ draw(t,k){const g=k.g;if(k.play)k.slide(k.still?N>>1:Math.floor((t*7)%N));const i=k.val;k.cam({yaw:k.yaw+k.sway(t,.3,.07),dist:6.1,fov:32,y:34});
+  for(let n=S.length-1;n>=0;n--){const c=K[S[n].n];if(V[n][0].length)g.line(V[n][0],{w:2,cols:V[n][1],soft:.6});g.line(P[n],{w:2.1,col:c[0],a:1.1,soft:.3});if(P[n][i])g.points([...P[n][i],20,...c[0],1.6])}
+  for(let b=D.lo+step;b<D.hi;b+=step)k.lab(b+'\u00b0',[x(N-1),Y(b),0],0,0,-8);g.line([[x(i),F,.12],[x(i),1.02,.12]],{w:1,col:WH,a:.3,soft:0});
+  k.big(tm(i),S.map(s=>s.w).join(', '));k.read(S.map(s=>`<span style="color:${K[s.n][1]}">${s.v[i]==null?'\u2013':s.v[i].toFixed(1)}${S.length<2?'\u00b0':''}</span>`).join(' '))}})
+});
+</script></body></html>

@@ -1,0 +1,11 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTECG) The beat clock; every number comes from window.MG (LightEcg); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The beat clock</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const C=D.p,N=C.length,P=(h,r,z)=>{const a=h/24*6.2832;return[r*Math.sin(a),r*Math.cos(a),z||0]},ring=[1.32,.8].map(R=>{const c=[];for(let i=0;i<=120;i++)c.push(P(i/5,R));return c});
+Kit.page({say:'Two clock faces: when each reading was taken, joined to the hour guessed from its shape.',yaw:0,pitch:-.5,rng:[0,N-1],
+ draw(t,k){const g=k.g;if(k.play)k.slide(k.still?N-1:N-1-Math.floor(t*.5)%N);const f=k.val,L=[],K=[],pt=[];k.cam({yaw:k.yaw+k.sway(t,.25,.12),dist:7.7+(k.z-1)*2,fov:32,y:28-(k.z-1)*10});for(const r of ring)g.line(r,{w:1.1,col:WH,a:.28,soft:.1});const dim=Math.min(.16,14/N);
+  C.forEach(([a,b],i)=>{const z=((i*37)%23)/23*.24-.12,u=i===f,l=u?1.8:dim;L.push(P(a,1.32,z),P(b,.8,z),null);K.push([...GOLD,l],[...BLUE,l],[0,0,0,0]);pt.push(...P(a,1.32,z),u?22:6,...GOLD,u?1.7:.5,...P(b,.8,z),u?22:6,...BLUE,u?1.7:.5)});g.line(L,{w:1.4,cols:K,soft:.3});g.points(pt);
+  for(const h of[0,6,12,18])k.lab(Kit.clock(h),P(h,h%12?1.6+(k.z-1)*.5:1.6),0);k.big(Kit.clock(C[f][0]),'the beat\u2019s guess: '+Kit.clock(C[f][1])+' \u00b7 '+D.d[f].split(',')[0])}});
+});
+</script></body></html>

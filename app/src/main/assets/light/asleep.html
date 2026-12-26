@@ -1,0 +1,13 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHTNIGHT) First and last sleep; every number comes from window.MG (LightNight); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>First and last sleep</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const W=D.w,H=D.h,N=W.length,i0=Math.round((90-D.ms0)/D.step),i1=Math.round((490-D.ms0)/D.step),x=m=>((m-90)/400-.5)*2.7;let hi=1,lo=0;for(const w of W)for(let q=i0;q<=i1;q++){hi=Math.max(hi,w[q]);lo=Math.min(lo,w[q])}const Y=v=>(v-lo)/(hi-lo)*1.3-.66,at=(w,m)=>{const q=(m-D.ms0)/D.step,i=Math.floor(q);return w[i]+(q-i)*(w[i+1]-w[i])};let S=null,Q=null;
+Kit.page({say:'The average T wave of each hour of sleep, its rise in blue and its fall in rose, over the first hour in grey.',yaw:-.12,pitch:.1,rng:[0,N-1],read:1,
+ draw(t,k){const g=k.g;if(k.play)k.slide(k.still?N-1:Math.floor(t/1.5)%N);const v=k.val,f=k.still||!S?1:.12;S=W[v].map((y,i)=>S?S[i]+(y-S[i])*f:y);Q=H[v].map((y,i)=>Q?Q[i]+(y-Q[i])*f:y);const[,a,p,b]=Q;k.cam({yaw:k.yaw+k.sway(t,.3,.07),dist:6,fov:32,y:36});
+  const o=[],e=Y(lo)-.02;for(let m=a;m<b-.01;m+=4){const n=Math.min(b,m+4),c=m<p?BLUE:ROSE,h=.26,s=[x(m),Y(at(S,m)),0],r=[x(n),Y(at(S,n)),0];o.push(...s,...c,h,...r,...c,h,s[0],e,0,...c,.03,...r,...c,h,r[0],e,0,...c,.03,s[0],e,0,...c,.03)}g.tris(o);
+  const c=(w,z)=>{const l=[];for(let q=i0;q<=i1;q++)l.push([x(D.ms0+q*D.step),Y(w[q]),z]);return l};W.forEach((w,i)=>{if(i!==v)g.line(c(w,-.13*(1+i)),{w:1,col:VIO,a:.22,soft:.2})});g.line(c(W[0],-.01),{w:1.8,col:WH,a:.5,soft:.1});g.line(c(S,.01),{w:2.7,cols:c(S,0).map((_,j)=>{const m=D.ms0+(i0+j)*D.step;return[...(m<=p?BLUE:ROSE),m<a||m>b?.7:1.5]}),soft:.25});
+  const h=Y((at(S,a)+at(S,b))/2);g.line([[x(a),h,.02],[x(p),h,.02]],{w:2,col:BLUE,a:1.2,soft:0});g.line([[x(p),h,.02],[x(b),h,.02]],{w:2,col:ROSE,a:1.2,soft:0});g.line([[x(p),e,0],[x(p),Y(at(S,p)),0]],{w:1,col:WH,a:.3,soft:0});
+  k.lab('rise '+Math.round(H[v][2]-H[v][1])+' ms',[x(a),h,0],0,-34*k.z,-4,'#8FCFFF');k.lab('fall '+Math.round(H[v][3]-H[v][2])+' ms',[x(b),h,0],0,36*k.z,-4,'#FF9DB0');k.big(H[v][0].toFixed(2),'rise time over fall time, hour '+D.d[v]+' of sleep');k.read('hour '+D.d[v])}})
+});
+</script></body></html>

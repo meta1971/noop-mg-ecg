@@ -1,0 +1,14 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHT6) The loop; every number comes from window.MG (LightLeads); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The loop</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+const I=D.I,F=D.F,N=I.length;let top=1;for(let i=0;i<N;i++)top=Math.max(top,Math.abs(I[i]),Math.abs(F[i])*1.1547);const K=Math.min(.0014,1.45/top),sp=2.3,P=i=>[I[i]*K,-F[i]*K*1.1547,(i/(N-1)-.35)*sp],col=[];
+for(let i=0;i<N;i++){const ms=D.ms0+i*D.step;col.push(ms<D.on?TEAL:ms<D.off?GOLD:VIO)}
+Kit.page({say:'One averaged heartbeat drawn as a loop, seen from the front.',yaw:.42,pitch:.12,
+ draw(t,k){const g=k.g;if(k.auto&&!k.still)k.yaw=.42+Math.sin(t*.35)*.5;const an=D.axis*Math.PI/180,L=Math.cos(an)<0?-1:1;k.cam({dist:5.6,fov:32,x:-52*L,y:36});
+  g.line([[-.6*L,0,0],[1.75*L,0,0]],{w:1,col:WH,a:.2,soft:0});g.line([[0,-.8,0],[0,.8,0]],{w:1,col:WH,a:.2,soft:0});k.lab(L>0?'your left':'your right',[1.75*L,0,0],0,32*L*k.z,D.axis<0?4:-4);k.lab('head',[0,.82,0],0,0,-8);k.lab('feet',[0,-.82,0],0,0,8);
+  const h=k.still?N-1:(t*42)%(N+40),q=[],c=[];for(let i=0;i<N;i++){const u=h-i,b=u>=0?1+2.4*Math.exp(-u/14):.3;q.push(P(i));c.push([...col[i],b*.85])}
+  g.line(q,{w:2,cols:c,soft:.25});g.points([...P(Math.min(N-1,Math.floor(h))),30,1,.95,.85,1.5]);
+  g.line([[0,0,0],[1.75*Math.cos(an),-1.75*Math.sin(an),0]],{w:1.2,col:GOLD,a:.55,soft:.1});k.big(String(D.axis).replace('-','\u2212')+'\u00b0',D.dir)}})
+});
+</script></body></html>

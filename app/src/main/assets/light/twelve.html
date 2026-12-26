@@ -1,0 +1,18 @@
+<!DOCTYPE html><!-- FILE VERSION 0.155.0 (25 Dec 2026): (LIGHT6) Twelve lights; every number comes from window.MG (LightLeads); the page itself is kit.js --><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Twelve lights</title>
+<style>@font-face{font-family:Outfit;font-weight:100 900;src:url(font.woff)}</style><body>
+<!--MG--><script src="x.js"></script><script src="kit.js"></script><script src="glow.js"></script><script>
+MGX.run(()=>{const{GOLD,BLUE,TEAL,ROSE,VIO,WH,mv,avg}=Kit,D=window.MG;
+let front=0;const NM=['I','II','III','aVR','aVL','aVF','V1','V2','V3','V4','V5','V6'],R=1.52,P=(a,y)=>[R*Math.sin(a),y,R*Math.cos(a)],ring=[];for(let i=0;i<=96;i++)ring.push(P(i/96*6.2832,-.72));
+let top=1;for(const m in D.lead)for(const v of D.lead[m])top=Math.max(top,Math.abs(v));const K=Math.min(.00095,1.15/top);
+Kit.page({say:'Twelve small lights in a ring, one for each view of your heartbeat.',yaw:-.95,pitch:.42,
+ draw(t,k){const g=k.g;if(k.auto&&!k.still)k.yaw=-.95-t*.16;k.cam({dist:7.4,fov:32,y:18});g.line(ring,{w:1,col:WH,a:.22,soft:.1});
+  let f=0,fd=1e9;const dp=NM.map((_,i)=>{const d=g.project(P(i*Math.PI/6,0))[2];if(d<fd){fd=d;f=i}return d}),far=Math.max(...dp);
+  NM.forEach((m,i)=>{const a0=i*Math.PI/6,near=Math.pow((far-dp[i])/(far-fd),1.3),w=D.lead[m],hw=.215;
+   if(w){const c=i===f?GOLD:BLUE,a=.16+1.35*near;g.line(w.map((v,j)=>P(a0+(j/(w.length-1)*2-1)*hw,v*K)),{w:1.2+1.1*near,col:c,a,soft:.2});g.points([...P(a0,-.72),20,...c,.35*a])}
+   else{g.line([P(a0-hw,0),P(a0+hw,0)],{w:1,col:WH,a:.1+.35*near,soft:0});g.points([...P(a0,0),10,...WH,.12+.4*near,...P(a0,-.72),7,...WH,.25])}
+   if(near>.3)k.lab(m,P(a0,-.72),i===f,0,15)});
+  const m=NM[f],w=D.lead[m];front=f;k.big(m,w?'up '+mv(Math.max(...w))+', down '+mv(Math.max(0,-Math.min(...w)))+(D.when[m]?', from '+D.when[m]:''):'waiting for the gel-pad session')}});
+document.getElementById('c').textContent='Drag to turn, tap a light to open it';
+Kit.tap((x,y,k)=>{let f=front,b=1e9;if(x!==null){NM.forEach((m,i)=>{const p=k.g.project(P(i*Math.PI/6,-.1)),q=k.g.project(P(front*Math.PI/6,-.1)),e=Math.hypot(p[0]-x,(p[1]-y)*.6)+(p[2]-q[2])*14;if(e<b){b=e;f=i}});if(b>90)return}if(D.lead[NM[f]])MGX.go('lead:'+NM[f])})
+});
+</script></body></html>
